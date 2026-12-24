@@ -1,0 +1,30 @@
+[package]
+name = "fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+protocol = { path = "../crates/protocol" }
+track = { path = "../crates/track" }
+
+[[bin]]
+name = "drive_packet"
+path = "fuzz_targets/drive_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "track_file"
+path = "fuzz_targets/track_file.rs"
+test = false
+doc = false
+bench = false

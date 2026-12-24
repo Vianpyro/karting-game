@@ -1,0 +1,17 @@
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+use track::Track;
+
+fuzz_target!(|source: &str| {
+    if let Ok(track) = Track::parse(source) {
+        for sample in track.samples() {
+            assert!(sample.position.is_finite());
+            assert!(sample.right.is_normalized() && sample.forward.is_normalized());
+        }
+        for spot in track.grid() {
+            let place = track.place(spot.position, 0.0);
+            assert!(place.offset.abs() < spot.half_width);
+        }
+    }
+});
