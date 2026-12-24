@@ -1,0 +1,44 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [main]
+    paths: [crates/**, fuzz/**, .clusterfuzzlite/**, .github/workflows/fuzz.yml, Cargo.lock]
+  pull_request:
+    paths: [crates/**, fuzz/**, .clusterfuzzlite/**, .github/workflows/fuzz.yml, Cargo.lock]
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+          github-token: ${{ github.token }}
+
+      - uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          mode: ${{ github.event_name == 'pull_request' && 'code-change' || 'batch' }}
+          fuzz-seconds: ${{ github.event_name == 'schedule' && 1800 || 300 }}
+          sanitizer: address
+          output-sarif: true
+          github-token: ${{ github.token }}

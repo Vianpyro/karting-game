@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuses a commit whose subject is not a Conventional Commit. CI runs it on every pushed commit.
+# To enable it here: git config core.hooksPath .githooks
+
+subject=$(grep -v '^#' "$1" | grep -m 1 .)
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+printf '%s\n' "$subject" | grep -qE "^($types)(\([^()]+\))?!?: [a-z0-9].*[^.]$|^Merge " && exit 0
+
+echo "commit-msg: refused: \"$subject\"" >&2
+echo "Expected: <type>(<optional scope>): <lowercase description without a final period>" >&2
+echo "Types: $types" >&2
+exit 1

@@ -1,0 +1,32 @@
+:root {
+  color-scheme: light dark;
+}
+body {
+  max-width: 46rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font: 1rem/1.6 system-ui, sans-serif;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+}
+td,
+th {
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  padding: 0.4rem 0.6rem;
+  text-align: start;
+  vertical-align: top;
+}
+pre,
+.validation {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  padding: 0.8rem;
+  border-radius: 4px;
+  overflow-x: auto;
+}

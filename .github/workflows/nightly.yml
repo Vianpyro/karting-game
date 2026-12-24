@@ -1,0 +1,57 @@
+# What can break without a commit, and what is too long for every change.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+    - cron: "53 4 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-${{ github.event.schedule }}
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    if: github.event.schedule != '53 4 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-deny@0.20.2
+
+      - run: cargo deny --locked check advisories
+
+  mutants:
+    if: github.event.schedule != '23 4 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
+
+      - run: cargo mutants --workspace --test-tool nextest --output target
