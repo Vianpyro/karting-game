@@ -2,7 +2,7 @@
 
 == ADR-0004: HTTPS on the local network with an owned domain <adr-0004>
 
-*Status:* accepted on 2026-12-24, to validate.
+*Status:* superseded by #adr("0013").
 
 === Context
 

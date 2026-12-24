@@ -15,17 +15,17 @@ Players join by scanning a QR code, mostly with iPhones, and install nothing. Wh
   stroke: 0.5pt,
   [*Option*], [*Pros*], [*Cons*],
   [WebSocket only], [Simplest; works everywhere.], [Ordered and reliable, so one loss delays every later input.],
-  [WebRTC data channel], [Unordered delivery without retransmission; long supported by Safari.], [Needs an offer and answer exchange; a larger protocol on the host.],
+  [WebRTC data channel], [Unordered delivery without retransmission; long supported by Safari.], [Needs an offer and answer exchange; a larger protocol on the station.],
   [WebTransport], [Datagrams with a simpler model.], [On iPhones only since iOS 26.4, with reports of unsettled behaviour.],
 )
 
 === Decision
 
-Each phone holds two links to the host. A WebSocket carries what must arrive, namely joining, settings, lobby actions and the WebRTC exchange. A data channel, unordered and with zero retransmissions, carries driving input 60 times per second. On the host, `axum` serves the first and `str0m` the second, on a thread separate from the game.
+Each phone holds two links. A WebSocket to the server carries what must arrive, namely joining, settings, lobby actions and the WebRTC exchange (#adr("0013")). A data channel to the station, unordered and with zero retransmissions, carries driving input 60 times per second. The server handles the first with `axum`, and the station the second with `str0m`, on a thread separate from the game.
 
 Every input packet is complete on its own. It holds a sequence number, the steering, the pedal, the drift button, and a counter of item uses with the direction of the last one. An item press lost in one packet is recovered from the counter in the next.
 
-Touch or tilt steering, and automatic or manual acceleration, are resolved on the phone. The host receives the same packet in all four cases.
+Touch or tilt steering, and automatic or manual acceleration, are resolved on the phone. The station receives the same packet in all four cases, and the packet carries the same input as a keyboard or a gamepad.
 
 The controller is TypeScript in strict mode built by Vite, without a UI framework, since it has three screens. WebSocket messages are JSON, with TypeScript types generated from the Rust ones. The input packet is a fixed binary layout checked on both sides against the same test vectors.
 

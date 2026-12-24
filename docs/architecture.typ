@@ -2,46 +2,49 @@
 
 = Overview
 
-One PC runs the game and draws it on a television. Phones on the same Wi-Fi open a page served by that PC and act as controllers. No component runs on the Internet.
+A server runs the race. Each PC or television is a station, which draws one view for each of its local players and predicts the race between two answers of the server. Phones act as controllers of a station (#adr("0010")).
 
 ```text
-Phone page --- WebSocket: lobby, settings -----+
-     |                                         v
-     +-------- data channel: driving -------> net
-                                               |
-                                               v
-                                 bots -----> session
-                                               |  one input per kart
-                                               v
-                                              sim
-                                               |  state and events
-                                               v
-Television <------- views, sound ------------ host
+        HTTPS: invitation, phone page, pairing
+   +-----------------------------------------------+
+   |                                               v
+ Phone                                          Server: session, bots, sim
+   |                                               ^
+   | WebRTC on the local network                   | QUIC: inputs, states, lobby
+   v                                               v
+ Station: sim (prediction), views, sound  <--------+
+   ^
+   | keyboard, gamepad
 ```
+
+For an evening without a network, the station runs the server inside itself and exchanges the same messages in memory.
 
 This document describes the structure. The reasons are in the decision records, and the rules of the game are in `docs/game-design.md`.
 
-= Components
+= Components <arch-components>
 
 #table(
-  columns: (3.2cm, 1fr, 3.6cm),
+  columns: (3.2cm, 1fr, 4.2cm),
   stroke: 0.5pt,
   [*Component*], [*Responsibility*], [*May depend on*],
+  [`crates/input`], [What a driver can ask of a kart.], [none],
   [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005")).], [none],
-  [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`track`],
-  [`crates/bots`], [Chooses an input from what a player could see.], [`sim`, `track`],
-  [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`sim`, `track`, `bots`],
-  [`crates/protocol`], [Messages between phone and host; generates the TypeScript types.], [none],
-  [`crates/net`], [HTTPS, WebSocket and WebRTC (#adr("0003"), #adr("0004")).], [`protocol`],
-  [`apps/host`], [Bevy application: window, views, sound, and the wiring of the others (#adr("0001")).], [all crates],
+  [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`input`, `track`],
+  [`crates/bots`], [Chooses an input from what a player could see.], [`input`, `sim`, `track`],
+  [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`, `bots`],
+  [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`, `session`],
+  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")).], [`protocol`],
+  [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
+  [`apps/server`], [`authority` behind `net`, as a container for the home server.], [`authority`, `net`],
+  [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices (#adr("0001"), #adr("0011")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
   [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
   [`tracks/`], [One TOML file per track.], [none],
 )
 
-A CI check reads the crate graph and fails on any dependency missing from this table. Bevy may appear under `apps/host` only, and the network libraries under `crates/net` only.
+A crate is created with its first working code. `tests/architecture/boundaries.sh` reads the crate graph and fails on any dependency missing from this table. Bevy may appear in `apps/game` only, and the network libraries in `crates/net` only.
 
-`session` does not know about connections. The host translates network messages into session commands, which keeps lobby and cup rules testable without a socket.
+`session` does not know about connections. Messages are translated into session commands, which keeps lobby and cup rules testable without a socket.
 
 = Types that carry the rules
 
@@ -75,7 +78,7 @@ enum Holder {
     Bot,
 }
 
-enum Control { Phone, StandIn }
+enum Control { Station(StationId), StandIn }
 ```
 
 A race exists only during the countdown and the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
@@ -113,6 +116,30 @@ enum Course {
 
 A kart cannot drift while spun out or hold an item while one is being drawn. Boost, shield, slowing and the protection after a hit can overlap with any motion. They are therefore expiry ticks in `Effects`, and an expired tick needs no cleanup.
 
+== Station
+
+```rust
+struct Station {
+    server: ServerLink,
+    players: LocalPlayers,    // 1 to 10
+}
+
+enum ServerLink {
+    Embedded(Authority),
+    Remote(Connection),
+}
+
+struct LocalPlayer { seat: SeatId, device: Device }
+
+enum Device {
+    Keyboard(KeyMap),         // whole keyboard or one half
+    Gamepad(GamepadId),
+    Phone(PhoneLink),
+}
+```
+
+Two players cannot hold the same half of the keyboard, the same gamepad or the same phone. `LocalPlayers` checks this when a player is added.
+
 == Input
 
 ```rust
@@ -128,37 +155,43 @@ enum Button { Up, Down }
 enum Throw { Forward, Backward }
 ```
 
-Phones, bots and recorded races all produce this type.
+Every device, bots and recorded races produce this type. It is defined in `crates/input`.
 
 = Protocol
 
 == Driving packet
 
-The packet has eight bytes, sent 60 times per second on the unordered data channel.
+A phone sends this packet to its station 60 times per second, on the unordered data channel. It has eight bytes.
 
 #table(
   columns: (2cm, 3cm, 1fr),
   stroke: 0.5pt,
   [*Bytes*], [*Field*], [*Meaning*],
-  [0], [version], [Refused when it differs from the host's.],
+  [0], [version], [Refused when it differs from the station's.],
   [1 to 2], [sequence], [Wraps around; a packet older than the last one is dropped.],
-  [3 to 4], [steer], [Signed 16-bit integer, little endian like the sequence.],
+  [3 to 4], [steer], [Signed 16-bit integer from -32767 to 32767, little endian like the sequence.],
   [5], [pedal and drift], [Two bits for the pedal, one for drift; other bits must be zero.],
   [6], [item uses], [Counter that wraps around. A change means one use.],
   [7], [throw direction], [0 forward, 1 backward.],
 )
 
-The host keeps the newest packet of each phone and reads it at each tick. The first packet after a connection sets the item counter without firing.
+The station keeps the newest packet of each phone and reads it at each tick. The first packet after a connection sets the item counter without firing.
+
+== Inputs and states
+
+A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick and the last input tick received from each seat. The state is quantised, and fits in one datagram of 1200 bytes.
 
 == Session messages
 
-Each direction has one tagged union, defined in `crates/protocol`. The phone sends `Join`, `Resume`, `SetName`, `SetControls`, `Offer`, and, for the host player, `SetGrid`, `StartCup` and `StartNextRace`. The host sends `Welcome`, `Answer`, `Lobby`, `Driving`, `Results` and `Refused`, the last with a reason the page can explain.
+Each pair of programs has one tagged union per direction, defined in `crates/protocol`. They cover joining and returning, names, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
 
 = Threads and timing
 
-The network runs on its own thread with its own runtime, and exchanges messages with the game through bounded channels. A full channel drops driving packets, and closes the connection that filled it with session messages. The game thread runs as many 1/60 s ticks as real time requires, up to four per frame. Beyond that the race slows down, which avoids a spiral of late frames.
+The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages.
 
-The target of 80 ms from touch to picture is split as follows. These are estimates until the spike measures them.
+The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock is steered slightly so that its inputs reach the server just before their tick.
+
+On a television with phones, the target of 80 ms from touch to picture is split as follows. These are estimates until the spike measures them.
 
 #table(
   columns: (1fr, 3cm),
@@ -166,17 +199,19 @@ The target of 80 ms from touch to picture is split as follows. These are estimat
   [*Step*], [*Estimate*],
   [Touch sampling and sending], [15 ms],
   [Wi-Fi], [5 ms],
-  [Wait for the next tick, and interpolation], [25 ms],
-  [Drawing and output], [17 ms],
+  [Wait for the next tick, and interpolation], [13 ms],
+  [Drawing and output at 60 Hz], [25 ms],
   [Television in game mode], [15 ms],
 )
 
 = Views <arch-views>
 
+A station draws one view per local player. Two views may also be stacked, at the player's choice.
+
 #table(
   columns: (2.4cm, 2.4cm, 3.4cm, 1fr),
   stroke: 0.5pt,
-  [*Players*], [*Grid*], [*View in 4K*], [*Free cells*],
+  [*Local players*], [*Grid*], [*View in 4K*], [*Free cells*],
   [1], [1 × 1], [3840 × 2160], [none],
   [2], [2 × 1], [1920 × 2160], [none],
   [3 to 4], [2 × 2], [1920 × 1080], [one at 3 players],
@@ -185,25 +220,30 @@ The target of 80 ms from touch to picture is split as follows. These are estimat
   [10], [4 × 3], [960 × 720], [two],
 )
 
-Free cells show the map and the standings. Every view shows its player's name, number and colour, their rank, lap and item. The phone shows the same colour and number. Numbers are always present because ten colours cannot all be told apart by everyone.
+Free cells show the map and the standings. A station with one view has room for both inside it. Every view shows its player's name, number and colour, their rank, lap and item. The phone shows the same colour and number. Numbers are always present because ten colours cannot all be told apart by everyone.
 
 A player keeps the same cell for the whole cup.
 
 = Security
 
-The host listens on the local network only. Anyone on that network can reach it, so its inputs are treated as untrusted.
+The server is reachable from the Internet, and stations accept packets from the local network. Every input from outside is treated as hostile.
 
-- Joining needs the 128-bit room token from the QR code. A new one is drawn at each launch.
+- A room is entered with an invitation, exchanged over HTTPS for a ticket that works once (#adr("0012")). A phone is paired with the token of the QR code (#adr("0013")).
+- The server alone decides positions, hits and results. A modified station can only send inputs, which have the same limits as everyone's.
 - WebSocket requests whose `Origin` is not the configured name are refused.
-- The host accepts at most 20 connections, 20 session messages per second each and 16 KB per message, and 120 driving packets per second per phone. A connection that exceeds a limit is closed.
+- Connections, rooms, attempts and messages are limited per address and in total. A message has a maximum size, checked before it is decoded. A connection that exceeds a limit is closed.
 - Names have 1 to 16 visible characters and are always drawn as text.
-- Certificate and key handling is described in #adr("0004"). Nothing about players is stored on disk (#adr("0008")).
+- Nothing about players is written to disk (#adr("0008")). Logs hold no name, and addresses only for refused attempts, for 7 days.
+- The server's container has no privilege, a read-only disk and limits on memory and processor. It shares nothing with the home server's other services.
 
 = Tests
 
-- `track`: property tests, and one refusal test per validation rule.
+The gates applied to every change are in #adr("0016"). Each component is tested as follows.
+
+- `track`: property tests on generated tracks, one refusal test per validation rule, and every file of `tracks/`.
 - `sim`: recorded races compared by state hash, and scenarios for each item and each motion.
 - `session`: random sequences of joins, losses and returns across a full cup.
-- `protocol`: the same test vectors read by Rust and TypeScript.
-- `net`: a headless browser joins, drives and reconnects. Safari on a real iPhone is checked by hand at each milestone.
-- `host`: the benchmark scene of #adr("0007") is run on the reference PC at each milestone, since CI machines have no comparable GPU.
+- `protocol`: round trips, fuzzing, and the same test vectors read by Rust and TypeScript.
+- `authority` and prediction: bots on several stations over a simulated network that delays, loses and reorders packets.
+- `apps/game`: pictures compared with reference ones, and frame times measured on the reference machine at each milestone.
+- `apps/controller`: Chromium and WebKit in CI, and a real iPhone at each milestone.

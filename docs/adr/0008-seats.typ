@@ -23,16 +23,16 @@ A phone locks itself, receives a call or loses Wi-Fi in the middle of a race. Pe
 
 A cup has a fixed list of seats, from one to ten. A seat owns a kart and its points, and is held by a player or by a bot. The simulation sees one input per kart and cannot tell who produced it.
 
-When no input packet has arrived from a player for 500 ms, a bot drives that kart. The first valid packet gives it back. The points stay with the seat. A phone proves it owns a seat with a random token received on joining and kept in its storage.
+When no input has arrived from a player for 500 ms, because of their device or of their station, the server lets a bot drive that kart. The first valid packet gives it back. The points stay with the seat. A device or a station proves it owns a seat with a random token received on joining.
 
 A person who joins during a cup takes over a bot's seat, with its points, at the start of the next race. With no bot on the grid, they wait for the next cup.
 
-The first player to join is the host player and controls the lobby from their phone. If they leave, the role goes to the player who has been present longest.
+The first player to join is the host player and controls the lobby. If they leave, the role goes to the player who has been present longest.
 
 === Consequences
 
 - Bots receive the same information a player sees, and drive through the same input type.
-- Nothing is written to disk. Names, tokens and results disappear when the game closes.
+- The server writes no name, token or result to disk. They disappear with the room, which closes after 10 minutes without a station.
 
 #validation("V-0008")[
   In a test with ten seats, each player is disconnected and reconnected at random moments of a cup. Every kart finishes or is ranked, and every returning token gets its own seat back.

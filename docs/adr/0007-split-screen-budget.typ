@@ -2,7 +2,7 @@
 
 == ADR-0007: Split screen and its render budget <adr-0007>
 
-*Status:* accepted and validated on 2026-12-24.
+*Status:* accepted and validated on 2026-12-24. #adr("0014") supersedes the lowering of the resolution and the disc shadows.
 
 === Context
 

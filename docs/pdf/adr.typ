@@ -1,4 +1,4 @@
-// typst compile --root . docs/pdf/adr.typ target/adr.pdf
+// Built by site/build.sh
 #import "../template.typ": document
-#show: document.with(title: "Architecture decision records")
+#show: document.with(title: "Architecture decision records", slug: "adr")
 #include "../adr/index.typ"

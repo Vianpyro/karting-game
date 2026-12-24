@@ -1,33 +1,48 @@
 # Game design
 
-A kart racing game on one television for one to ten players, each driving with their phone. Console kart games stop at four players on one screen, which excludes part of a group of six. Six players is the minimum to support well, and ten is the target.
+A kart racing game for one to ten players. They play together on one television with their phones, each on their own PC over the network, or in any mix of the two. Console kart games stop at four players on one screen, which excludes part of a group of six. Six players is the minimum to support well, and ten is the target.
 
 This document says what the game does. [`architecture.typ`](architecture.typ) describes how it is built and [`adr/`](adr/) explains why.
 
 ## Goals
 
-- One to ten players in the same room, on one screen, with nothing to install on phones.
+- One to ten players in a race, on one television, on several PCs, or both at once.
+- Two players on one PC, in split screen or in two copies of the game with different controls.
+- Phones as controllers with nothing to install, next to keyboards and gamepads.
 - A full cup of four tracks, with items, points and bots.
-- A steady 60 frames per second, and at most 80 ms from touch to picture.
-- Original models, characters and tracks.
+- 360 frames per second on a PC, without any visible loss of quality. The refresh rate of the television otherwise.
+- At most 80 ms from touch to picture on the television.
+- Original models, characters and tracks, detailed enough to be looked at up close.
 
 ## Non-goals
 
-- Play over the Internet, accounts, saved statistics.
+- Accounts, saved statistics, a public list of rooms, matches with strangers.
 - Wireless projection to the television, whose delay is too long for driving.
 - Names, characters, items or tracks taken from an existing game.
 - A steering aid, since everyone in the group knows the genre.
-- Forked roads, bot difficulty levels, sound from the phones and a Windows build.
+- Forked roads, bot difficulty levels and sound from the phones.
 
-## An evening
+## Playing together
 
-1. The PC shows the lobby and a QR code on the television.
-2. Each player scans it, enters a name, and chooses touch or tilt steering and automatic or manual acceleration. Tilt asks for permission and a short calibration.
-3. The first player to join chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places.
-4. The cup runs its tracks in order. After each race the ranking and points are shown, then the next race starts when the host player says so.
-5. The podium shows the final standings, and everyone returns to the lobby without scanning again.
+A player opens the game and chooses to play here or online.
+
+- *Here*: the game runs its own server and nothing else is needed for keyboards and gamepads.
+- *Online*: the player creates a room on the home server, or joins one with its code. The code is all a friend needs.
+
+Each copy of the game then adds its local players, from one to ten. Each one picks a device by pressing a button on it, or by scanning the QR code on the screen with their phone.
+
+| Situation | Copies of the game | Views | Devices |
+|---|---|---|---|
+| Evening on the television | 1 | 1 to 10 | Phones, gamepads |
+| Each on their PC | 1 per PC | 1 | Keyboard, gamepad or phone |
+| Two on one PC, split screen | 1 | 2 | Halves of the keyboard, gamepads or phones |
+| Two on one PC, two windows | 2 | 1 each | Keyboard for the active window, gamepad or phone for the other |
+
+The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
 ## Driving
+
+Steering, brake, drift and item exist on every device. Keys and buttons can be changed.
 
 The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
 
@@ -64,38 +79,36 @@ The first track is set in a house where the karts are toy-sized. The themes of t
 
 ## Disconnection and late arrival
 
-If a phone stops sending input for half a second, a bot drives its kart. The player takes over again on returning, with their seat and points. Someone who arrives during a cup replaces a bot at the next race, or waits for the next cup if there is none.
+If a device or a whole PC stops sending input for half a second, a bot drives its karts. The players take over again on returning, with their seats and points. Someone who arrives during a cup replaces a bot at the next race, or waits for the next cup if there is none.
 
 ## Security considerations
 
-The game is reachable from the home network only. It is served over HTTPS, joining needs the token in the QR code, and connections and messages are limited in number and size. Names are held in memory and forgotten when the game closes. The full list is in the Security section of the architecture.
+The server is on the Internet and has no accounts, so a room is protected by its code. Connections are encrypted, attempts and messages are limited, and the server alone decides the race. Names are held in memory and forgotten with the room. The full list is in the Security section of the architecture.
 
 ## Open questions
 
 | Question | Needed before |
 |---|---|
-| Subdomain and local address of the PC | Step 1b |
-| Sound and music: synthesised by scripts, or free recordings | Step 5 |
-| Themes of tracks 2 to 4 | Step 7 |
-| Final name and licence | First public release |
+| Subdomain for the server, and its UDP port | Step 4 |
+| Sound and music, synthesised by scripts or free recordings | Step 6 |
+| Themes of tracks 2 to 4 | Step 8 |
+| Final name | First release for players |
 
 ## Build order
 
-```text
-1a render spike ──┐
-1b phone spike ───┼── 2 foundation ── 3 driving ── 4 full race ── 5 items, sound ── 6 house track ── 7 cup
-1c model spike ───┘
-```
+Each step ends with a stop for review.
 
-Each step ends with a stop for review. The spikes are independent and their code is deleted once the ADR they validate is settled.
+1. Spikes, whose code is deleted once the ADR they settle is final.
+   - 1a. Ten views in 4K. *Done, see ADR-0007.*
+   - 1b. The phone page on real iPhones, with tilt, data channel and filmed delay (V-0003, V-0013).
+   - 1c. One kart and one corner of the kitchen from scripts. *Done, style accepted with more detail asked.*
+   - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014).
+2. Foundation: workspace, quality gates, input, tracks and the driving packet.
+3. Driving: `sim` without items, the grey house track, one and two views, keyboard and gamepad. *Stop: does driving feel good?*
+4. Network: `session`, `authority`, server on the home server, prediction. *Stop: a race between two houses.*
+5. Full race: bots, every layout, phones, disconnection. *Stop: an evening with six players.*
+6. Items and sound.
+7. The house track with its final models.
+8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*
 
-1. Spikes.
-   - 1a. Ten views in 4K with a scene at budget (V-0007). *Stop: the figures confirm or reopen the stack.*
-   - 1b. A page on real iPhones with the real certificate, tilt, data channel and filmed delay (V-0003, V-0004).
-   - 1c. One kart and one corner of the kitchen from scripts (V-0006). *Stop: the owner judges the look.*
-2. Foundation: workspace, flake, CI, dependency check, empty crates with their boundaries.
-3. Driving: `track`, `sim` without items, one view, a grey track, phones as controllers. *Stop: does driving feel good?*
-4. Full race: `session` with cups from the start, lobby, all layouts, bots, disconnection.
-5. Items and sound.
-6. The house track with its final models. *Stop: first evening with six players.*
-7. The other three tracks, podium and balancing. *Stop: evening with ten players.*
+The network comes before the full race because prediction shapes the simulation, and adding it later would mean writing the race twice.

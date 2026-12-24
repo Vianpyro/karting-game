@@ -23,7 +23,7 @@ The project also asks for types that make illegal states unrepresentable, and fo
 
 === Decision
 
-The host is a native Rust application built on Bevy, pinned to 0.20.x. Bevy is used by `apps/host` alone, for drawing, sound and the window. No other crate may depend on it. `unsafe` is forbidden across the workspace.
+The host is a native Rust application built on Bevy, pinned to 0.20.x. Bevy is used by `apps/game` alone, for drawing, sound and the window. No other crate may depend on it. `unsafe` is forbidden across the workspace.
 
 === Consequences
 
