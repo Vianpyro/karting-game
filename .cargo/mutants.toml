@@ -1,0 +1,2 @@
+# On measured distances, "<" and "<=" differ only when two floats are exactly equal.
+exclude_re = ["crates/track/.*replace [<>] with [<>]="]

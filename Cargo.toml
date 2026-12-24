@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/input", "crates/protocol", "crates/track"]
+exclude = ["fuzz", "spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101.0"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+input = { path = "crates/input" }
+
+glam = "0.34.4"
+proptest = "1.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.24"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+[workspace.lints.rust]
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+expect_used = "deny"
+panic = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"

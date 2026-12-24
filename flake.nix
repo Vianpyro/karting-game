@@ -23,15 +23,25 @@
       ];
     in
     {
+      devShells.x86_64-linux.docs = pkgs.mkShellNoCC { packages = [ pkgs.typst ]; };
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = with pkgs; [
           (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
+          actionlint
           blender
+          cargo-deny
+          cargo-fuzz
+          cargo-llvm-cov
+          cargo-mutants
+          cargo-nextest
           clang
+          jq
           mold
           nodejs_latest
           pkg-config
+          shellcheck
           typst
+          zizmor
         ];
         buildInputs = libraries;
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath libraries;

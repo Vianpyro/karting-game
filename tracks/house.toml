@@ -1,0 +1,24 @@
+theme = "house"
+
+points = [
+  { at = [0, 0, 0], width = 12 },
+  { at = [0, 0, -45], width = 12 },
+  { at = [12, 1, -85], width = 11, bank = 6 },
+  { at = [50, 3, -100], width = 10, bank = 10 },
+  { at = [85, 5, -80], width = 10, bank = 6 },
+  { at = [95, 6, -40], width = 10 },
+  { at = [70, 6, -15], width = 10, bank = 8 },
+  { at = [62, 5, 20], width = 10, bank = -8 },
+  { at = [90, 3, 50], width = 11 },
+  { at = [85, 1, 90], width = 11, bank = 10 },
+  { at = [40, 0, 100], width = 12, bank = 10 },
+  { at = [6, 0, 80], width = 12, bank = 6 },
+  { at = [0, 0, 40], width = 12 },
+]
+
+item_rows = [
+  { distance = 110, boxes = 5 },
+  { distance = 300, boxes = 4 },
+]
+
+boost_pads = [{ distance = 215, offset = 2 }]

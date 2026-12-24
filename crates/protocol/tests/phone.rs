@@ -1,0 +1,117 @@
+use input::{Button, DriveInput, Pedal, Steer, Throw};
+use proptest::prelude::*;
+use protocol::phone::{DrivePacket, PACKET_LEN, PacketError, PhoneInput, Sequence, VERSION};
+
+fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
+    DrivePacket {
+        sequence: Sequence(sequence),
+        steer: Steer::new(-0.5),
+        pedal: Pedal::Accelerate,
+        drift: Button::Down,
+        item_uses,
+        throw: Throw::Backward,
+    }
+}
+
+// The phone page is tested against the same bytes.
+#[test]
+fn bytes_are_stable() {
+    let full_right = DrivePacket {
+        steer: Steer::new(1.0),
+        pedal: Pedal::Brake,
+        drift: Button::Up,
+        throw: Throw::Forward,
+        ..packet(0x1234, 9)
+    };
+    assert_eq!(full_right.encode(), [1, 0x34, 0x12, 0xff, 0x7f, 2, 9, 0]);
+    assert_eq!(packet(1, 0).encode(), [1, 1, 0, 0x00, 0xc0, 5, 0, 1]);
+}
+
+#[test]
+fn refuses_malformed_packets() {
+    let good = packet(1, 0).encode();
+    let with = |index: usize, value: u8| {
+        let mut bytes = good;
+        bytes[index] = value;
+        DrivePacket::decode(&bytes)
+    };
+    assert_eq!(DrivePacket::decode(&good[..7]), Err(PacketError::Length(7)));
+    assert_eq!(DrivePacket::decode(&[1; 9]), Err(PacketError::Length(9)));
+    assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(2)));
+    assert_eq!(with(5, 3), Err(PacketError::Controls(3)));
+    assert_eq!(with(5, 0b1000), Err(PacketError::Controls(8)));
+    assert_eq!(with(7, 2), Err(PacketError::Throw(2)));
+
+    let full_left = DrivePacket {
+        steer: Steer::new(-1.0),
+        ..packet(1, 0)
+    };
+    assert_eq!(DrivePacket::decode(&full_left.encode()), Ok(full_left));
+
+    let mut beyond_left = good;
+    beyond_left[3..5].copy_from_slice(&i16::MIN.to_le_bytes());
+    assert_eq!(DrivePacket::decode(&beyond_left), Err(PacketError::Steer));
+}
+
+#[test]
+fn sequences_compare_across_the_wrap() {
+    assert!(Sequence(1).is_newer_than(Sequence(0)));
+    assert!(Sequence(3).is_newer_than(Sequence(u16::MAX)));
+    assert!(!Sequence(u16::MAX).is_newer_than(Sequence(3)));
+    assert!(!Sequence(5).is_newer_than(Sequence(5)));
+    assert!(!Sequence(1 << 15).is_newer_than(Sequence(0)));
+}
+
+#[test]
+fn a_silent_phone_coasts() {
+    assert_eq!(PhoneInput::default().take(), DriveInput::default());
+}
+
+#[test]
+fn an_item_press_survives_a_lost_packet_and_fires_once() {
+    let mut phone = PhoneInput::default();
+    phone.receive(packet(1, 200));
+    assert_eq!(
+        phone.take().item,
+        None,
+        "the first packet only sets the counter"
+    );
+
+    // Packet 2, which carried the press, is lost.
+    phone.receive(packet(3, 201));
+    assert_eq!(phone.take().item, Some(Throw::Backward));
+    assert_eq!(phone.take().item, None);
+}
+
+#[test]
+fn late_packets_are_ignored() {
+    let mut phone = PhoneInput::default();
+    phone.receive(packet(10, 0));
+    phone.receive(DrivePacket {
+        pedal: Pedal::Brake,
+        ..packet(9, 5)
+    });
+    let input = phone.take();
+    assert_eq!(input.pedal, Pedal::Accelerate);
+    assert_eq!(input.drift, Button::Down);
+    assert_eq!(input.steer, Steer::new(-0.5));
+    assert_eq!(input.item, None);
+}
+
+proptest! {
+    #[test]
+    fn whatever_decodes_encodes_back(bytes in any::<[u8; PACKET_LEN]>(), valid in any::<bool>()) {
+        let mut bytes = bytes;
+        if valid {
+            bytes[0] = VERSION;
+            bytes[3] |= 1;
+            bytes[5] %= 3;
+            bytes[7] %= 2;
+        }
+        let decoded = DrivePacket::decode(&bytes);
+        prop_assert!(!valid || decoded.is_ok(), "{decoded:?}");
+        if let Ok(packet) = decoded {
+            prop_assert_eq!(packet.encode(), bytes);
+        }
+    }
+}
