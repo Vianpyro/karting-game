@@ -2,10 +2,10 @@
 
 Throwaway code, deleted once the decision it settles is final. Run from the repository root, inside `nix develop`.
 
-Render budget (ADR-0007), with the number of views, the scale, `disc` or `maps`, and the seconds measured:
+Render budget (ADR-0007), with the number of views, the scale, `disc` or `maps`, the seconds measured, the size of the picture and the frames the GPU may lag behind:
 
 ```sh
-CARGO_TARGET_DIR=target/spike-render cargo run --release --manifest-path spikes/render/Cargo.toml --bin render-spike -- 10 1.0 disc 60
+CARGO_TARGET_DIR=target/spike-render cargo run --release --manifest-path spikes/render/Cargo.toml --bin render-spike -- 10 1.0 disc 60 3840x2160 0
 ```
 
 Generated models (ADR-0006), rendered by Bevy into `target/look`:

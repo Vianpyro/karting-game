@@ -1,7 +1,10 @@
-//! Throwaway benchmark for ADR-0007. Usage: render-spike VIEWS SCALE SHADOWS SECONDS [SCREENSHOT]
+//! Throwaway benchmark for ADR-0007.
+//! Usage: render-spike VIEWS SCALE SHADOWS SECONDS WIDTHxHEIGHT QUEUED [SCREENSHOT]
+//! QUEUED is the number of frames the GPU may lag behind: 0 waits for each frame, 1 is a window.
 //! SHADOWS is `disc` (the decision) or `maps` (the rejected option).
 
 use std::f32::consts::{PI, TAU};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,13 +14,12 @@ use bevy::light::CascadeShadowConfigBuilder;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PollType, TextureFormat};
-use bevy::render::renderer::RenderDevice;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 
-const OUTPUT: UVec2 = UVec2::new(3840, 2160);
 const KARTS: usize = 10;
 const WARM_UP: Duration = Duration::from_secs(5);
 
@@ -33,11 +35,16 @@ struct Config {
     scale: f32,
     shadows: Shadows,
     measured: Duration,
+    output: UVec2,
+    queued: u64,
     screenshot: Option<String>,
 }
 
 #[derive(Resource, Clone, Default)]
 struct GpuWaits(Arc<Mutex<Vec<f32>>>);
+
+#[derive(Resource)]
+struct Queued(u64);
 
 #[derive(Resource)]
 struct Output(Handle<Image>);
@@ -70,9 +77,15 @@ fn main() {
             other => panic!("unknown shadows {other}"),
         },
         measured: Duration::from_secs(args[3].parse().unwrap()),
-        screenshot: args.get(4).cloned(),
+        output: {
+            let (w, h) = args[4].split_once('x').unwrap();
+            UVec2::new(w.parse().unwrap(), h.parse().unwrap())
+        },
+        queued: args[5].parse().unwrap(),
+        screenshot: args.get(6).cloned(),
     };
     let waits = GpuWaits::default();
+    let queued = Queued(config.queued);
 
     let mut app = App::new();
     app.insert_resource(ClearColor(Color::srgb(0.55, 0.75, 0.9)))
@@ -94,6 +107,7 @@ fn main() {
         .add_systems(Last, measure);
     app.sub_app_mut(RenderApp)
         .insert_resource(waits)
+        .insert_resource(queued)
         .add_systems(
             Render,
             wait_for_gpu
@@ -103,10 +117,25 @@ fn main() {
     app.run();
 }
 
-// Without a window nothing limits queued frames, so each one is waited for.
-fn wait_for_gpu(device: Res<RenderDevice>, waits: Res<GpuWaits>) {
+// Without a window nothing limits queued frames, so this does.
+fn wait_for_gpu(
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    waits: Res<GpuWaits>,
+    limit: Res<Queued>,
+    mut submitted: Local<u64>,
+    done: Local<Arc<AtomicU64>>,
+) {
     let start = Instant::now();
-    device.poll(PollType::wait_indefinitely()).unwrap();
+    *submitted += 1;
+    let counter = done.clone();
+    queue.on_submitted_work_done(move || {
+        counter.fetch_add(1, Ordering::Release);
+    });
+    while *submitted - done.load(Ordering::Acquire) > limit.0 {
+        device.poll(PollType::Poll).unwrap();
+        std::hint::spin_loop();
+    }
     waits
         .0
         .lock()
@@ -340,12 +369,12 @@ fn setup(
         Transform::from_xyz(40.0, 80.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    let inner = (OUTPUT.as_vec2() * config.scale).as_uvec2();
+    let inner = (config.output.as_vec2() * config.scale).as_uvec2();
     let target = |size: UVec2| {
         Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
     };
     let views_image = images.add(target(inner));
-    let output = images.add(target(OUTPUT));
+    let output = images.add(target(config.output));
     commands.insert_resource(Output(output.clone()));
 
     let cells = grid(config.views);
@@ -477,8 +506,10 @@ fn measure(
     let mut gpu = std::mem::take(&mut *waits.0.lock().unwrap());
     gpu.sort_by(f32::total_cmp);
     println!(
-        "views={} scale={} shadows={} frames={} p50={:.2} p99={:.2} p999={:.2} max={:.2} ms | over_16.6={} | gpu_wait_p50={:.2} p99={:.2}",
+        "views={} out={} queued={} scale={} shadows={} frames={} p50={:.2} p99={:.2} p999={:.2} max={:.2} ms | over_16.6={} | gpu_wait_p50={:.2} p99={:.2}",
         config.views,
+        config.output,
+        config.queued,
         config.scale,
         if config.shadows == Shadows::Disc {
             "disc"
