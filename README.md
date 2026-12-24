@@ -1,20 +1,47 @@
 # karting-game
 
-A kart racing game for one television and one to ten players, who drive with their phones. Working title.
+[![CI](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Vianpyro/karting-game/badge)](https://scorecard.dev/viewer/?uri=github.com/Vianpyro/karting-game)
 
-The project is at the design stage. The only code is in `spikes/`, throwaway studies that settle the decisions marked "to validate".
+A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
+
+The game cannot be played yet. The foundations are being written, in the order given by the [game design](docs/game-design.md).
+
+## Documentation
+
+Published at <https://vianpyro.github.io/karting-game/>.
 
 | Document | Contents |
 |---|---|
-| [`docs/game-design.md`](docs/game-design.md) | What the game does, and the build order |
-| [`docs/architecture.typ`](docs/architecture.typ) | Components, types and protocol |
-| [`docs/adr/`](docs/adr/) | Why each technical choice was made |
+| [Game design](docs/game-design.md) | What the game does, and the build order |
+| [Architecture](https://vianpyro.github.io/karting-game/architecture.html) | Components, types and protocols |
+| [Decision records](https://vianpyro.github.io/karting-game/adr.html) | Why each technical choice was made |
 
-Build the documents:
+## Layout
+
+| Path | Contents |
+|---|---|
+| `crates/` | Libraries, which do not depend on the game engine |
+| `tracks/` | One file per track |
+| `fuzz/` | Fuzz targets of the decoders |
+| `tests/` | Checks of the repository itself |
+| `docs/`, `site/` | Documents and their web page |
+| `spikes/` | Throwaway studies that settle a decision |
+
+## Development
+
+`nix develop` provides every tool. Without Nix, the crates need only the Rust version of `rust-toolchain.toml`.
 
 ```sh
-nix develop
-mkdir -p target
-typst compile --root . docs/pdf/adr.typ target/adr.pdf
-typst compile --root . docs/pdf/architecture.typ target/architecture.pdf
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace
+cargo mutants --workspace --test-tool nextest --output target
+bash tests/architecture/boundaries.sh
+bash tests/policy/adr.sh origin/main
+bash site/build.sh
 ```
+
+## Licence
+
+[GNU AGPL, version 3 or later](LICENSE).
