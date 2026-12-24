@@ -1,0 +1,13 @@
+[package]
+name = "render-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+bevy = "0.20.1"
+
+[profile.release]
+debug = 1

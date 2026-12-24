@@ -2,7 +2,7 @@
 
 A kart racing game for one television and one to ten players, who drive with their phones. Working title.
 
-The project is at the design stage and there is no code yet.
+The project is at the design stage. The only code is in `spikes/`, throwaway studies that settle the decisions marked "to validate".
 
 | Document | Contents |
 |---|---|

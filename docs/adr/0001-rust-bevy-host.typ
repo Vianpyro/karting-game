@@ -2,7 +2,7 @@
 
 == ADR-0001: Native host in Rust and Bevy <adr-0001>
 
-*Status:* accepted on 2026-12-24, to validate.
+*Status:* accepted and validated on 2026-12-24.
 
 === Context
 
@@ -16,7 +16,7 @@ The project also asks for types that make illegal states unrepresentable, and fo
   columns: (3cm, 1fr, 1fr),
   stroke: 0.5pt,
   [*Option*], [*Pros*], [*Cons*],
-  [Rust, Bevy 0.20], [Enums with data and exhaustive matching; one language from the network to the renderer; the simulation can be an ordinary crate; several cameras per window are supported.], [The API changes with each minor version; no built-in editor; no published figures for ten views.],
+  [Rust, Bevy 0.20], [Enums with data and exhaustive matching; one language from the network to the renderer; the simulation can be an ordinary crate; several cameras per window are supported.], [The API changes with each minor version; no built-in editor; no published figures for ten views before the spike.],
   [Godot 4.8, C\#], [Mature editor; quick to build interfaces; stable API.], [Weaker sum types; the engine's node tree invites game rules into scenes; the editor matters less with scripted models.],
   [Browser on the PC, TypeScript], [Same language as the controller; nothing to install.], [Less control over frame pacing and draw submission, which is where ten views cost the most.],
 )
