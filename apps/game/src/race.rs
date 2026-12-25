@@ -416,3 +416,31 @@ fn follow(
         },
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use input::Pedal;
+
+    use super::*;
+
+    #[test]
+    fn a_driver_is_heard_from_the_first_tick() {
+        let house = include_str!("../../../tracks/house.toml");
+        let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
+        let driving = Driving::workshop(Timeline::new(setup));
+        let kart = driving.race().karts().next().unwrap().0;
+        let pressing = |pedal| DriveInput {
+            pedal,
+            ..DriveInput::default()
+        };
+        let inputs = Inputs(vec![pressing(Pedal::Brake)]);
+        assert_eq!(
+            input_of(&driving, &inputs, kart),
+            pressing(Pedal::Brake),
+            "nothing is recorded yet"
+        );
+        let now = DriveInput::default();
+        assert_eq!(input_of(&driving, &Inputs::default(), kart), now);
+    }
+}

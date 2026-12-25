@@ -117,13 +117,8 @@ impl SettingsFile {
 
 pub fn plugin(app: &mut App) {
     if let Some(file) = app.world().get_resource::<SettingsFile>() {
-        let settings = Settings {
-            system: System {
-                language: Language::preferred(sys_locale::get_locales()),
-                ..System::default()
-            },
-            ..Settings::read(&file.0)
-        };
+        let mut settings = Settings::read(&file.0);
+        settings.system.language = Language::preferred(sys_locale::get_locales());
         app.insert_resource(settings);
     }
     app.init_resource::<Settings>()
