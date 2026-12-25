@@ -301,6 +301,12 @@ fn begin(
     }
 }
 
+/// What the driver of a kart asks for.
+pub(crate) fn input_of(driving: &Driving, inputs: &Inputs, kart: KartId) -> DriveInput {
+    let now = inputs.0.get(kart.index()).copied();
+    driving.asked(kart).or(now).unwrap_or_default()
+}
+
 fn end(mut commands: Commands, mut fixed: ResMut<Time<Fixed>>) {
     commands.remove_resource::<Driving>();
     fixed.set_timestep_hz(TICKS_PER_SECOND.into());

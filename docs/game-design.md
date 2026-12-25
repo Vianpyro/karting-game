@@ -40,6 +40,12 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
+## Language and settings
+
+The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F6 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.
+
+F7 shows in each view what its driver presses, for a stream or to learn from another player.
+
 ## Driving
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.

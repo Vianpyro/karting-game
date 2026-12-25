@@ -18,16 +18,6 @@ pub enum Device {
     Gamepad(Entity),
 }
 
-impl Device {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Keyboard(Half::Left) => "clavier, moitié gauche",
-            Self::Keyboard(Half::Right) => "clavier, moitié droite",
-            Self::Gamepad(_) => "manette",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Acceleration {
     #[default]
@@ -161,18 +151,5 @@ impl Devices<'_, '_> {
         halves
             .chain(pads.map(|(pad, _)| Device::Gamepad(pad)))
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn devices_have_names_that_differ() {
-        let halves = [Half::Left, Half::Right].map(Device::Keyboard);
-        let [left, right] = halves.map(Device::name);
-        let gamepad = Device::Gamepad(Entity::PLACEHOLDER).name();
-        assert!(left != right && right != gamepad && gamepad != left);
     }
 }

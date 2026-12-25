@@ -14,7 +14,9 @@ use game::lobby::CodeField;
 use game::phones::{self, Phones};
 use game::players::{LocalPlayer, LocalPlayers};
 use game::race::{Driving, Inputs};
+use game::settings::{self, Settings};
 use game::table::{Server, Standing, Table};
+use game::texts::Language;
 use game::views::{cell, cells};
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
@@ -44,9 +46,15 @@ impl Station {
             25,
         )))
         .init_state::<Screen>()
+        .insert_resource(Settings::in_language(Language::French))
         .init_asset::<Font>()
         .init_asset::<Image>()
-        .add_plugins((phones::plugin, race::plugin, lobby::plugin));
+        .add_plugins((
+            settings::plugin,
+            phones::plugin,
+            race::plugin,
+            lobby::plugin,
+        ));
         app.update();
         Self(app)
     }
@@ -725,4 +733,19 @@ fn rooms_need_a_server() {
     station.tap(KeyCode::F2).tap(KeyCode::F4);
     assert_eq!(station.table().standing(), Standing::Home);
     assert_eq!(*station.field(), CodeField::Closed);
+}
+
+#[test]
+fn the_lobby_is_written_again_in_another_language() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space);
+    assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
+    assert!(station.shows("1   clavier, moitié gauche, accélération automatique"));
+    station.tap(KeyCode::F6);
+    assert!(station.shows("Press your drift button to play"));
+    assert!(station.shows("1   keyboard, left half, automatic acceleration"));
+    assert!(!station.shows("Appuyez sur votre touche de dérapage pour jouer"));
+    station.tap(KeyCode::F6);
+    assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
+    assert!(!station.shows("Press your drift button to play"));
 }
