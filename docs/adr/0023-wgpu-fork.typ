@@ -26,7 +26,7 @@ No setting of wgpu or Bevy asks for this. Smaller shared blocks made no differen
 
 === Decision
 
-`Cargo.toml` replaces the crates of wgpu with those of `github.com/Vianpyro/wgpu`, pinned to a commit. All ten are replaced, because they only work together. The branch is named after the release it starts from and holds one commit more, which gives dedicated memory to the pictures that are drawn on. `deny.toml` allows no other Git source.
+`Cargo.toml` replaces the crates of wgpu with those of `github.com/Vianpyro/wgpu`, pinned to a commit. All ten are replaced, because they only work together. The branch is named after the release it starts from and holds one commit more. With it, wgpu asks the driver which pictures should own their memory, and does as it says. On both GeForce cards the answer is yes for large pictures and no for small ones. `deny.toml` allows no other Git source.
 
 The change is proposed to wgpu. The fork goes away with the first version of Bevy whose wgpu has it.
 

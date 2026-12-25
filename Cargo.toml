@@ -74,13 +74,13 @@ debug = false
 
 # wgpu with one commit of ours, until wgpu has it (ADR-0023). Its crates only work together.
 [patch.crates-io]
-naga = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-naga-types = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-core = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-core-deps-apple = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-core-deps-wasm = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-hal = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-naga-bridge = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
-wgpu-types = { git = "https://github.com/Vianpyro/wgpu", rev = "2fb46d6872190921b65ee0c60a0c9dd7ed38d70a" }
+naga = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+naga-types = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-core = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-core-deps-apple = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-core-deps-wasm = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-core-deps-windows-linux-android = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-hal = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-naga-bridge = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
+wgpu-types = { git = "https://github.com/Vianpyro/wgpu", rev = "ff5c9bcbab0f1eaa17a67a6079f0b0c4be0f3125" }
