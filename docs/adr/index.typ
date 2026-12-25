@@ -32,6 +32,8 @@
   [#adr("0021", body: "0021")], [Forks leave the lap and join it again], [Proposed],
   [#adr("0022", body: "0022")], [Bots are a function of the race], [Proposed],
   [#adr("0023", body: "0023")], [A fork of wgpu with one commit], [Accepted, to validate],
+  [#adr("0024", body: "0024")], [Sounds are computed while playing], [Accepted, to validate],
+  [#adr("0025", body: "0025")], [Rays find what the scenery does to sound], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -57,3 +59,5 @@
 #include "0021-forked-roads.typ"
 #include "0022-bots.typ"
 #include "0023-wgpu-fork.typ"
+#include "0024-computed-sounds.typ"
+#include "0025-ray-traced-sound.typ"

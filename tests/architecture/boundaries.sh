@@ -12,13 +12,14 @@ declare -A allowed=(
   [authority]="bots input protocol session sim track"
   [prediction]="bots input protocol sim track authority session"
   [sim]="input track"
+  [sound]=""
   [replay]="input sim track"
   [net]="authority input net prediction protocol session sim track"
   [server]="net"
-  [game]="authority bots prediction input net protocol replay sim track"
+  [game]="authority bots prediction input net protocol replay sim sound track"
 )
 # Crates that only one component may use.
-declare -A owner=([bevy]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net)
+declare -A owner=([bevy]=game [rodio]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net)
 
 failed=0
 fail() { echo "FAIL  $1"; failed=1; }

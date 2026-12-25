@@ -1,7 +1,7 @@
 profile = "mutants"
 exclude_re = [
   # On measured distances, speeds and times, "<" and "<=" differ only when two floats are exactly equal.
-  "(crates/(bots|net|track|sim)|apps/game)/.*replace [<>] with [<>]=",
+  "(crates/(bots|net|sound|track|sim)|apps/game)/.*replace [<>] with [<>]=",
   # SIDE_CLEARANCE is twice a verge of 2 m, and 2 + 2 is 2 * 2. Only constants have no function name.
   'crates/track/src/track\.rs:\d+:\d+: replace \* with \+$',
   # How much of the lap counts as beside the mouth of a fork. Both leave room on any lap whose turns
@@ -9,6 +9,10 @@ exclude_re = [
   'replace \* with \+ in Fork::check_crossings',
   # The differences between bots are drawn from these numbers, and any other draw would do.
   'replace [-+*/^<>|&]+ with .* in (share|Style::takes)',
+  # The values of a kart are drawn from these numbers too.
+  "replace \\* with / in Traits::draw",
+  # A sound turned upside down is the same to the ear.
+  "replace \\+=? with -=? in (Mixer|Player)::play",
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Truncating at the end removes nothing.
@@ -28,5 +32,9 @@ exclude_globs = [
   # Checked by the browser tests of the phone page.
   "apps/server/**",
   "apps/game/src/{hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/sound.rs",
+  "apps/game/src/sound/{label,output}.rs",
+  # Recipes, judged by ear.
+  "crates/sound/src/{ears,effect,engine,wheels}.rs",
   "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
 ]

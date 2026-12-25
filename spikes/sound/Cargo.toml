@@ -1,0 +1,22 @@
+[package]
+name = "sound-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+default-run = "sound-spike"
+
+[workspace]
+
+[dependencies]
+authority = { path = "../../crates/authority" }
+bots = { path = "../../crates/bots" }
+glam = "0.33.12"
+input = { path = "../../crates/input" }
+prediction = { path = "../../crates/prediction" }
+protocol = { path = "../../crates/protocol" }
+session = { path = "../../crates/session" }
+sim = { path = "../../crates/sim" }
+track = { path = "../../crates/track" }
+
+[profile.dev]
+opt-level = 2

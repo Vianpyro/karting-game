@@ -67,6 +67,7 @@ pub struct Texts {
     pub brake: &'static str,
     pub accelerate: &'static str,
     pub lost: &'static str,
+    pub volume: fn(u8) -> String,
 }
 
 /// Why the race of a room has not started.
@@ -83,7 +84,8 @@ Keyboard, right half: arrows, drift with right Shift, acceleration with right Ct
 Gamepad: stick, A and B, drift with R1, acceleration with Y
 
 Enter or Start to go, Escape to come back here, F11 for the full screen
-F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses",
+F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses
+Page Up and Page Down for the volume",
     join: "Press your drift button to play",
     scan: "Or scan with a phone",
     no_phones: "Phones: the server cannot be reached",
@@ -143,6 +145,7 @@ F8 for the light or dark theme, F9 : Français, F10 to show what each driver pre
     brake: "Brake",
     accelerate: "Gas",
     lost: "Connection lost…",
+    volume: |percent| format!("Volume {percent}%"),
 };
 
 static FRENCH: Texts = Texts {
@@ -151,7 +154,8 @@ Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl dr
 Manette : stick, A et B, dérapage R1, accélération Y
 
 Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
-F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse",
+F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse
+Page précédente et Page suivante pour le volume",
     join: "Appuyez sur votre touche de dérapage pour jouer",
     scan: "Ou scannez avec un téléphone",
     no_phones: "Téléphones : serveur injoignable",
@@ -205,6 +209,7 @@ F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque p
     brake: "Frein",
     accelerate: "Gaz",
     lost: "Connexion perdue…",
+    volume: |percent| format!("Volume {percent} %"),
 };
 
 #[cfg(test)]
