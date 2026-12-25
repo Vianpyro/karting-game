@@ -69,11 +69,7 @@ struct RoomLine;
 #[derive(Component, Default)]
 struct InvitationPanel(Option<Invitation>);
 
-pub fn join_and_start(
-    devices: Devices,
-    mut players: ResMut<LocalPlayers>,
-    mut table: ResMut<Table>,
-) {
+fn join_and_start(devices: Devices, mut players: ResMut<LocalPlayers>, mut table: ResMut<Table>) {
     for device in devices.joining() {
         players.toggle(device);
     }
@@ -87,7 +83,7 @@ pub fn join_and_start(
 }
 
 /// F2 opens a room of the server, F4 asks for the code of one, and Escape comes home.
-pub fn choose_room(
+fn choose_room(
     keys: Res<ButtonInput<KeyCode>>,
     mut typed: MessageReader<KeyboardInput>,
     server: Option<Res<Server>>,

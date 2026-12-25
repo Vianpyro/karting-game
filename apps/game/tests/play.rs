@@ -13,37 +13,34 @@ use game::devices::{Acceleration, Device, Half};
 use game::lobby::CodeField;
 use game::phones::{self, Phones};
 use game::players::{LocalPlayer, LocalPlayers};
-use game::race::{Driving, Follow, Inputs};
+use game::race::{Driving, Inputs};
 use game::table::{Server, Standing, Table};
 use game::views::{cell, cells};
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
-use net::testing::{FakePhone, open_station, start_server};
+use net::testing::{FakePhone, open_station, serve_on, start_server};
 use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{PhoneKey, Seat, Token};
+use protocol::room::StageView;
 
 struct Station(App);
 
 impl Station {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-                25,
-            )))
-            .init_state::<Screen>()
-            .add_plugins((phones::plugin, race::plugin))
-            .init_resource::<CodeField>()
-            .add_systems(
-                Update,
-                (
-                    lobby::join_and_start.run_if(resource_equals(CodeField::Closed)),
-                    lobby::choose_room,
-                )
-                    .chain()
-                    .before(Follow)
-                    .run_if(in_state(Screen::Lobby)),
-            );
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            StatesPlugin,
+            InputPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            25,
+        )))
+        .init_state::<Screen>()
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .add_plugins((phones::plugin, race::plugin, lobby::plugin));
         app.update();
         Self(app)
     }
@@ -144,6 +141,14 @@ impl Station {
 
     fn table(&self) -> &Table {
         self.0.world().resource()
+    }
+
+    /// Whether the screen shows this line.
+    fn shows(&mut self, line: &str) -> bool {
+        self.0.update();
+        let world = self.0.world_mut();
+        let mut texts = world.query::<&Text>();
+        texts.iter(world).any(|text| text.0 == line)
     }
 
     fn field(&self) -> &CodeField {
@@ -491,6 +496,9 @@ fn a_race_at_home_is_never_corrected() {
     }
     let driving = station.driving();
     assert!(driving.tick() > before + 1000);
+    let karts = driving.race().karts().map(|(id, _)| id);
+    let steers: Vec<_> = karts.map(|id| driving.asked(id).unwrap().steer).collect();
+    assert!(steers[0] != Default::default() && steers[1] == Default::default());
     let recording = driving.recording().unwrap().clone();
     assert_eq!(recording.len(), driving.tick());
     let (mut again, divergence) = replay::Timeline::open(recording);
@@ -540,6 +548,13 @@ async fn a_split_screen_and_another_computer_race_together() {
     Station::play_until(&mut both, "both in the room", together).await;
     assert!(both[0].table().is_host() && !both[1].table().is_host());
     assert_eq!(both[1].table().places(), 2..10);
+    assert!(both[0].shows(&format!("Salon {code} : vous lancez la course")));
+    let waits = format!("Salon {code} : le premier écran du salon lance la course");
+    assert!(both[1].shows(&waits));
+    assert!(both[0].shows("3   sur un autre écran") && !both[0].shows("4   sur un autre écran"));
+    assert!(both[1].shows("1   sur un autre écran") && both[1].shows("2   sur un autre écran"));
+    assert!(both[1].shows("3   clavier, moitié gauche, accélération automatique"));
+    assert!(!both[1].shows("4   sur un autre écran"));
 
     both[1].tap(KeyCode::Enter);
     assert_eq!(both[1].screen(), Screen::Lobby, "only the first decides");
@@ -595,6 +610,7 @@ async fn a_code_is_typed_corrected_and_refused() {
     let [mut station, _] = online().await;
     station.write_code("nope");
     assert_eq!(*station.field(), CodeField::Wrong);
+    assert!(station.shows("Ce n'est pas un code de salon. F4 pour recommencer"));
     station.tap(KeyCode::Escape);
     assert_eq!(*station.field(), CodeField::Closed);
 
@@ -611,6 +627,7 @@ async fn a_code_is_typed_corrected_and_refused() {
     }
     station.write(Key::Backspace);
     assert_eq!(*station.field(), CodeField::Typing("a".into()));
+    assert!(station.shows("Code du salon : A_"));
     station.write(Key::Character("0123456789abcdef".into()));
     assert_eq!(*station.field(), CodeField::Typing("a0123456789a".into()));
     station.write(Key::Escape);
@@ -621,7 +638,61 @@ async fn a_code_is_typed_corrected_and_refused() {
         s[0].table().standing() == Standing::Refused(EntryRefusal::UnknownRoom)
     };
     Station::play_until(&mut [&mut station], "the refusal", refused).await;
+    assert!(station.shows("Aucun salon n'a ce code. Échap pour revenir"));
     station.tap(KeyCode::Escape);
+    assert_eq!(station.table().standing(), Standing::Home);
+}
+
+#[tokio::test]
+async fn who_arrives_during_a_race_plays_the_next_one() {
+    let [mut host, mut late] = online().await;
+    host.tap(KeyCode::Space);
+    assert!(!host.devices().is_empty());
+    let code = open_room(&mut host).await;
+    host.tap(KeyCode::Enter);
+    late.tap(KeyCode::Space).write_code(&code.to_string());
+    let mut both = [&mut host, &mut late];
+    let there = |s: &[&mut Station]| s[0].screen() == Screen::Race && stations(s[1]) == [1, 1];
+    Station::play_until(&mut both, "the late station", there).await;
+    assert_eq!(both[1].screen(), Screen::Lobby);
+    let waits = format!("Salon {code} : une course est en cours, vous jouerez la prochaine");
+    assert!(both[1].shows(&waits));
+
+    both[0].tap(KeyCode::Escape);
+    let over = |s: &[&mut Station]| {
+        s.iter().all(|s| {
+            s.table()
+                .view()
+                .is_some_and(|v| v.stage == StageView::Lobby)
+        })
+    };
+    Station::play_until(&mut both, "the end of the race", over).await;
+    both[0].tap(KeyCode::Enter);
+    let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
+    Station::play_until(&mut both, "the next race", racing).await;
+    assert_eq!(both[1].driving().views(), 1..2);
+}
+
+#[tokio::test]
+async fn a_race_waits_for_a_server_that_is_gone() {
+    let (server, stop) = serve_on("127.0.0.1:0".parse().unwrap());
+    let mut station = Station::new();
+    station.0.insert_resource(Server(server));
+    station.tap(KeyCode::Space);
+    open_room(&mut station).await;
+    station.tap(KeyCode::Enter);
+    let racing = |s: &[&mut Station]| s[0].screen() == Screen::Race && s[0].driving().tick() > 60;
+    Station::play_until(&mut [&mut station], "the race", racing).await;
+    assert!(!station.driving().is_waiting());
+
+    drop(stop);
+    let waiting = |s: &[&mut Station]| s[0].driving().is_waiting();
+    Station::play_until(&mut [&mut station], "the cut", waiting).await;
+    let tick = station.driving().tick();
+    station.wait(1.0);
+    assert_eq!(station.driving().tick(), tick);
+    assert_eq!(station.screen(), Screen::Race);
+    station.tap(KeyCode::Escape).tap(KeyCode::Escape);
     assert_eq!(station.table().standing(), Standing::Home);
 }
 
