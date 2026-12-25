@@ -1,3 +1,6 @@
+// A released game opens no console beside its window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::num::NonZero;
 
 use bevy::log::LogPlugin;
