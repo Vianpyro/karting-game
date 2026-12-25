@@ -9,9 +9,10 @@ on:
       - Cargo.*
       - apps/controller/**
       - apps/server/**
-      - crates/net/**
-      - crates/protocol/**
+      - apps/game/assets/fonts/**
+      - crates/**
       - rust-toolchain.toml
+      - tracks/**
   pull_request:
     paths: *paths
   workflow_dispatch:
