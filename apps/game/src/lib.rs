@@ -2,6 +2,7 @@
 
 pub mod debug;
 pub mod devices;
+mod direct;
 mod files;
 pub mod hud;
 pub mod input_display;

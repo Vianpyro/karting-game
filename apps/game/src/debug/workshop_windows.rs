@@ -21,6 +21,7 @@ use super::tool::Tool;
 use super::windows::{Panel, table, visible};
 use super::workshop::{Bench, ELSEWHERE, SPEEDS, Source, tuning_text};
 use crate::Screen;
+use crate::direct::Direct;
 use crate::race::Driving;
 use crate::views::{View, lens};
 
@@ -368,6 +369,11 @@ fn show_picture(
         start = start.or(Some(at.compute_transform()));
         let mut view = commands.entity(view);
         view.insert(overlay.clone());
+        if picture.surface == Surface::Normal {
+            view.insert(Direct);
+        } else {
+            view.remove::<Direct>();
+        }
         if mode.is_some() {
             view.insert((DepthPrepass, NormalPrepass));
         } else {
