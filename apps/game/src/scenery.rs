@@ -341,7 +341,7 @@ fn grey(level: f32) -> Color {
 }
 
 /// How far below its true place each surface is drawn. Where roads meet, they are at the same height,
-/// and the lap must cover the forks, whose tarmac covers every edge.
+/// and the lap must cover the forks.
 #[derive(Clone, Copy)]
 struct Depths {
     tarmac: f32,
@@ -357,15 +357,31 @@ const FORK: Depths = Depths {
     edge: 0.12,
 };
 
+/// How much lower the edge of a road is drawn under the tarmac of another one. Banked roads that meet
+/// differ by a few centimetres.
+const SUNK: f32 = 0.3;
+
+/// Whether a point is on the tarmac of a road, and not on a bridge above it or below.
+fn is_on_tarmac(road: &[track::Sample], at: Vec3) -> bool {
+    road.iter().any(|s| {
+        let from = at - s.position;
+        from.dot(s.forward).abs() < 0.5
+            && from.dot(s.right).abs() < s.half_width - KERB
+            && from.dot(s.up()).abs() < 1.0
+    })
+}
+
 fn road(track: &Track) -> Mesh {
     let mut quads = Quads::default();
     let lap = track.samples();
+    let on_fork = |at| track.forks().any(|fork| is_on_tarmac(fork, at));
+    let on_lap = |at| is_on_tarmac(lap, at);
     for (i, ends) in lap.iter().zip(lap.iter().cycle().skip(1)).enumerate() {
-        pave(&mut quads, i, ends, LAP, i < 4);
+        pave(&mut quads, i, ends, LAP, on_fork, i < 4);
     }
     for fork in track.forks() {
         for (i, ends) in fork.iter().zip(&fork[1..]).enumerate() {
-            pave(&mut quads, i, ends, FORK, false);
+            pave(&mut quads, i, ends, FORK, on_lap, false);
         }
     }
     quads.mesh()
@@ -377,24 +393,29 @@ fn pave(
     i: usize,
     (from, to): (&track::Sample, &track::Sample),
     depths: Depths,
+    is_covered: impl Fn(Vec3) -> bool,
     is_start_line: bool,
 ) {
     let band = |every: usize| i / every % 2 == 0;
-    let mut strip = |start: [f32; 2], end: [f32; 2], drop: [f32; 2], color| {
-        let point = |s: &track::Sample, [share, extra]: [f32; 2], drop: f32| {
-            s.across(share * s.half_width + extra) - s.up() * drop
+    let sunk = |at| if is_covered(at) { SUNK } else { 0.0 };
+    let level = |_| 0.0;
+    let mut strip =
+        |start: [f32; 2], end: [f32; 2], drop: [f32; 2], color, lower: &dyn Fn(Vec3) -> f32| {
+            let point = |s: &track::Sample, [share, extra]: [f32; 2], drop: f32| {
+                let at = s.across(share * s.half_width + extra);
+                at - s.up() * (drop + lower(at))
+            };
+            quads.add(
+                [
+                    point(from, start, drop[0]),
+                    point(from, end, drop[1]),
+                    point(to, end, drop[1]),
+                    point(to, start, drop[0]),
+                ],
+                [from.up(), from.up(), to.up(), to.up()],
+                color,
+            );
         };
-        quads.add(
-            [
-                point(from, start, drop[0]),
-                point(from, end, drop[1]),
-                point(to, end, drop[1]),
-                point(to, start, drop[0]),
-            ],
-            [from.up(), from.up(), to.up(), to.up()],
-            color,
-        );
-    };
 
     let grass = if band(12) {
         Color::srgb(0.52, 0.62, 0.5)
@@ -408,14 +429,14 @@ fn pave(
     };
     for side in [-1.0, 1.0] {
         let (outer, edge, inner) = ([side, side * VERGE], [side, 0.0], [side, -side * KERB]);
-        strip(outer, outer, [depths.edge, SLAB], grey(0.35));
+        strip(outer, outer, [depths.edge, SLAB], grey(0.35), &sunk);
         // From left to right, or the light would come from below.
         if side < 0.0 {
-            strip(outer, edge, [depths.edge; 2], grass);
-            strip(edge, inner, [depths.edge, depths.tarmac], kerb);
+            strip(outer, edge, [depths.edge; 2], grass, &sunk);
+            strip(edge, inner, [depths.edge, depths.tarmac], kerb, &sunk);
         } else {
-            strip(inner, edge, [depths.tarmac, depths.edge], kerb);
-            strip(edge, outer, [depths.edge; 2], grass);
+            strip(inner, edge, [depths.tarmac, depths.edge], kerb, &sunk);
+            strip(edge, outer, [depths.edge; 2], grass, &sunk);
         }
     }
     for lane in 0..LANES {
@@ -428,7 +449,7 @@ fn pave(
             _ if band(10) => grey(0.5),
             _ => grey(0.47),
         };
-        strip(at(lane), at(lane + 1), [depths.tarmac; 2], color);
+        strip(at(lane), at(lane + 1), [depths.tarmac; 2], color, &level);
     }
 }
 
@@ -469,6 +490,8 @@ fn floor(track: &Track) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
     use crate::sunlight::{KART_REACH, positions};
 
     #[test]
@@ -480,6 +503,39 @@ mod tests {
             .fold(0.0, f32::max);
         // Room for the filter around the shadow.
         assert!((1.0..KART_REACH * 0.96).contains(&furthest), "{furthest}");
+    }
+
+    #[test]
+    fn no_edge_crosses_the_tarmac_of_another_road() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let fork = track.forks().next().unwrap();
+        let mesh = road(&track);
+        let above = |at: Vec3| {
+            fork.iter()
+                .filter(|s| {
+                    let from = at - s.position;
+                    from.dot(s.forward).abs() < 0.3
+                        && from.dot(s.right).abs() < s.half_width - 2.0 * KERB
+                })
+                .map(|s| (at - s.position).dot(s.up()))
+                .find(|height| height.abs() < 1.0)
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("no colours");
+        };
+        let is_grey = |[r, g, ..]: [f32; 4]| (r - g).abs() < 0.001;
+        let edges: Vec<_> = positions(&mesh)
+            .iter()
+            .zip(colors)
+            .filter(|(_, color)| !is_grey(**color))
+            .filter_map(|(at, _)| above(Vec3::from_array(*at)))
+            .collect();
+        assert!(!edges.is_empty());
+        assert!(
+            edges.iter().all(|height| *height < -FORK.tarmac - 0.1),
+            "{edges:?}"
+        );
     }
 
     #[test]
