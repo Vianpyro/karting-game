@@ -6,7 +6,9 @@ use crate::ears::Ears;
 use crate::effect::{Deck, Effect, Voice};
 use crate::engine::{Answer, Engine, Motor, Work};
 use crate::limiter::Limiter;
-use crate::signal::{Around, Traits, pace};
+use crate::rays::Acoustics;
+use crate::room::Room;
+use crate::signal::{Around, Filter, Traits, pace};
 use crate::taste::{Layer, Taste};
 use crate::wheels::{Terrain, Wheels};
 use crate::{BLOCK, BLOCK_PERIOD, Frame};
@@ -55,6 +57,8 @@ pub struct Kart {
     pub on: &'static Terrain,
     pub place: Place,
     pub whose: Whose,
+    /// The player on this screen who hears it best, counted from the first view.
+    pub view: usize,
 }
 
 /// Who drives a kart.
@@ -117,6 +121,9 @@ struct Player {
     /// By how much its effects come late, so that ten boosts do not make one.
     late: f32,
     gains: Frame,
+    /// How much gets through the walls.
+    through: f32,
+    wall: Filter,
 }
 
 /// Mixes one race.
@@ -126,6 +133,8 @@ pub struct Mixer {
     deck: Deck,
     voices: Vec<(Option<usize>, Voice)>,
     limiter: Limiter,
+    acoustics: Acoustics,
+    rooms: Vec<Room>,
     taste: Taste,
     silence: f32,
     master: f32,
@@ -143,6 +152,8 @@ impl Mixer {
                 Answer::Loose => Traits::of(kart).draw(Around::new(0.07, 1.0)),
             },
             gains: [0.0; 2],
+            through: 1.0,
+            wall: Filter::default(),
         });
         Self {
             players: players.collect(),
@@ -150,6 +161,8 @@ impl Mixer {
             deck: Deck::new(7),
             voices: Vec::with_capacity(VOICES),
             limiter: Limiter::new(),
+            acoustics: Acoustics::OPEN,
+            rooms: (0..KARTS).map(|_| Room::new()).collect(),
             taste: Taste::NEUTRAL,
             silence: 0.0,
             master: 0.0,
@@ -166,6 +179,11 @@ impl Mixer {
         }
         self.scene = Some(scene);
         self.silence = 0.0;
+    }
+
+    /// What the rays have found, until they find something else.
+    pub fn surround(&mut self, acoustics: Acoustics) {
+        self.acoustics = acoustics;
     }
 
     /// Without news, what is heard fades out.
@@ -204,6 +222,8 @@ impl Mixer {
         let engines = ENGINE * views.powf(-0.6);
         let effects = EFFECT * views.powf(-0.3);
         let crowd = engines * crowd(&scene.karts);
+        let echoes = self.taste[Layer::Echoes];
+        let mut sent = [[0.0; BLOCK]; KARTS];
         for (kart, (player, now)) in self.players.iter_mut().zip(&scene.karts).enumerate() {
             let Some(now) = now else { continue };
             let level = match now.whose {
@@ -216,7 +236,33 @@ impl Mixer {
                 let level = effects * self.taste[voice.layer()];
                 sound.iter_mut().for_each(|x| *x += voice.next() * level);
             }
+            let through = 1.0 - (1.0 - self.acoustics.through[kart]) * echoes.min(1.0);
+            player.muffle(&mut sound, through);
             player.place(now, &sound, &mut mix);
+            if let Some(sent) = sent.get_mut(now.view) {
+                let level = now.whose.level();
+                sent.iter_mut()
+                    .zip(sound)
+                    .for_each(|(sum, x)| *sum += x * level);
+            }
+        }
+        let rooms = self.rooms.iter_mut().zip(&self.acoustics.views).zip(&sent);
+        for (view, ((room, around), sent)) in rooms.enumerate().take(scene.views) {
+            let heard = |kart: &&Kart| kart.view == view;
+            let Some(own) = scene.karts.iter().flatten().find(heard) else {
+                continue;
+            };
+            for (frame, back) in mix.iter_mut().zip(room.play(sent, around)) {
+                let back = match own.place {
+                    Place::Around(_) => back,
+                    // On one pair of speakers, a view keeps its echo on its own side.
+                    Place::Screen(side) => pan(side).map(|gain| gain * (back[0] + back[1]) / 2.0),
+                };
+                frame
+                    .iter_mut()
+                    .zip(back)
+                    .for_each(|(x, back)| *x += back * echoes);
+            }
         }
         for (_, voice) in self.voices.iter_mut().filter(|(of, _)| of.is_none()) {
             let level = COUNTDOWN * self.taste[voice.layer()];
@@ -245,6 +291,12 @@ fn crowd(karts: &[Option<Kart>]) -> f32 {
     CROWD / others.sum::<f32>().sqrt().max(CROWD)
 }
 
+/// How loud each speaker is for a side of the screen.
+fn pan(side: f32) -> Frame {
+    let angle = (0.6 * side.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
+    [angle.cos(), angle.sin()].map(|share| share * SQRT_2)
+}
+
 impl Player {
     fn play(&mut self, now: &Kart, level: f32, taste: &Taste) -> [f32; BLOCK] {
         let (slip, drift) = match now.hum {
@@ -270,12 +322,21 @@ impl Player {
         std::array::from_fn(|n| (own * engine[n] + WHEELS / ENGINE * wheels[n]) * level)
     }
 
+    /// A wall keeps the high sounds first.
+    fn muffle(&mut self, sound: &mut [f32; BLOCK], through: f32) {
+        self.through += (through - self.through) * pace(0.12);
+        self.wall.tune(300.0 * 60.0_f32.powf(self.through), 1.4);
+        if self.through < 0.999 {
+            let level = 0.12 + 0.88 * self.through;
+            sound
+                .iter_mut()
+                .for_each(|x| *x = self.wall.low(*x) * level);
+        }
+    }
+
     fn place(&mut self, now: &Kart, sound: &[f32; BLOCK], mix: &mut [Frame; BLOCK]) {
         let goal = match now.place {
-            Place::Screen(side) => {
-                let angle = (0.6 * side.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
-                [angle.cos(), angle.sin()].map(|share| share * SQRT_2 * now.whose.level())
-            }
+            Place::Screen(side) => pan(side).map(|share| share * now.whose.level()),
             Place::Around(_) => [now.whose.level(); 2],
         };
         let before = self.gains;
@@ -315,6 +376,7 @@ mod tests {
             on: &ROAD,
             place,
             whose: Whose::Player,
+            view: 0,
         }
     }
 
@@ -487,6 +549,96 @@ mod tests {
             let loud = level(&play(&mut mixer, &scene, 0.3), 0);
             assert!(loud > 1.5 * quiet, "{effect:?}: {loud} {quiet}");
         }
+    }
+
+    #[test]
+    fn a_wall_muffles_a_rival_and_the_slider_removes_it() {
+        let rival = Kart {
+            whose: Whose::Other(0.8),
+            ..kart(0.9, Place::Screen(0.0))
+        };
+        let of = |through: f32, echoes: f32| {
+            let mut mixer = mixer(1);
+            let mut acoustics = Acoustics::OPEN;
+            acoustics.through[0] = through;
+            mixer.surround(acoustics);
+            let mut scene = scene(&[rival]);
+            scene.taste = Taste::new(|layer| if layer == Layer::Echoes { echoes } else { 1.0 });
+            let frames = play(&mut mixer, &scene, 2.5).split_off(48_000);
+            let steps: Vec<_> = frames
+                .windows(2)
+                .map(|two| [two[1][0] - two[0][0]; 2])
+                .collect();
+            (level(&frames, 0), level(&steps, 0))
+        };
+        let (open, half, hidden) = (of(1.0, 1.0), of(0.5, 1.0), of(0.0, 1.0));
+        let shares = [half.0, hidden.0].map(|level| level / open.0);
+        assert!((shares[0] - 0.56).abs() < 0.01, "{shares:?}");
+        assert!((shares[1] - 0.112).abs() < 0.003, "{shares:?}");
+        assert!(hidden.1 / hidden.0 < 0.7 * open.1 / open.0, "duller");
+        assert_eq!(of(0.0, 0.0), open);
+        assert_eq!(of(0.0, 1.5), hidden);
+    }
+
+    #[test]
+    fn each_view_keeps_its_echo_on_its_side() {
+        let views = [-1.0, 1.0].map(|side| kart(0.8, Place::Screen(side)));
+        let views = [
+            views[0],
+            Kart {
+                view: 1,
+                ..views[1]
+            },
+        ];
+        let echo = |view: usize, echoes: f32| {
+            let mut scene = scene(&views);
+            scene.taste = Taste::new(|layer| if layer == Layer::Echoes { echoes } else { 1.0 });
+            let mut acoustics = Acoustics::OPEN;
+            acoustics.views[view].closed = 0.9;
+            let (mut with, mut without) = (mixer(2), mixer(2));
+            with.surround(acoustics);
+            let with = play(&mut with, &scene, 2.0);
+            let pairs = with.into_iter().zip(play(&mut without, &scene, 2.0));
+            // Once the taste has settled.
+            let pairs = pairs.skip(48_000);
+            let gaps: Vec<_> = pairs.map(|(a, b)| [a[0] - b[0], a[1] - b[1]]).collect();
+            [level(&gaps, 0), level(&gaps, 1)]
+        };
+        let ([l, r], [far_l, far_r]) = (echo(0, 1.0), echo(1, 1.0));
+        assert!((l / 0.0116 - 1.0).abs() < 0.03 && l > 1.5 * r, "{l} {r}");
+        assert!(far_r > 1.5 * far_l, "{far_l} {far_r}");
+        assert!(echo(0, 0.0)[0] < 1e-9);
+        assert!((echo(0, 0.5)[0] / l - 0.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_rival_echoes_as_loud_as_they_are_heard() {
+        let echo = |level: f32| {
+            let scene = scene(&[Kart {
+                whose: Whose::Other(level),
+                ..kart(0.8, Place::Around(Vec3::ZERO))
+            }]);
+            let mut acoustics = Acoustics::OPEN;
+            acoustics.views[0].closed = 0.9;
+            let (mut with, mut without) = (mixer(1), mixer(1));
+            with.surround(acoustics);
+            let with = play(&mut with, &scene, 1.5);
+            let pairs = with.into_iter().zip(play(&mut without, &scene, 1.5));
+            let gaps: Vec<_> = pairs.map(|(a, b)| [a[0] - b[0]; 2]).collect();
+            self::level(&gaps[24_000..], 0)
+        };
+        assert!((echo(0.1) / echo(0.4) - 0.25).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_only_player_hears_the_echo_in_the_ear_of_the_wall() {
+        let scene = scene(&[kart(0.8, Place::Around(Vec3::ZERO))]);
+        let mut acoustics = Acoustics::OPEN;
+        acoustics.views[0].echoes[1].level = 0.8;
+        let mut mixer = mixer(1);
+        mixer.surround(acoustics);
+        let frames = play(&mut mixer, &scene, 3.0).split_off(48_000);
+        assert!(level(&frames, 1) > 1.05 * level(&frames, 0));
     }
 
     fn player() -> Player {
@@ -670,6 +822,7 @@ mod tests {
             level(&play(&mut mixer, &scene, 0.4), 0)
         };
         let (player, other) = (Whose::Player, Whose::Other(1.0));
+        // Echoes only repeat the others.
         for (layer, kart, effect) in [
             (Layer::OwnEngine, gravel(player, Hum::Rolling), None),
             (Layer::OtherEngines, gravel(other, Hum::Rolling), None),

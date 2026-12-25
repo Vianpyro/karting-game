@@ -13,6 +13,17 @@ exclude_re = [
   "replace \\* with / in Traits::draw",
   # A sound turned upside down is the same to the ear.
   "replace \\+=? with -=? in (Mixer|Player)::play",
+  # The tree of the solids only saves time, and any other one finds the same.
+  "replace [-+] with .* in grow|replace \\* with \\+ in Solid::bounds",
+  "replace (\\|\\| with &&|[<>] with ==) in Space::visit",
+  # Dividing by 1 or -1 is multiplying by it.
+  "replace \\* with / in Solid::crossed",
+  # Any sample of a piece of road tells its width and its slope.
+  'shapes\.rs:.*replace / with % in pieces',
+  # The eight ways around a wall are the same in a mirror.
+  'replace \+ with - in getting_through',
+  # Where the toys stand is judged by eye.
+  "in blocks|replace blocks",
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Truncating at the end removes nothing.
@@ -35,6 +46,6 @@ exclude_globs = [
   "apps/game/src/sound.rs",
   "apps/game/src/sound/{label,output,panel,preview}.rs",
   # Recipes, judged by ear.
-  "crates/sound/src/{ears,effect,engine,wheels}.rs",
+  "crates/sound/src/{ears,effect,engine,room,wheels}.rs",
   "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
 ]

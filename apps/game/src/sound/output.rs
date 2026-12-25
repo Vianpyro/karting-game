@@ -9,7 +9,7 @@ use rodio::cpal::BufferSize;
 use rodio::{
     ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate, Source,
 };
-use sound::{BLOCK, Frame, Mixer, RATE, Scene, Starter};
+use sound::{Acoustics, BLOCK, Frame, Mixer, RATE, Scene, Starter};
 
 /// Samples the card asks for at once, 21 ms. Fewer would crackle on a busy computer.
 const BUFFER: u32 = 1024;
@@ -42,11 +42,12 @@ impl Output {
         }
     }
 
-    pub(super) fn play(&self, starters: &[Starter]) -> Speaker {
+    pub(super) fn play(&self, starters: &[Starter], rays: Option<Receiver<Acoustics>>) -> Speaker {
         let (scenes, news) = sync_channel(WAITING);
         self.0.mixer().add(Stream {
             mixer: Mixer::new(starters),
             news,
+            rays,
             block: [[0.0; 2]; BLOCK],
             at: 2 * BLOCK,
         });
@@ -67,6 +68,7 @@ impl Speaker {
 struct Stream {
     mixer: Mixer,
     news: Receiver<Scene>,
+    rays: Option<Receiver<Acoustics>>,
     block: [Frame; BLOCK],
     /// The next sample of the block.
     at: usize,
@@ -84,6 +86,9 @@ impl Stream {
                     break;
                 }
             }
+        }
+        if let Some(found) = self.rays.as_ref().and_then(|rays| rays.try_iter().last()) {
+            self.mixer.surround(found);
         }
         self.block = self.mixer.play();
         self.at = 0;

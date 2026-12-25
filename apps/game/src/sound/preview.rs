@@ -20,6 +20,7 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
         on: &ROAD,
         place: Place::Around(Vec3::ZERO),
         whose: Whose::Player,
+        view: 0,
     };
     let driving = Kart {
         speed: 0.8,
@@ -60,9 +61,12 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
                 on: &GRAVEL,
                 ..driving
             },
-            Layer::Rolling | Layer::Grains | Layer::Boosts | Layer::Impacts | Layer::Laps => {
-                driving
-            }
+            Layer::Rolling
+            | Layer::Grains
+            | Layer::Boosts
+            | Layer::Impacts
+            | Layer::Laps
+            | Layer::Echoes => driving,
             Layer::Drift => drifting,
         },
     };

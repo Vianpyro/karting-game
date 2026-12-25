@@ -10,7 +10,9 @@ use std::ops::Range;
 use bevy::prelude::*;
 use input::Pedal;
 use sim::{Boost, Kart as Racer, KartId, LAPS, Motion, Race};
-use sound::{Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Place, ROAD, Whose};
+use sound::{
+    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Listener, Place, ROAD, Whereabouts, Whose,
+};
 
 use crate::race::Driving;
 use crate::views::cell;
@@ -237,9 +239,37 @@ pub(super) fn karts(driving: &Driving, watcher: Watcher) -> [Option<Kart>; KARTS
         } else {
             Whose::Other(fading(away))
         };
-        *heard = Some(describe(driving, id, kart, place, whose));
+        *heard = Some(Kart {
+            view,
+            ..describe(driving, id, kart, place, whose)
+        });
     }
     karts
+}
+
+/// Where the rays start and what they look for.
+pub(super) fn whereabouts(driving: &Driving) -> Whereabouts {
+    /// The engine and the driver, above the ground.
+    const HEIGHT: Vec3 = Vec3::new(0.0, 0.8, 0.0);
+    let (race, views) = (driving.race(), driving.views());
+    let players = race.karts().skip(views.start).take(views.len());
+    let listeners: Vec<_> = players
+        .map(|(_, kart)| Listener {
+            at: kart.body().position + HEIGHT,
+            right: kart.body().facing().cross(Vec3::Y),
+        })
+        .collect();
+    let mut karts = [None; KARTS];
+    for ((id, kart), hidden) in race.karts().zip(&mut karts) {
+        let at = kart.body().position + HEIGHT;
+        if !views.contains(&id.index()) {
+            let away = |listener: &Listener| listener.at.distance_squared(at);
+            *hidden = (0..listeners.len())
+                .min_by(|a, b| away(&listeners[*a]).total_cmp(&away(&listeners[*b])))
+                .map(|view| (view, at));
+        }
+    }
+    Whereabouts { listeners, karts }
 }
 
 fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Whose) -> Kart {
@@ -275,6 +305,7 @@ fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Wh
         on: if is_beside { &GRAVEL } else { &ROAD },
         place,
         whose,
+        view: 0,
     }
 }
 
@@ -635,6 +666,42 @@ mod tests {
             assert_ne!(other.place, own.place);
             assert!(matches!(other.whose, Whose::Other(level) if level < 0.85));
         }
+    }
+
+    #[test]
+    fn rays_start_at_the_players_and_look_for_the_others() {
+        let view = RaceView {
+            id: RaceId(1),
+            track: HOUSE.into(),
+            grid: GridSize::new(5).unwrap(),
+            first: 1,
+            karts: 2,
+        };
+        let driving = Driving::live(&view, false).unwrap();
+        let bodies: Vec<_> = driving
+            .race()
+            .karts()
+            .map(|(_, kart)| *kart.body())
+            .collect();
+        let above = |kart: usize| bodies[kart].position + Vec3::Y * 0.8;
+        let now = whereabouts(&driving);
+        let listeners: Vec<_> = now.listeners.iter().map(|listener| listener.at).collect();
+        assert_eq!(listeners, [above(1), above(2)]);
+        let ahead = Vec3::Y.cross(now.listeners[0].right);
+        assert!(ahead.distance(bodies[1].facing()) < 1e-5);
+        let nearest = |kart: usize| {
+            let away = |player: usize| bodies[player].position.distance(bodies[kart].position);
+            usize::from(away(2) < away(1))
+        };
+        let other = |kart| Some((nearest(kart), above(kart)));
+        assert_eq!(
+            now.karts[..6],
+            [other(0), None, None, other(3), other(4), None]
+        );
+        assert_eq!((nearest(0), nearest(4)), (0, 1));
+        let heard = karts(&driving, Watcher::Together).map(|kart| kart.map(|kart| kart.view));
+        let expected = [nearest(0), 0, 1, nearest(3), nearest(4)].map(Some);
+        assert_eq!(heard[..5], expected);
     }
 
     /// What a kart sounds like at each tick of a race alone.

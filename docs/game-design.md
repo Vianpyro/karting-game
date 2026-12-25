@@ -60,7 +60,7 @@ Holding drift through a turn charges a boost in two levels, released with the bu
 
 On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
 
-The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. A drift buzzes like an electric arc, higher and stronger as it charges. They stay low and muffled, and vary all the time so that a long evening does not tire.
+The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. A drift buzzes like an electric arc, higher and stronger as it charges. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points
 
@@ -128,7 +128,7 @@ Each step ends with a stop for review.
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. *Done. Touch, tilt and the data channel work on a real iPhone.* iCloud Private Relay and the filmed delay remain to be checked (V-0003, V-0013). *Stop: does driving feel good on each device?*
    - 3c. Driving sounds and the volume (ADR-0024). *To be judged by ear.*
    - 3d. The screen of sound settings, on F1. *Done.*
-   - 3e. Echoes and muffled karts from the scenery (ADR-0025).
+   - 3e. Echoes and muffled karts from the scenery (ADR-0025). *Written, to be judged by ear and measured on the target PC.*
    - 3f. A display of sounds for deaf and hard-of-hearing players, on the same rays.
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*

@@ -14,6 +14,7 @@ mod qr_code;
 pub mod race;
 mod scenery;
 pub mod settings;
+mod shapes;
 pub mod sound;
 mod sunlight;
 pub mod table;
