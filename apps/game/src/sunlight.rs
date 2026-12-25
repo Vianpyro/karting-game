@@ -4,6 +4,7 @@ use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::schedule::camera_driver;
 use bevy::ecs::system::SystemParam;
 use bevy::image::{ImageCompareFunction, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::math::USizeVec2;
 use bevy::mesh::{MeshVertexBufferLayoutRef, VertexAttributeValues};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
@@ -31,8 +32,13 @@ pub(crate) const KART_REACH: f32 = 1.85;
 const KART_PIXELS: u32 = 288;
 /// In pixels of the map, as Bevy does.
 const NORMAL_OFFSET: f32 = 1.8;
-/// Vectors before the karts in the `Sun` of sun.wesl.
-const HEAD: usize = 9;
+/// Further from the box of a kart than any lookup.
+const MARGIN: f32 = 0.2;
+/// As in sun.wesl.
+const CELLS: usize = 64;
+/// Words before the cells in the `Sun` of sun.wesl.
+const HEAD: usize = 36;
+const MATRIX: usize = 16;
 
 pub(crate) fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
@@ -89,6 +95,7 @@ impl Material for Toy {
 pub(crate) struct Shadows {
     toy: Toy,
     sun_from_world: Mat4,
+    map_from_sun: Mat4,
     scenery: Handle<Mesh>,
     kart: Handle<Mesh>,
     karts: u32,
@@ -115,17 +122,17 @@ impl Shadows {
         // The depth grows away from the sun, and the rows of a picture go down.
         let map_from_sun = Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0) / size)
             * Mat4::from_translation(-Vec3::new(low.x, high.y, high.z));
-        let offsets = Vec4::new(
+        let offsets = [
             NORMAL_OFFSET / fineness,
             NORMAL_OFFSET * 2.0 * KART_REACH / KART_PIXELS as f32,
             KART_REACH,
             0.0,
-        );
-        let mut data = Vec::with_capacity(HEAD + 4 * karts);
-        data.extend(columns(sun_from_world));
-        data.extend(columns(map_from_sun * sun_from_world));
-        data.push(offsets);
-        data.resize(HEAD + 4 * karts, Vec4::ZERO);
+        ];
+        let mut data = Vec::with_capacity(HEAD + CELLS * CELLS + MATRIX * karts);
+        data.extend(words(sun_from_world));
+        data.extend(words(map_from_sun * sun_from_world));
+        data.extend(offsets.map(f32::to_bits));
+        data.resize(HEAD + CELLS * CELLS + MATRIX * karts, 0);
 
         let karts = karts as u32;
         Self {
@@ -135,6 +142,7 @@ impl Shadows {
                 kart_map: images.add(map(UVec2::new(KART_PIXELS * karts, KART_PIXELS))),
             },
             sun_from_world,
+            map_from_sun,
             scenery: meshes.add(scenery),
             kart: meshes.add(kart),
             karts,
@@ -158,17 +166,40 @@ impl Shadows {
         let Some(mut buffer) = buffers.get_mut(&self.toy.sun) else {
             return;
         };
-        let Some(data) = buffer.cast_slice_mut::<Vec4>() else {
+        let Some(data) = buffer.cast_slice_mut::<u32>() else {
             return;
         };
-        for (place, kart) in data[HEAD..].as_chunks_mut::<4>().0.iter_mut().zip(karts) {
-            *place = columns(self.sun_from_world * kart.to_matrix());
+        let (cells, places) = data[HEAD..].split_at_mut(CELLS * CELLS);
+        cells.fill(0);
+        let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
+        for (index, (place, kart)) in places.zip(karts).enumerate() {
+            let sun_from_kart = self.sun_from_world * kart.to_matrix();
+            *place = words(sun_from_kart);
+            let [low, high] = touched(self.map_from_sun, sun_from_kart.w_axis.truncate());
+            for y in low.y..=high.y {
+                for x in low.x..=high.x {
+                    cells[y * CELLS + x] |= 1 << index;
+                }
+            }
         }
     }
 }
 
-fn columns(matrix: Mat4) -> [Vec4; 4] {
-    [matrix.x_axis, matrix.y_axis, matrix.z_axis, matrix.w_axis]
+/// The first and the last cell that the box of a kart touches. What is off the map counts in the
+/// cells at its edge.
+fn touched(map_from_sun: Mat4, kart: Vec3) -> [USizeVec2; 2] {
+    [-1.0, 1.0].map(|side| {
+        // The rows of the map go down.
+        let corner = kart + Vec3::new(side, -side, 0.0) * (KART_REACH + MARGIN);
+        let at = map_from_sun.transform_point3(corner).truncate();
+        (at * CELLS as f32)
+            .clamp(Vec2::ZERO, Vec2::splat(CELLS as f32 - 1.0))
+            .as_usizevec2()
+    })
+}
+
+fn words(matrix: Mat4) -> [u32; MATRIX] {
+    matrix.to_cols_array().map(f32::to_bits)
 }
 
 pub(crate) fn positions(mesh: &Mesh) -> &[[f32; 3]] {
@@ -357,5 +388,27 @@ fn cast(
         if caster == Caster::Scenery && drawn.is_some() {
             *done = Some(map.id());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kart_touches_the_cells_around_it() {
+        // Half a metre for each cell.
+        let size = CELLS as f32 / 2.0;
+        let map = Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0) / size)
+            * Mat4::from_translation(Vec3::new(0.0, -size, 0.0));
+        let [low, high] = touched(map, Vec3::new(10.0, size - 20.0, 0.0));
+        assert_eq!(
+            (low, high),
+            (USizeVec2::new(15, 35), USizeVec2::new(24, 44))
+        );
+
+        let last = USizeVec2::splat(CELLS - 1);
+        let far = touched(map, Vec3::new(1000.0, -1000.0, 0.0));
+        assert_eq!(far, [last, last]);
     }
 }

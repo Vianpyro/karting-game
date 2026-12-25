@@ -1,4 +1,4 @@
-import package::sun::Sun;
+import package::sun::{CELLS, Sun};
 import bevy_pbr::render::{
     forward_io::VertexOutput,
     mesh_view_bindings::{lights, view},
@@ -24,21 +24,36 @@ fn lit(map: texture_depth_2d, at: vec3<f32>) -> f32 {
     let texel = at.xy * size;
     let base = floor(texel + 0.5);
     let part = texel + 0.5 - base;
-    var weights = array(4.0 - 3.0 * part, vec2(7.0), 1.0 + 3.0 * part);
-    var offsets = array(
-        (3.0 - 2.0 * part) / weights[0] - 2.0,
-        (3.0 + part) / weights[1],
-        part / weights[2] + 2.0,
-    );
     let depth = saturate(at.z);
-    var sum = 0.0;
-    for (var y = 0; y < 3; y++) {
-        for (var x = 0; x < 3; x++) {
-            let place = (base - 0.5 + vec2(offsets[x].x, offsets[y].y)) / size;
-            sum += weights[x].x * weights[y].y
-                * textureSampleCompareLevel(map, closer, place, depth);
-        }
+    // Weights and places of the first, middle and last taps, across and down.
+    let w0 = 4.0 - 3.0 * part;
+    let w2 = 1.0 + 3.0 * part;
+    let start = base - 0.5;
+    let p0 = (start + (3.0 - 2.0 * part) / w0 - 2.0) / size;
+    let p1 = (start + (3.0 + part) / 7.0) / size;
+    let p2 = (start + part / w2 + 2.0) / size;
+
+    // They agree everywhere but at the edge of a shadow.
+    let corners = vec4(
+        textureSampleCompareLevel(map, closer, p0, depth),
+        textureSampleCompareLevel(map, closer, vec2(p2.x, p0.y), depth),
+        textureSampleCompareLevel(map, closer, vec2(p0.x, p2.y), depth),
+        textureSampleCompareLevel(map, closer, p2, depth),
+    );
+    let agreed = dot(corners, vec4(0.25));
+    if agreed == 0.0 || agreed == 1.0 {
+        return agreed;
     }
+    let sides = vec4(
+        textureSampleCompareLevel(map, closer, vec2(p1.x, p0.y), depth),
+        textureSampleCompareLevel(map, closer, vec2(p0.x, p1.y), depth),
+        textureSampleCompareLevel(map, closer, vec2(p2.x, p1.y), depth),
+        textureSampleCompareLevel(map, closer, vec2(p1.x, p2.y), depth),
+    );
+    let middle = textureSampleCompareLevel(map, closer, p1, depth);
+    let sum = dot(corners, vec4(w0.x * w0.y, w2.x * w0.y, w0.x * w2.y, w2.x * w2.y))
+        + 7.0 * dot(sides, vec4(w0.y, w0.x, w2.x, w2.y))
+        + 49.0 * middle;
     return sum / 144.0;
 }
 
@@ -49,7 +64,10 @@ fn sunlit(position: vec3<f32>, normal: vec3<f32>, to_sun: vec3<f32>) -> f32 {
 
     let seen = (sun.from_world * vec4(raised + normal * sun.kart_offset, 1.0)).xyz;
     let karts = arrayLength(&sun.karts);
-    for (var kart = 0u; kart < karts; kart++) {
+    let cell = min(vec2<u32>(saturate(on_map.xy) * f32(CELLS)), vec2(CELLS - 1u));
+    let index = cell.y * CELLS + cell.x;
+    for (var near = sun.cells[index / 4u][index % 4u]; near != 0u; near &= near - 1u) {
+        let kart = countTrailingZeros(near);
         let at = (seen - sun.karts[kart][3].xyz) / sun.kart_reach;
         if all(abs(at.xy) < vec2(0.98)) && at.z < 1.0 {
             let across = (at.x * 0.5 + 0.5 + f32(kart)) / f32(karts);
