@@ -238,6 +238,31 @@ mod tests {
     }
 
     #[test]
+    fn karts_and_bots_are_counted() {
+        let grids = [(1, 0), (1, 1), (2, 0), (2, 1), (10, 8)];
+        assert_eq!(
+            grids.map(|(karts, bots)| (ENGLISH.grid)(karts, bots)),
+            [
+                "1 kart",
+                "1 kart",
+                "2 karts",
+                "2 karts, with 1 bot",
+                "10 karts, with 8 bots"
+            ]
+        );
+        assert_eq!(
+            grids.map(|(karts, bots)| (FRENCH.grid)(karts, bots)),
+            [
+                "1 kart",
+                "1 kart",
+                "2 karts",
+                "2 karts, dont 1 bot",
+                "10 karts, dont 8 bots"
+            ]
+        );
+    }
+
+    #[test]
     fn devices_have_names_that_differ() {
         for texts in [&ENGLISH, &FRENCH] {
             let gamepad = Device::Gamepad(bevy::prelude::Entity::PLACEHOLDER);
