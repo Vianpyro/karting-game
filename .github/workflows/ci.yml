@@ -45,6 +45,9 @@ jobs:
       - name: Decision records
         run: bash tests/policy/adr.sh "$BASE"
 
+      - name: Versions
+        run: bash tests/policy/version.sh
+
       - name: Workflows
         run: >-
           docker run --rm -v "$PWD:/repo" -w /repo
@@ -284,3 +287,14 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$NEEDS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null
+
+  release:
+    needs: gate
+    # A job skipped before the gate would otherwise skip this one.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && github.event_name == 'push' }}
+    uses: ./.github/workflows/release.yml
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+      packages: write

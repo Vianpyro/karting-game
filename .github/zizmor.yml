@@ -5,3 +5,4 @@ rules:
       - ci.yml
       - nightly.yml
       - pages.yml
+      - release.yml

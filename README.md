@@ -49,6 +49,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | `tracks/` | One file per track |
 | `fuzz/` | Fuzz targets of the decoders |
 | `tests/` | Checks of the repository itself |
+| `release/` | The files players download, and their version |
 | `docs/`, `site/` | Documents and their web page |
 | `spikes/` | Throwaway studies that settle a decision |
 
@@ -70,6 +71,7 @@ cargo run --release -p game --example film -- 1 2560x1440 21 target passes  # wi
 xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting  # the game in a window
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
+bash tests/policy/version.sh
 bash site/build.sh
 ```
 
