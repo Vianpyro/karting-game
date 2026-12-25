@@ -11,7 +11,7 @@ use protocol::room::RaceView;
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Recording, Setup};
-use sim::{Body, Event, GridSize, Kart, KartId, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Body, Event, Kart, KartId, Race, TICKS_PER_SECOND, Tuning};
 
 use crate::Screen;
 use crate::devices::Devices;
@@ -93,9 +93,9 @@ pub struct Happened {
     pub event: Event,
 }
 
-/// One input per local player.
+/// One input per local player, or none when their device is silent.
 #[derive(Debug, Default, Resource)]
-pub struct Inputs(pub Vec<DriveInput>);
+pub struct Inputs(pub Vec<Option<DriveInput>>);
 
 /// The race on screen, and its state one tick earlier.
 #[derive(Resource)]
@@ -119,7 +119,7 @@ struct Live {
 
 impl Driving {
     fn live(view: &RaceView, recorded: bool) -> Option<Self> {
-        let grid = GridSize::new(view.grid.into())?;
+        let grid = view.grid;
         let setup = Setup::new(&view.track, grid, Tuning::default());
         let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
         let setup = setup.ok()?;
@@ -184,7 +184,7 @@ impl Driving {
     /// What a kart is asked at this tick, if it is not known yet by [`Inputs`].
     pub fn asked(&self, kart: KartId) -> Option<DriveInput> {
         match &self.activity {
-            Activity::Race(live) => live.prediction.asked(kart),
+            Activity::Race(live) => live.prediction.asked().get(kart.index()).copied(),
             #[cfg(any(test, feature = "workshop"))]
             Activity::Workshop(timeline) => {
                 let recorded = timeline.recording().inputs(timeline.tick());
@@ -318,10 +318,7 @@ fn read_devices(
             device,
             acceleration,
         } => devices.read(device, acceleration),
-        LocalPlayer::Phone(key) => phones
-            .as_ref()
-            .map(|phones| phones.0.take(key))
-            .unwrap_or_default(),
+        LocalPlayer::Phone(key) => phones.as_ref()?.0.take(key),
     });
     inputs.0.extend(read);
 }
@@ -346,14 +343,14 @@ pub(crate) fn advance(
         recording,
     } = live;
     let before = prediction.race().clone();
-    let ran = table.run(prediction, &inputs.0);
+    let progress = table.run(prediction, &inputs.0);
     fixed.set_timestep_hz(f64::from(TICKS_PER_SECOND) * table.speed(prediction));
-    let Progress::Ran(events) = ran.progress else {
+    let Progress::Ran(events) = progress else {
         return;
     };
     *previous = before;
-    if let (Some(recording), Some(asked)) = (recording, ran.asked) {
-        recording.add(&asked, prediction.race());
+    if let Some(recording) = recording {
+        recording.add(prediction.asked(), prediction.race());
     }
     let clock = prediction.race().clock();
     happened.write_batch(events.into_iter().map(|event| Happened { clock, event }));

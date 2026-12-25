@@ -398,7 +398,7 @@ fn race(
 
 /// What the driver of a kart asks for.
 pub(super) fn input_of(driving: &Driving, inputs: &Inputs, kart: sim::KartId) -> input::DriveInput {
-    let now = inputs.0.get(kart.index()).copied();
+    let now = inputs.0.get(kart.index()).copied().flatten();
     driving.asked(kart).or(now).unwrap_or_default()
 }
 

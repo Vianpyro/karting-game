@@ -4,12 +4,74 @@ use std::sync::Arc;
 
 use input::{DriveInput, Pedal};
 use proptest::prelude::*;
-use session::{MAX_STATIONS, Refusal, Session, Stage, StationId};
+use session::{MAX_STATIONS, Racing, Refusal, Session, Stage, StationId};
+use sim::GridSize;
 use track::{GRID_PLACES, Track};
 
 fn session() -> Session {
     let house = include_str!("../../../tracks/house.toml");
     Session::new(Arc::new(Track::parse(house).unwrap()))
+}
+
+fn grid(karts: usize) -> GridSize {
+    GridSize::new(karts).unwrap()
+}
+
+/// Steps with the first `racers` karts following the road, and the others standing still.
+fn advance(racing: &mut Racing, racers: usize) {
+    let race = racing.race();
+    let inputs: Vec<_> = race
+        .karts()
+        .take(racers)
+        .map(|(_, kart)| {
+            let aim = race.track().at(kart.progress().distance + 9.0).position;
+            let (to, facing) = (aim - kart.body().position, kart.body().facing());
+            let turn = (facing.x * to.z - facing.z * to.x).atan2(facing.dot(to));
+            DriveInput {
+                steer: input::Steer::new(turn * 3.0),
+                pedal: Pedal::Accelerate,
+                ..DriveInput::default()
+            }
+        })
+        .collect();
+    racing.step(|kart| inputs.get(kart.index()).copied().unwrap_or_default());
+}
+
+#[test]
+fn the_host_chooses_the_grid_and_players_always_have_a_place() {
+    let mut session = session();
+    let [host, other] = [2, 3].map(|players| {
+        let station = session.join().unwrap();
+        session.bring(station, players);
+        station
+    });
+    assert_eq!(session.grid(), GridSize::FULL);
+    assert_eq!(session.resize(other, grid(7)), Err(Refusal::NotHost));
+    session.resize(host, grid(7)).unwrap();
+    assert_eq!(session.grid(), grid(7));
+    session.resize(host, grid(3)).unwrap();
+    assert_eq!(session.grid(), grid(5));
+    session.start(host).unwrap();
+    session.resize(host, grid(10)).unwrap();
+    let race = |session: &mut Session| session.racing_mut().unwrap().race().grid();
+    assert_eq!(race(&mut session), grid(5), "from the next race on");
+}
+
+#[test]
+fn nobody_waits_for_the_bots() {
+    let mut session = session();
+    let host = session.join().unwrap();
+    session.bring(host, 2);
+    session.resize(host, grid(3)).unwrap();
+    session.start(host).unwrap();
+    let racing = session.racing_mut().unwrap();
+    while !racing.is_over() {
+        advance(racing, 2);
+        assert!(racing.race().clock() < 300.0);
+    }
+    let finished: Vec<_> = racing.race().karts().map(|(_, k)| k.finished()).collect();
+    assert!(finished[0].is_some() && finished[1].is_some());
+    assert!(finished[2].is_none());
 }
 
 #[test]
@@ -80,20 +142,7 @@ fn a_race_is_over_a_while_after_the_first_finish() {
     let racing = session.racing_mut().unwrap();
     let mut finished = None;
     while !racing.is_over() {
-        let race = racing.race();
-        let kart = race.karts().next().unwrap().1;
-        let aim = race.track().at(kart.progress().distance + 9.0).position;
-        let (to, facing) = (aim - kart.body().position, kart.body().facing());
-        let turn = (facing.x * to.z - facing.z * to.x).atan2(facing.dot(to));
-        let leader = DriveInput {
-            steer: input::Steer::new(turn * 3.0),
-            pedal: Pedal::Accelerate,
-            ..DriveInput::default()
-        };
-        racing.step(|kart| match kart.index() {
-            0 => leader,
-            _ => DriveInput::default(),
-        });
+        advance(racing, 1);
         let race = racing.race();
         finished = finished.or(race.karts().next().unwrap().1.finished());
         assert!(race.clock() < 300.0);
@@ -110,6 +159,7 @@ enum Action {
     Lose(usize),
     ComeBack(usize),
     Bring(usize, usize),
+    Resize(usize, usize),
     Start(usize),
     BackToLobby(usize),
 }
@@ -121,15 +171,17 @@ fn action() -> impl Strategy<Value = Action> {
         station.clone().prop_map(Action::Lose),
         station.clone().prop_map(Action::ComeBack),
         (station.clone(), 0..15_usize).prop_map(|(s, n)| Action::Bring(s, n)),
+        (station.clone(), 1..=GRID_PLACES).prop_map(|(s, n)| Action::Resize(s, n)),
         station.clone().prop_map(Action::Start),
         station.prop_map(Action::BackToLobby),
     ]
 }
 
 proptest! {
-    /// Whatever happens, karts belong to one station, in order, and the grid is exactly theirs.
+    /// Whatever happens, the first karts belong to one station each, in order, and the others to
+    /// bots.
     #[test]
-    fn every_kart_has_one_station(actions in prop::collection::vec(action(), 0..60)) {
+    fn no_kart_has_two_stations(actions in prop::collection::vec(action(), 0..60)) {
         let mut session = session();
         let mut known: Vec<StationId> = Vec::new();
         for action in actions {
@@ -139,6 +191,7 @@ proptest! {
                 Action::Lose(s) => at(s).into_iter().for_each(|s| session.lose(s)),
                 Action::ComeBack(s) => { at(s).map(|s| session.come_back(s)); }
                 Action::Bring(s, n) => at(s).into_iter().for_each(|s| session.bring(s, n)),
+                Action::Resize(s, n) => { at(s).map(|s| session.resize(s, grid(n))); }
                 Action::Start(s) => { at(s).map(|s| session.start(s)); }
                 Action::BackToLobby(s) => { at(s).map(|s| session.back_to_lobby(s)); }
             }
@@ -153,8 +206,8 @@ proptest! {
                 prop_assert!(!session.is_empty());
                 let mut karts: Vec<_> = known.iter().flat_map(|s| racing.karts_of(*s)).collect();
                 karts.sort_unstable();
-                let grid: Vec<_> = (0..racing.race().grid().get()).collect();
-                prop_assert_eq!(karts, grid);
+                prop_assert!(karts.iter().copied().eq(0..karts.len()));
+                prop_assert!((1..=racing.race().grid().get()).contains(&karts.len()));
             }
         }
     }

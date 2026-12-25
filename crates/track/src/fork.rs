@@ -146,11 +146,17 @@ impl Fork {
         Some(Place::on(&self.between(index, t), way, distance, point))
     }
 
-    /// Whether a kart can go from this road to the lap, or the other way.
-    pub(crate) fn is_open_at(&self, distance: f32) -> bool {
+    /// Where a kart can go from the lap to this road, then from this road to the lap.
+    pub(crate) fn openings(&self) -> [RangeInclusive<f32>; 2] {
         let [first, last] = self.clear.map(|i| self.worth[i]);
-        let ends = [self.worth[0], self.worth[self.worth.len() - 1]];
-        (ends[0]..=first).contains(&distance) || (last..=ends[1]).contains(&distance)
+        [
+            self.worth[0]..=first,
+            last..=self.worth[self.worth.len() - 1],
+        ]
+    }
+
+    pub(crate) fn is_open_at(&self, distance: f32) -> bool {
+        self.openings().iter().any(|o| o.contains(&distance))
     }
 
     fn index(&self, distance: f32) -> usize {

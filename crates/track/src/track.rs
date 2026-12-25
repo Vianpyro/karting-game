@@ -246,6 +246,13 @@ impl Track {
         self.forks.iter().map(|fork| fork.samples.as_slice())
     }
 
+    /// Every way that leaves the lap, with the distances where a kart can take it and where it can
+    /// go back to the lap.
+    pub fn openings(&self) -> impl Iterator<Item = (Way, [RangeInclusive<f32>; 2])> {
+        let forks = (0..).zip(&self.forks);
+        forks.map(|(i, fork)| (Way::Fork(i), fork.openings()))
+    }
+
     pub fn has(&self, way: Way) -> bool {
         self.fork(way).is_some() || way == Way::Lap
     }

@@ -21,23 +21,23 @@ async fn a_phone_drives_until_it_falls_silent() {
     let mut phone = FakePhone::join(&server, token, KEY).await;
     phone.open().await;
     until("the phone", || (phones.connected() == [KEY]).then_some(())).await;
-    assert_eq!(phones.take(KEY), DriveInput::default(), "nothing sent yet");
+    assert_eq!(
+        phones.take(KEY),
+        Some(DriveInput::default()),
+        "nothing sent yet"
+    );
 
     phone.send(1, 0);
     phone.run(Duration::from_millis(100)).await;
-    let input = phones.take(KEY);
+    let input = phones.take(KEY).unwrap();
     assert_eq!((input.steer.get(), input.pedal), (1.0, Pedal::Accelerate));
     assert_eq!((input.drift, input.item), (Button::Down, None));
     phone.send(2, 1);
     phone.run(Duration::from_millis(100)).await;
-    assert_eq!(phones.take(KEY).item, Some(Throw::Backward));
+    assert_eq!(phones.take(KEY).unwrap().item, Some(Throw::Backward));
 
     phone.run(Duration::from_millis(500)).await;
-    assert_eq!(
-        phones.take(KEY),
-        DriveInput::default(),
-        "silent for too long"
-    );
+    assert_eq!(phones.take(KEY), None, "silent for too long");
     assert_eq!(phones.connected(), [KEY], "but still there");
 }
 
@@ -85,7 +85,7 @@ async fn a_phone_that_returns_takes_its_place_back() {
     second.send(1, 0);
     second.run(Duration::from_millis(100)).await;
     assert_eq!(phones.connected(), [KEY]);
-    assert_eq!(phones.take(KEY).pedal, Pedal::Accelerate);
+    assert_eq!(phones.take(KEY).unwrap().pedal, Pedal::Accelerate);
 }
 
 #[tokio::test]

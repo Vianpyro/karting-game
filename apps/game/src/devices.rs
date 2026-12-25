@@ -81,7 +81,7 @@ pub struct Devices<'w, 's> {
 
 impl Devices<'_, '_> {
     /// A gamepad that is unplugged asks for nothing.
-    pub fn read(&self, device: Device, acceleration: Acceleration) -> DriveInput {
+    pub fn read(&self, device: Device, acceleration: Acceleration) -> Option<DriveInput> {
         let (steer, accelerate, brake, drift) = match device {
             Device::Keyboard(half) => {
                 let Keys {
@@ -97,9 +97,7 @@ impl Devices<'_, '_> {
                 (steer, held(accelerate), held(brake), held(drift))
             }
             Device::Gamepad(pad) => {
-                let Ok((_, pad)) = self.pads.get(pad) else {
-                    return DriveInput::default();
-                };
+                let (_, pad) = self.pads.get(pad).ok()?;
                 (
                     pad.left_stick().x + pad.dpad().x,
                     pad.any_pressed(PAD_ACCELERATE),
@@ -108,7 +106,7 @@ impl Devices<'_, '_> {
                 )
             }
         };
-        DriveInput {
+        Some(DriveInput {
             steer: Steer::new(steer),
             pedal: match acceleration {
                 _ if brake => Pedal::Brake,
@@ -118,7 +116,7 @@ impl Devices<'_, '_> {
             },
             drift: if drift { Button::Down } else { Button::Up },
             item: None,
-        }
+        })
     }
 
     /// Devices whose drift button has just been pressed.

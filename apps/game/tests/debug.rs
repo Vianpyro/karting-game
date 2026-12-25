@@ -306,8 +306,8 @@ fn the_console_explains_what_it_refuses() {
     let inspected = station.app.world().resource::<Inspected>();
     let kart = inspected.among(station.driving().race());
     assert_eq!(kart.map(|k| k.index()), Some(1));
-    station.ask("inspecter 9");
-    assert_eq!(station.last_reply(), "Il n'y a pas de kart 9.");
+    station.ask("inspecter 11");
+    assert_eq!(station.last_reply(), "Il n'y a pas de kart 11.");
     let before = station.preferences().clone();
     station.ask("n'importe quoi");
     assert!(!station.last_reply().starts_with('>'));

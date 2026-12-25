@@ -483,6 +483,7 @@ dependencies = [
 name = "authority"
 version = "0.1.0"
 dependencies = [
+ "bots",
  "input",
  "protocol",
  "session",
@@ -2334,6 +2335,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bots"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "input",
+ "proptest",
+ "sim",
+ "track",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3482,6 +3494,7 @@ dependencies = [
  "authority",
  "bevy",
  "bevy_egui",
+ "bots",
  "directories",
  "input",
  "net",
@@ -5557,6 +5570,7 @@ name = "prediction"
 version = "0.1.0"
 dependencies = [
  "authority",
+ "bots",
  "glam",
  "input",
  "protocol",

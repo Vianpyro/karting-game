@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "apps/server", "crates/authority", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/track"]
+members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -12,6 +12,7 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 authority = { path = "crates/authority" }
+bots = { path = "crates/bots" }
 input = { path = "crates/input" }
 net = { path = "crates/net" }
 prediction = { path = "crates/prediction" }

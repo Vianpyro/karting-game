@@ -149,14 +149,11 @@ impl Phones {
         self.shared.lock().phones.keys().copied().collect()
     }
 
-    /// The input of the next tick. A phone that is gone or silent asks for nothing.
-    pub fn take(&self, phone: PhoneKey) -> DriveInput {
+    /// The input of the next tick, if the phone is there and not silent.
+    pub fn take(&self, phone: PhoneKey) -> Option<DriveInput> {
         let mut state = self.shared.lock();
-        let phone = state.phones.get_mut(&phone);
-        phone
-            .filter(|phone| phone.heard.elapsed() < SILENCE)
-            .map(|phone| phone.input.take())
-            .unwrap_or_default()
+        let phone = state.phones.get_mut(&phone)?;
+        (phone.heard.elapsed() < SILENCE).then(|| phone.input.take())
     }
 
     /// Shows a phone its place.
