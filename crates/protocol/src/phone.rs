@@ -101,7 +101,7 @@ impl DrivePacket {
         if steer < -STEER_STEPS {
             return Err(PacketError::Steer);
         }
-        let pedal = match controls & !(DRIFT_BIT | STANDINGS_BIT) {
+        let pedal = match controls & !DRIFT_BIT & !STANDINGS_BIT {
             0 => Pedal::Coast,
             1 => Pedal::Accelerate,
             2 => Pedal::Brake,
