@@ -296,6 +296,16 @@ mod tests {
     }
 
     #[test]
+    fn a_grid_travels_as_its_number_of_karts() {
+        for karts in 1..=GRID_PLACES as u8 {
+            assert_eq!(GridSize::try_from(karts).map(u8::from), Ok(karts));
+        }
+        for karts in [0, 11] {
+            assert_eq!(GridSize::try_from(karts), Err(GridSizeError));
+        }
+    }
+
+    #[test]
     fn a_contact_separates_and_bounces() {
         let [a, b] = contact(Vec3::X);
         assert!((b.body.position - a.body.position).distance(Vec3::X * 1.6) < 1e-4);

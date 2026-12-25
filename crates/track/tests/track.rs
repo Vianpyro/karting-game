@@ -536,6 +536,15 @@ fn a_track_may_have_several_forks() {
     let forks = bypass + &fork(340.0, 500.0, &other, "");
     let track = Track::parse(&stadium(&forks)).unwrap();
     assert_eq!(track.forks().count(), 2);
+    let openings: Vec<_> = track.openings().collect();
+    for ((way, [leaves, joins]), (fork, start, end)) in
+        openings.iter().zip([(0, 20.0, 160.0), (1, 340.0, 500.0)])
+    {
+        assert_eq!(*way, Way::Fork(fork));
+        assert!((leaves.start() - start).abs() < 1.0 && (joins.end() - end).abs() < 1.0);
+        assert!(leaves.end() > leaves.start() && joins.start() > leaves.end());
+    }
+    assert_eq!(openings.len(), 2);
     assert!(track.at(on(Way::Fork(0), 90.0)).position.x > 60.0);
     assert!(track.at(on(Way::Fork(1), 420.0)).position.x < -60.0);
 }

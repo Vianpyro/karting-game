@@ -7,6 +7,8 @@ exclude_re = [
   # How much of the lap counts as beside the mouth of a fork. Both leave room on any lap whose turns
   # are wide enough for a fork to get clear.
   'replace \* with \+ in Fork::check_crossings',
+  # The differences between bots are drawn from these numbers, and any other draw would do.
+  'replace [-+*/^<>|&]+ with .* in (share|Style::takes)',
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Truncating at the end removes nothing.

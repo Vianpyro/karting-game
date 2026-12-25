@@ -3,7 +3,7 @@ use sim::KartId;
 /// How one bot differs from another. It comes from the place of its kart on the grid.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Style {
-    kart: u32,
+    pub(crate) kart: u32,
     /// Its line, from -1.0 on the left side of the road to 1.0 on the right.
     pub(crate) lane: f32,
     /// Share of the top speed it drives at.
@@ -36,4 +36,20 @@ fn share(kart: u32, draw: u32) -> f32 {
     bits = (bits ^ bits >> 15).wrapping_mul(0x85EB_CA77);
     bits = (bits ^ bits >> 13).wrapping_mul(0xC2B2_AE3D);
     (bits >> 16) as f32 / f32::from(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use sim::GridSize;
+
+    use super::*;
+
+    #[test]
+    fn bots_spread_over_the_road() {
+        let lanes: Vec<_> = GridSize::FULL.karts().map(|k| Style::of(k).lane).collect();
+        for side in [-1.0, 1.0] {
+            assert!(lanes.iter().filter(|lane| *lane * side > 0.2).count() >= 2);
+            assert!(lanes.iter().all(|lane| lane * side <= 0.7));
+        }
+    }
 }
