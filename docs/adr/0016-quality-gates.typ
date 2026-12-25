@@ -28,6 +28,7 @@ Every change passes these gates in CI, and one final job reports whether all of 
   [*Subject*], [*Gate*],
   [Code], [Format, Clippy with warnings refused, no `unsafe`, no `unwrap` outside tests],
   [Tests], [Unit and property tests on Windows, Linux and macOS, with at least 90 % of lines covered],
+  [Screen], [The game played in a window with a software renderer, from the lobby to a race, with the debug mode open],
   [Tests of the tests], [Mutation testing of the changed lines, and of everything each week],
   [Hostile input], [Fuzzing of each decoder, for 5 minutes on a change and 30 minutes each night],
   [Structure], [Dependencies between crates compared with the list in the architecture; form of the ADRs],

@@ -3,4 +3,5 @@ rules:
   self-repository:
     ignore:
       - ci.yml
+      - nightly.yml
       - pages.yml

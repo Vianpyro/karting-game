@@ -58,8 +58,7 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
 
-      - name: Libraries of the game
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: ./.github/actions/game-libraries
 
       # A crate without the feature would not build, and its mutants would count as unviable.
       - env:

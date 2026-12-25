@@ -80,8 +80,7 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-deny@0.20.2
 
-      - name: Libraries of the game
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: ./.github/actions/game-libraries
 
       - name: Format
         run: cargo fmt --all --check
@@ -113,6 +112,38 @@ jobs:
         run: |
           git add --intent-to-add apps/controller/src/generated
           git diff --exit-code apps/controller/src/generated
+
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/game-libraries
+
+      - name: Screen and software renderer
+        run: >-
+          sudo apt-get install --yes --no-install-recommends
+          mesa-vulkan-drivers xauth xdotool xvfb
+          libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
+
+      - name: Game
+        run: cargo build --locked -p game --features workshop
+
+      - name: Lobby, race and debug mode
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting
 
   controller:
     runs-on: ubuntu-latest
@@ -205,8 +236,7 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
 
-      - name: Libraries of the game
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: ./.github/actions/game-libraries
 
       - name: Changed lines
         env:
@@ -244,7 +274,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [lint, rust, controller, platforms, mutants, docs, dependency-review]
+    needs: [lint, rust, screen, controller, platforms, mutants, docs, dependency-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

@@ -16,7 +16,11 @@
       };
       libraries = with pkgs; [
         alsa-lib
+        libx11
+        libxcursor
+        libxi
         libxkbcommon
+        libxrandr
         udev
         vulkan-loader
         wayland
@@ -41,6 +45,8 @@
           pkg-config
           shellcheck
           typst
+          xdotool
+          xvfb-run
           zizmor
         ];
         buildInputs = libraries;

@@ -54,7 +54,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 
 ## Development
 
-`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of udev, Wayland and xkbcommon.
+`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of ALSA, udev, Wayland and xkbcommon.
 
 ```sh
 cargo fmt --all --check
@@ -65,6 +65,7 @@ cargo mutants --workspace --exclude 'apps/game/**' --test-tool nextest --output 
 cargo mutants --package game --features workshop --test-tool nextest --output target
 cargo run --release -p game --example film -- 2 2560x1440 21 target  # pictures and frame times
 cargo run --release -p game --example film -- 1 1920x1080 9 target Performances  # with the debug mode open
+xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting  # the game in a window
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
 bash site/build.sh

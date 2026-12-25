@@ -1,0 +1,8 @@
+name: Libraries of the game
+description: Installs what the game needs to compile on Linux.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # bevy_dev_tools, which the workshop uses, brings the sound of Bevy and so ALSA.
+      run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
