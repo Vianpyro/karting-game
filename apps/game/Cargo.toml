@@ -35,3 +35,4 @@ track.workspace = true
 [dev-dependencies]
 net = { workspace = true, features = ["testing"] }
 tokio.workspace = true
+wgpu.workspace = true

@@ -18,8 +18,8 @@
     { matchManagers: ["cargo"], groupName: "crates" },
     { matchManagers: ["npm"], groupName: "npm" },
     { matchDepNames: ["rust"], groupName: "rust" },
-    // It follows the version Bevy uses.
-    { matchDepNames: ["glam"], enabled: false },
+    // They follow the versions Bevy uses.
+    { matchDepNames: ["glam", "wgpu"], enabled: false },
   ],
   customManagers: [
     {
