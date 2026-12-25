@@ -173,17 +173,27 @@ A phone sends this packet to its station 60 times per second, on the unordered d
 
 The station keeps the newest packet of each phone and reads it at each tick. The first packet after a connection sets the item counter without firing.
 
+== Pairing a phone
+
+A station keeps one WebSocket open to the server, which gives it a random token of 128 bits. The token is the fragment of the address in the QR code, and it lasts as long as that connection. The page sends the server the token, its WebRTC offer and the key of the phone. The server hands the offer to the station and returns its answer, or a refusal with a reason.
+
+The key is a random number that the page keeps in the phone. A phone that comes back with the same key takes its place back. The server and the other phones never show it.
+
+The page removes the addresses of the phone from its offer. The station answers with its own, and learns that of the phone from the first datagram. It listens on the first free UDP port from 53282 to 53285, so that a firewall can be opened for it.
+
+A connection has two data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race.
+
 == Inputs and states
 
 A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick and the last input tick received from each seat. The state is quantised, and fits in one datagram of 1200 bytes.
 
 == Session messages
 
-Each pair of programs has one tagged union per direction, defined in `crates/protocol`. They cover joining and returning, names, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
+Each pair of programs has tagged unions, one for each direction, defined in `crates/protocol`. They cover joining and returning, names, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
 
 = Threads and timing
 
-The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages.
+The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages. The inputs of phones are the exception. Their thread keeps the newest packet of each phone, and the game takes it at each tick, because a queue would only add delay.
 
 The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock is steered slightly so that its inputs reach the server just before their tick.
 

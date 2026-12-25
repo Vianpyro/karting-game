@@ -10,7 +10,8 @@ use track::Track;
 
 use crate::Screen;
 use crate::devices::Devices;
-use crate::players::LocalPlayers;
+use crate::phones::Phones;
+use crate::players::{LocalPlayer, LocalPlayers};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// A slower computer slows the race down instead of falling further behind.
@@ -50,7 +51,7 @@ pub struct Begin;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
 pub struct Show;
 
-/// Fills [`Inputs`] from the devices. Whatever drives in their place comes after.
+/// Fills [`Inputs`] from the devices and the phones. Whatever drives in their place comes after.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
 pub struct ReadInputs;
 
@@ -124,11 +125,23 @@ fn begin(mut commands: Commands, players: Res<LocalPlayers>, mut next: ResMut<Ne
     }
 }
 
-fn read_devices(devices: Devices, players: Res<LocalPlayers>, mut inputs: ResMut<Inputs>) {
+fn read_devices(
+    devices: Devices,
+    phones: Option<Res<Phones>>,
+    players: Res<LocalPlayers>,
+    mut inputs: ResMut<Inputs>,
+) {
     inputs.0.clear();
-    let read = players
-        .iter()
-        .map(|p| devices.read(p.device, p.acceleration));
+    let read = players.iter().map(|player| match *player {
+        LocalPlayer::Holding {
+            device,
+            acceleration,
+        } => devices.read(device, acceleration),
+        LocalPlayer::Phone(key) => phones
+            .as_ref()
+            .map(|phones| phones.0.take(key))
+            .unwrap_or_default(),
+    });
     inputs.0.extend(read);
 }
 

@@ -7,11 +7,14 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use game::devices::{Acceleration, Device, Half};
-use game::players::LocalPlayers;
+use game::phones::{self, Phones};
+use game::players::{LocalPlayer, LocalPlayers};
 use game::race::{Driving, Inputs};
 use game::views::{cell, cells};
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
+use net::testing::{FakePhone, open_station, start_server};
+use protocol::pairing::{PhoneKey, Seat, Token};
 
 struct Station(App);
 
@@ -23,7 +26,7 @@ impl Station {
                 25,
             )))
             .init_state::<Screen>()
-            .add_plugins(race::plugin)
+            .add_plugins((phones::plugin, race::plugin))
             .add_systems(
                 Update,
                 lobby::join_and_start.run_if(in_state(Screen::Lobby)),
@@ -87,7 +90,11 @@ impl Station {
 
     fn devices(&self) -> Vec<Device> {
         let players = self.0.world().resource::<LocalPlayers>();
-        players.iter().map(|p| p.device).collect()
+        let held = players.iter().filter_map(|p| match p {
+            LocalPlayer::Holding { device, .. } => Some(*device),
+            LocalPlayer::Phone(_) => None,
+        });
+        held.collect()
     }
 
     fn screen(&self) -> Screen {
@@ -169,7 +176,10 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
         .world()
         .resource::<LocalPlayers>()
         .iter()
-        .map(|p| p.acceleration)
+        .filter_map(|p| match p {
+            LocalPlayer::Holding { acceleration, .. } => Some(*acceleration),
+            LocalPlayer::Phone(_) => None,
+        })
         .collect();
     assert_eq!(modes, [Acceleration::Automatic, Acceleration::Manual]);
 
@@ -324,4 +334,81 @@ fn start_opens_a_new_race_only_when_everyone_has_finished() {
     station.tap(KeyCode::Enter);
     assert!(station.driving().race().clock() < -2.8);
     assert_eq!(station.screen(), Screen::Race);
+}
+
+const ANNE: PhoneKey = PhoneKey::new([1; 16]);
+const BRUNO: PhoneKey = PhoneKey::new([2; 16]);
+
+#[test]
+fn phones_play_while_connected_and_at_most_ten() {
+    let mut players = LocalPlayers::default();
+    players.toggle(LEFT);
+    players.follow_phones(&[ANNE, BRUNO]);
+    players.follow_phones(&[BRUNO]);
+    let holding = LocalPlayer::Holding {
+        device: LEFT,
+        acceleration: Acceleration::Automatic,
+    };
+    let now: Vec<_> = players.iter().copied().collect();
+    assert_eq!(now, [holding, LocalPlayer::Phone(BRUNO)]);
+    assert_eq!(players.seat(ANNE), Seat::Waiting);
+    assert!(matches!(
+        players.seat(BRUNO),
+        Seat::Playing { number: 2, .. }
+    ));
+
+    let crowd: Vec<_> = (1..=12).map(|i| PhoneKey::new([i; 16])).collect();
+    players.follow_phones(&crowd);
+    assert_eq!(players.iter().count(), 10);
+    assert_eq!(players.seat(crowd[11]), Seat::Waiting);
+}
+
+/// The phones run in real time, and the game as fast as it can.
+async fn with_phones() -> (Station, String, Token) {
+    let server = start_server().await;
+    let (phones, token) = open_station(&server).await;
+    let mut station = Station::new();
+    station.0.insert_resource(Phones(phones));
+    (station, server, token)
+}
+
+const MOMENT: Duration = Duration::from_millis(100);
+
+#[tokio::test]
+async fn a_phone_drives_its_kart() {
+    let (mut station, server, token) = with_phones().await;
+    let mut phone = FakePhone::join(&server, token, ANNE).await;
+    phone.open().await;
+    phone.run(MOMENT).await;
+    station.tap(KeyCode::Space).tap(KeyCode::Enter);
+    assert_eq!(station.screen(), Screen::Race);
+    phone.send(1, 0);
+    phone.run(MOMENT).await;
+    station.wait(0.1);
+    let steers: Vec<_> = station.inputs().iter().map(|i| i.steer.get()).collect();
+    assert_eq!(steers, [1.0, 0.0]);
+    assert!(matches!(
+        phone.seats.last(),
+        Some(Seat::Playing { number: 1, .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
+    let (mut station, server, token) = with_phones().await;
+    station.tap(KeyCode::Space).tap(KeyCode::Enter);
+    let mut phone = FakePhone::join(&server, token, ANNE).await;
+    phone.open().await;
+    phone.run(MOMENT).await;
+    station.wait(0.1);
+    phone.run(MOMENT).await;
+    assert_eq!(station.inputs().len(), 1);
+    assert_eq!(phone.seats, [Seat::Waiting]);
+
+    station.tap(KeyCode::Escape).wait(0.1);
+    phone.run(MOMENT).await;
+    assert!(matches!(
+        phone.seats.last(),
+        Some(Seat::Playing { number: 2, .. })
+    ));
 }

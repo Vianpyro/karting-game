@@ -8,10 +8,12 @@ declare -A allowed=(
   [track]=""
   [protocol]="input"
   [sim]="input track"
-  [game]="input sim track"
+  [net]="input net protocol"
+  [server]="net"
+  [game]="input net protocol sim track"
 )
 # Crates that only one component may use.
-declare -A owner=([bevy]=game [quinn]=net [str0m]=net [axum]=net)
+declare -A owner=([bevy]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net)
 
 failed=0
 fail() { echo "FAIL  $1"; failed=1; }

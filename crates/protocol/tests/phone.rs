@@ -1,6 +1,7 @@
 use input::{Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::phone::{DrivePacket, PACKET_LEN, PacketError, PhoneInput, Sequence, VERSION};
+use serde::Deserialize;
 
 fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
     DrivePacket {
@@ -13,18 +14,49 @@ fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
     }
 }
 
-// The phone page is tested against the same bytes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Vector {
+    sequence: u16,
+    steer: f32,
+    pedal: String,
+    drift: String,
+    item_uses: u8,
+    #[serde(rename = "throw")]
+    direction: String,
+    bytes: [u8; PACKET_LEN],
+}
+
+// The phone page is tested against the same file.
 #[test]
 fn bytes_are_stable() {
-    let full_right = DrivePacket {
-        steer: Steer::new(1.0),
-        pedal: Pedal::Brake,
-        drift: Button::Up,
-        throw: Throw::Forward,
-        ..packet(0x1234, 9)
-    };
-    assert_eq!(full_right.encode(), [1, 0x34, 0x12, 0xff, 0x7f, 2, 9, 0]);
-    assert_eq!(packet(1, 0).encode(), [1, 1, 0, 0x00, 0xc0, 5, 0, 1]);
+    let vectors = include_str!("../vectors/drive_packet.json");
+    let vectors: Vec<Vector> = serde_json::from_str(vectors).unwrap();
+    assert!(vectors.len() > 3);
+    for vector in vectors {
+        let packet = DrivePacket {
+            sequence: Sequence(vector.sequence),
+            steer: Steer::new(vector.steer),
+            pedal: match vector.pedal.as_str() {
+                "coast" => Pedal::Coast,
+                "accelerate" => Pedal::Accelerate,
+                "brake" => Pedal::Brake,
+                other => panic!("{other}"),
+            },
+            drift: match vector.drift.as_str() {
+                "up" => Button::Up,
+                "down" => Button::Down,
+                other => panic!("{other}"),
+            },
+            item_uses: vector.item_uses,
+            throw: match vector.direction.as_str() {
+                "forward" => Throw::Forward,
+                "backward" => Throw::Backward,
+                other => panic!("{other}"),
+            },
+        };
+        assert_eq!(packet.encode(), vector.bytes);
+    }
 }
 
 #[test]

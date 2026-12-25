@@ -1,9 +1,12 @@
 use bevy::prelude::*;
+use net::station::Invitation;
 
 use crate::Screen;
 use crate::devices::{Acceleration, Device, Devices, Half};
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
-use crate::players::LocalPlayers;
+use crate::phones::Phones;
+use crate::players::{LocalPlayer, LocalPlayers};
+use crate::qr_code::qr_code;
 
 const HELP: &str = "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération E
 Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl droit
@@ -20,6 +23,7 @@ pub fn plugin(app: &mut App) {
             (
                 join_and_start,
                 list_players.run_if(resource_exists_and_changed::<LocalPlayers>),
+                invite.run_if(resource_exists::<Phones>),
             )
                 .chain()
                 .run_if(in_state(Screen::Lobby)),
@@ -28,6 +32,10 @@ pub fn plugin(app: &mut App) {
 
 #[derive(Component)]
 struct PlayerList;
+
+/// Where phones are invited, and what it shows now.
+#[derive(Component, Default)]
+struct InvitationPanel(Option<Invitation>);
 
 pub fn join_and_start(
     devices: Devices,
@@ -76,13 +84,31 @@ fn show(mut commands: Commands, font: Res<GameFont>, mut players: ResMut<LocalPl
             text("Karting", 13.0),
             text("Appuyez sur votre touche de dérapage pour jouer", 4.5),
             (
-                PlayerList,
                 Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: vmin(1.0),
+                    column_gap: vmin(6.0),
+                    align_items: AlignItems::Center,
                     min_height: vmin(16.0),
                     ..default()
                 },
+                children![
+                    (
+                        InvitationPanel::default(),
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            row_gap: vmin(1.0),
+                            ..default()
+                        },
+                    ),
+                    (
+                        PlayerList,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: vmin(0.6),
+                            ..default()
+                        },
+                    ),
+                ],
             ),
             text(HELP, 2.8),
         ],
@@ -90,25 +116,80 @@ fn show(mut commands: Commands, font: Res<GameFont>, mut players: ResMut<LocalPl
     players.set_changed();
 }
 
+fn invite(
+    mut commands: Commands,
+    font: Res<GameFont>,
+    phones: Res<Phones>,
+    mut images: ResMut<Assets<Image>>,
+    panel: Single<(Entity, &mut InvitationPanel)>,
+) {
+    let (entity, mut panel) = panel.into_inner();
+    let invitation = phones.0.invitation();
+    if panel.0.as_ref() == Some(&invitation) {
+        return;
+    }
+    let (code, line) = match &invitation {
+        Invitation::Open(address) => (qr_code(address), "Ou scannez avec un téléphone"),
+        Invitation::Unavailable => (None, "Téléphones : serveur injoignable"),
+    };
+    commands
+        .entity(entity)
+        .despawn_children()
+        .with_children(|panel| {
+            if let Some(code) = code {
+                panel.spawn((
+                    ImageNode::new(images.add(code)),
+                    Node {
+                        width: vmin(32.0),
+                        height: vmin(32.0),
+                        ..default()
+                    },
+                ));
+            }
+            panel.spawn((
+                Text::new(line),
+                font.sized(FontSize::VMin(2.8)),
+                TextColor(INK),
+            ));
+        });
+    panel.0 = Some(invitation);
+}
+
 fn list_players(
     mut commands: Commands,
     font: Res<GameFont>,
     players: Res<LocalPlayers>,
-    list: Single<Entity, With<PlayerList>>,
+    list: Single<(Entity, &mut Node), With<PlayerList>>,
 ) {
+    let (list, mut node) = list.into_inner();
+    // An empty list would still keep its gap.
+    node.display = if players.grid().is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
     commands
-        .entity(*list)
+        .entity(list)
         .despawn_children()
         .with_children(|list| {
             for (number, player) in players.iter().enumerate() {
-                let device = match player.device {
-                    Device::Keyboard(Half::Left) => "clavier, moitié gauche",
-                    Device::Keyboard(Half::Right) => "clavier, moitié droite",
-                    Device::Gamepad(_) => "manette",
-                };
-                let acceleration = match player.acceleration {
-                    Acceleration::Automatic => "automatique",
-                    Acceleration::Manual => "manuelle",
+                let controls = match player {
+                    LocalPlayer::Holding {
+                        device,
+                        acceleration,
+                    } => {
+                        let device = match device {
+                            Device::Keyboard(Half::Left) => "clavier, moitié gauche",
+                            Device::Keyboard(Half::Right) => "clavier, moitié droite",
+                            Device::Gamepad(_) => "manette",
+                        };
+                        let acceleration = match acceleration {
+                            Acceleration::Automatic => "automatique",
+                            Acceleration::Manual => "manuelle",
+                        };
+                        format!("{device}, accélération {acceleration}")
+                    }
+                    LocalPlayer::Phone(_) => "téléphone".into(),
                 };
                 list.spawn((
                     Node {
@@ -118,11 +199,8 @@ fn list_players(
                     },
                     BackgroundColor(PLAYERS[number]),
                     children![(
-                        Text::new(format!(
-                            "{}   {device}, accélération {acceleration}",
-                            number + 1
-                        )),
-                        font.sized(FontSize::VMin(3.6)),
+                        Text::new(format!("{}   {controls}", number + 1)),
+                        font.sized(FontSize::VMin(2.6)),
                         TextColor(INK),
                     )],
                 ));

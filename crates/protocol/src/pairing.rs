@@ -1,0 +1,158 @@
+//! The few messages that connect a phone to a station through the server.
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Part of the path a station connects to, so that a server refuses a game it no longer speaks to.
+pub const VERSION: u8 = 1;
+
+/// The largest message either side accepts. A session description is about 1 kB.
+pub const MAX_MESSAGE: usize = 16_384;
+
+const SECRET_BYTES: usize = 16;
+
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("a secret has {} hexadecimal digits", 2 * SECRET_BYTES)]
+pub struct SecretError;
+
+macro_rules! secret {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "string"))]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name([u8; SECRET_BYTES]);
+
+        impl $name {
+            /// `bytes` come from a cryptographic generator.
+            pub const fn new(bytes: [u8; SECRET_BYTES]) -> Self {
+                Self(bytes)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+            }
+        }
+
+        // A log must not give a secret away.
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(stringify!($name))
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = SecretError;
+
+            fn from_str(text: &str) -> Result<Self, SecretError> {
+                let digit = |byte: u8| (byte as char).to_digit(16).ok_or(SecretError);
+                let mut bytes = [0; SECRET_BYTES];
+                if text.len() != 2 * SECRET_BYTES {
+                    return Err(SecretError);
+                }
+                for (byte, pair) in bytes.iter_mut().zip(text.as_bytes().chunks(2)) {
+                    *byte = (digit(pair[0])? * 16 + digit(pair[1])?) as u8;
+                }
+                Ok(Self(bytes))
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = SecretError;
+
+            fn try_from(text: String) -> Result<Self, SecretError> {
+                text.parse()
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(secret: $name) -> Self {
+                secret.to_string()
+            }
+        }
+    };
+}
+
+secret!(
+    /// Shown in the QR code of a station. Whoever has it can offer a phone to that station.
+    Token
+);
+secret!(
+    /// Chosen by a phone and kept by it, so that it finds its kart again after a cut.
+    PhoneKey
+);
+
+/// The only message of a phone to the server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PairRequest {
+    pub token: Token,
+    pub phone: PhoneKey,
+    /// A WebRTC session description.
+    pub offer: String,
+}
+
+/// What the phone gets back, before the server closes the connection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PairReply {
+    Answer { sdp: String },
+    Refused { reason: Refusal },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum Refusal {
+    /// The game was closed, or shows a new code.
+    UnknownStation,
+    StationFull,
+    /// The station has no address that a phone could reach.
+    Unreachable,
+    /// The station is connected but did not answer in time.
+    Silent,
+    Malformed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ServerToStation {
+    Welcome {
+        token: Token,
+    },
+    Offer {
+        exchange: u32,
+        phone: PhoneKey,
+        sdp: String,
+    },
+}
+
+/// The reply to the offer of the same number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationReply {
+    pub exchange: u32,
+    pub reply: PairReply,
+}
+
+/// Sent by a station to each of its phones, on the reliable channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Seat {
+    Playing {
+        /// Shown on the screen beside the kart, from 1 to 10.
+        number: u8,
+        /// Red, green and blue of the kart.
+        color: [u8; 3],
+    },
+    /// The race has started without this phone, or the grid is full.
+    Waiting,
+}

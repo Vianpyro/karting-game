@@ -98,7 +98,7 @@ jobs:
       - name: Tests and coverage
         env:
           # What only shows, as in .cargo/mutants.toml.
-          SHOWN: apps/game/(examples|src/(hud|lobby|main|paint|scenery|views)\.rs)
+          SHOWN: (apps/game/(examples|src/(hud|lobby|main|paint|scenery|views)\.rs)|apps/server|crates/net/(examples|src/testing\.rs))
         run: |
           {
             echo '### Coverage'
@@ -106,6 +106,54 @@ jobs:
             cargo llvm-cov nextest --locked --workspace --fail-under-lines 90 --ignore-filename-regex "$SHOWN"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Types of the phone page
+        run: |
+          git add --intent-to-add apps/controller/src/generated
+          git diff --exit-code apps/controller/src/generated
+
+  controller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/controller
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: npm ci --ignore-scripts
+
+      - name: Format, lint and types
+        run: npm run check
+
+      - name: Tests
+        run: npm test
+
+      - name: Page
+        run: npm run build
+
+      - name: Server and station for the browser tests
+        run: cargo build --locked -p server && cargo build --locked -p net --features station --example station
+
+      - name: Browser tests
+        run: npx playwright install --with-deps chromium webkit && npm run e2e
 
   platforms:
     strategy:
@@ -185,7 +233,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [lint, rust, platforms, mutants, docs, dependency-review]
+    needs: [lint, rust, controller, platforms, mutants, docs, dependency-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

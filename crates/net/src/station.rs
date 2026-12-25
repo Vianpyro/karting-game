@@ -1,0 +1,184 @@
+//! The phones of one station. The game reads their newest input, and a thread does the rest.
+
+mod peers;
+mod signalling;
+
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::ops::RangeInclusive;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use input::DriveInput;
+use protocol::pairing::{PhoneKey, Seat};
+use protocol::phone::{DrivePacket, PhoneInput};
+use thiserror::Error;
+use tokio::sync::Notify;
+
+/// Where phones can reach a station.
+#[derive(Clone, Debug)]
+pub struct Reach {
+    /// Asked again for each phone, as the network may change.
+    pub addresses: fn() -> Vec<IpAddr>,
+    /// The first that is free is used. The firewall must let phones in.
+    pub ports: RangeInclusive<u16>,
+    /// How long a phone may take to connect.
+    pub patience: Duration,
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Self {
+            addresses: local_addresses,
+            ports: 53282..=53285,
+            patience: Duration::from_secs(15),
+        }
+    }
+}
+
+pub const MAX_PHONES: usize = 10;
+
+/// A phone sends 60 packets per second. After this long without one, it no longer drives.
+const SILENCE: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Error)]
+pub enum StationError {
+    #[error("the address of the server must start with https:// or http://")]
+    Address,
+    #[error("the thread of the phones did not start: {0}")]
+    Thread(#[from] std::io::Error),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Invitation {
+    /// The server cannot be reached for now.
+    Unavailable,
+    /// The address to show in a QR code.
+    Open(String),
+}
+
+/// Ends its thread and its connections when dropped.
+#[derive(Debug)]
+pub struct Phones {
+    shared: Arc<Shared>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    state: Mutex<State>,
+    /// A seat has changed, or the station closes.
+    changed: Notify,
+}
+
+#[derive(Debug)]
+struct State {
+    invitation: Invitation,
+    /// Only those whose channels are open.
+    phones: BTreeMap<PhoneKey, Phone>,
+    closing: bool,
+}
+
+#[derive(Debug)]
+struct Phone {
+    input: PhoneInput,
+    heard: Instant,
+    seat: Seat,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn receive(&self, key: PhoneKey, packet: DrivePacket, now: Instant) {
+        if let Some(phone) = self.lock().phones.get_mut(&key) {
+            phone.input.receive(packet);
+            phone.heard = now;
+        }
+    }
+}
+
+impl Phones {
+    /// `server` is its public address. Returns at once, and connects in the background.
+    pub fn open(server: &str) -> Result<Self, StationError> {
+        Self::open_on(server, Reach::default())
+    }
+
+    pub fn open_on(server: &str, reach: Reach) -> Result<Self, StationError> {
+        let server = server.trim_end_matches('/').to_owned();
+        if !server.starts_with("https://") && !server.starts_with("http://") {
+            return Err(StationError::Address);
+        }
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                invitation: Invitation::Unavailable,
+                phones: BTreeMap::new(),
+                closing: false,
+            }),
+            changed: Notify::new(),
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let theirs = shared.clone();
+        std::thread::Builder::new()
+            .name("phones".into())
+            .spawn(move || {
+                runtime.block_on(async {
+                    let (offers, incoming) = tokio::sync::mpsc::channel(MAX_PHONES);
+                    tokio::select! {
+                        () = signalling::run(&server, &theirs, offers) => {}
+                        () = peers::run(&theirs, incoming, reach) => {}
+                    }
+                });
+            })?;
+        Ok(Self { shared })
+    }
+
+    pub fn invitation(&self) -> Invitation {
+        self.shared.lock().invitation.clone()
+    }
+
+    /// The phones connected now, in a stable order.
+    pub fn connected(&self) -> Vec<PhoneKey> {
+        self.shared.lock().phones.keys().copied().collect()
+    }
+
+    /// The input of the next tick. A phone that is gone or silent asks for nothing.
+    pub fn take(&self, phone: PhoneKey) -> DriveInput {
+        let mut state = self.shared.lock();
+        let phone = state.phones.get_mut(&phone);
+        phone
+            .filter(|phone| phone.heard.elapsed() < SILENCE)
+            .map(|phone| phone.input.take())
+            .unwrap_or_default()
+    }
+
+    /// Shows a phone its place.
+    pub fn seat(&self, phone: PhoneKey, seat: Seat) {
+        if let Some(phone) = self.shared.lock().phones.get_mut(&phone)
+            && phone.seat != seat
+        {
+            phone.seat = seat;
+            self.shared.changed.notify_one();
+        }
+    }
+}
+
+impl Drop for Phones {
+    fn drop(&mut self) {
+        self.shared.lock().closing = true;
+        self.shared.changed.notify_one();
+    }
+}
+
+/// Where a phone of the same network can reach this computer.
+fn local_addresses() -> Vec<IpAddr> {
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    interfaces
+        .into_iter()
+        .filter(|i| i.is_oper_up() && !i.is_loopback())
+        .map(|i| i.ip())
+        .filter(|ip| matches!(ip, IpAddr::V4(ip) if ip.is_private()))
+        .collect()
+}

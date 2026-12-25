@@ -14,7 +14,7 @@ pub(crate) const PLAYERS: [Color; 10] = [
     Color::srgb(0.35, 0.72, 0.95),
     Color::srgb(0.93, 0.91, 0.85),
     Color::srgb(0.6, 0.4, 0.25),
-    Color::srgb(0.3, 0.33, 0.4),
+    Color::srgb(0.55, 0.6, 0.68),
 ];
 
 pub(crate) const INK: Color = Color::srgb(0.13, 0.12, 0.2);

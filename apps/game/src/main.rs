@@ -2,23 +2,38 @@ use std::num::NonZero;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
+use game::phones::{self, Phones};
 use game::{Screen, hud, lobby, race, views};
 
 fn main() -> AppExit {
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Karting".into(),
-                present_mode: PresentMode::AutoNoVsync,
-                desired_maximum_frame_latency: NonZero::new(1),
-                ..default()
-            }),
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Karting".into(),
+            present_mode: PresentMode::AutoNoVsync,
+            desired_maximum_frame_latency: NonZero::new(1),
             ..default()
-        }))
-        .init_state::<Screen>()
-        .add_plugins((lobby::plugin, race::plugin, views::plugin, hud::plugin))
-        .add_systems(Update, toggle_fullscreen)
-        .run()
+        }),
+        ..default()
+    }))
+    .init_state::<Screen>()
+    .add_plugins((
+        lobby::plugin,
+        phones::plugin,
+        race::plugin,
+        views::plugin,
+        hud::plugin,
+    ))
+    .add_systems(Update, toggle_fullscreen);
+    if let Ok(server) = std::env::var("KARTING_SERVER") {
+        match net::station::Phones::open(&server) {
+            Ok(phones) => {
+                app.insert_resource(Phones(phones));
+            }
+            Err(e) => error!("KARTING_SERVER cannot be used: {e}"),
+        }
+    }
+    app.run()
 }
 
 fn toggle_fullscreen(

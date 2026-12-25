@@ -1,0 +1,139 @@
+import type { PairReply } from "./generated/PairReply";
+import type { PairRequest } from "./generated/PairRequest";
+import type { Refusal } from "./generated/Refusal";
+import type { Seat } from "./generated/Seat";
+
+const SERVER_PATIENCE = 8_000;
+const CHANNEL_PATIENCE = 8_000;
+const RETRY = 1_000;
+const RETRIES = 5;
+
+/** `server` cannot be reached, or `network` keeps the phone and the station apart. */
+export type Trouble = Refusal | "server" | "network";
+
+export type LinkState =
+  { type: "connecting" } | { type: "open"; seat: Seat } | { type: "failed"; trouble: Trouble };
+
+class Failure extends Error {
+  constructor(readonly trouble: Trouble) {
+    super(trouble);
+  }
+}
+
+/** A new code or another network is needed. Trying again would give the same result. */
+const FINAL: ReadonlySet<Trouble> = new Set(["unknownStation", "stationFull", "malformed"]);
+
+/** The connection of this phone to its station, opened again when it is lost. */
+export class Link {
+  #drive: RTCDataChannel | undefined;
+  #peer: RTCPeerConnection | undefined;
+  /** What fails after a new start belongs to the past. */
+  #attempt = 0;
+
+  constructor(
+    private readonly token: string,
+    private readonly phone: string,
+    private readonly show: (state: LinkState) => void,
+  ) {}
+
+  start(): void {
+    void this.#connect(++this.#attempt, RETRIES);
+  }
+
+  /** Tells the station at once, which would otherwise wait for several seconds. */
+  stop(): void {
+    this.#attempt++;
+    this.#drive = undefined;
+    this.#peer?.close();
+  }
+
+  /** Dropped when the connection is closed or late, since the next packet replaces this one. */
+  send(packet: Uint8Array<ArrayBuffer>): void {
+    if (this.#drive?.readyState === "open" && this.#drive.bufferedAmount === 0) {
+      this.#drive.send(packet);
+    }
+  }
+
+  async #connect(attempt: number, retries: number): Promise<void> {
+    this.#peer?.close();
+    this.show({ type: "connecting" });
+    try {
+      await this.#open(attempt);
+    } catch (error) {
+      if (attempt !== this.#attempt) return;
+      this.#peer?.close();
+      const trouble = error instanceof Failure ? error.trouble : "network";
+      if (retries === 0 || FINAL.has(trouble)) {
+        this.show({ type: "failed", trouble });
+        return;
+      }
+      await new Promise((done) => setTimeout(done, RETRY));
+      if (attempt === this.#attempt) await this.#connect(attempt, retries - 1);
+    }
+  }
+
+  async #open(attempt: number): Promise<void> {
+    const peer = new RTCPeerConnection();
+    this.#peer = peer;
+    const drive = peer.createDataChannel("drive", { ordered: false, maxRetransmits: 0 });
+    const seat = peer.createDataChannel("seat");
+    await peer.setLocalDescription();
+    // The station learns the address of the phone from its first datagram. The server need not.
+    const offer = (peer.localDescription?.sdp ?? "").replace(/^a=(candidate|end-of).*\r\n/gm, "");
+
+    const reply = await askServer({ token: this.token, phone: this.phone, offer });
+    if (reply.type === "refused") throw new Failure(reply.reason);
+    await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    await opened(drive);
+    if (attempt !== this.#attempt) {
+      peer.close();
+      return;
+    }
+
+    this.#drive = drive;
+    this.show({ type: "open", seat: { type: "waiting" } });
+    seat.onmessage = async ({ data }: MessageEvent<string | Blob | ArrayBuffer>) => {
+      const text = typeof data === "string" ? data : await new Response(data).text();
+      if (drive.readyState === "open") this.show({ type: "open", seat: JSON.parse(text) as Seat });
+    };
+    const lost = () => {
+      if (attempt === this.#attempt && this.#drive === drive) {
+        this.#drive = undefined;
+        this.start();
+      }
+    };
+    drive.onclose = lost;
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "failed") lost();
+    };
+  }
+}
+
+function opened(channel: RTCDataChannel): Promise<void> {
+  if (channel.readyState === "open") return Promise.resolve();
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Failure("network")), CHANNEL_PATIENCE);
+    channel.onopen = () => {
+      clearTimeout(timer);
+      done();
+    };
+  });
+}
+
+function askServer(request: PairRequest): Promise<PairReply> {
+  return new Promise((done, fail) => {
+    const socket = new WebSocket(new URL("/phone", location.href.replace(/^http/, "ws")));
+    const unreachable = () => {
+      socket.close();
+      fail(new Failure("server"));
+    };
+    const timer = setTimeout(unreachable, SERVER_PATIENCE);
+    socket.onopen = () => socket.send(JSON.stringify(request));
+    socket.onmessage = ({ data }: MessageEvent<string>) => {
+      clearTimeout(timer);
+      socket.close();
+      done(JSON.parse(data) as PairReply);
+    };
+    socket.onclose = unreachable;
+  });
+}

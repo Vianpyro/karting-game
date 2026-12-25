@@ -5,11 +5,22 @@
 
 A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
 
-Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard or gamepads, alone or in split screen, without items or bots.
+Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone or in split screen, without items or bots.
 
 ```sh
 nix develop -c cargo run --release -p game --bin karting
 ```
+
+### Phones
+
+Phones need the server, which delivers their page and pairs them with the game. It runs behind a reverse proxy that terminates HTTPS, forwards WebSockets and sets `X-Real-IP`.
+
+```sh
+docker run --read-only --cap-drop ALL -e KARTING_ORIGIN=https://karts.example ghcr.io/vianpyro/karting-server
+KARTING_SERVER=https://karts.example nix develop -c cargo run --release -p game --bin karting
+```
+
+The lobby then shows a QR code. Phones reach the game directly over the local network, so the firewall of the PC has to accept UDP on ports 53282 to 53285. Guest networks usually keep devices apart, and phones cannot play from there.
 
 ## Documentation
 
@@ -26,6 +37,8 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | Path | Contents |
 |---|---|
 | `apps/game` | The game, built with Bevy |
+| `apps/controller` | The phone page, in TypeScript |
+| `apps/server` | The server, and its container |
 | `crates/` | Libraries, which do not depend on the game engine |
 | `tracks/` | One file per track |
 | `fuzz/` | Fuzz targets of the decoders |
@@ -47,6 +60,16 @@ bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
 bash site/build.sh
 ```
+
+The phone page has its own checks, in `apps/controller`. The browser tests need the server and a station without a game.
+
+```sh
+npm ci && npm run check && npm test && npm run build
+cargo build -p server && cargo build -p net --features station --example station
+npm run e2e -- --project chromium
+```
+
+`cargo nextest run -p protocol` writes the types that the page shares with the Rust side.
 
 ## Licence
 

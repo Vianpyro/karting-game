@@ -1,0 +1,6 @@
+[
+  { "sequence": 0, "steer": 0, "pedal": "coast", "drift": "up", "itemUses": 0, "throw": "forward", "bytes": [1, 0, 0, 0, 0, 0, 0, 0] },
+  { "sequence": 4660, "steer": 1, "pedal": "brake", "drift": "up", "itemUses": 9, "throw": "forward", "bytes": [1, 52, 18, 255, 127, 2, 9, 0] },
+  { "sequence": 1, "steer": -0.5, "pedal": "accelerate", "drift": "down", "itemUses": 0, "throw": "backward", "bytes": [1, 1, 0, 0, 192, 5, 0, 1] },
+  { "sequence": 65535, "steer": -1, "pedal": "coast", "drift": "down", "itemUses": 255, "throw": "backward", "bytes": [1, 255, 255, 1, 128, 4, 255, 1] }
+]

@@ -1,0 +1,47 @@
+use protocol::pairing::{PairReply, PairRequest, PhoneKey, SecretError, Token};
+
+#[test]
+fn a_secret_is_written_in_hexadecimal() {
+    let mut bytes = [0; 16];
+    bytes[0] = 0xa9;
+    bytes[15] = 0x0f;
+    let text = "a900000000000000000000000000000f";
+    assert_eq!(Token::new(bytes).to_string(), text);
+    assert_eq!(text.parse(), Ok(Token::new(bytes)));
+    assert_eq!(text.to_uppercase().parse(), Ok(Token::new(bytes)));
+    for wrong in ["", &text[1..], &format!("{text}0"), &text.replace('9', "g")] {
+        assert_eq!(wrong.parse::<Token>(), Err(SecretError), "{wrong}");
+    }
+    // As long in bytes, but not in characters.
+    assert_eq!("é".repeat(16).parse::<Token>(), Err(SecretError));
+}
+
+#[test]
+fn a_log_does_not_show_a_secret() {
+    let request = PairRequest {
+        token: Token::new([0xab; 16]),
+        phone: PhoneKey::new([0xcd; 16]),
+        offer: String::new(),
+    };
+    let text = format!("{request:?}");
+    assert!(
+        text.contains("Token") && !text.contains("ab") && !text.contains("cd"),
+        "{text}"
+    );
+}
+
+#[test]
+fn messages_have_the_form_the_page_expects() {
+    let request = format!(
+        r#"{{"token":"{0}","phone":"{0}","offer":"x"}}"#,
+        "00".repeat(16)
+    );
+    let read: PairRequest = serde_json::from_str(&request).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), request);
+    let extra = request.replace("\"offer\"", "\"more\":1,\"offer\"");
+    assert!(serde_json::from_str::<PairRequest>(&extra).is_err());
+
+    let refused = r#"{"type":"refused","reason":"unknownStation"}"#;
+    let read: PairReply = serde_json::from_str(refused).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), refused);
+}

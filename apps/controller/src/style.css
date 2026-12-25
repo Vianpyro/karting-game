@@ -1,0 +1,280 @@
+@font-face {
+  font-family: Fredoka;
+  src: url("../../game/assets/fonts/Fredoka.ttf") format("truetype");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+:root {
+  --ink: #21203a;
+  --paper: #faf5e6;
+  --line: #21203a33;
+  --kart: #d9d2bd;
+  font-family: Fredoka, ui-rounded, system-ui, sans-serif;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+#start[hidden],
+#settings[hidden] {
+  display: none;
+}
+
+body {
+  min-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+#start {
+  min-height: 100dvh;
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+h1 {
+  font-size: 3.25rem;
+  font-weight: 650;
+  line-height: 1;
+}
+
+#status {
+  margin-top: 0.75rem;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+#settings {
+  display: grid;
+  gap: 1.5rem;
+}
+
+fieldset {
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+legend {
+  margin-bottom: 0.5rem;
+  font-size: 1.05rem;
+}
+
+fieldset input {
+  position: absolute;
+  opacity: 0;
+}
+
+fieldset span {
+  display: grid;
+  place-items: center;
+  min-height: 3.5rem;
+  padding: 0.25rem 0.5rem;
+  text-align: center;
+  border-radius: 1rem;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+
+fieldset input:checked + span {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+:focus-visible,
+fieldset input:focus-visible + span {
+  outline: 3px solid #1f7fd1;
+  outline-offset: 3px;
+}
+
+#play,
+#retry {
+  min-height: 4.5rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+  border-radius: 1.5rem;
+  background: var(--kart);
+}
+
+#play:active,
+#retry:active {
+  transform: scale(0.98);
+}
+
+#play:disabled {
+  opacity: 0.5;
+}
+
+/* Fixed to the phone. The script turns it when the browser turns the page. */
+#drive {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  overflow: hidden;
+  background: var(--kart);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Clear of the edges, where Safari has its own gestures. */
+#drive > * {
+  position: absolute;
+}
+
+#wheel {
+  inset: 0 50% 0 0;
+}
+
+#wheel::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 26%;
+  width: 13rem;
+  height: 5rem;
+  translate: -50% 50%;
+  border-radius: 9rem;
+  background: #21203a1f;
+}
+
+#knob {
+  position: absolute;
+  left: 50%;
+  bottom: 26%;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translate(calc(-50% + var(--steer, 0) * 4.5rem), 50%);
+}
+
+#number {
+  top: 5%;
+  left: 50%;
+  translate: -50%;
+  font-size: 4rem;
+  font-weight: 650;
+  line-height: 1;
+}
+
+#notice {
+  top: 24%;
+  left: 50%;
+  width: 60%;
+  translate: -50%;
+  text-align: center;
+  font-size: 1.1rem;
+}
+
+#leave {
+  top: 5%;
+  left: 3.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border-radius: 2rem;
+  background: #21203a1f;
+}
+
+.pedal {
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  font-size: 1.15rem;
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.pedal[data-held] {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+[data-button="drift"] {
+  --size: 9rem;
+  right: 3.5rem;
+  bottom: 2rem;
+}
+
+[data-button="brake"] {
+  --size: 5.5rem;
+  right: 13.2rem;
+  bottom: 1.5rem;
+}
+
+[data-button="accelerate"] {
+  display: none;
+}
+
+[data-acceleration="manual"] [data-button="accelerate"] {
+  --size: 8rem;
+  display: grid;
+  right: 3rem;
+  bottom: 1.5rem;
+}
+
+[data-acceleration="manual"] [data-button="drift"] {
+  --size: 6.5rem;
+  right: 3.75rem;
+  bottom: 9.6rem;
+}
+
+[data-acceleration="manual"] [data-button="brake"] {
+  right: 11.6rem;
+}
+
+/* Tilting frees the left thumb. */
+#drive[data-steering="tilt"] #wheel::before,
+#drive[data-steering="tilt"] #knob {
+  left: 100%;
+  bottom: 52%;
+}
+
+#drive[data-steering="tilt"] [data-button="drift"] {
+  --size: 9rem;
+  right: auto;
+  left: 3.5rem;
+  bottom: 2rem;
+}
+
+#drive[data-steering="tilt"][data-acceleration="automatic"] [data-button="brake"] {
+  --size: 9rem;
+  right: 3.5rem;
+  bottom: 2rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  fieldset span {
+    transition: background-color 120ms ease-out;
+  }
+
+  #play,
+  #retry {
+    transition:
+      transform 120ms ease-out,
+      background-color 200ms ease-out;
+  }
+}

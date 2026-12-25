@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "crates/input", "crates/protocol", "crates/sim", "crates/track"]
+members = ["apps/game", "apps/server", "crates/input", "crates/net", "crates/protocol", "crates/sim", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -12,16 +12,32 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 input = { path = "crates/input" }
+net = { path = "crates/net" }
+protocol = { path = "crates/protocol" }
 sim = { path = "crates/sim" }
 track = { path = "crates/track" }
 
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 bevy = { version = "0.20.1", default-features = false, features = ["3d_bevy_render", "ui_bevy_render", "default_app", "default_platform"] }
 # The version Bevy uses, so that both sides share one Vec3.
 glam = "0.33.12"
+if-addrs = "0.16.0"
+futures-util = { version = "0.3.31", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4.4"
 proptest = "1.12.0"
+qrcodegen = "1.8.0"
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
 thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.24"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
 [workspace.lints.rust]
 unreachable_pub = "warn"

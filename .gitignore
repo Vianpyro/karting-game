@@ -1,3 +1,6 @@
 /target
 __pycache__/
 /_site
+node_modules/
+/apps/controller/dist
+/apps/controller/test-results

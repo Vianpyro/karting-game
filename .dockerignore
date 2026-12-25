@@ -1,0 +1,11 @@
+*
+!.cargo
+!Cargo.lock
+!Cargo.toml
+!apps
+!crates
+!rust-toolchain.toml
+!tracks
+**/dist
+**/node_modules
+**/target

@@ -45,6 +45,7 @@
         ];
         buildInputs = libraries;
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath libraries;
+        CHROMIUM = pkgs.lib.getExe pkgs.chromium;
       };
       formatter.x86_64-linux = pkgs.nixfmt;
     };

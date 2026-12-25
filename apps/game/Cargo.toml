@@ -16,5 +16,12 @@ workspace = true
 [dependencies]
 bevy.workspace = true
 input.workspace = true
+net = { workspace = true, features = ["station"] }
+protocol.workspace = true
+qrcodegen.workspace = true
 sim.workspace = true
 track.workspace = true
+
+[dev-dependencies]
+net = { workspace = true, features = ["testing"] }
+tokio.workspace = true

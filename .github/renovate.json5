@@ -16,6 +16,7 @@
   packageRules: [
     { matchManagers: ["github-actions"], semanticCommitType: "ci", groupName: "actions" },
     { matchManagers: ["cargo"], groupName: "crates" },
+    { matchManagers: ["npm"], groupName: "npm" },
     { matchDepNames: ["rust"], groupName: "rust" },
     // It follows the version Bevy uses.
     { matchDepNames: ["glam"], enabled: false },

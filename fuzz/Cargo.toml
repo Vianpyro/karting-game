@@ -12,12 +12,20 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+serde_json = "1.0.157"
 protocol = { path = "../crates/protocol" }
 track = { path = "../crates/track" }
 
 [[bin]]
 name = "drive_packet"
 path = "fuzz_targets/drive_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pairing"
+path = "fuzz_targets/pairing.rs"
 test = false
 doc = false
 bench = false
