@@ -329,6 +329,9 @@ fn a_new_race_forgets_the_events_of_the_last() {
 mod workshop {
     use game::debug::command::Action;
     use game::debug::workshop::{Bench, MOST_BYTES, Source};
+    use game::table::{Server, Standing, Table};
+    use net::testing::start_server;
+    use protocol::invitation::RoomRequest;
     use sim::Tuning;
 
     use super::*;
@@ -530,6 +533,58 @@ mod workshop {
         assert!(station.tick() < 200);
         let race = station.driving().race();
         assert_eq!((race.karts().count(), race.tuning().grip), (2, 4.0));
+    }
+
+    #[test]
+    fn a_race_leaves_its_room_once_it_is_changed() {
+        for (i, line) in ["figer 1", "placer 1 60", "regler grip 4"]
+            .iter()
+            .enumerate()
+        {
+            let mut station = at(300, &format!("leaves-{i}"));
+            assert!(station.driving().id().is_some());
+            station.ask(line);
+            station.frames(2);
+            assert!(station.driving().id().is_none(), "{line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_race_of_the_server_cannot_be_changed() {
+        let mut station = at(300, "elsewhere");
+        station.ask("regler grip 4");
+        station.go_to(Screen::Lobby);
+        let server = Server(start_server().await);
+        let mut table = station.app.world_mut().resource_mut::<Table>();
+        table.go(&server, RoomRequest::Create).unwrap();
+        for _ in 0..400 {
+            if matches!(
+                station.app.world().resource::<Table>().standing(),
+                Standing::In(_)
+            ) {
+                break;
+            }
+            station.frames(1);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        station.app.world_mut().resource_mut::<Table>().start();
+        for _ in 0..400 {
+            if station.app.world().contains_resource::<Driving>() {
+                break;
+            }
+            station.frames(1);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(station.driving().recording().is_none());
+        station.tell(Command::Act(Action::Pause));
+        assert!(station.last_reply().starts_with("Le serveur décide"));
+        station.tell(Command::Act(Action::ExportTuning));
+        assert!(station.last_reply().starts_with("Réglages enregistrés"));
+        station.frames(3);
+        assert!(station.driving().id().is_some());
+        let race = *station.driving().race().tuning();
+        assert_eq!(bench(&station).values(station.driving()), race);
+        assert_eq!(race, Tuning::default());
     }
 
     #[test]

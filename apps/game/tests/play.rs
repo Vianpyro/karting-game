@@ -23,6 +23,12 @@ use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{PhoneKey, Seat, Token};
 use protocol::room::StageView;
 
+const TICK: Duration = Duration::from_nanos(8_333_333);
+
+/// How many times a station went to the race.
+#[derive(Default, Resource)]
+struct Entered(usize);
+
 struct Station(App);
 
 impl Station {
@@ -137,6 +143,10 @@ impl Station {
             keys.press(KeyCode::KeyD);
         }
         self.0.update();
+    }
+
+    fn tick_length(&self) -> Duration {
+        self.0.world().resource::<Time<Fixed>>().timestep()
     }
 
     fn table(&self) -> &Table {
@@ -558,9 +568,20 @@ async fn a_split_screen_and_another_computer_race_together() {
 
     both[1].tap(KeyCode::Enter);
     assert_eq!(both[1].screen(), Screen::Lobby, "only the first decides");
+    both[1].0.init_resource::<Entered>();
+    both[1]
+        .0
+        .add_systems(OnEnter(Screen::Race), |mut entered: ResMut<Entered>| {
+            entered.0 += 1
+        });
     both[0].tap(KeyCode::Enter);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
     Station::play_until(&mut both, "the race", racing).await;
+    let changed = |s: &[&mut Station]| s.iter().all(|s| s.tick_length() != TICK);
+    Station::play_until(&mut both, "another pace", changed).await;
+    for station in &both {
+        assert!(station.tick_length() < TICK, "it starts late, and hurries");
+    }
     assert_eq!(both.each_ref().map(|s| s.driving().views()), [0..2, 2..3]);
     assert!(both[0].driving().recording().is_none());
     let gone = |s: &[&mut Station]| {
@@ -577,6 +598,8 @@ async fn a_split_screen_and_another_computer_race_together() {
     both[0].tap(KeyCode::Escape);
     let lobby = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Lobby);
     Station::play_until(&mut both, "the lobby", lobby).await;
+    assert_eq!(both[1].0.world().resource::<Entered>().0, 1);
+    assert_eq!(both[1].tick_length(), TICK);
     both[1].tap(KeyCode::Escape);
     assert_eq!(both[1].table().standing(), Standing::Home);
     let alone = |s: &[&mut Station]| stations(s[0]) == [2];
@@ -647,7 +670,7 @@ async fn a_code_is_typed_corrected_and_refused() {
 async fn who_arrives_during_a_race_plays_the_next_one() {
     let [mut host, mut late] = online().await;
     host.tap(KeyCode::Space);
-    assert!(!host.devices().is_empty());
+    assert!(!host.0.world().resource::<LocalPlayers>().is_empty());
     let code = open_room(&mut host).await;
     host.tap(KeyCode::Enter);
     late.tap(KeyCode::Space).write_code(&code.to_string());

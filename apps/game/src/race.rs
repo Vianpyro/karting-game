@@ -53,9 +53,7 @@ pub fn plugin(app: &mut App) {
             FixedUpdate,
             (
                 read_devices.in_set(ReadInputs),
-                advance
-                    .in_set(Advance)
-                    .run_if(resource_exists::<Table>.and_then(on_a_grid)),
+                advance.in_set(Advance).run_if(resource_exists::<Table>),
             )
                 .run_if(resource_exists::<Driving>),
         )
@@ -219,7 +217,7 @@ impl Driving {
     }
 
     /// The race of the room that is shown, if it is one.
-    fn id(&self) -> Option<RaceId> {
+    pub fn id(&self) -> Option<RaceId> {
         match &self.activity {
             Activity::Race(live) => Some(live.prediction.id()),
             #[cfg(any(test, feature = "workshop"))]
@@ -282,10 +280,6 @@ impl Driving {
             self.previous = previous;
         }
     }
-}
-
-fn on_a_grid(driving: Option<Res<Driving>>) -> bool {
-    driving.is_some_and(|driving| driving.id().is_some())
 }
 
 /// The room may not have started yet, as when a single station opens this screen by itself.
