@@ -14,8 +14,8 @@ use super::metrics::Cost;
 use super::preferences::{Preferences, Views};
 use super::telemetry::Telemetry;
 use super::tool::{Kind, Tool};
-use super::windows::{input_of, view_of, visible};
-use crate::race::{Driving, Happened, Inputs};
+use super::windows::{view_of, visible};
+use crate::race::{Driving, Happened, Inputs, input_of};
 use crate::views::View;
 
 /// Above the road, so that lines are not hidden in it.

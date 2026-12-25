@@ -301,6 +301,12 @@ fn begin(
     }
 }
 
+/// What the driver of a kart asks for.
+pub(crate) fn input_of(driving: &Driving, inputs: &Inputs, kart: KartId) -> DriveInput {
+    let now = inputs.0.get(kart.index()).copied().flatten();
+    driving.asked(kart).or(now).unwrap_or_default()
+}
+
 fn end(mut commands: Commands, mut fixed: ResMut<Time<Fixed>>) {
     commands.remove_resource::<Driving>();
     fixed.set_timestep_hz(TICKS_PER_SECOND.into());
@@ -405,5 +411,34 @@ fn follow(
             // A workshop goes on by itself.
             None => {}
         },
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use input::Pedal;
+    use sim::GridSize;
+
+    use super::*;
+
+    #[test]
+    fn a_driver_is_heard_from_the_first_tick() {
+        let house = include_str!("../../../tracks/house.toml");
+        let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
+        let driving = Driving::workshop(Timeline::new(setup));
+        let kart = driving.race().karts().next().unwrap().0;
+        let pressing = |pedal| DriveInput {
+            pedal,
+            ..DriveInput::default()
+        };
+        let inputs = Inputs(vec![Some(pressing(Pedal::Brake))]);
+        assert_eq!(
+            input_of(&driving, &inputs, kart),
+            pressing(Pedal::Brake),
+            "nothing is recorded yet"
+        );
+        let now = DriveInput::default();
+        assert_eq!(input_of(&driving, &Inputs::default(), kart), now);
     }
 }

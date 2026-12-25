@@ -7,8 +7,9 @@ use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::phones::{self, Phones};
+use game::settings::{self, SettingsFile};
 use game::table::Server;
-use game::{Screen, debug, hud, lobby, race, views};
+use game::{Screen, debug, hud, input_display, lobby, race, views};
 
 fn main() -> AppExit {
     let mut app = App::new();
@@ -28,13 +29,18 @@ fn main() -> AppExit {
                 ..default()
             }),
     )
-    .init_state::<Screen>()
-    .add_plugins((
+    .init_state::<Screen>();
+    if let Some(file) = SettingsFile::of_the_player() {
+        app.insert_resource(file);
+    }
+    app.add_plugins((
+        settings::plugin,
         lobby::plugin,
         phones::plugin,
         race::plugin,
         views::plugin,
         hud::plugin,
+        input_display::plugin,
         debug::plugin,
     ))
     .add_systems(Update, toggle_fullscreen);

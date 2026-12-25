@@ -4,6 +4,7 @@ use sim::{LAPS, Race};
 use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
 use crate::race::{Driving, Show};
+use crate::settings::Settings;
 use crate::views::{self, View};
 
 /// "GO" stays this long after the start.
@@ -11,6 +12,7 @@ const GO: f32 = 1.0;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<GameFont>()
+        .init_resource::<Settings>()
         .add_systems(
             OnEnter(Screen::Race),
             spawn.in_set(Show).after(views::spawn),
@@ -91,7 +93,13 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
     }
 }
 
-fn write(driving: Res<Driving>, views: Query<&View>, mut labels: Query<(&Label, &On, &mut Text)>) {
+fn write(
+    driving: Res<Driving>,
+    settings: Res<Settings>,
+    views: Query<&View>,
+    mut labels: Query<(&Label, &On, &mut Text)>,
+) {
+    let texts = settings.texts();
     let race = driving.race();
     let ranking = race.ranking();
     for (label, on, mut text) in &mut labels {
@@ -102,16 +110,16 @@ fn write(driving: Res<Driving>, views: Query<&View>, mut labels: Query<(&Label, 
         let rank = ranking.iter().take_while(|id| **id != view.kart).count() + 1;
         let time = race.time_of(kart);
         let line = match label {
-            Label::Rank => ordinal(rank),
+            Label::Rank => (texts.ordinal)(rank),
             Label::Lap => {
                 let lap = (kart.progress().laps + 1).clamp(1, LAPS);
                 let clock = time.unwrap_or(race.clock()).max(0.0);
-                format!("Tour {lap}/{LAPS}   {}", minutes(clock, 1))
+                (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
             Label::Centre => match time {
-                Some(time) => format!("{}\n{}", ordinal(rank), minutes(time, 2)),
-                None if driving.is_waiting() => "Connexion perdue…".into(),
-                None => countdown(race),
+                Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
+                None if driving.is_waiting() => texts.lost.into(),
+                None => countdown(race, texts.go),
             },
         };
         if text.0 != line {
@@ -120,19 +128,11 @@ fn write(driving: Res<Driving>, views: Query<&View>, mut labels: Query<(&Label, 
     }
 }
 
-fn countdown(race: &Race) -> String {
+fn countdown(race: &Race, go: &str) -> String {
     match race.clock() {
         before if before < 0.0 => format!("{}", (-before).ceil()),
-        after if after < GO => "Partez !".into(),
+        after if after < GO => go.into(),
         _ => String::new(),
-    }
-}
-
-fn ordinal(rank: usize) -> String {
-    if rank == 1 {
-        "1er".into()
-    } else {
-        format!("{rank}e")
     }
 }
 
@@ -148,8 +148,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ranks_and_times_are_written_in_french() {
-        assert_eq!([1, 2, 10].map(ordinal), ["1er", "2e", "10e"]);
+    fn times_have_two_digits_of_seconds() {
         assert_eq!(minutes(5.27, 1), "0:05.2");
         assert_eq!(minutes(83.456, 2), "1:23.45");
         assert_eq!(minutes(600.0, 1), "10:00.0");
