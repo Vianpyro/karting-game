@@ -1,5 +1,9 @@
 profile = "mutants"
-# On measured distances, speeds and times, "<" and "<=" differ only when two floats are exactly equal.
-exclude_re = ["(crates/(track|sim)|apps/game)/.*replace [<>] with [<>]="]
+exclude_re = [
+  # On measured distances, speeds and times, "<" and "<=" differ only when two floats are exactly equal.
+  "(crates/(track|sim)|apps/game)/.*replace [<>] with [<>]=",
+  # SIDE_CLEARANCE is twice a verge of 2 m, and 2 + 2 is 2 * 2. Only constants have no function name.
+  'crates/track/src/track\.rs:\d+:\d+: replace \* with \+$',
+]
 # What only shows is judged by eye until pictures are compared with reference ones.
 exclude_globs = ["apps/game/examples/**", "apps/game/src/{hud,lobby,main,paint,scenery,views}.rs"]
