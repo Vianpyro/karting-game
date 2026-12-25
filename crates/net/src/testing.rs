@@ -54,7 +54,7 @@ pub fn serve_on(address: SocketAddr) -> (String, oneshot::Sender<()>) {
     (format!("http://{address}"), stop)
 }
 
-fn loopback() -> Vec<IpAddr> {
+pub fn loopback() -> Vec<IpAddr> {
     vec![Ipv4Addr::LOCALHOST.into()]
 }
 

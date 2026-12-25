@@ -3,9 +3,10 @@
 use std::time::{Duration, Instant};
 
 use input::{Button, DriveInput, Pedal, Throw};
-use net::station::{Invitation, Phones};
+use net::station::{Invitation, Phones, Reach};
 use net::testing::{
-    FakePhone, ORIGIN, ask, connect, invitation, open_station, reach, serve_on, start_server, until,
+    FakePhone, ORIGIN, ask, connect, invitation, loopback, open_station, reach, serve_on,
+    start_server, until,
 };
 use protocol::pairing::{PairReply, PairRequest, PhoneKey, Refusal, Seat};
 
@@ -116,7 +117,14 @@ async fn a_phone_that_vanishes_is_gone_after_a_while() {
 #[tokio::test]
 async fn phones_that_never_connect_give_their_place_back() {
     let server = start_server().await;
-    let (_phones, token) = open_station(&server).await;
+    // Longer than ten phones take to ask, even on a slow machine.
+    let patience = Duration::from_secs(5);
+    let reach = Reach {
+        patience,
+        ..reach(loopback)
+    };
+    let phones = Phones::open_on(&server, reach).unwrap();
+    let token = invitation(&phones, &server).await;
     for i in 0..10 {
         FakePhone::join(&server, token, PhoneKey::new([i; 16])).await;
     }
@@ -131,7 +139,7 @@ async fn phones_that_never_connect_give_their_place_back() {
         ask(&server, text.clone()).await,
         refused(Refusal::StationFull)
     );
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    tokio::time::sleep(patience + Duration::from_millis(500)).await;
     assert_eq!(ask(&server, text).await, refused(Refusal::Malformed));
 }
 
