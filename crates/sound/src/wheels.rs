@@ -2,6 +2,7 @@
 
 use crate::BLOCK;
 use crate::signal::{Around, Dice, Filter, Wander, fade, pace};
+use crate::taste::{Layer, Taste};
 
 /// One kind of ground. Another one only needs another of these.
 #[derive(Debug, PartialEq)]
@@ -75,6 +76,9 @@ impl Grain {
     }
 }
 
+/// Nothing sharp comes from any ground, in hertz.
+const CUT: f32 = 1150.0;
+
 pub(crate) struct Wheels {
     dice: Dice,
     bed: Filter,
@@ -97,8 +101,7 @@ impl Wheels {
         Self {
             bed: Filter::default(),
             slide: Filter::default(),
-            // Nothing sharp, whatever the ground.
-            soft: Filter::tuned(1150.0, 1.4),
+            soft: Filter::default(),
             speed: 0.0,
             slip: 0.0,
             ground: [ROAD.bed.0, ROAD.bed.1, ROAD.slide.0, ROAD.slide.1],
@@ -112,7 +115,14 @@ impl Wheels {
     }
 
     /// `speed` is 1 at the top speed on the road, and `slip` 1 for wheels that slide.
-    pub(crate) fn play(&mut self, on: &Terrain, speed: f32, slip: f32, out: &mut [f32; BLOCK]) {
+    pub(crate) fn play(
+        &mut self,
+        on: &Terrain,
+        speed: f32,
+        slip: f32,
+        taste: &Taste,
+        out: &mut [f32; BLOCK],
+    ) {
         let step = pace(0.06);
         self.speed += (speed.clamp(0.0, 1.4) - self.speed) * step;
         self.slip += (slip - self.slip) * step;
@@ -121,17 +131,25 @@ impl Wheels {
             *now += (to - *now) * step;
         }
         let [bed, bed_level, slide, slide_level] = self.ground;
-        let [louder, denser, higher] = self.levels.each_mut().map(Wander::step);
+        let [louder, denser, higher] = self
+            .levels
+            .each_mut()
+            .map(|level| taste[Layer::Life] * level.step());
         let speed = self.speed;
         self.swell += (self.dice.noise() * 1.1 - self.swell) * pace(0.11);
-        let uneven = (1.0 + 2.2 * self.swell).clamp(0.3, 1.9);
+        let uneven = (1.0 + 2.2 * taste[Layer::Life] * self.swell).clamp(0.3, 1.9);
 
         self.bed
             .tune(bed * (0.7 + 0.5 * speed) * (1.0 + 0.3 * higher), 0.9);
         self.slide.tune(slide * (1.0 + 0.5 * self.swell), 0.5);
-        let bed_level = bed_level * speed.powf(1.3) * uneven * 10.0_f32.powf(0.25 * louder);
-        let slide_level = 0.55 * slide_level * self.slip * uneven;
+        let bed_level = taste[Layer::Rolling]
+            * bed_level
+            * speed.powf(1.3)
+            * uneven
+            * 10.0_f32.powf(0.25 * louder);
+        let slide_level = taste[Layer::Drift] * 0.55 * slide_level * self.slip * uneven;
 
+        self.soft.tune(CUT * taste[Layer::Tone], 1.4);
         let metres = speed * TOP_SPEED;
         let sliding = 1.0 + 1.5 * self.slip;
         let grains = metres * on.grains.per_metre * (1.0 + 0.6 * denser) * sliding;
@@ -147,9 +165,9 @@ impl Wheels {
             let noise = self.dice.noise();
             let mut sound = self.bed.band(noise) * bed_level + self.slide.band(noise) * slide_level;
             for grain in self.grains.iter_mut().filter(|grain| grain.level > 1e-4) {
-                sound += 1.6 * grain.next(noise);
+                sound += 1.6 * taste[Layer::Grains] * grain.next(noise);
             }
-            sound += 5.0 * self.bump.next(noise);
+            sound += 5.0 * taste[Layer::Rolling] * self.bump.next(noise);
             *sample = self.soft.low(sound);
         }
     }
@@ -174,7 +192,7 @@ mod tests {
         let (mut sum, mut out) = (0.0, [0.0; BLOCK]);
         let blocks = (3.0 / BLOCK_PERIOD) as usize;
         for _ in 0..blocks {
-            wheels.play(on, speed, slip, &mut out);
+            wheels.play(on, speed, slip, &Taste::NEUTRAL, &mut out);
             sum += out.iter().map(|x| x * x).sum::<f32>();
         }
         (sum / (blocks * BLOCK) as f32).sqrt()

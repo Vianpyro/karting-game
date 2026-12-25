@@ -1,11 +1,16 @@
 //! What was chosen on this computer, kept between two runs.
 
+mod levels;
+
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
+use sound::Layer;
+
+pub use levels::{Levels, Preset, Volume};
 
 use crate::files;
 use crate::texts::{Language, Texts};
@@ -44,51 +49,6 @@ impl From<WindowTheme> for Theme {
     }
 }
 
-/// In tenths of the loudest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "u8", into = "u8")]
-pub struct Volume(u8);
-
-impl Default for Volume {
-    fn default() -> Self {
-        Self(8)
-    }
-}
-
-impl Volume {
-    const LOUDEST: u8 = 10;
-
-    fn louder(self) -> Self {
-        Self((self.0 + 1).min(Self::LOUDEST))
-    }
-
-    fn quieter(self) -> Self {
-        Self(self.0.saturating_sub(1))
-    }
-
-    pub fn percent(self) -> u8 {
-        self.0 * 10
-    }
-
-    /// What samples are multiplied by. Ears hear steps of a square as even.
-    pub fn gain(self) -> f32 {
-        (f32::from(self.0) / f32::from(Self::LOUDEST)).powi(2)
-    }
-}
-
-/// From a file that anyone can edit.
-impl From<u8> for Volume {
-    fn from(percent: u8) -> Self {
-        Self((percent / 10).min(Self::LOUDEST))
-    }
-}
-
-impl From<Volume> for u8 {
-    fn from(volume: Volume) -> Self {
-        volume.percent()
-    }
-}
-
 /// What the system asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct System {
@@ -106,9 +66,36 @@ pub struct Settings {
     system: System,
     pub inputs: InputDisplay,
     pub volume: Volume,
+    pub levels: Levels,
+}
+
+/// A line of the screen of the sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Preset,
+    Volume,
+    Layer(Layer),
 }
 
 impl Settings {
+    /// One step up or down.
+    pub fn turn(&mut self, row: Row, by: i8) {
+        match row {
+            Row::Preset => self.levels = Preset::turn(&self.levels, by).levels(),
+            Row::Volume => self.volume = self.volume.turn(by),
+            Row::Layer(layer) => self.levels.turn(layer, by),
+        }
+    }
+
+    /// Somewhere from 0 to 1 on its slider.
+    pub fn put(&mut self, row: Row, share: f32) {
+        match row {
+            Row::Preset => {}
+            Row::Volume => self.volume = Volume::at(share),
+            Row::Layer(layer) => self.levels.put(layer, share),
+        }
+    }
+
     pub fn in_language(language: Language) -> Self {
         Self {
             language: Some(language),
@@ -209,10 +196,10 @@ fn change(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<Settings>) {
         };
     }
     if keys.just_pressed(KeyCode::PageUp) {
-        settings.volume = settings.volume.louder();
+        settings.volume = settings.volume.turn(1);
     }
     if keys.just_pressed(KeyCode::PageDown) {
-        settings.volume = settings.volume.quieter();
+        settings.volume = settings.volume.turn(-1);
     }
 }
 
@@ -325,6 +312,21 @@ mod tests {
             [Volume::from(255), Volume::from(57)].map(Volume::percent),
             [100, 50]
         );
+    }
+
+    #[test]
+    fn sliders_put_a_line_where_they_are() {
+        let mut settings = Settings::default();
+        settings.put(Row::Volume, 0.32);
+        settings.put(Row::Layer(Layer::Drift), 0.2);
+        settings.put(Row::Preset, 0.9);
+        assert_eq!(settings.volume.percent(), 30);
+        assert_eq!(settings.volume.share(), 0.3);
+        assert_eq!(settings.levels.percent(Layer::Drift), 30);
+        assert_eq!(settings.levels.share(Layer::Drift), 0.2);
+        assert_eq!(settings.levels.percent(Layer::Boosts), 100);
+        settings.turn(Row::Preset, 1);
+        assert_eq!(Preset::of(&settings.levels), Some(Preset::Tuned));
     }
 
     #[test]

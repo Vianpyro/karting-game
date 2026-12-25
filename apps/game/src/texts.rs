@@ -3,8 +3,10 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
+use sound::Layer;
 
 use crate::devices::{Acceleration, Device, Half};
+use crate::settings::{Preset, Row};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
 pub enum Language {
@@ -68,6 +70,17 @@ pub struct Texts {
     pub accelerate: &'static str,
     pub lost: &'static str,
     pub volume: fn(u8) -> String,
+    pub sound: SoundTexts,
+}
+
+/// The screen of the sound.
+pub struct SoundTexts {
+    pub title: &'static str,
+    pub keys: &'static str,
+    pub row: fn(Row) -> &'static str,
+    /// None for levels that the player chose one by one.
+    pub preset: fn(Option<Preset>) -> &'static str,
+    pub percent: fn(u8) -> String,
 }
 
 /// Why the race of a room has not started.
@@ -85,7 +98,7 @@ Gamepad: stick, A and B, drift with R1, acceleration with Y
 
 Enter or Start to go, Escape to come back here, F11 for the full screen
 F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses
-Page Up and Page Down for the volume",
+Page Up and Page Down for the volume, F1 for every sound",
     join: "Press your drift button to play",
     scan: "Or scan with a phone",
     no_phones: "Phones: the server cannot be reached",
@@ -146,6 +159,33 @@ Page Up and Page Down for the volume",
     accelerate: "Gas",
     lost: "Connection lost…",
     volume: |percent| format!("Volume {percent}%"),
+    sound: SoundTexts {
+        title: "Sound",
+        keys: "Arrows or mouse to change, F1 or Escape to close",
+        row: |row| match row {
+            Row::Preset => "Preset",
+            Row::Volume => "Volume",
+            Row::Layer(layer) => match layer {
+                Layer::OwnEngine => "My engine",
+                Layer::OtherEngines => "Other engines",
+                Layer::Rolling => "Wheels on the road",
+                Layer::Grains => "Grains of the ground",
+                Layer::Drift => "Drifts",
+                Layer::Boosts => "Boosts",
+                Layer::Impacts => "Contacts and falls",
+                Layer::Countdown => "Countdown",
+                Layer::Tone => "Muffled or clear karts",
+                Layer::Life => "Steady or lively karts",
+            },
+        },
+        preset: |preset| match preset {
+            Some(Preset::Tuned) => "Default",
+            Some(Preset::Calm) => "Calm",
+            Some(Preset::Engines) => "Engines",
+            None => "My own",
+        },
+        percent: |percent| format!("{percent}%"),
+    },
 };
 
 static FRENCH: Texts = Texts {
@@ -155,7 +195,7 @@ Manette : stick, A et B, dérapage R1, accélération Y
 
 Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
 F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse
-Page précédente et Page suivante pour le volume",
+Page précédente et Page suivante pour le volume, F1 pour régler chaque son",
     join: "Appuyez sur votre touche de dérapage pour jouer",
     scan: "Ou scannez avec un téléphone",
     no_phones: "Téléphones : serveur injoignable",
@@ -210,6 +250,33 @@ Page précédente et Page suivante pour le volume",
     accelerate: "Gaz",
     lost: "Connexion perdue…",
     volume: |percent| format!("Volume {percent} %"),
+    sound: SoundTexts {
+        title: "Son",
+        keys: "Flèches ou souris pour régler, F1 ou Échap pour fermer",
+        row: |row| match row {
+            Row::Preset => "Préréglage",
+            Row::Volume => "Volume général",
+            Row::Layer(layer) => match layer {
+                Layer::OwnEngine => "Mon moteur",
+                Layer::OtherEngines => "Moteurs des autres",
+                Layer::Rolling => "Roulement",
+                Layer::Grains => "Grains du sol",
+                Layer::Drift => "Dérapages",
+                Layer::Boosts => "Turbos",
+                Layer::Impacts => "Chocs et chutes",
+                Layer::Countdown => "Décompte",
+                Layer::Tone => "Karts feutrés ou clairs",
+                Layer::Life => "Karts réguliers ou vivants",
+            },
+        },
+        preset: |preset| match preset {
+            Some(Preset::Tuned) => "Par défaut",
+            Some(Preset::Calm) => "Calme",
+            Some(Preset::Engines) => "Moteurs",
+            None => "Personnel",
+        },
+        percent: |percent| format!("{percent} %"),
+    },
 };
 
 #[cfg(test)]

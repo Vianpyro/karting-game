@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use input::Pedal;
 use sim::{Boost, Kart as Racer, KartId, Motion, Race};
-use sound::{Cue, Effect, GRAVEL, Hum, KARTS, Kart, Place, ROAD};
+use sound::{Cue, Effect, GRAVEL, Hum, KARTS, Kart, Place, ROAD, Whose};
 
 use crate::race::Driving;
 use crate::views::cell;
@@ -173,13 +173,17 @@ pub(super) fn karts(driving: &Driving, watcher: Watcher) -> [Option<Kart>; KARTS
             Watcher::Alone(camera) => around(&camera, at, of_players[view].1),
             Watcher::Together => Place::Screen(side(view, views.len())),
         };
-        let level = if is_player { 1.0 } else { fading(away) };
-        *heard = Some(describe(driving, id, kart, place, level));
+        let whose = if is_player {
+            Whose::Player
+        } else {
+            Whose::Other(fading(away))
+        };
+        *heard = Some(describe(driving, id, kart, place, whose));
     }
     karts
 }
 
-fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, level: f32) -> Kart {
+fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Whose) -> Kart {
     let race = driving.race();
     let tuning = race.tuning();
     let input = driving.asked(id).unwrap_or_default();
@@ -211,7 +215,7 @@ fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, level: f3
         hum,
         on: if is_beside { &GRAVEL } else { &ROAD },
         place,
-        level,
+        whose,
     }
 }
 
@@ -420,7 +424,12 @@ mod tests {
         let sides = together.map(|kart| kart.map(|kart| kart.place));
         let [left, right] = [-0.5, 0.5].map(|side| Some(Place::Screen(side)));
         assert_eq!(sides[..5], [left, right, left, right, None]);
-        assert!(together.iter().flatten().all(|kart| kart.level == 1.0));
+        assert!(
+            together
+                .iter()
+                .flatten()
+                .all(|kart| kart.whose == Whose::Player)
+        );
         assert_eq!(together[0].unwrap().load, 0.25);
 
         let camera = Transform::from_xyz(0.0, 2.0, 5.0);
@@ -488,9 +497,13 @@ mod tests {
         let [Some(before), Some(own), Some(after)] = heard[..3] else {
             panic!("three karts race");
         };
-        assert_eq!((own.place, own.level), (Place::Around(Vec3::ZERO), 1.0));
+        assert_eq!(
+            (own.place, own.whose),
+            (Place::Around(Vec3::ZERO), Whose::Player)
+        );
         for other in [before, after] {
-            assert!(other.place != own.place && other.level < 0.85);
+            assert_ne!(other.place, own.place);
+            assert!(matches!(other.whose, Whose::Other(level) if level < 0.85));
         }
     }
 

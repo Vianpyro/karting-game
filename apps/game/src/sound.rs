@@ -1,8 +1,11 @@
 //! Tells the mixer what the race sounds like. The mixer plays on the thread of the sound card.
 
+mod desk;
 mod follow;
 mod label;
 mod output;
+mod panel;
+mod preview;
 
 use bevy::prelude::*;
 use sim::Event;
@@ -10,15 +13,16 @@ use sound::{Answer, SINGLE, Scene, Starter, TWIN};
 
 use crate::Screen;
 use crate::race::{Advance, Driving, Happened, Show};
-use crate::settings::Settings;
+use crate::settings::{Row, Settings};
 use crate::views::View;
+use desk::Desk;
 use follow::{Follower, Watcher, karts};
 pub use output::Output;
 use output::Speaker;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Settings>()
-        .add_plugins(label::plugin)
+        .add_plugins((desk::plugin, label::plugin, panel::plugin))
         .add_systems(
             OnEnter(Screen::Race),
             start.in_set(Show).run_if(resource_exists::<Output>),
@@ -33,7 +37,8 @@ pub fn plugin(app: &mut App) {
                     .and_then(resource_exists::<Output>)
                     .and_then(resource_exists::<Playing>),
             ),
-        );
+        )
+        .add_systems(Update, listen.run_if(resource_exists::<Output>));
 }
 
 /// The race that is heard. It fades out when this goes.
@@ -103,5 +108,51 @@ fn tell(
         karts: karts(&driving, watcher),
         cues,
         volume: settings.volume.gain(),
+        taste: settings.levels.taste(),
     });
+}
+
+/// What is heard while the sound is set in the lobby.
+struct Preview {
+    speaker: Speaker,
+    row: Row,
+    /// Seconds since this line was chosen.
+    at: f32,
+}
+
+fn listen(
+    desk: Res<Desk>,
+    screen: Res<State<Screen>>,
+    output: Res<Output>,
+    settings: Res<Settings>,
+    time: Res<Time<Real>>,
+    mut preview: Local<Option<Preview>>,
+) {
+    let row = match (*desk, screen.get()) {
+        (Desk::Open(row), Screen::Lobby) => row,
+        (Desk::Closed, _) | (_, Screen::Race) => {
+            *preview = None;
+            return;
+        }
+    };
+    let playing = preview.get_or_insert_with(|| {
+        let starter = |engine, answer| Starter { engine, answer };
+        let karts = [
+            starter(&TWIN, Answer::Exact),
+            starter(&SINGLE, Answer::Loose),
+        ];
+        Preview {
+            speaker: output.play(&karts),
+            row,
+            at: 0.0,
+        }
+    });
+    if playing.row != row {
+        (playing.row, playing.at) = (row, 0.0);
+    }
+    let from = playing.at;
+    playing.at += time.delta_secs();
+    let (volume, taste) = (settings.volume.gain(), settings.levels.taste());
+    let scene = preview::scene(row, from, playing.at, volume, taste);
+    playing.speaker.tell(scene);
 }

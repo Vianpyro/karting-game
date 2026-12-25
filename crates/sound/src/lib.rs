@@ -6,12 +6,14 @@ mod engine;
 mod limiter;
 mod mixer;
 mod signal;
+mod taste;
 mod wheels;
 
 pub use effect::Effect;
 pub use engine::{Answer, Engine, SINGLE, TWIN};
-pub use mixer::{Cue, Hum, KARTS, Kart, Mixer, Place, Scene, Starter};
+pub use mixer::{Cue, Hum, KARTS, Kart, Mixer, Place, Scene, Starter, Whose};
 pub use signal::Around;
+pub use taste::{Layer, Taste};
 pub use wheels::{GRAVEL, ROAD, Terrain};
 
 /// Samples per second, for each ear.

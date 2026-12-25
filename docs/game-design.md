@@ -48,7 +48,7 @@ The menus are light or dark, as the system asks until F8 changes it. The phone p
 
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
-Page Up and Page Down change the volume, which the computer keeps. A screen of finer settings will follow, with the engines, the ground and the effects apart.
+Page Up and Page Down change the volume. F1 opens a screen where each part of the sound has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
 
 ## Driving
 
@@ -127,7 +127,7 @@ Each step ends with a stop for review.
    - 3a. Keyboard and gamepad. *Done, to be judged by driving.*
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. *Done. Touch, tilt and the data channel work on a real iPhone.* iCloud Private Relay and the filmed delay remain to be checked (V-0003, V-0013). *Stop: does driving feel good on each device?*
    - 3c. Driving sounds and the volume (ADR-0024). *To be judged by ear.*
-   - 3d. The screen of sound settings.
+   - 3d. The screen of sound settings, on F1. *Done.*
    - 3e. Echoes and muffled karts from the scenery (ADR-0025).
    - 3f. A display of sounds for deaf and hard-of-hearing players, on the same rays.
 4. Network. *Stop: a race between two houses.*

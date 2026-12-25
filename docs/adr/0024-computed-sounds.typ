@@ -38,7 +38,7 @@ With one view, the sounds surround the player as they would in headphones. With 
 - A computer without a sound card plays in silence.
 - Linux needs the library of ALSA, which desktop systems already have.
 - A contact that the server alone saw stays silent, about 3 % of them in the same simulation.
-- Mods can add engines as data, without any code.
+- Each player can change the loudness of eight layers, how clear the karts are and how much they vary. The mixer applies these to the same recipes.
 
 #validation("V-0024")[
   Tests check that a corrected fall is heard once, that a boost known late is heard, that no sample passes the ceiling, and that engines of the same row differ. The owner judges the sounds by driving, then in a recorded race of thirty minutes at low volume. The cost is measured on the target PC of #adr("0019").

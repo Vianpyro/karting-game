@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 
 use crate::PERIOD;
 use crate::signal::{Dice, Filter};
+use crate::taste::Layer;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
@@ -137,6 +138,10 @@ fn blow(t: f32, from: f32, seconds: f32) -> f32 {
 }
 
 impl Voice {
+    pub(crate) fn layer(&self) -> Layer {
+        Layer::of(self.effect)
+    }
+
     pub(crate) fn is_over(&self) -> bool {
         self.at > self.effect.seconds()
     }

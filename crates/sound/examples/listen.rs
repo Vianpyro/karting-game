@@ -7,7 +7,7 @@ use std::time::Instant;
 use glam::Vec3;
 use sound::{
     Answer, BLOCK, Cue, Effect, Hum, KARTS, Kart, Mixer, Place, RATE, ROAD, SINGLE, Scene, Starter,
-    TWIN,
+    TWIN, Taste, Whose,
 };
 
 const SECONDS: f32 = 30.0;
@@ -48,7 +48,7 @@ fn scene(clock: f32, block: usize, views: usize) -> Scene {
             1 => Place::Around(Vec3::new(n as f32 - 4.0, 0.0, 4.0 - n as f32)),
             _ => Place::Screen((n % 4) as f32 / 1.5 - 1.0),
         },
-        level: 1.0,
+        whose: Whose::Player,
     };
     let cue = match block / 1500 {
         _ if block % 1500 != 0 => None,
@@ -62,6 +62,7 @@ fn scene(clock: f32, block: usize, views: usize) -> Scene {
         karts: std::array::from_fn(|n| Some(kart(n))),
         cues: cues.into_iter().collect(),
         volume: 1.0,
+        taste: Taste::NEUTRAL,
     }
 }
 

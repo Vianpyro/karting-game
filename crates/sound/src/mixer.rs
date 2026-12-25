@@ -7,6 +7,7 @@ use crate::effect::{Deck, Effect, Voice};
 use crate::engine::{Answer, Engine, Motor, Work};
 use crate::limiter::Limiter;
 use crate::signal::{Around, Traits, pace};
+use crate::taste::{Layer, Taste};
 use crate::wheels::{Terrain, Wheels};
 use crate::{BLOCK, BLOCK_PERIOD, Frame, PERIOD};
 
@@ -40,6 +41,7 @@ pub struct Scene {
     pub cues: Vec<Cue>,
     /// From 0 to 1.
     pub volume: f32,
+    pub taste: Taste,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,8 +53,32 @@ pub struct Kart {
     pub hum: Hum,
     pub on: &'static Terrain,
     pub place: Place,
-    /// 1 for the kart of a player.
-    pub level: f32,
+    pub whose: Whose,
+}
+
+/// Who drives a kart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Whose {
+    /// Someone in front of this screen.
+    Player,
+    /// Anyone else, heard this loud, from 0 to 1.
+    Other(f32),
+}
+
+impl Whose {
+    fn level(self) -> f32 {
+        match self {
+            Self::Player => 1.0,
+            Self::Other(level) => level,
+        }
+    }
+
+    fn engine(self) -> Layer {
+        match self {
+            Self::Player => Layer::OwnEngine,
+            Self::Other(_) => Layer::OtherEngines,
+        }
+    }
 }
 
 /// What the wheels do.
@@ -101,6 +127,7 @@ pub struct Mixer {
     deck: Deck,
     voices: Vec<(Option<usize>, Voice)>,
     limiter: Limiter,
+    taste: Taste,
     silence: f32,
     master: f32,
 }
@@ -126,6 +153,7 @@ impl Mixer {
             deck: Deck::new(7),
             voices: Vec::with_capacity(VOICES),
             limiter: Limiter::new(),
+            taste: Taste::NEUTRAL,
             silence: 0.0,
             master: 0.0,
         }
@@ -173,22 +201,25 @@ impl Mixer {
             return mix;
         }
 
+        self.taste.follow(&scene.taste);
         let views = scene.views.max(1) as f32;
         // Together, the engines take little more room than one, and what happens is heard above.
         let engines = ENGINE * views.powf(-0.6);
         let effects = EFFECT * views.powf(-0.3);
         for (kart, (player, now)) in self.players.iter_mut().zip(&scene.karts).enumerate() {
             let Some(now) = now else { continue };
-            let mut sound = player.play(now, engines);
+            let mut sound = player.play(now, engines, &self.taste);
             let own = self.voices.iter_mut().filter(|(of, _)| *of == Some(kart));
             for (_, voice) in own {
-                sound.iter_mut().for_each(|x| *x += voice.next() * effects);
+                let level = effects * self.taste[voice.layer()];
+                sound.iter_mut().for_each(|x| *x += voice.next() * level);
             }
             player.place(now, &sound, &mut mix);
         }
         for (_, voice) in self.voices.iter_mut().filter(|(of, _)| of.is_none()) {
+            let level = COUNTDOWN * self.taste[voice.layer()];
             for frame in &mut mix {
-                let x = voice.next() * COUNTDOWN;
+                let x = voice.next() * level;
                 *frame = frame.map(|ear| ear + x);
             }
         }
@@ -204,7 +235,7 @@ impl Mixer {
 }
 
 impl Player {
-    fn play(&mut self, now: &Kart, level: f32) -> [f32; BLOCK] {
+    fn play(&mut self, now: &Kart, level: f32, taste: &Taste) -> [f32; BLOCK] {
         let (slip, slide, note) = match now.hum {
             Hum::Rolling => (0.0, 0.0, None),
             Hum::Airborne => (1.0, 0.0, None),
@@ -222,14 +253,15 @@ impl Player {
             load: now.load,
             slip,
         };
-        self.motor.play(work, &mut engine);
-        self.wheels.play(now.on, speed, slide, &mut wheels);
+        self.motor.play(work, taste, &mut engine);
+        self.wheels.play(now.on, speed, slide, taste, &mut wheels);
         let goal = if note.is_some() { CHARGE } else { 0.0 };
+        let own = taste[now.whose.engine()];
         self.charge += (goal - self.charge) * pace(0.05);
         std::array::from_fn(|n| {
             self.phase = (self.phase + note.unwrap_or(220.5) * PERIOD).fract();
-            let charge = self.charge * (self.phase * TAU).sin();
-            (engine[n] + WHEELS / ENGINE * wheels[n] + charge / ENGINE) * level
+            let charge = taste[Layer::Drift] * self.charge * (self.phase * TAU).sin();
+            (own * engine[n] + WHEELS / ENGINE * wheels[n] + charge / ENGINE) * level
         })
     }
 
@@ -237,9 +269,9 @@ impl Player {
         let goal = match now.place {
             Place::Screen(side) => {
                 let angle = (0.6 * side.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
-                [angle.cos(), angle.sin()].map(|share| share * SQRT_2 * now.level)
+                [angle.cos(), angle.sin()].map(|share| share * SQRT_2 * now.whose.level())
             }
-            Place::Around(_) => [now.level; 2],
+            Place::Around(_) => [now.whose.level(); 2],
         };
         let before = self.gains;
         for (gain, goal) in self.gains.iter_mut().zip(goal) {
@@ -268,7 +300,7 @@ mod tests {
     use super::*;
     use crate::engine::{SINGLE, TWIN};
     use crate::limiter::CEILING;
-    use crate::wheels::ROAD;
+    use crate::wheels::{GRAVEL, ROAD};
 
     fn kart(speed: f32, place: Place) -> Kart {
         Kart {
@@ -277,7 +309,7 @@ mod tests {
             hum: Hum::Rolling,
             on: &ROAD,
             place,
-            level: 1.0,
+            whose: Whose::Player,
         }
     }
 
@@ -287,6 +319,7 @@ mod tests {
             karts: std::array::from_fn(|n| karts.get(n).copied()),
             cues: Vec::new(),
             volume: 1.0,
+            taste: Taste::NEUTRAL,
         }
     }
 
@@ -429,7 +462,7 @@ mod tests {
             for _ in 0..(seconds / BLOCK_PERIOD) as usize {
                 let mut mix = [[1.0; 2]; BLOCK];
                 let kart = Kart {
-                    level: 0.5,
+                    whose: Whose::Other(0.5),
                     ..kart(0.8, Place::Screen(side))
                 };
                 player.place(&kart, &[1.0; BLOCK], &mut mix);
@@ -462,8 +495,8 @@ mod tests {
                         hum,
                         ..kart(0.8, Place::Screen(0.0))
                     };
-                    let sung = singing.play(&with(hum), 0.5);
-                    let other = plain.play(&with(Hum::Drifting), 0.5);
+                    let sung = singing.play(&with(hum), 0.5, &Taste::NEUTRAL);
+                    let other = plain.play(&with(Hum::Drifting), 0.5, &Taste::NEUTRAL);
                     song.extend(sung.iter().zip(other).map(|(a, b)| a - b));
                 }
                 song
@@ -500,8 +533,8 @@ mod tests {
                     load: 0.8,
                     slip,
                 };
-                motor.play(work, &mut engine);
-                let sound = player.play(&kart, 1.0);
+                motor.play(work, &Taste::NEUTRAL, &mut engine);
+                let sound = player.play(&kart, 1.0, &Taste::NEUTRAL);
                 wheels.extend(sound.iter().zip(engine).map(|(a, b)| [a - b; 2]));
                 both.extend(engine.map(|x| [x; 2]));
             }
@@ -577,5 +610,90 @@ mod tests {
             }
         }
         assert!(before < 0.5, "{before}");
+    }
+
+    #[test]
+    fn each_layer_is_heard_and_can_be_silenced() {
+        let place = Place::Screen(0.0);
+        let gravel = |whose, hum| Kart {
+            on: &GRAVEL,
+            whose,
+            hum,
+            ..kart(0.9, place)
+        };
+        let of = |layer: Option<Layer>, kart: Kart, effect: Option<Effect>| {
+            let mut scene = scene(&[kart]);
+            // Only the layer that is listened to, then none.
+            scene.taste = Taste::new(|other| match (layer, other) {
+                (_, Layer::Tone | Layer::Life) => 1.0,
+                (Some(layer), other) if layer == other => 1.0,
+                _ => 0.0,
+            });
+            let mut mixer = mixer(1);
+            play(&mut mixer, &scene, 1.0);
+            scene.cues = effect
+                .map(|effect| Cue {
+                    kart: (effect != Effect::Go).then_some(0),
+                    effect,
+                })
+                .into_iter()
+                .collect();
+            mixer.hear(scene.clone());
+            scene.cues.clear();
+            level(&play(&mut mixer, &scene, 0.4), 0)
+        };
+        let (player, other) = (Whose::Player, Whose::Other(1.0));
+        for (layer, kart, effect) in [
+            (Layer::OwnEngine, gravel(player, Hum::Rolling), None),
+            (Layer::OtherEngines, gravel(other, Hum::Rolling), None),
+            (Layer::Rolling, gravel(player, Hum::Rolling), None),
+            (Layer::Grains, gravel(player, Hum::Rolling), None),
+            (Layer::Drift, gravel(player, Hum::Charged), None),
+            (
+                Layer::Boosts,
+                gravel(player, Hum::Rolling),
+                Some(Effect::Boost(1.0)),
+            ),
+            (
+                Layer::Impacts,
+                gravel(player, Hum::Rolling),
+                Some(Effect::Hit(1.0)),
+            ),
+            (
+                Layer::Countdown,
+                gravel(player, Hum::Rolling),
+                Some(Effect::Go),
+            ),
+        ] {
+            let (heard, silenced) = (of(Some(layer), kart, effect), of(None, kart, effect));
+            assert!(heard > 1e-3, "{layer:?}: {heard}");
+            assert!(silenced < 1e-5, "{layer:?}: {silenced}");
+        }
+    }
+
+    #[test]
+    fn tone_clears_the_sound_and_life_moves_it() {
+        let of = |tone: f32, life: f32| {
+            let mut scene = scene(&[kart(0.9, Place::Screen(0.0))]);
+            scene.taste = Taste::new(|layer| match layer {
+                Layer::Tone => tone,
+                Layer::Life => life,
+                _ => 1.0,
+            });
+            play(&mut mixer(1), &scene, 30.0).split_off(5 * 48_000)
+        };
+        let edge = |frames: &[Frame]| {
+            let steps = frames.windows(2).map(|two| [two[1][0] - two[0][0]; 2]);
+            let steps: Vec<_> = steps.collect();
+            level(&steps, 0) / level(frames, 0)
+        };
+        assert!(edge(&of(2.0, 1.0)) > 1.3 * edge(&of(0.5, 1.0)));
+        let spread = |frames: &[Frame]| {
+            let levels = frames.chunks(24_000).map(|part| level(part, 0));
+            let (low, high) = levels.fold((9.0_f32, 0.0_f32), |(a, b), x| (a.min(x), b.max(x)));
+            high / low
+        };
+        let (still, lively) = (spread(&of(1.0, 0.0)), spread(&of(1.0, 1.5)));
+        assert!(lively > 1.1 * still, "{still} {lively}");
     }
 }

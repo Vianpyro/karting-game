@@ -2,6 +2,7 @@
 //! of the kart, is what tells an engine from a siren.
 
 use crate::signal::{Around, Dice, Filter, Traits, Wander, fade, pace};
+use crate::taste::{Layer, Taste};
 use crate::{BLOCK, BLOCK_PERIOD, PERIOD, RATE};
 
 /// How a kind of engine sounds. Each kart draws its own values within the margins, so a new vehicle
@@ -191,12 +192,13 @@ impl Motor {
         self.revs * self.cycles
     }
 
-    pub(crate) fn play(&mut self, work: Work, out: &mut [f32; BLOCK]) {
+    pub(crate) fn play(&mut self, work: Work, taste: &Taste, out: &mut [f32; BLOCK]) {
         self.drive(work);
-        let wander = 10.0_f32.powf(0.15 * self.level.step());
+        let life = taste[Layer::Life];
+        let wander = 10.0_f32.powf(0.15 * life * self.level.step());
         let level = self.model.level * wander * (0.55 + 0.45 * self.news);
         let [dull, bright] = self.brightness;
-        let colour = 1.0 + 0.4 * self.colour.step();
+        let colour = taste[Layer::Tone] * (1.0 + 0.4 * life * self.colour.step());
         self.tone.tune((dull + bright * self.load) * colour, 1.2);
         for sample in out {
             *sample = self.explode() * level;
@@ -329,7 +331,7 @@ mod tests {
         let blocks = 0..(seconds / BLOCK_PERIOD) as usize;
         let pitch = blocks.map(|block| {
             let speed = (block as f32 * BLOCK_PERIOD / 2.0).min(1.0);
-            motor.play(Work { speed, ..FAST }, &mut out);
+            motor.play(Work { speed, ..FAST }, &Taste::NEUTRAL, &mut out);
             assert!(out.iter().all(|x| x.abs() < 3.0));
             motor.pitch()
         });
@@ -356,7 +358,11 @@ mod tests {
             assert!(drops >= model.gears.len() - 1, "{drops} drops: {some:?}");
             assert_eq!(motor.gear, model.gears.len() - 1);
             for _ in 0..1000 {
-                motor.play(Work { speed: 0.0, ..FAST }, &mut [0.0; BLOCK]);
+                motor.play(
+                    Work { speed: 0.0, ..FAST },
+                    &Taste::NEUTRAL,
+                    &mut [0.0; BLOCK],
+                );
             }
             assert_eq!(motor.gear, 0);
         }
@@ -376,7 +382,7 @@ mod tests {
                         slip: 0.0,
                     };
                     let mut out = [0.0; BLOCK];
-                    motor.play(work, &mut out);
+                    motor.play(work, &Taste::NEUTRAL, &mut out);
                     sum += out.iter().map(|x| x * x).sum::<f32>();
                 }
                 (sum / (blocks * BLOCK) as f32).sqrt()
@@ -413,6 +419,7 @@ mod tests {
                     speed: 0.85,
                     ..FAST
                 },
+                &Taste::NEUTRAL,
                 &mut out,
             );
         }
