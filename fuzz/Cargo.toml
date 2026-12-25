@@ -13,8 +13,10 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4.13"
 serde_json = "1.0.157"
+input = { path = "../crates/input" }
 protocol = { path = "../crates/protocol" }
 replay = { path = "../crates/replay" }
+sim = { path = "../crates/sim" }
 track = { path = "../crates/track" }
 
 [[bin]]
@@ -41,6 +43,13 @@ bench = false
 [[bin]]
 name = "recording"
 path = "fuzz_targets/recording.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "race"
+path = "fuzz_targets/race.rs"
 test = false
 doc = false
 bench = false

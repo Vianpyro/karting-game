@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "apps/server", "crates/input", "crates/net", "crates/protocol", "crates/replay", "crates/sim", "crates/track"]
+members = ["apps/game", "apps/server", "crates/authority", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -11,10 +11,13 @@ publish = false
 license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
+authority = { path = "crates/authority" }
 input = { path = "crates/input" }
 net = { path = "crates/net" }
+prediction = { path = "crates/prediction" }
 protocol = { path = "crates/protocol" }
 replay = { path = "crates/replay" }
+session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 track = { path = "crates/track" }
 
@@ -27,6 +30,7 @@ glam = "0.33.12"
 if-addrs = "0.16.0"
 futures-util = { version = "0.3.31", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
+postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 proptest = "1.12.0"
 qrcodegen = "1.8.0"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

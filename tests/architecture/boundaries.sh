@@ -6,7 +6,10 @@ set -euo pipefail
 declare -A allowed=(
   [input]=""
   [track]=""
-  [protocol]="input"
+  [protocol]="input sim track"
+  [session]="input sim track"
+  [authority]="input protocol session sim track"
+  [prediction]="input protocol sim track authority session"
   [sim]="input track"
   [replay]="input sim track"
   [net]="input net protocol"

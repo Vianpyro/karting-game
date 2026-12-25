@@ -15,8 +15,6 @@ use crate::players::{LocalPlayer, LocalPlayers};
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// A slower computer slows the race down instead of falling further behind.
 const TICKS_PER_FRAME: u32 = 8;
-/// A kart that moves further in one tick was put back on the road.
-const JUMP: f32 = 2.0;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND.into()))
@@ -135,22 +133,12 @@ impl Driving {
     /// `t` goes from 0, the previous tick, to 1, the current one.
     pub fn between(&self, t: f32) -> impl Iterator<Item = (KartId, &Kart, Body)> {
         let pairs = self.previous.karts().zip(self.race().karts());
-        pairs.map(move |((_, from), (id, to))| (id, to, blend(from.body(), to.body(), t)))
+        pairs.map(move |((_, from), (id, to))| (id, to, from.body().towards(to.body(), t)))
     }
 
     fn is_over(&self) -> bool {
         self.race().karts().all(|(_, k)| k.finished().is_some())
     }
-}
-
-fn blend(from: &Body, to: &Body, t: f32) -> Body {
-    let mut body = *to;
-    if from.position.distance(to.position) < JUMP {
-        body.position = from.position.lerp(to.position, t);
-        body.velocity = from.velocity.lerp(to.velocity, t);
-        body.heading = from.heading + (to.heading - from.heading) * t;
-    }
-    body
 }
 
 fn begin(mut commands: Commands, players: Res<LocalPlayers>, mut next: ResMut<NextState<Screen>>) {

@@ -23,7 +23,9 @@ A round trip over the Internet takes 20 to 80 ms. If a kart only turned when the
 
 A station simulates the whole race ahead of the server, with the real inputs of its players and the last known inputs of the others. When a state arrives from the server, the station starts again from it and replays the ticks since then.
 
-The correction applies at once to the simulation and is spread over about 100 ms on the picture, so that karts do not jump. The replay is limited to 250 ms. Beyond that the station shows that its connection is poor.
+The correction applies at once to the simulation and is spread over about 100 ms on the picture, so that karts do not jump. An error above four metres is shown at once, since a kart sliding that far would look worse. The replay is limited to 250 ms. Beyond that the station waits, and shows that its connection is poor.
+
+Prediction lives in `crates/prediction`, without Bevy or a socket, so that whole races between stations are tested over a simulated link.
 
 Hits, item draws and finishing are announced by the server only. A station may start an effect early, but never its result.
 

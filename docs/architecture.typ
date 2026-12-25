@@ -33,7 +33,8 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see.], [`input`, `sim`, `track`],
   [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`, `bots`],
-  [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`, `session`],
+  [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`],
+  [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
   [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")).], [`protocol`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
   [`apps/server`], [`authority` behind `net`, as a container for the home server.], [`authority`, `net`],
@@ -186,7 +187,9 @@ A connection has two data channels. `drive` is unordered, drops what is lost and
 
 == Inputs and states
 
-A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick and the last input tick received from each seat. The state is quantised, and fits in one datagram of 1200 bytes.
+A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick, what each kart was last asked for, and the first tick for which it has nothing from this station.
+
+An input takes three bytes, and the station drives with what those bytes say, so that both sides use the same steering. The state is sent exactly as it is. Ten karts take about 600 bytes, which leaves room in one datagram, and a station that starts again from an exact state finds the same race as the server. A state that no race could reach is refused.
 
 == Session messages
 
@@ -196,7 +199,7 @@ Each pair of programs has tagged unions, one for each direction, defined in `cra
 
 The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages. The inputs of phones are the exception. Their thread keeps the newest packet of each phone, and the game takes it at each tick, because a queue would only add delay.
 
-The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock is steered slightly so that its inputs reach the server just before their tick.
+The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock runs up to 10 % faster or slower so that its inputs reach the server two ticks before they are needed. The worst moment of each half second decides, and a station that is late hurries at once.
 
 On a television with phones, the target of 80 ms from touch to picture is split as follows. These are estimates until the spike measures them.
 
