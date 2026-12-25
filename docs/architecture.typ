@@ -128,12 +128,14 @@ enum Activity {
     Workshop(Timeline),       // development builds only
 }
 
-struct LocalPlayer { device: Device, acceleration: Acceleration }
+enum LocalPlayer {
+    Holding { device: Device, acceleration: Acceleration },
+    Phone(PhoneKey),          // its page knows how the player accelerates
+}
 
 enum Device {
     Keyboard(Half),
-    Gamepad(GamepadId),
-    Phone(PhoneLink),
+    Gamepad(Entity),
 }
 ```
 
