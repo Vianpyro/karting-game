@@ -750,11 +750,11 @@ fn the_lobby_is_written_again_in_another_language() {
     station.tap(KeyCode::Space);
     assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
     assert!(station.shows("1   clavier, moitié gauche, accélération automatique"));
-    station.tap(KeyCode::F6);
+    station.tap(KeyCode::F9);
     assert!(station.shows("Press your drift button to play"));
     assert!(station.shows("1   keyboard, left half, automatic acceleration"));
     assert!(!station.shows("Appuyez sur votre touche de dérapage pour jouer"));
-    station.tap(KeyCode::F6);
+    station.tap(KeyCode::F9);
     assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
     assert!(!station.shows("Press your drift button to play"));
 }

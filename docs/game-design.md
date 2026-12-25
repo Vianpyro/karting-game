@@ -42,11 +42,11 @@ The first player of the room chooses the size of the grid, from the number of pl
 
 ## Language and settings
 
-The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F6 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.
+The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F9 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
-F7 shows in each view what its driver presses, for a stream or to learn from another player.
+F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
 ## Driving
 

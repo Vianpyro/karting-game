@@ -21,6 +21,7 @@ use game::debug::tool::Tool;
 use game::devices::{Device, Half};
 use game::players::LocalPlayers;
 use game::race::Driving;
+use game::settings;
 use game::{Screen, race};
 use replay::{Recording, Timeline};
 use sim::Fingerprint;
@@ -46,7 +47,7 @@ impl Station {
             )))
             .insert_resource(Folders::under(&folder))
             .init_state::<Screen>()
-            .add_plugins((race::plugin, control::plugin));
+            .add_plugins((settings::plugin, race::plugin, control::plugin));
         // Before anything is written where the player keeps their own files.
         assert!(
             app.world()
@@ -329,6 +330,7 @@ fn a_new_race_forgets_the_events_of_the_last() {
 mod workshop {
     use game::debug::command::Action;
     use game::debug::workshop::{Bench, MOST_BYTES, Source};
+    use game::settings::Settings;
     use game::table::{Server, Standing, Table};
     use net::testing::start_server;
     use protocol::invitation::RoomRequest;
@@ -368,6 +370,17 @@ mod workshop {
         station.tap(KeyCode::F5, "");
         station.frames(1);
         assert!(station.tick() > tick + 125);
+    }
+
+    #[test]
+    fn the_keys_of_the_bench_leave_the_settings_alone() {
+        let mut station = at(60, "bench-keys");
+        let settings = |station: &Station| station.app.world().resource::<Settings>().clone();
+        let before = settings(&station);
+        for key in [KeyCode::F5, KeyCode::F6, KeyCode::F7] {
+            station.tap(key, "");
+        }
+        assert_eq!(settings(&station), before);
     }
 
     #[test]

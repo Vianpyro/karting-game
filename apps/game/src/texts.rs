@@ -83,7 +83,7 @@ Keyboard, right half: arrows, drift with right Shift, acceleration with right Ct
 Gamepad: stick, A and B, drift with R1, acceleration with Y
 
 Enter or Start to go, Escape to come back here, F11 for the full screen
-F6 : Français, F7 to show what each driver presses, F8 for the light or dark theme",
+F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses",
     join: "Press your drift button to play",
     scan: "Or scan with a phone",
     no_phones: "Phones: the server cannot be reached",
@@ -151,7 +151,7 @@ Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl dr
 Manette : stick, A et B, dérapage R1, accélération Y
 
 Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
-F6: English, F7 pour montrer ce que chaque pilote presse, F8 pour le thème clair ou sombre",
+F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse",
     join: "Appuyez sur votre touche de dérapage pour jouer",
     scan: "Ou scannez avec un téléphone",
     no_phones: "Téléphones : serveur injoignable",

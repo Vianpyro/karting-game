@@ -150,13 +150,13 @@ fn follow_system(
 }
 
 fn change(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<Settings>) {
-    if keys.just_pressed(KeyCode::F6) {
+    if keys.just_pressed(KeyCode::F9) {
         settings.language = Some(settings.language().next());
     }
     if keys.just_pressed(KeyCode::F8) {
         settings.theme = Some(settings.theme().other());
     }
-    if keys.just_pressed(KeyCode::F7) {
+    if keys.just_pressed(KeyCode::F10) {
         settings.inputs = match settings.inputs {
             InputDisplay::Hidden => InputDisplay::Shown,
             InputDisplay::Shown => InputDisplay::Hidden,
@@ -216,14 +216,14 @@ mod tests {
         let mut first = game(&path);
         assert!(!path.exists(), "nothing was chosen");
         let before = first.world().resource::<Settings>().language();
-        press(&mut first, KeyCode::F6);
-        press(&mut first, KeyCode::F7);
+        press(&mut first, KeyCode::F9);
+        press(&mut first, KeyCode::F10);
         let second = game(&path);
         let found = second.world().resource::<Settings>();
         assert_eq!(found, first.world().resource::<Settings>());
         assert_eq!(found.language(), before.next());
         assert_eq!(found.inputs, InputDisplay::Shown);
-        press(&mut first, KeyCode::F7);
+        press(&mut first, KeyCode::F10);
         assert_eq!(Settings::read(&path).inputs, InputDisplay::Hidden);
     }
 
