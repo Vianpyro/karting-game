@@ -19,6 +19,8 @@ const VOICES: usize = 12;
 const PATIENCE: f32 = 0.3;
 
 const ENGINE: f32 = 0.34;
+/// How loud all the karts without a view are together, next to one that has one.
+const CROWD: f32 = 0.4;
 const WHEELS: f32 = 0.42;
 const CHARGE: f32 = 0.06;
 const EFFECT: f32 = 0.5;
@@ -206,9 +208,14 @@ impl Mixer {
         // Together, the engines take little more room than one, and what happens is heard above.
         let engines = ENGINE * views.powf(-0.6);
         let effects = EFFECT * views.powf(-0.3);
+        let crowd = engines * crowd(&scene.karts);
         for (kart, (player, now)) in self.players.iter_mut().zip(&scene.karts).enumerate() {
             let Some(now) = now else { continue };
-            let mut sound = player.play(now, engines, &self.taste);
+            let level = match now.whose {
+                Whose::Player => engines,
+                Whose::Other(_) => crowd,
+            };
+            let mut sound = player.play(now, level, &self.taste);
             let own = self.voices.iter_mut().filter(|(of, _)| *of == Some(kart));
             for (_, voice) in own {
                 let level = effects * self.taste[voice.layer()];
@@ -232,6 +239,15 @@ impl Mixer {
         }
         mix
     }
+}
+
+/// What turns the others down when there are many, so that players hear their own engine.
+fn crowd(karts: &[Option<Kart>]) -> f32 {
+    let others = karts.iter().flatten().filter_map(|kart| match kart.whose {
+        Whose::Player => None,
+        Whose::Other(level) => Some(level * level),
+    });
+    CROWD / others.sum::<f32>().sqrt().max(CROWD)
 }
 
 impl Player {
@@ -381,6 +397,40 @@ mod tests {
         };
         let (one, ten) = (of(1), of(10));
         assert!((0.4..1.2).contains(&(ten / one)), "{one} {ten}");
+    }
+
+    #[test]
+    fn a_crowd_is_turned_down_and_one_rival_far_away_is_not() {
+        let at = |whose| {
+            Some(Kart {
+                whose,
+                ..kart(0.9, Place::Screen(0.0))
+            })
+        };
+        let (own, near) = (at(Whose::Player), at(Whose::Other(0.8)));
+        assert_eq!(crowd(&[own, None, at(Whose::Other(0.3))]), 1.0);
+        assert!((crowd(&[own, near]) - 0.5).abs() < 1e-6);
+        assert!((crowd(&[near, own, near, near, near]) - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn players_hear_their_own_engine_over_all_the_others() {
+        let of = |own: Layer| {
+            let mut karts = [kart(0.95, Place::Screen(0.0)); KARTS];
+            for other in &mut karts[1..] {
+                other.whose = Whose::Other(0.8);
+            }
+            let mut scene = scene(&karts);
+            scene.views = 1;
+            scene.taste = Taste::new(|layer| match layer {
+                Layer::Tone | Layer::Life => 1.0,
+                layer if layer == own => 1.0,
+                _ => 0.0,
+            });
+            level(&play(&mut mixer(KARTS), &scene, 6.0)[48_000..], 0)
+        };
+        let (own, others) = (of(Layer::OwnEngine), of(Layer::OtherEngines));
+        assert!(own > 1.6 * others, "{own} {others}");
     }
 
     #[test]
