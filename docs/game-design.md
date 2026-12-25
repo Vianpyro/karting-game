@@ -123,6 +123,6 @@ Each step ends with a stop for review.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*
 
-Splitting roads change what progress along a lap means, so they need a decision record that completes ADR-0005. They come before the bots, which have to choose a way, and before the final models of the first track.
+Splitting roads change what progress along a lap means, which ADR-0021 decides. They come before the bots, which have to choose a way, and before the final models of the first track.
 
 The network comes before the full race because prediction shapes the simulation, and adding it later would mean writing the race twice.

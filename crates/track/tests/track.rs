@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec3;
 use proptest::prelude::*;
-use track::{GRID_PLACES, Track, TrackError};
+use track::{GRID_PLACES, Place, Spot, Track, TrackError, VERGE, Way};
 
 const EXTRAS: &str =
     "item_rows = [{ distance = 30, boxes = 3 }]\nboost_pads = [{ distance = 60, offset = -1 }]\n";
@@ -334,6 +334,211 @@ fn refuses_each_invalid_file() {
     assert_eq!(pad(400.0, 0.0), E::BoostPad(400.0));
     assert_eq!(pad(10.0, 4.5), E::BoostPad(10.0));
     assert_eq!(pad(10.0, -4.5), E::BoostPad(10.0));
+}
+
+/// Two straights of 200 m along z, joined by half circles. Karts start towards +z.
+fn stadium(forks: &str) -> String {
+    let bend = |x: f32, z: f32, from: f32| {
+        (0..=6).map(move |i| {
+            let angle = from + i as f32 / 6.0 * TAU / 2.0;
+            [x + 40.0 * angle.cos(), 0.0, z + 40.0 * angle.sin()]
+        })
+    };
+    let points: Vec<_> = [[40.0, 0.0, 0.0], [40.0, 0.0, 60.0], [40.0, 0.0, 130.0]]
+        .into_iter()
+        .chain(bend(0.0, 200.0, 0.0))
+        .chain([[-40.0, 0.0, 130.0], [-40.0, 0.0, 60.0]])
+        .chain(bend(0.0, 0.0, TAU / 2.0).take(6))
+        .collect();
+    file(&points, 12.0, 0.0, "") + forks
+}
+
+fn fork(leaves: f32, joins: f32, points: &[[f32; 3]], rest: &str) -> String {
+    let points: String = points
+        .iter()
+        .map(|p| format!("{{ at = {p:?}, width = 8 }}, "))
+        .collect();
+    format!("[[forks]]\nleaves = {leaves:?}\njoins = {joins:?}\npoints = [{points}]\n{rest}")
+}
+
+/// Outside the first straight, 26 m from its centre and 3 m above it.
+const BYPASS: [[f32; 3]; 2] = [[66.0, 3.0, 70.0], [66.0, 3.0, 110.0]];
+
+fn on(way: Way, distance: f32) -> Spot {
+    Spot { distance, way }
+}
+
+/// Goes along a road from end to end, `across` metres from its centre.
+fn followed(track: &Track, road: &[track::Sample], from: Spot, across: f32) -> Vec<Place> {
+    let mut near = from;
+    road.iter()
+        .map(|sample| {
+            let place = track.place(sample.across(across), near);
+            near = place.spot();
+            place
+        })
+        .collect()
+}
+
+#[test]
+fn a_fork_leaves_the_lap_and_joins_it_again() {
+    let rest = "item_rows = [{ distance = 60, boxes = 2 }]\nboost_pads = [{ distance = 70, offset = 1 }]\n";
+    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, rest))).unwrap();
+    let road: Vec<_> = track.forks().next().unwrap().to_vec();
+    assert_eq!(track.forks().count(), 1);
+    assert!(track.has(Way::Lap) && track.has(Way::Fork(0)) && !track.has(Way::Fork(1)));
+
+    let way = Way::Fork(0);
+    for (end, distance) in [(road[0], 20.0), (road[road.len() - 1], 160.0)] {
+        let lap = track.at(distance);
+        assert!(end.position.distance(lap.position) < 1e-3);
+        assert!(end.forward.dot(lap.forward) > 0.999);
+        assert_eq!(end.half_width, 4.0);
+        assert!(track.at(on(way, distance)).position.distance(lap.position) < 1e-3);
+    }
+    assert!((track.at(on(way, 90.0)).position.y - 3.0).abs() < 0.3);
+    // Beyond its ends it goes no further.
+    assert_eq!(track.at(on(way, 500.0)), road[road.len() - 1]);
+    assert_eq!(track.at(on(way, 0.0)), road[0]);
+    assert_eq!(track.at(on(Way::Fork(9), 90.0)), track.at(90.0));
+
+    // Boxes and pads are measured from where the fork leaves.
+    let step = road[0].position.distance(road[1].position);
+    let sixty = road[(60.0 / step).round() as usize];
+    let [a, b] = [0, 1].map(|i| track.item_boxes()[i]);
+    assert!(((a + b) / 2.0).distance(sixty.position) < 0.5);
+    let seventy = road[(70.0 / step).round() as usize];
+    assert!(track.boost_pads()[0].distance(seventy.across(1.0)) < 0.5);
+}
+
+#[test]
+fn a_point_changes_road_only_where_they_meet() {
+    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
+    let road: Vec<_> = track.forks().next().unwrap().to_vec();
+    let way = Way::Fork(0);
+
+    let places = followed(&track, &road, 20.0.into(), 0.0);
+    assert_eq!(places[4].way, Way::Lap, "still within the lap");
+    let entered = places.iter().position(|p| p.way == way).unwrap();
+    let left = places.iter().rposition(|p| p.way == way).unwrap();
+    assert!(places[entered..=left].iter().all(|p| p.way == way));
+    assert!((5.0..40.0).contains(&(entered as f32 / 2.0)));
+    let (last, end) = (places[places.len() - 1], road.len() - 1);
+    assert!(last.way == Way::Lap && left < end, "back on the lap");
+    assert!((last.distance - 160.0).abs() < 0.5);
+    for (i, pair) in places.windows(2).enumerate() {
+        let step = pair[1].distance - pair[0].distance;
+        assert!((0.0..1.5).contains(&step), "{step} m at sample {i}");
+        assert!(pair[1].height.abs() < 0.1, "a step at sample {i}");
+        let ground = track.at(pair[1].spot()).half_width;
+        assert!(pair[1].offset.abs() <= ground + 0.1, "sample {i}");
+    }
+
+    // Backwards too.
+    let back: Vec<_> = road.iter().rev().copied().collect();
+    let places = followed(&track, &back, 160.0.into(), 0.0);
+    assert!(places.iter().any(|p| p.way == way));
+    let last = places[places.len() - 1];
+    assert!(last.way == Way::Lap && (last.distance - 20.0).abs() < 0.5);
+
+    // Beside the middle of a road, the other one is out of reach.
+    let middle = track.at(90.0);
+    let fallen = track.place(middle.across(-26.0), 90.0);
+    assert_eq!((fallen.way, fallen.offset.round()), (Way::Lap, -26.0));
+    let lost = track.place(middle.position, on(way, 90.0));
+    assert_eq!(lost.way, way);
+    assert!(lost.offset.abs() > 20.0);
+}
+
+#[test]
+fn a_fork_lies_on_a_banked_lap_where_they_meet() {
+    let banked = |points: &str| points.replace("bank = 0", "bank = 12");
+    let source = banked(&stadium("")) + &fork(20.0, 160.0, &BYPASS, "");
+    let track = Track::parse(&source).unwrap();
+    let road = track.forks().next().unwrap();
+    let mut near = Spot::from(20.0);
+    let mut shared = 0;
+    for i in (0..60).chain(road.len() - 60..road.len()) {
+        if i == road.len() - 60 {
+            near = 130.0.into();
+        }
+        for side in [-1.0, 0.0, 1.0] {
+            let point = road[i].across(side * road[i].half_width);
+            let on_lap = Track::parse(&banked(&stadium("")))
+                .unwrap()
+                .place(point, near);
+            let ground = track.at(on_lap.distance).half_width + VERGE;
+            if on_lap.offset.abs() < ground {
+                shared += 1;
+                assert!(on_lap.height.abs() < 0.05, "{on_lap:?} at sample {i}");
+            }
+            near = on_lap.distance.into();
+        }
+    }
+    assert!(shared > 100, "{shared}");
+}
+
+#[test]
+fn refuses_each_invalid_fork() {
+    use TrackError as E;
+    let wrong = |forks: &str| match refused(&stadium(forks)) {
+        E::Fork(index, reason) => (index, *reason),
+        other => panic!("{other:?}"),
+    };
+    let first = |leaves, joins, points: &[_], rest: &str| {
+        let (index, reason) = wrong(&fork(leaves, joins, points, rest));
+        assert_eq!(index, 0);
+        reason
+    };
+    for (leaves, joins) in [(0.0, 100.0), (100.0, 100.0), (160.0, 20.0), (20.0, 700.0)] {
+        assert_eq!(first(leaves, joins, &BYPASS, ""), E::ForkEnds);
+    }
+    assert_eq!(first(20.0, 160.0, &[], ""), E::PointCount(0));
+    assert_eq!(first(20.0, 160.0, &[BYPASS[0]; 65], ""), E::PointCount(65));
+    let start = [40.0, 0.0, 20.5];
+    assert_eq!(first(20.0, 160.0, &[start], ""), E::PointsTooClose(0));
+    let end = [40.0, 0.0, 159.5];
+    assert_eq!(
+        first(20.0, 160.0, &[BYPASS[0], end], ""),
+        E::PointsTooClose(2)
+    );
+    let beside = [[50.0, 0.0, 70.0], [50.0, 0.0, 110.0]];
+    assert_eq!(first(20.0, 160.0, &beside, ""), E::ForkStays);
+    let hairpin = [[66.0, 0.0, 70.0], [66.0, 0.0, 80.0], [66.0, 0.0, 70.0]];
+    assert!(matches!(
+        first(20.0, 160.0, &hairpin, ""),
+        E::TurnTooTight(_)
+    ));
+    let steep = [[66.0, 40.0, 70.0], [66.0, 40.0, 110.0]];
+    assert!(matches!(first(20.0, 160.0, &steep, ""), E::TooSteep(_)));
+    let across = [[-10.0, 0.0, 60.0], [-41.0, 0.0, 95.0], [-10.0, 0.0, 130.0]];
+    assert!(matches!(
+        first(20.0, 170.0, &across, ""),
+        E::TouchesItself(..)
+    ));
+    let row = "item_rows = [{ distance = 400, boxes = 2 }]\n";
+    assert_eq!(first(20.0, 160.0, &BYPASS, row), E::ItemRow(400.0));
+    let pad = "boost_pads = [{ distance = 70, offset = 3.5 }]\n";
+    assert_eq!(first(20.0, 160.0, &BYPASS, pad), E::BoostPad(70.0));
+    let far = [
+        [900.0, 0.0, 60.0],
+        [900.0, 0.0, 900.0],
+        [-900.0, 0.0, 900.0],
+        [900.0, 0.0, 950.0],
+    ];
+    assert!(matches!(first(20.0, 160.0, &far, ""), E::Length(l) if l > 3000.0));
+
+    let bypass = fork(20.0, 160.0, &BYPASS, "");
+    let second = wrong(&format!("{bypass}{}", fork(25.0, 155.0, &BYPASS, "")));
+    assert!(matches!(second, (1, E::TouchesItself(..))));
+    assert_eq!(refused(&stadium(&bypass.repeat(9))), E::ForkCount(9));
+
+    let inside = [[14.0, 0.0, 70.0], [14.0, 0.0, 110.0]];
+    let both = format!("{bypass}{}", fork(20.0, 160.0, &inside, ""));
+    assert!(
+        matches!(wrong(&both), (1, E::TouchesItself(..))),
+        "one start for two forks"
+    );
 }
 
 fn loops() -> impl Strategy<Value = String> {

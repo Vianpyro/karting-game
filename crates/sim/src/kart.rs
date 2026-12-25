@@ -1,7 +1,7 @@
 use glam::Vec3;
 use input::{Button, DriveInput, Pedal};
 use serde::{Deserialize, Serialize};
-use track::{Sample, Track};
+use track::{Sample, Spot, Track, Way};
 
 use crate::event::{BoostCause, KartEvent};
 use crate::fingerprint::Digest;
@@ -144,7 +144,7 @@ pub enum Motion {
     },
     /// `left` is where the kart was last on the road.
     Airborne {
-        left: f32,
+        left: Spot,
     },
     Respawning {
         until: Tick,
@@ -156,17 +156,26 @@ pub enum Motion {
 pub struct Progress {
     /// Laps completed, -1 before the start line is first crossed.
     pub laps: i32,
-    /// From the start line.
+    /// From the start line, on whichever road the kart is.
     pub distance: f32,
+    pub way: Way,
 }
 
 impl Progress {
-    fn move_to(&mut self, distance: f32, length: f32) {
+    pub fn spot(&self) -> Spot {
+        Spot {
+            distance: self.distance,
+            way: self.way,
+        }
+    }
+
+    fn move_to(&mut self, Spot { distance, way }: Spot, length: f32) {
         let step = distance - self.distance;
         if step.abs() > length / 2.0 {
             self.laps -= step.signum() as i32;
         }
         self.distance = distance;
+        self.way = way;
     }
 }
 
@@ -187,6 +196,7 @@ impl Kart {
             progress: Progress {
                 laps: -1,
                 distance: track.place(spot.position, 0.0).distance,
+                way: Way::Lap,
             },
             boost_until: Tick::default(),
             finished: None,
@@ -235,6 +245,7 @@ impl Kart {
         self.progress = Progress {
             laps: self.progress.laps.max(0),
             distance: distance.rem_euclid(track.length()),
+            way: Way::Lap,
         };
         if !matches!(self.motion, Motion::OnGrid { .. }) {
             self.motion = Motion::Rolling;
@@ -344,7 +355,8 @@ impl Kart {
         let Moment {
             track, tuning, now, ..
         } = moment;
-        let road = track.at(self.progress.distance);
+        let place = track.place(self.body.position, self.progress.spot());
+        let road = track.at(self.progress.spot());
         let up = road.up();
         let steer = input.steer.get();
         let (turn, grip) = match self.motion {
@@ -363,11 +375,7 @@ impl Kart {
         let right = forward.cross(up);
         let velocity = self.body.velocity;
 
-        let on_verge = track
-            .place(self.body.position, self.progress.distance)
-            .offset
-            .abs()
-            > road.half_width;
+        let on_verge = place.offset.abs() > track.at(place.spot()).half_width;
         let brake = tuning.brake;
         let (target, slowing, force) = match input.pedal {
             Pedal::Brake => (-tuning.reverse_speed, brake, brake),
@@ -398,7 +406,7 @@ impl Kart {
     }
 
     /// Moves the kart and settles its contact with the road.
-    fn advance(&mut self, left: Option<f32>, moment: Moment, report: &mut impl FnMut(KartEvent)) {
+    fn advance(&mut self, left: Option<Spot>, moment: Moment, report: &mut impl FnMut(KartEvent)) {
         let Moment {
             track, tuning, now, ..
         } = moment;
@@ -408,10 +416,10 @@ impl Kart {
         };
         let (from, before) = (self.progress, self.body.position);
         self.body.position += self.body.velocity * STEP;
-        let place = track.place(self.body.position, from.distance);
-        self.progress.move_to(place.distance, track.length());
+        let place = track.place(self.body.position, from.spot());
+        self.progress.move_to(place.spot(), track.length());
 
-        let road = track.at(place.distance);
+        let road = track.at(place.spot());
         let supported =
             place.offset.abs() <= road.half_width + track::VERGE && place.height > -ROAD_THICKNESS;
         if supported && place.height <= 0.0 {
@@ -429,7 +437,7 @@ impl Kart {
                 }
             }
         } else if place.height < -tuning.fall {
-            let left = left.unwrap_or(from.distance);
+            let left = left.unwrap_or(from.spot());
             self.body = Body::at_rest(&track.at(left));
             self.progress.move_to(left, track.length());
             self.motion = Motion::Respawning {
@@ -437,9 +445,7 @@ impl Kart {
             };
             report(KartEvent::Fell);
         } else if left.is_none() && (!supported || place.height > tuning.suspension) {
-            self.motion = Motion::Airborne {
-                left: from.distance,
-            };
+            self.motion = Motion::Airborne { left: from.spot() };
             report(KartEvent::LeftGround);
         }
         if self.progress.laps > from.laps {
@@ -450,7 +456,7 @@ impl Kart {
 
 impl Kart {
     /// Whether a race at this tick can go on from this state without overflowing.
-    pub(crate) fn is_possible(&self, now: Tick) -> bool {
+    pub(crate) fn is_possible(&self, now: Tick, track: &Track) -> bool {
         let Self {
             body,
             motion,
@@ -460,11 +466,12 @@ impl Kart {
         } = *self;
         let past = |tick: Tick| tick <= now;
         let soon = |tick: Tick| tick <= now.after(LONGEST_WAIT);
+        let is_on = |spot: Spot| spot.distance.is_finite() && track.has(spot.way);
         let motion = match motion {
             Motion::OnGrid { pressed } => pressed.is_none_or(past),
             Motion::Rolling => true,
             Motion::Drifting { charge, .. } => past(Tick(charge.0)),
-            Motion::Airborne { left } => left.is_finite(),
+            Motion::Airborne { left } => is_on(left),
             Motion::Respawning { until } => soon(until),
         };
         motion
@@ -472,7 +479,7 @@ impl Kart {
             && body.velocity.is_finite()
             && body.heading.is_finite()
             && body.turn.is_finite()
-            && progress.distance.is_finite()
+            && is_on(progress.spot())
             && progress.laps.unsigned_abs() <= MOST_LAPS
             && soon(boost_until)
             && finished.is_none_or(past)
@@ -511,19 +518,26 @@ impl Kart {
             }
             Motion::Airborne { left } => {
                 digest.word(4);
-                digest.float(left);
+                digest_spot(digest, left);
             }
             Motion::Respawning { until } => {
                 digest.word(5);
                 digest.word(until.0);
             }
         }
-        let Progress { laps, distance } = progress;
-        digest.word(laps.cast_unsigned());
-        digest.float(distance);
+        digest.word(progress.laps.cast_unsigned());
+        digest_spot(digest, progress.spot());
         digest.word(boost_until.0);
         // A race never finishes at tick 0.
         digest.word(finished.map_or(0, |at| at.0));
+    }
+}
+
+fn digest_spot(digest: &mut Digest, Spot { distance, way }: Spot) {
+    digest.float(distance);
+    // The lap adds nothing, which keeps the fingerprints of races recorded before there were forks.
+    if let Way::Fork(index) = way {
+        digest.word(u32::from(index));
     }
 }
 
@@ -537,7 +551,11 @@ impl Charge {
 #[cfg(test)]
 impl Kart {
     pub(crate) fn set_progress(&mut self, laps: i32, distance: f32) {
-        self.progress = Progress { laps, distance };
+        self.progress = Progress {
+            laps,
+            distance,
+            way: Way::Lap,
+        };
     }
 }
 
@@ -573,10 +591,11 @@ mod tests {
         let mut progress = Progress {
             laps: 1,
             distance: 50.0,
+            way: Way::Lap,
         };
         for (distance, laps) in [(45.0, 1), (90.0, 1), (4.0, 2), (95.0, 1)] {
-            progress.move_to(distance, 100.0);
-            assert_eq!(progress, Progress { laps, distance });
+            progress.move_to(distance.into(), 100.0);
+            assert_eq!((progress.laps, progress.distance), (laps, distance));
         }
     }
 }

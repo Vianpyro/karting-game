@@ -1,39 +1,51 @@
+use std::ops::{Range, RangeInclusive};
+
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::definition::{Definition, Point};
+use crate::definition::{BoostPad, Definition, ItemRow, Point};
+use crate::fork::Fork;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, VERGE};
 
-const SPACING: f32 = 0.5;
-const POINTS: std::ops::RangeInclusive<usize> = 4..=256;
+pub(crate) const SPACING: f32 = 0.5;
+const POINTS: RangeInclusive<usize> = 4..=256;
 const COORDINATE_LIMIT: f32 = 1_000.0;
-const MIN_POINT_GAP: f32 = 1.0;
-const WIDTHS: std::ops::RangeInclusive<f32> = 6.0..=30.0;
-const LENGTHS: std::ops::RangeInclusive<f32> = 100.0..=3_000.0;
+pub(crate) const MIN_POINT_GAP: f32 = 1.0;
+const WIDTHS: RangeInclusive<f32> = 6.0..=30.0;
+pub(crate) const LENGTHS: RangeInclusive<f32> = 100.0..=3_000.0;
 const MAX_BANK: f32 = 45.0;
 const MAX_SLOPE: f32 = 35.0;
 /// Between the inner edge of a turn and its centre, so that the verge does not fold.
 const MIN_INNER_RADIUS: f32 = VERGE;
 /// Between two roads side by side, and between a bridge and the road below.
-const SIDE_CLEARANCE: f32 = 2.0 * VERGE;
-const BRIDGE_CLEARANCE: f32 = 4.0;
+pub(crate) const SIDE_CLEARANCE: f32 = 2.0 * VERGE;
+pub(crate) const BRIDGE_CLEARANCE: f32 = 4.0;
+
+/// Samples between two that are checked against other roads. Every 2 m is enough, since roads are at
+/// least three times wider.
+pub(crate) const COARSE: usize = 4;
+/// Turns are measured three samples wide, since the radius through close points is mostly rounding.
+pub(crate) const TURN_REACH: usize = 3;
+/// A kart has to know its road in one byte.
+const MOST_FORKS: usize = 8;
 
 const GRID_FIRST: f32 = 3.0;
 const GRID_GAP: f32 = 2.5;
 const GRID_OFFSET: f32 = 1.6;
 /// Half of a kart, or of an item box, with some room.
 const HALF_BODY: f32 = 1.0;
-const BOXES: std::ops::RangeInclusive<u8> = 1..=8;
+const BOXES: RangeInclusive<u8> = 1..=8;
 
 /// How far [`Track::place`] looks on each side of the previous distance.
-const SEARCH: f32 = 10.0;
+pub(crate) const SEARCH: f32 = 10.0;
 
 #[derive(Debug, Error, PartialEq)]
 pub enum TrackError {
     #[error("unreadable track file: {0}")]
     Syntax(String),
-    #[error("a track has 4 to 256 points, not {0}")]
+    #[error("a lap has 4 to 256 points and a fork 1 to 64, not {0}")]
     PointCount(usize),
     #[error("point {0} is out of bounds")]
     PointOutOfBounds(usize),
@@ -43,7 +55,7 @@ pub enum TrackError {
     Width(usize),
     #[error("the banking at point {0} exceeds {MAX_BANK} degrees")]
     Bank(usize),
-    #[error("a lap is 100 to 3000 m long, not {0:.0}")]
+    #[error("a lap is 100 to 3000 m long and a fork at most 3000, not {0:.0}")]
     Length(f32),
     #[error("the road is too steep at {0:.0} m")]
     TooSteep(f32),
@@ -55,6 +67,16 @@ pub enum TrackError {
     ItemRow(f32),
     #[error("the boost pad at {0} m is off the road")]
     BoostPad(f32),
+    #[error("a track has at most 8 forks, not {0}")]
+    ForkCount(usize),
+    #[error("fork {0}: {1}")]
+    Fork(usize, Box<Self>),
+    #[error("a fork leaves the lap after the start line and joins it further on")]
+    ForkEnds,
+    #[error("the road stays beside the lap")]
+    ForkStays,
+    #[error("the road goes back along the lap after {0:.0} m")]
+    ForkGoesBack(f32),
 }
 
 /// The road at one point of the lap.
@@ -68,6 +90,17 @@ pub struct Sample {
 }
 
 impl Sample {
+    pub(crate) fn towards(&self, other: &Self, t: f32) -> Self {
+        let forward = self.forward.lerp(other.forward, t).normalize();
+        let right = self.right.lerp(other.right, t);
+        Self {
+            position: self.position.lerp(other.position, t),
+            forward,
+            right: right.reject_from(forward).normalize(),
+            half_width: self.half_width + (other.half_width - self.half_width) * t,
+        }
+    }
+
     pub fn up(&self) -> Vec3 {
         self.right.cross(self.forward)
     }
@@ -78,15 +111,62 @@ impl Sample {
     }
 }
 
+/// One of the roads of a track.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Serialize, Deserialize)]
+pub enum Way {
+    #[default]
+    Lap,
+    Fork(u8),
+}
+
+/// A point of a road. Along a fork, the distance is what it is worth along the lap, so that karts
+/// on different roads can be compared.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct Spot {
+    /// From the start line.
+    pub distance: f32,
+    pub way: Way,
+}
+
+/// On the lap itself.
+impl From<f32> for Spot {
+    fn from(distance: f32) -> Self {
+        Self {
+            distance,
+            way: Way::Lap,
+        }
+    }
+}
+
 /// Where a point is, seen from the road.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     /// From the start line, less than the length of the lap.
     pub distance: f32,
+    pub way: Way,
     /// To the right of the centre.
     pub offset: f32,
     /// Above the surface.
     pub height: f32,
+}
+
+impl Place {
+    pub(crate) fn on(road: &Sample, way: Way, distance: f32, point: Vec3) -> Self {
+        let from_centre = point - road.position;
+        Self {
+            distance,
+            way,
+            offset: from_centre.dot(road.right),
+            height: from_centre.dot(road.up()),
+        }
+    }
+
+    pub fn spot(&self) -> Spot {
+        Spot {
+            distance: self.distance,
+            way: self.way,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -96,13 +176,21 @@ pub struct Track {
     length: f32,
     item_boxes: Vec<Vec3>,
     boost_pads: Vec<Vec3>,
+    forks: Vec<Fork>,
 }
 
 impl Track {
     pub fn parse(source: &str) -> Result<Self, TrackError> {
         let definition: Definition =
             toml::from_str(source).map_err(|e| TrackError::Syntax(e.message().to_owned()))?;
-        check_points(&definition.points)?;
+        check_points(&definition.points, &POINTS)?;
+        let (first, last) = (
+            definition.points[0],
+            definition.points[definition.points.len() - 1],
+        );
+        if are_too_close(&last, &first) {
+            return Err(TrackError::PointsTooClose(definition.points.len() - 1));
+        }
 
         let curve = Curve::through(&definition.points);
         let length = curve.length;
@@ -110,29 +198,33 @@ impl Track {
             return Err(TrackError::Length(length));
         }
         let count = (length / SPACING).ceil() as usize;
-        let samples = orient(&curve.resample(count), length)?;
+        let samples = {
+            let road = curve.resample(count, count);
+            let next = |i: usize| road[(i + 1) % count].at - road[(i + count - 1) % count].at;
+            orient(&road, next, |i| i as f32 / count as f32 * length)?
+        };
         let mut track = Self {
             theme: definition.theme,
             samples,
             length,
             item_boxes: Vec::new(),
             boost_pads: Vec::new(),
+            forks: Vec::new(),
         };
-        track.check_turns()?;
+        if let Some(i) = turns_too_tight(&track.samples, 0..count) {
+            return Err(TrackError::TurnTooTight(i as f32 * track.spacing()));
+        }
         track.check_crossings()?;
 
-        for row in &definition.item_rows {
-            track.add_item_row(row.distance, row.boxes)?;
-        }
-        for pad in &definition.boost_pads {
-            let on_lap = (0.0..length).contains(&pad.distance);
-            if !on_lap || pad.offset.abs() + HALF_BODY > track.at(pad.distance).half_width {
-                return Err(TrackError::BoostPad(pad.distance));
-            }
-            track
-                .boost_pads
-                .push(track.at(pad.distance).across(pad.offset));
-        }
+        let on_lap = |distance| {
+            (0.0..length)
+                .contains(&distance)
+                .then(|| track.at(distance))
+        };
+        let (boxes, pads) = furnish(&definition.item_rows, &definition.boost_pads, on_lap)?;
+        track.item_boxes = boxes;
+        track.boost_pads = pads;
+        track.add_forks(&definition.forks)?;
         Ok(track)
     }
 
@@ -149,6 +241,15 @@ impl Track {
         &self.samples
     }
 
+    /// The other roads. They start and end on the lap.
+    pub fn forks(&self) -> impl Iterator<Item = &[Sample]> {
+        self.forks.iter().map(|fork| fork.samples.as_slice())
+    }
+
+    pub fn has(&self, way: Way) -> bool {
+        self.fork(way).is_some() || way == Way::Lap
+    }
+
     pub fn item_boxes(&self) -> &[Vec3] {
         &self.item_boxes
     }
@@ -157,51 +258,65 @@ impl Track {
         &self.boost_pads
     }
 
-    /// The road at any distance, before the start line and after a lap included.
-    pub fn at(&self, distance: f32) -> Sample {
+    /// The road at any spot. On the lap, before the start line and after a lap included.
+    pub fn at(&self, spot: impl Into<Spot>) -> Sample {
+        let Spot { distance, way } = spot.into();
+        if let Some(fork) = self.fork(way) {
+            return fork.at(distance);
+        }
         let position = distance.rem_euclid(self.length) / self.spacing();
         let index = position as usize;
         let from = self.samples[index % self.samples.len()];
         let to = self.samples[(index + 1) % self.samples.len()];
-        let t = position.fract();
-        let forward = from.forward.lerp(to.forward, t).normalize();
-        let right = from
-            .right
-            .lerp(to.right, t)
-            .reject_from(forward)
-            .normalize();
-        Sample {
-            position: from.position.lerp(to.position, t),
-            forward,
-            right,
-            half_width: from.half_width + (to.half_width - from.half_width) * t,
+        from.towards(&to, position.fract())
+    }
+
+    /// Finds `point` close to a previous spot only. A road passing over another is then not
+    /// ambiguous, and cutting across the infield does not gain a lap.
+    ///
+    /// A point stays on its road as long as it is not beside it. Where a fork leaves or joins the
+    /// lap, it then goes to the one it is closest to.
+    pub fn place(&self, point: Vec3, near: impl Into<Spot>) -> Place {
+        let Spot { distance, way } = near.into();
+        let beside = |place: &Place| place.offset.abs() - self.at(place.spot()).half_width;
+        let Some(fork) = self.fork(way) else {
+            let here = self.place_on_lap(point, distance);
+            if beside(&here) <= 0.0 {
+                return here;
+            }
+            let forks = (0..).zip(&self.forks);
+            return forks
+                .filter(|(_, fork)| fork.is_open_at(distance))
+                .filter_map(|(i, fork)| fork.place(Way::Fork(i), point, distance))
+                .chain([here])
+                .min_by(|a, b| beside(a).total_cmp(&beside(b)))
+                .unwrap_or(here);
+        };
+        let here = fork.place(way, point, distance);
+        let there = || self.place_on_lap(point, distance);
+        match here {
+            None => there(),
+            Some(here) if beside(&here) <= 0.0 || !fork.is_open_at(distance) => here,
+            Some(here) => {
+                let there = there();
+                if beside(&there) < beside(&here) {
+                    there
+                } else {
+                    here
+                }
+            }
         }
     }
 
-    /// Finds `point` close to a previous distance only. A road passing over another is then not
-    /// ambiguous, and cutting across the infield does not gain a lap.
-    pub fn place(&self, point: Vec3, near: f32) -> Place {
+    pub(crate) fn place_on_lap(&self, point: Vec3, near: f32) -> Place {
         let count = self.samples.len();
         let reach = (SEARCH / self.spacing()) as usize;
         let first = (near.rem_euclid(self.length) / self.spacing()) as usize + count - reach;
-        let mut best = (f32::INFINITY, 0, 0.0);
-        for index in first..first + 2 * reach {
-            let from = self.samples[index % count].position;
-            let along = self.samples[(index + 1) % count].position - from;
-            let t = ((point - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
-            let gap = point.distance_squared(from + along * t);
-            if gap < best.0 {
-                best = (gap, index, t);
-            }
-        }
-        let distance = ((best.1 as f32 + best.2) * self.spacing()).rem_euclid(self.length);
-        let road = self.at(distance);
-        let from_centre = point - road.position;
-        Place {
-            distance,
-            offset: from_centre.dot(road.right),
-            height: from_centre.dot(road.up()),
-        }
+        let (index, t) = nearest(point, first..first + 2 * reach, |i| {
+            self.samples[i % count].position
+        });
+        let distance = ((index as f32 + t) * self.spacing()).rem_euclid(self.length);
+        Place::on(&self.at(distance), Way::Lap, distance, point)
     }
 
     /// The first place is the closest to the start line.
@@ -214,63 +329,127 @@ impl Track {
         })
     }
 
-    fn spacing(&self) -> f32 {
+    fn fork(&self, way: Way) -> Option<&Fork> {
+        match way {
+            Way::Lap => None,
+            Way::Fork(index) => self.forks.get(usize::from(index)),
+        }
+    }
+
+    pub(crate) fn spacing(&self) -> f32 {
         self.length / self.samples.len() as f32
     }
 
-    fn check_turns(&self) -> Result<(), TrackError> {
-        // Three samples wide, since the radius through close points is mostly rounding.
-        const REACH: usize = 3;
-        let n = self.samples.len();
-        let flat = |i: usize| self.samples[i % n].position.xz();
-        for i in 0..n {
-            let (a, b, c) = (flat(i + n - REACH), flat(i), flat(i + REACH));
-            let inner = radius_through(a, b, c) - self.samples[i].half_width;
-            if inner < MIN_INNER_RADIUS {
-                return Err(TrackError::TurnTooTight(i as f32 * self.spacing()));
+    fn add_forks(&mut self, forks: &[crate::definition::Fork]) -> Result<(), TrackError> {
+        if forks.len() > MOST_FORKS {
+            return Err(TrackError::ForkCount(forks.len()));
+        }
+        for (i, definition) in forks.iter().enumerate() {
+            let wrong = |e| TrackError::Fork(i, Box::new(e));
+            let fork = Fork::new(definition, self).map_err(wrong)?;
+            if let Some(e) = self.forks.iter().find_map(|other| fork.touches(other)) {
+                return Err(wrong(e));
             }
+            let on_fork = |metres| fork.along(metres);
+            let (boxes, pads) =
+                furnish(&definition.item_rows, &definition.boost_pads, on_fork).map_err(wrong)?;
+            self.item_boxes.extend(boxes);
+            self.boost_pads.extend(pads);
+            self.forks.push(fork);
         }
         Ok(())
     }
 
     fn check_crossings(&self) -> Result<(), TrackError> {
-        // One sample every 2 m is enough, since roads are at least three times wider.
-        let step = (2.0 / self.spacing()) as usize;
         let picked: Vec<(f32, Sample)> = (0..self.samples.len())
-            .step_by(step)
+            .step_by(COARSE)
             .map(|i| (i as f32 * self.spacing(), self.samples[i]))
             .collect();
         for (i, &(from, a)) in picked.iter().enumerate() {
             for &(to, b) in &picked[i..] {
-                let clearance = a.half_width + b.half_width + SIDE_CLEARANCE;
                 // Along the tightest allowed turn, two points this far apart are clear of each other.
                 let apart = (to - from).min(self.length - (to - from));
-                if apart > clearance * std::f32::consts::FRAC_PI_2
-                    && (a.position.y - b.position.y).abs() < BRIDGE_CLEARANCE
-                    && a.position.xz().distance(b.position.xz()) < clearance
-                {
+                if apart > clearance(&a, &b) * std::f32::consts::FRAC_PI_2 && !are_clear(&a, &b) {
                     return Err(TrackError::TouchesItself(from, to));
                 }
             }
         }
         Ok(())
     }
-
-    fn add_item_row(&mut self, distance: f32, boxes: u8) -> Result<(), TrackError> {
-        if !(0.0..self.length).contains(&distance) || !BOXES.contains(&boxes) {
-            return Err(TrackError::ItemRow(distance));
-        }
-        let road = self.at(distance);
-        let room = road.half_width - HALF_BODY;
-        let gap = 2.0 * room / f32::from(boxes);
-        self.item_boxes
-            .extend((0..boxes).map(|i| road.across(-room + gap * (f32::from(i) + 0.5))));
-        Ok(())
-    }
 }
 
-fn check_points(points: &[Point]) -> Result<(), TrackError> {
-    if !POINTS.contains(&points.len()) {
+/// The item boxes and the boost pads of a road, which `at` measures from its start.
+fn furnish(
+    rows: &[ItemRow],
+    pads: &[BoostPad],
+    at: impl Fn(f32) -> Option<Sample>,
+) -> Result<(Vec<Vec3>, Vec<Vec3>), TrackError> {
+    let mut boxes = Vec::new();
+    for row in rows {
+        let road = at(row.distance).filter(|_| BOXES.contains(&row.boxes));
+        let road = road.ok_or(TrackError::ItemRow(row.distance))?;
+        let room = road.half_width - HALF_BODY;
+        let gap = 2.0 * room / f32::from(row.boxes);
+        boxes.extend((0..row.boxes).map(|i| road.across(-room + gap * (f32::from(i) + 0.5))));
+    }
+    let pads = pads.iter().map(|pad| {
+        at(pad.distance)
+            .filter(|road| pad.offset.abs() + HALF_BODY <= road.half_width)
+            .map(|road| road.across(pad.offset))
+            .ok_or(TrackError::BoostPad(pad.distance))
+    });
+    Ok((boxes, pads.collect::<Result<_, _>>()?))
+}
+
+/// Between the centres of two roads that are not joined.
+pub(crate) fn clearance(a: &Sample, b: &Sample) -> f32 {
+    a.half_width + b.half_width + SIDE_CLEARANCE
+}
+
+pub(crate) fn are_clear(a: &Sample, b: &Sample) -> bool {
+    (a.position.y - b.position.y).abs() >= BRIDGE_CLEARANCE
+        || a.position.xz().distance(b.position.xz()) >= clearance(a, b)
+}
+
+/// The closest of these segments, and how far along it. A segment goes from one position to the
+/// next.
+pub(crate) fn nearest(
+    point: Vec3,
+    segments: Range<usize>,
+    position: impl Fn(usize) -> Vec3,
+) -> (usize, f32) {
+    let mut best = (f32::INFINITY, segments.start, 0.0);
+    for index in segments {
+        let from = position(index);
+        let along = position(index + 1) - from;
+        let t = ((point - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        let gap = point.distance_squared(from + along * t);
+        if gap < best.0 {
+            best = (gap, index, t);
+        }
+    }
+    (best.1, best.2)
+}
+
+/// The first sample of a turn whose inner side would fold.
+pub(crate) fn turns_too_tight(samples: &[Sample], mut checked: Range<usize>) -> Option<usize> {
+    let n = samples.len();
+    let flat = |i: usize| samples[i % n].position.xz();
+    checked.find(|&i| {
+        let (a, b, c) = (flat(i + n - TURN_REACH), flat(i), flat(i + TURN_REACH));
+        radius_through(a, b, c) - samples[i].half_width < MIN_INNER_RADIUS
+    })
+}
+
+fn are_too_close(a: &Point, b: &Point) -> bool {
+    Vec3::from(a.at).distance(Vec3::from(b.at)) < MIN_POINT_GAP
+}
+
+pub(crate) fn check_points(
+    points: &[Point],
+    count: &RangeInclusive<usize>,
+) -> Result<(), TrackError> {
+    if !count.contains(&points.len()) {
         return Err(TrackError::PointCount(points.len()));
     }
     for (i, point) in points.iter().enumerate() {
@@ -286,22 +465,23 @@ fn check_points(points: &[Point]) -> Result<(), TrackError> {
             return Err(TrackError::Bank(i));
         }
     }
-    for (i, point) in points.iter().enumerate() {
-        let next = points[(i + 1) % points.len()];
-        if Vec3::from(point.at).distance(Vec3::from(next.at)) < MIN_POINT_GAP {
-            return Err(TrackError::PointsTooClose(i));
-        }
-    }
-    Ok(())
+    let too_close = points
+        .windows(2)
+        .position(|pair| are_too_close(&pair[0], &pair[1]));
+    too_close.map_or(Ok(()), |i| Err(TrackError::PointsTooClose(i)))
 }
 
-fn orient(road: &[Station], length: f32) -> Result<Vec<Sample>, TrackError> {
-    let n = road.len();
-    (0..n)
+/// `forward` is the direction of the road at each station, and `along` its distance.
+pub(crate) fn orient(
+    road: &[Station],
+    forward: impl Fn(usize) -> Vec3,
+    along: impl Fn(usize) -> f32,
+) -> Result<Vec<Sample>, TrackError> {
+    (0..road.len())
         .map(|i| {
-            let forward = (road[(i + 1) % n].at - road[(i + n - 1) % n].at).normalize_or_zero();
+            let forward = forward(i).normalize_or_zero();
             if forward.y.abs() > MAX_SLOPE.to_radians().sin() || forward == Vec3::ZERO {
-                return Err(TrackError::TooSteep(i as f32 / n as f32 * length));
+                return Err(TrackError::TooSteep(along(i)));
             }
             let level = forward.cross(Vec3::Y).normalize();
             let up = level.cross(forward);

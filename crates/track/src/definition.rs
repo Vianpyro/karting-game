@@ -10,6 +10,22 @@ pub(crate) struct Definition {
     pub(crate) item_rows: Vec<ItemRow>,
     #[serde(default)]
     pub(crate) boost_pads: Vec<BoostPad>,
+    #[serde(default)]
+    pub(crate) forks: Vec<Fork>,
+}
+
+/// A road that leaves the lap at one distance and joins it again at another, through its points.
+/// The distances of its own rows and pads run from where it leaves.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fork {
+    pub(crate) leaves: f32,
+    pub(crate) joins: f32,
+    pub(crate) points: Vec<Point>,
+    #[serde(default)]
+    pub(crate) item_rows: Vec<ItemRow>,
+    #[serde(default)]
+    pub(crate) boost_pads: Vec<BoostPad>,
 }
 
 /// The road passes through every point in order, then returns to the first.

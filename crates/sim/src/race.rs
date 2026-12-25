@@ -154,7 +154,7 @@ impl Race {
 
     /// Goes to the state of another copy of this race.
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<(), SnapshotError> {
-        snapshot.check(self.grid())?;
+        snapshot.check(self.grid(), &self.track)?;
         self.tick = snapshot.tick;
         self.karts.clone_from(&snapshot.karts);
         Ok(())

@@ -9,6 +9,14 @@ fuzz_target!(|source: &str| {
             assert!(sample.position.is_finite());
             assert!(sample.right.is_normalized() && sample.forward.is_normalized());
         }
+        for road in track.forks() {
+            let mut near = track.place(road[0].position, 0.0).spot();
+            for sample in road {
+                assert!(sample.right.is_normalized() && sample.forward.is_normalized());
+                near = track.place(sample.position, near).spot();
+                assert!(track.at(near).position.is_finite());
+            }
+        }
         for spot in track.grid() {
             let place = track.place(spot.position, 0.0);
             assert!(place.offset.abs() < spot.half_width);
