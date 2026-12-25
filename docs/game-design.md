@@ -40,6 +40,14 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
+## Language and settings
+
+The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F9 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.
+
+The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
+
+F10 shows in each view what its driver presses, for a stream or to learn from another player.
+
 ## Driving
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.
@@ -120,7 +128,7 @@ Each step ends with a stop for review.
    - 4c. The game plays online, with any mix of screens. *Done, to be tried between two houses.*
 5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
    - 5a. Roads that split (ADR-0021). *In progress, they are not drawn yet.*
-   - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The size of the grid is not in the lobby yet, and is ten.
+   - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The arrows choose the size of the grid in the lobby.
 6. Items and sound.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*

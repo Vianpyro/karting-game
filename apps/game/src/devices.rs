@@ -18,16 +18,6 @@ pub enum Device {
     Gamepad(Entity),
 }
 
-impl Device {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Keyboard(Half::Left) => "clavier, moitié gauche",
-            Self::Keyboard(Half::Right) => "clavier, moitié droite",
-            Self::Gamepad(_) => "manette",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Acceleration {
     #[default]
@@ -138,6 +128,15 @@ impl Devices<'_, '_> {
         self.keys.just_pressed(KeyCode::Enter) || self.any_pad_just_pressed(GamepadButton::Start)
     }
 
+    /// How many karts are added to the next race, or removed from it.
+    pub fn resizing(&self) -> isize {
+        let pressed = |key, button| {
+            isize::from(self.keys.just_pressed(key) || self.any_pad_just_pressed(button))
+        };
+        pressed(KeyCode::ArrowUp, GamepadButton::DPadUp)
+            - pressed(KeyCode::ArrowDown, GamepadButton::DPadDown)
+    }
+
     pub fn leaving(&self) -> bool {
         self.keys.just_pressed(KeyCode::Escape) || self.any_pad_just_pressed(GamepadButton::Select)
     }
@@ -159,18 +158,5 @@ impl Devices<'_, '_> {
         halves
             .chain(pads.map(|(pad, _)| Device::Gamepad(pad)))
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn devices_have_names_that_differ() {
-        let halves = [Half::Left, Half::Right].map(Device::Keyboard);
-        let [left, right] = halves.map(Device::name);
-        let gamepad = Device::Gamepad(Entity::PLACEHOLDER).name();
-        assert!(left != right && right != gamepad && gamepad != left);
     }
 }

@@ -1,30 +1,26 @@
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use net::station::Invitation;
-use protocol::invitation::{EntryRefusal, RoomRequest};
+use protocol::invitation::RoomRequest;
 use protocol::room::{RoomView, StageView};
 
 use crate::Screen;
-use crate::devices::{Acceleration, Devices};
+use crate::devices::Devices;
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::race::Follow;
-use crate::table::{Server, Standing, Table};
-
-const HELP: &str = "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération E
-Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl droit
-Manette : stick, A et B, dérapage R1, accélération Y
-
-Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran";
-const ROOMS: &str = "F2 pour jouer en ligne avec des amis, F4 pour les rejoindre avec leur code";
+use crate::settings::{Settings, Theme};
+use crate::table::{Server, Standing, Table, players};
+use crate::texts::{Language, Texts, Wait};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<CodeField>()
-        .add_systems(OnEnter(Screen::Lobby), show)
+        .init_resource::<Settings>()
+        .add_systems(OnEnter(Screen::Lobby), (open, show).chain())
         .add_systems(
             Update,
             (
@@ -34,9 +30,13 @@ pub fn plugin(app: &mut App) {
                 )
                     .chain()
                     .before(Follow),
+                show.before(list_players)
+                    .before(tell_room)
+                    .before(tell_grid)
+                    .before(invite),
                 (
                     list_players,
-                    tell_room,
+                    (tell_room, tell_grid),
                     invite.run_if(resource_exists::<Phones>),
                 )
                     .after(Follow),
@@ -58,12 +58,20 @@ pub enum CodeField {
 /// More than any way to write a code.
 const LONGEST_CODE: usize = 12;
 
+/// The texts of this screen, with the language and the theme they were written in.
+#[derive(Component, PartialEq)]
+struct Written(Language, Theme);
+
 #[derive(Component)]
 struct PlayerList;
 
 /// Says which room this is.
 #[derive(Component)]
 struct RoomLine;
+
+/// Says how many karts will race.
+#[derive(Component)]
+struct GridLine;
 
 /// Where phones are invited, and what it shows now.
 #[derive(Component, Default)]
@@ -75,6 +83,10 @@ fn join_and_start(devices: Devices, mut players: ResMut<LocalPlayers>, mut table
     }
     for device in devices.changing_option() {
         players.change_acceleration(device);
+    }
+    let more = devices.resizing();
+    if more != 0 {
+        table.resize(more);
     }
     if devices.starting() {
         table.bring(players.len());
@@ -146,63 +158,87 @@ fn tell_room(
     table: Res<Table>,
     server: Option<Res<Server>>,
     field: Res<CodeField>,
+    settings: Res<Settings>,
     mut line: Single<&mut Text, With<RoomLine>>,
 ) {
+    let texts = settings.texts();
     let told = match (&*field, server) {
         (_, None) => String::new(),
-        (CodeField::Typing(code), _) => format!("Code du salon : {}_", code.to_uppercase()),
-        (CodeField::Wrong, _) => "Ce n'est pas un code de salon. F4 pour recommencer".into(),
-        (CodeField::Closed, _) => describe(&table),
+        (CodeField::Typing(code), _) => (texts.code)(&code.to_uppercase()),
+        (CodeField::Wrong, _) => texts.wrong_code.into(),
+        (CodeField::Closed, _) => describe(&table, texts),
     };
     line.set_if_neq(Text(told));
 }
 
-fn describe(table: &Table) -> String {
-    let refused = match table.standing() {
-        Standing::Home => return ROOMS.into(),
-        Standing::Connecting => return "Connexion au salon…".into(),
+fn tell_grid(
+    table: Res<Table>,
+    settings: Res<Settings>,
+    mut line: Single<&mut Text, With<GridLine>>,
+) {
+    let texts = settings.texts();
+    let told = table.view().map_or(String::new(), |view| {
+        let karts = view.grid.get();
+        let grid = (texts.grid)(karts, karts.saturating_sub(players(view)));
+        if table.is_host() {
+            format!("{grid}. {}", texts.resize)
+        } else {
+            grid
+        }
+    });
+    line.set_if_neq(Text(told));
+}
+
+fn describe(table: &Table, texts: &Texts) -> String {
+    match table.standing() {
+        Standing::Home => texts.rooms.into(),
+        Standing::Connecting => texts.entering.into(),
         Standing::In(code) => {
             let wait = match table.view() {
                 Some(RoomView {
                     stage: StageView::Race(_),
                     ..
-                }) => "une course est en cours, vous jouerez la prochaine",
-                _ if table.is_host() => "vous lancez la course",
-                _ => "le premier écran du salon lance la course",
+                }) => Wait::ForTheNextRace,
+                _ if table.is_host() => Wait::ForThisScreen,
+                _ => Wait::ForTheFirstScreen,
             };
-            return format!("Salon {code} : {wait}");
+            (texts.room)(&code.to_string(), wait)
         }
-        Standing::Refused(reason) => reason,
-    };
-    let reason = match refused {
-        EntryRefusal::UnknownRoom => "Aucun salon n'a ce code",
-        EntryRefusal::RoomFull => "Ce salon est complet",
-        EntryRefusal::Busy => "Le serveur est occupé, réessayez dans une minute",
-        EntryRefusal::Version => "Le jeu et le serveur n'ont pas la même version",
-    };
-    format!("{reason}. Échap pour revenir")
+        Standing::Refused(reason) => (texts.refused)(reason),
+    }
 }
 
-fn show(mut commands: Commands, font: Res<GameFont>) {
-    commands.spawn((
-        DespawnOnExit(Screen::Lobby),
-        IsDefaultUiCamera,
-        Camera2d,
-        Camera {
-            clear_color: PAPER.into(),
-            ..default()
-        },
-    ));
+fn open(mut commands: Commands) {
+    commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, Camera2d));
+}
+
+/// Writes the texts, and again when the language or the theme changes.
+fn show(
+    mut commands: Commands,
+    font: Res<GameFont>,
+    settings: Res<Settings>,
+    written: Query<(Entity, &Written)>,
+) {
+    let now = Written(settings.language(), settings.theme());
+    if written.iter().any(|(_, before)| *before == now) {
+        return;
+    }
+    for (old, _) in &written {
+        commands.entity(old).despawn();
+    }
+    let texts = settings.texts();
+    let palette = settings.theme().palette();
     let text = |text: &str, size| {
         (
             Text::new(text),
             font.sized(FontSize::VMin(size)),
-            TextColor(INK),
+            TextColor(palette.text),
             TextLayout::justify(Justify::Center),
         )
     };
     commands.spawn((
         DespawnOnExit(Screen::Lobby),
+        now,
         Node {
             width: percent(100),
             height: percent(100),
@@ -211,9 +247,10 @@ fn show(mut commands: Commands, font: Res<GameFont>) {
             justify_content: JustifyContent::SpaceEvenly,
             ..default()
         },
+        BackgroundColor(palette.ground),
         children![
             text("Karting", 13.0),
-            text("Appuyez sur votre touche de dérapage pour jouer", 4.5),
+            text(texts.join, 4.5),
             (RoomLine, text("", 3.4)),
             (
                 Node {
@@ -243,7 +280,8 @@ fn show(mut commands: Commands, font: Res<GameFont>) {
                     ),
                 ],
             ),
-            text(HELP, 2.8),
+            (GridLine, text("", 3.4)),
+            text(texts.help, 2.8),
         ],
     ));
 }
@@ -252,6 +290,7 @@ fn invite(
     mut commands: Commands,
     font: Res<GameFont>,
     phones: Res<Phones>,
+    settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
     panel: Single<(Entity, &mut InvitationPanel)>,
 ) {
@@ -260,9 +299,10 @@ fn invite(
     if panel.0.as_ref() == Some(&invitation) {
         return;
     }
+    let texts = settings.texts();
     let (code, line) = match &invitation {
-        Invitation::Open(address) => (qr_code(address), "Ou scannez avec un téléphone"),
-        Invitation::Unavailable => (None, "Téléphones : serveur injoignable"),
+        Invitation::Open(address) => (qr_code(address), texts.scan),
+        Invitation::Unavailable => (None, texts.no_phones),
     };
     commands
         .entity(entity)
@@ -281,7 +321,7 @@ fn invite(
             panel.spawn((
                 Text::new(line),
                 font.sized(FontSize::VMin(2.8)),
-                TextColor(INK),
+                TextColor(settings.theme().palette().text),
             ));
         });
     panel.0 = Some(invitation);
@@ -292,41 +332,33 @@ fn invite(
 struct Listed(Vec<(Option<usize>, String)>);
 
 /// Everyone in the room, in the order of the numbers.
-fn everyone(players: &LocalPlayers, table: &Table) -> Vec<(Option<usize>, String)> {
+fn everyone(players: &LocalPlayers, table: &Table, texts: &Texts) -> Vec<(Option<usize>, String)> {
     let mut places = table.places();
     let first = places.start;
     let local: Vec<_> = players
         .iter()
-        .map(|player| (places.next(), told(player)))
+        .map(|player| (places.next(), told(player, texts)))
         .collect();
     let Some(view) = table.view() else {
         return local;
     };
-    let mut all: Vec<_> = (0..first).map(|n| (Some(n), ELSEWHERE.into())).collect();
+    let mut all: Vec<_> = (0..first)
+        .map(|n| (Some(n), texts.elsewhere.into()))
+        .collect();
     let after = view.stations.iter().skip(usize::from(view.you) + 1);
     let after: usize = after.copied().map(usize::from).sum();
     let next = first + local.iter().filter(|(place, _)| place.is_some()).count();
     all.extend(local);
-    all.extend((next..next + after).map(|n| (Some(n), ELSEWHERE.into())));
+    all.extend((next..next + after).map(|n| (Some(n), texts.elsewhere.into())));
     all
 }
 
-const ELSEWHERE: &str = "sur un autre écran";
-
-fn told(player: &LocalPlayer) -> String {
+fn told(player: &LocalPlayer, texts: &Texts) -> String {
     match player {
-        LocalPlayer::Holding {
-            device,
-            acceleration,
-        } => {
-            let device = device.name();
-            let acceleration = match acceleration {
-                Acceleration::Automatic => "automatique",
-                Acceleration::Manual => "manuelle",
-            };
-            format!("{device}, accélération {acceleration}")
+        LocalPlayer::Holding { acceleration, .. } => {
+            (texts.accelerating)(player.controller(texts), *acceleration)
         }
-        LocalPlayer::Phone(_) => player.controller().into(),
+        LocalPlayer::Phone(_) => player.controller(texts).into(),
     }
 }
 
@@ -335,10 +367,13 @@ fn list_players(
     font: Res<GameFont>,
     players: Res<LocalPlayers>,
     table: Res<Table>,
+    settings: Res<Settings>,
     list: Single<(Entity, &mut Node, &mut Listed)>,
 ) {
     let (list, mut node, mut listed) = list.into_inner();
-    if !listed.set_if_neq(Listed(everyone(&players, &table))) {
+    let texts = settings.texts();
+    let palette = settings.theme().palette();
+    if !listed.set_if_neq(Listed(everyone(&players, &table, texts))) {
         return;
     }
     // An empty list would still keep its gap.
@@ -352,12 +387,17 @@ fn list_players(
         .despawn_children()
         .with_children(|list| {
             for (place, controls) in &listed.0 {
-                let (color, line) = match place {
+                let (color, ink, line) = match place {
                     Some(place) => (
                         PLAYERS.get(*place).copied().unwrap_or(PAPER),
+                        INK,
                         format!("{}   {controls}", place + 1),
                     ),
-                    None => (PAPER, format!("{controls}, en attente d'une place")),
+                    None => (
+                        palette.ground,
+                        palette.text,
+                        (texts.without_place)(controls),
+                    ),
                 };
                 list.spawn((
                     Node {
@@ -369,7 +409,7 @@ fn list_players(
                     children![(
                         Text::new(line),
                         font.sized(FontSize::VMin(2.6)),
-                        TextColor(INK),
+                        TextColor(ink),
                     )],
                 ));
             }

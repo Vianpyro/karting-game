@@ -12,6 +12,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
+use sim::GridSize;
 use track::GRID_PLACES;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -126,6 +127,21 @@ impl Table {
         }
     }
 
+    /// Adds karts to the next race, or removes some. Without effect unless this station decides.
+    pub fn resize(&mut self, more: isize) {
+        let Some(view) = self.view.as_ref().filter(|_| self.is_host()) else {
+            return;
+        };
+        let karts = view.grid.get().saturating_add_signed(more);
+        let Some(grid) = GridSize::new(karts.max(players(view))) else {
+            return;
+        };
+        match &self.away {
+            Some(online) => online.resize(grid),
+            None => self.home.tell(StationMessage::Grid(grid)),
+        }
+    }
+
     /// Without effect unless this station decides, and no race is under way.
     pub fn start(&mut self) {
         match &self.away {
@@ -191,6 +207,11 @@ impl Table {
             None => 1.0,
         }
     }
+}
+
+/// Those of every station of the room.
+pub(crate) fn players(view: &RoomView) -> usize {
+    view.stations.iter().copied().map(usize::from).sum()
 }
 
 impl Home {

@@ -27,8 +27,9 @@ use super::preferences::{Mode, Preferences, Shown, Views};
 use super::report::CONTENTS;
 use super::telemetry::{Sample, Telemetry, gained};
 use super::tool::{Accuracy, Category, Kind, Profile, Tool};
-use crate::players::{LocalPlayer, LocalPlayers};
-use crate::race::{Driving, Inputs};
+use crate::players::LocalPlayers;
+use crate::race::{Driving, Inputs, input_of};
+use crate::texts::Language;
 use crate::views::{Place, View};
 
 pub(super) fn plugin(app: &mut App) {
@@ -387,19 +388,13 @@ fn race(
                     ui.monospace(format!("{:.1}", kart.body().speed()));
                     let local = id.index().checked_sub(driving.views().start);
                     let player = local.and_then(|place| players.iter().nth(place));
-                    ui.label(player.map_or("aucun", LocalPlayer::controller));
+                    ui.label(player.map_or("aucun", |p| p.controller(Language::French.texts())));
                     let input = input_of(&driving, &inputs, id);
                     ui.monospace(facts::asked(input));
                     ui.end_row();
                 }
             });
     })
-}
-
-/// What the driver of a kart asks for.
-pub(super) fn input_of(driving: &Driving, inputs: &Inputs, kart: sim::KartId) -> input::DriveInput {
-    let now = inputs.0.get(kart.index()).copied().flatten();
-    driving.asked(kart).or(now).unwrap_or_default()
 }
 
 fn kart(

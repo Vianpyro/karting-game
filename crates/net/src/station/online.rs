@@ -12,6 +12,7 @@ use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, Connection, Endpoint, TransportConfig, VarInt};
+use sim::GridSize;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -133,6 +134,11 @@ impl Online {
     /// Without effect unless this station is the host.
     pub fn start(&self) {
         let _ = self.wishes.try_send(StationMessage::Start);
+    }
+
+    /// Without effect unless this station is the host.
+    pub fn resize(&self, grid: GridSize) {
+        let _ = self.wishes.try_send(StationMessage::Grid(grid));
     }
 
     /// Without effect unless this station is the host.

@@ -9,6 +9,7 @@ use bevy::prelude::Resource;
 use directories::ProjectDirs;
 
 use super::preferences::Preferences;
+use crate::files;
 
 #[derive(Clone, Debug, Resource)]
 pub struct Folders {
@@ -47,32 +48,23 @@ impl Folders {
     }
 
     pub fn read_preferences(&self) -> Read {
-        let text = match fs::read_to_string(&self.preferences) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Read::Missing,
+        let text = match files::read(&self.preferences) {
+            Ok(Some(text)) => text,
+            Ok(None) => return Read::Missing,
             Err(e) => return Read::Unusable(e.to_string()),
         };
         match Preferences::from_text(&text) {
             Ok(preferences) => Read::Found(preferences),
-            Err(e) => {
-                let kept = self.preferences.with_extension("toml.illisible");
-                match fs::rename(&self.preferences, &kept) {
-                    Ok(()) => Read::Unusable(format!("{e}\nkept as {}", kept.display())),
-                    Err(moving) => Read::Unusable(format!("{e}\n{moving}")),
-                }
-            }
+            Err(e) => match files::set_aside(&self.preferences) {
+                Ok(kept) => Read::Unusable(format!("{e}\nkept as {}", kept.display())),
+                Err(moving) => Read::Unusable(format!("{e}\n{moving}")),
+            },
         }
     }
 
     pub fn write_preferences(&self, preferences: &Preferences) -> io::Result<()> {
         let text = preferences.to_text().map_err(io::Error::other)?;
-        if let Some(folder) = self.preferences.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        // A crash while writing leaves the previous file.
-        let new = self.preferences.with_extension("toml.nouveau");
-        fs::write(&new, text)?;
-        fs::rename(new, &self.preferences)
+        files::write(&self.preferences, &text)
     }
 
     /// Writes all the files of a report in a new folder, or nothing.

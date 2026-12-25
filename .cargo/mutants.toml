@@ -27,6 +27,6 @@ exclude_globs = [
   "crates/net/src/testing.rs",
   # Checked by the browser tests of the phone page.
   "apps/server/**",
-  "apps/game/src/{hud,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/{hud,input_display,lobby,main,paint,scenery,views}.rs",
   "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
 ]

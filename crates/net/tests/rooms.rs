@@ -13,7 +13,7 @@ use net::testing::{ORIGIN, connect, free_port, serve_for, start_server, until};
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
-use sim::{Race, Tuning};
+use sim::{GridSize, Race, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UdpSocket;
 use tokio::time::sleep;
@@ -192,6 +192,18 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
         .unwrap();
     // Nobody else was there to keep the race going.
     assert_eq!(after.stations, before.stations);
+}
+
+#[tokio::test]
+async fn only_the_host_chooses_the_size_of_the_grid() {
+    let server = start_server().await;
+    let (first, code) = host(&server, 1).await;
+    let second = join(&server, code, 1);
+    room(&second, "both players", |room| room.stations == [1, 1]).await;
+    second.resize(GridSize::new(3).unwrap());
+    first.resize(GridSize::new(4).unwrap());
+    let seen = room(&second, "another grid", |room| room.grid != GridSize::FULL).await;
+    assert_eq!(seen.grid.get(), 4);
 }
 
 #[tokio::test]

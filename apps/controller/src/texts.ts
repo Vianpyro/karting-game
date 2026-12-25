@@ -1,0 +1,92 @@
+import type { Trouble } from "./link";
+
+const ENGLISH = {
+  acceleration: "Accelerate",
+  accelerationAutomatic: "Automatically",
+  accelerationManual: "By hand",
+  brake: "Brake",
+  connecting: "Connecting to the screen…",
+  drift: "Drift",
+  gas: "Gas",
+  interrupted: "Connection lost, one moment…",
+  motionRefused:
+    "Safari refused access to the motion sensors. Close and open this tab again to allow it, or steer with a finger.",
+  play: "Play",
+  playing: (number: number) => `Connected. You are player ${number}.`,
+  retry: "Try again",
+  scan: "Scan the code on the screen of the game.",
+  settings: "Settings",
+  steering: "Steer",
+  steeringTilt: "By tilting",
+  steeringTouch: "With a finger",
+  troubles: {
+    unknownStation: "This code is no longer valid. Scan the one on the screen.",
+    stationFull: "Ten phones are already connected to this screen.",
+    unreachable:
+      "The computer running the game is not on any local network. Plug it in or connect it to the Wi-Fi.",
+    silent: "The game does not answer. Check that it is open.",
+    malformed: "This page does not match the version of the game. Update the game.",
+    server: "The server cannot be reached. Check your connection.",
+    network:
+      "The phone cannot find the computer. Put both on the same Wi-Fi, which must not be a guest network, and check the firewall of the computer.",
+  } satisfies Record<Trouble, string>,
+  waiting: "You will play in the next race.",
+  waitingConnected: "Connected. You will play in the next race.",
+};
+
+export type Texts = typeof ENGLISH;
+
+const FRENCH: Texts = {
+  acceleration: "Accélérer",
+  accelerationAutomatic: "Automatique",
+  accelerationManual: "À la main",
+  brake: "Frein",
+  connecting: "Connexion à l’écran…",
+  drift: "Dérapage",
+  gas: "Gaz",
+  interrupted: "Connexion perdue, un instant…",
+  motionRefused:
+    "Safari a refusé l’accès aux capteurs. Fermez puis rouvrez l’onglet pour l’accorder, ou dirigez au doigt.",
+  play: "Jouer",
+  playing: (number) => `Connecté. Vous êtes le joueur ${number}.`,
+  retry: "Réessayer",
+  scan: "Scannez le code affiché sur l’écran du jeu.",
+  settings: "Réglages",
+  steering: "Diriger",
+  steeringTilt: "En inclinant",
+  steeringTouch: "Au doigt",
+  troubles: {
+    unknownStation: "Ce code n’est plus valable. Scannez celui qui est à l’écran.",
+    stationFull: "Dix téléphones sont déjà connectés à cet écran.",
+    unreachable:
+      "L’ordinateur du jeu n’est relié à aucun réseau local. Branchez-le ou connectez-le au Wi-Fi.",
+    silent: "Le jeu ne répond pas. Vérifiez qu’il est ouvert.",
+    malformed: "Cette page ne correspond pas à la version du jeu. Mettez le jeu à jour.",
+    server: "Le serveur est injoignable. Vérifiez votre connexion.",
+    network:
+      "Le téléphone ne trouve pas l’ordinateur. Mettez-les sur le même Wi-Fi, qui ne doit pas être un réseau invité, et vérifiez le pare-feu de l’ordinateur.",
+  },
+  waiting: "Vous jouerez à la prochaine course.",
+  waitingConnected: "Connecté. Vous jouerez à la prochaine course.",
+};
+
+const CATALOGUE = { en: ENGLISH, fr: FRENCH };
+
+export type Language = keyof typeof CATALOGUE;
+
+const isKnown = (language: string): language is Language => Object.hasOwn(CATALOGUE, language);
+
+/** The first language of the phone that the game speaks. */
+export function languageOf(preferred: readonly string[]): Language {
+  const languages = preferred.map((tag) => tag.toLowerCase().split("-", 1)[0] ?? "");
+  return languages.find(isKnown) ?? "en";
+}
+
+export const textsIn = (language: Language): Texts => CATALOGUE[language];
+
+/** The text an element of the page names in `data-text`. */
+export function label(texts: Texts, name: string): string {
+  const text = Object.hasOwn(texts, name) ? texts[name as keyof Texts] : undefined;
+  if (typeof text !== "string") throw new Error(`"${name}" is no label`);
+  return text;
+}

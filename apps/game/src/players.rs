@@ -6,6 +6,7 @@ use track::GRID_PLACES;
 
 use crate::devices::{Acceleration, Device};
 use crate::paint::PLAYERS;
+use crate::texts::Texts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalPlayer {
@@ -19,10 +20,10 @@ pub enum LocalPlayer {
 
 impl LocalPlayer {
     /// What this player holds.
-    pub fn controller(&self) -> &'static str {
+    pub fn controller(&self, texts: &Texts) -> &'static str {
         match self {
-            Self::Holding { device, .. } => device.name(),
-            Self::Phone(_) => "téléphone",
+            Self::Holding { device, .. } => (texts.device)(*device),
+            Self::Phone(_) => texts.phone,
         }
     }
 }
@@ -100,20 +101,5 @@ impl LocalPlayers {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_player_is_told_by_what_they_hold() {
-        let mut players = LocalPlayers::default();
-        let device = Device::Gamepad(Entity::PLACEHOLDER);
-        players.toggle(device);
-        players.follow_phones(&[PhoneKey::new([1; 16])]);
-        let told: Vec<_> = players.iter().map(LocalPlayer::controller).collect();
-        assert_eq!(told, [device.name(), "téléphone"]);
     }
 }

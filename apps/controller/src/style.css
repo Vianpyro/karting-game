@@ -8,13 +8,27 @@
 :root {
   --ink: #21203a;
   --paper: #faf5e6;
+  --ground: var(--paper);
+  --text: var(--ink);
   --line: #21203a33;
+  --focus: #1f7fd1;
+  color-scheme: light dark;
   --kart: #d9d2bd;
   font-family: Fredoka, ui-rounded, system-ui, sans-serif;
   font-weight: 500;
-  color: var(--ink);
-  background: var(--paper);
+  color: var(--text);
+  background: var(--ground);
   -webkit-text-size-adjust: 100%;
+}
+
+/* The colour of the kart stays, and what is on it stays dark. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101225;
+    --text: #f5ead1;
+    --line: #f5ead14d;
+    --focus: #7cbcff;
+  }
 }
 
 * {
@@ -97,13 +111,13 @@ fieldset span {
 }
 
 fieldset input:checked + span {
-  color: var(--paper);
-  background: var(--ink);
+  color: var(--ground);
+  background: var(--text);
 }
 
 :focus-visible,
 fieldset input:focus-visible + span {
-  outline: 3px solid #1f7fd1;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -113,6 +127,7 @@ fieldset input:focus-visible + span {
   font-size: 1.6rem;
   font-weight: 600;
   border-radius: 1.5rem;
+  color: var(--ink);
   background: var(--kart);
 }
 
@@ -131,6 +146,7 @@ fieldset input:focus-visible + span {
   top: 50%;
   left: 50%;
   overflow: hidden;
+  color: var(--ink);
   background: var(--kart);
   touch-action: none;
   user-select: none;

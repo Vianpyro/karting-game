@@ -1,0 +1,276 @@
+//! What the game says, in each of its languages.
+
+use bevy::prelude::Resource;
+use protocol::invitation::EntryRefusal;
+use serde::{Deserialize, Serialize};
+
+use crate::devices::{Acceleration, Device, Half};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "fr")]
+    French,
+}
+
+impl Language {
+    /// The first language the system asks for that the game speaks.
+    pub fn preferred(tags: impl IntoIterator<Item = String>) -> Self {
+        let known = |tag: String| match tag.split(['-', '_', '.']).next() {
+            Some("en") => Some(Self::English),
+            Some("fr") => Some(Self::French),
+            _ => None,
+        };
+        tags.into_iter().find_map(known).unwrap_or_default()
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::English => Self::French,
+            Self::French => Self::English,
+        }
+    }
+
+    pub const fn texts(self) -> &'static Texts {
+        match self {
+            Self::English => &ENGLISH,
+            Self::French => &FRENCH,
+        }
+    }
+}
+
+/// Everything players read, except in the debug mode.
+pub struct Texts {
+    pub help: &'static str,
+    pub join: &'static str,
+    pub scan: &'static str,
+    pub no_phones: &'static str,
+    pub rooms: &'static str,
+    pub code: fn(&str) -> String,
+    pub wrong_code: &'static str,
+    pub entering: &'static str,
+    pub room: fn(&str, Wait) -> String,
+    pub refused: fn(EntryRefusal) -> String,
+    pub grid: fn(usize, usize) -> String,
+    pub resize: &'static str,
+    pub elsewhere: &'static str,
+    pub without_place: fn(&str) -> String,
+    pub phone: &'static str,
+    pub device: fn(Device) -> &'static str,
+    pub accelerating: fn(&str, Acceleration) -> String,
+    pub lap: fn(i32, i32, &str) -> String,
+    pub ordinal: fn(usize) -> String,
+    pub go: &'static str,
+    pub drift: &'static str,
+    pub brake: &'static str,
+    pub accelerate: &'static str,
+    pub lost: &'static str,
+}
+
+/// Why the race of a room has not started.
+#[derive(Clone, Copy)]
+pub enum Wait {
+    ForThisScreen,
+    ForTheFirstScreen,
+    ForTheNextRace,
+}
+
+static ENGLISH: Texts = Texts {
+    help: "Keyboard, left half: WASD or ZQSD, drift with Space, acceleration with E
+Keyboard, right half: arrows, drift with right Shift, acceleration with right Ctrl
+Gamepad: stick, A and B, drift with R1, acceleration with Y
+
+Enter or Start to go, Escape to come back here, F11 for the full screen
+F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses",
+    join: "Press your drift button to play",
+    scan: "Or scan with a phone",
+    no_phones: "Phones: the server cannot be reached",
+    rooms: "F2 to play online with friends, F4 to join them with their code",
+    code: |typed| format!("Code of the room: {typed}_"),
+    wrong_code: "This is not the code of a room. F4 to try again",
+    entering: "Entering the room…",
+    room: |code, wait| {
+        let wait = match wait {
+            Wait::ForThisScreen => "you start the race",
+            Wait::ForTheFirstScreen => "the first screen of the room starts the race",
+            Wait::ForTheNextRace => "a race is being run, you will play in the next one",
+        };
+        format!("Room {code}: {wait}")
+    },
+    refused: |reason| {
+        let reason = match reason {
+            EntryRefusal::UnknownRoom => "No room has this code",
+            EntryRefusal::RoomFull => "This room is full",
+            EntryRefusal::Busy => "The server is busy, try again in a minute",
+            EntryRefusal::Version => "The game and the server do not have the same version",
+        };
+        format!("{reason}. Escape to come back")
+    },
+    grid: |karts, bots| match (karts, bots) {
+        (1, _) => "1 kart".into(),
+        (_, 0) => format!("{karts} karts"),
+        (_, 1) => format!("{karts} karts, with 1 bot"),
+        _ => format!("{karts} karts, with {bots} bots"),
+    },
+    resize: "Up and Down to change",
+    elsewhere: "on another screen",
+    without_place: |controls| format!("{controls}, waiting for a place"),
+    phone: "phone",
+    device: |device| match device {
+        Device::Keyboard(Half::Left) => "keyboard, left half",
+        Device::Keyboard(Half::Right) => "keyboard, right half",
+        Device::Gamepad(_) => "gamepad",
+    },
+    accelerating: |device, acceleration| match acceleration {
+        Acceleration::Automatic => format!("{device}, automatic acceleration"),
+        Acceleration::Manual => format!("{device}, manual acceleration"),
+    },
+    lap: |lap, laps, clock| format!("Lap {lap}/{laps}   {clock}"),
+    ordinal: |rank| {
+        let ending = match (rank % 10, rank % 100) {
+            (_, 11..=13) => "th",
+            (1, _) => "st",
+            (2, _) => "nd",
+            (3, _) => "rd",
+            _ => "th",
+        };
+        format!("{rank}{ending}")
+    },
+    go: "Go!",
+    drift: "Drift",
+    brake: "Brake",
+    accelerate: "Gas",
+    lost: "Connection lost…",
+};
+
+static FRENCH: Texts = Texts {
+    help: "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération E
+Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl droit
+Manette : stick, A et B, dérapage R1, accélération Y
+
+Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
+F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse",
+    join: "Appuyez sur votre touche de dérapage pour jouer",
+    scan: "Ou scannez avec un téléphone",
+    no_phones: "Téléphones : serveur injoignable",
+    rooms: "F2 pour jouer en ligne avec des amis, F4 pour les rejoindre avec leur code",
+    code: |typed| format!("Code du salon : {typed}_"),
+    wrong_code: "Ce n'est pas un code de salon. F4 pour recommencer",
+    entering: "Connexion au salon…",
+    room: |code, wait| {
+        let wait = match wait {
+            Wait::ForThisScreen => "vous lancez la course",
+            Wait::ForTheFirstScreen => "le premier écran du salon lance la course",
+            Wait::ForTheNextRace => "une course est en cours, vous jouerez la prochaine",
+        };
+        format!("Salon {code} : {wait}")
+    },
+    refused: |reason| {
+        let reason = match reason {
+            EntryRefusal::UnknownRoom => "Aucun salon n'a ce code",
+            EntryRefusal::RoomFull => "Ce salon est complet",
+            EntryRefusal::Busy => "Le serveur est occupé, réessayez dans une minute",
+            EntryRefusal::Version => "Le jeu et le serveur n'ont pas la même version",
+        };
+        format!("{reason}. Échap pour revenir")
+    },
+    grid: |karts, bots| match (karts, bots) {
+        (1, _) => "1 kart".into(),
+        (_, 0) => format!("{karts} karts"),
+        (_, 1) => format!("{karts} karts, dont 1 bot"),
+        _ => format!("{karts} karts, dont {bots} bots"),
+    },
+    resize: "Haut et bas pour changer",
+    elsewhere: "sur un autre écran",
+    without_place: |controls| format!("{controls}, en attente d'une place"),
+    phone: "téléphone",
+    device: |device| match device {
+        Device::Keyboard(Half::Left) => "clavier, moitié gauche",
+        Device::Keyboard(Half::Right) => "clavier, moitié droite",
+        Device::Gamepad(_) => "manette",
+    },
+    accelerating: |device, acceleration| match acceleration {
+        Acceleration::Automatic => format!("{device}, accélération automatique"),
+        Acceleration::Manual => format!("{device}, accélération manuelle"),
+    },
+    lap: |lap, laps, clock| format!("Tour {lap}/{laps}   {clock}"),
+    ordinal: |rank| match rank {
+        1 => "1er".into(),
+        _ => format!("{rank}e"),
+    },
+    go: "Partez !",
+    drift: "Dérapage",
+    brake: "Frein",
+    accelerate: "Gaz",
+    lost: "Connexion perdue…",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_known_language_of_the_system_is_used() {
+        let of = |tags: &[&str]| Language::preferred(tags.iter().map(|tag| tag.to_string()));
+        assert_eq!(of(&["fr-CA", "en-CA"]), Language::French);
+        assert_eq!(of(&["de-DE", "fr_FR.UTF-8"]), Language::French);
+        assert_eq!(of(&["en-GB", "fr"]), Language::English);
+        assert_eq!(of(&["frr"]), Language::English);
+        assert_eq!(of(&[]), Language::English);
+        for language in [Language::English, Language::French] {
+            assert_ne!(language.next(), language);
+            assert_eq!(language.next().next(), language);
+        }
+    }
+
+    #[test]
+    fn ranks_are_written_as_each_language_does() {
+        let ranks = [1, 2, 3, 4, 10, 11, 12, 13, 21];
+        assert_eq!(
+            ranks.map(ENGLISH.ordinal),
+            [
+                "1st", "2nd", "3rd", "4th", "10th", "11th", "12th", "13th", "21st"
+            ]
+        );
+        assert_eq!([1, 2, 10].map(FRENCH.ordinal), ["1er", "2e", "10e"]);
+    }
+
+    #[test]
+    fn karts_and_bots_are_counted() {
+        let grids = [(1, 0), (1, 1), (2, 0), (2, 1), (10, 8)];
+        assert_eq!(
+            grids.map(|(karts, bots)| (ENGLISH.grid)(karts, bots)),
+            [
+                "1 kart",
+                "1 kart",
+                "2 karts",
+                "2 karts, with 1 bot",
+                "10 karts, with 8 bots"
+            ]
+        );
+        assert_eq!(
+            grids.map(|(karts, bots)| (FRENCH.grid)(karts, bots)),
+            [
+                "1 kart",
+                "1 kart",
+                "2 karts",
+                "2 karts, dont 1 bot",
+                "10 karts, dont 8 bots"
+            ]
+        );
+    }
+
+    #[test]
+    fn devices_have_names_that_differ() {
+        for texts in [&ENGLISH, &FRENCH] {
+            let gamepad = Device::Gamepad(bevy::prelude::Entity::PLACEHOLDER);
+            let halves = [Half::Left, Half::Right].map(Device::Keyboard);
+            let [left, right] = halves.map(texts.device);
+            let gamepad = (texts.device)(gamepad);
+            assert!(left != right && right != gamepad && gamepad != left);
+            assert!(![left, right, gamepad].contains(&texts.phone));
+        }
+    }
+}

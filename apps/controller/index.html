@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#faf5e6" />
+    <meta name="theme-color" content="#faf5e6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101225" media="(prefers-color-scheme: dark)" />
     <title>Karting</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
@@ -16,31 +17,31 @@
     <main id="start">
       <header>
         <h1>Karting</h1>
-        <p id="status" role="status">Connexion à l’écran…</p>
+        <p id="status" role="status" data-text="connecting">Connecting to the screen…</p>
       </header>
       <form id="settings">
         <fieldset>
-          <legend>Diriger</legend>
-          <label><input type="radio" name="steering" value="touch" /><span>Au doigt</span></label>
-          <label><input type="radio" name="steering" value="tilt" /><span>En inclinant</span></label>
+          <legend data-text="steering">Steer</legend>
+          <label><input type="radio" name="steering" value="touch" /><span data-text="steeringTouch">With a finger</span></label>
+          <label><input type="radio" name="steering" value="tilt" /><span data-text="steeringTilt">By tilting</span></label>
         </fieldset>
         <fieldset>
-          <legend>Accélérer</legend>
-          <label><input type="radio" name="acceleration" value="automatic" /><span>Automatique</span></label>
-          <label><input type="radio" name="acceleration" value="manual" /><span>À la main</span></label>
+          <legend data-text="acceleration">Accelerate</legend>
+          <label><input type="radio" name="acceleration" value="automatic" /><span data-text="accelerationAutomatic">Automatically</span></label>
+          <label><input type="radio" name="acceleration" value="manual" /><span data-text="accelerationManual">By hand</span></label>
         </fieldset>
-        <button id="play" type="submit" disabled>Jouer</button>
+        <button id="play" type="submit" disabled data-text="play">Play</button>
       </form>
-      <button id="retry" type="button" hidden>Réessayer</button>
+      <button id="retry" type="button" hidden data-text="retry">Try again</button>
     </main>
     <div id="drive" hidden>
       <div id="wheel"><i id="knob"></i></div>
       <output id="number"></output>
       <p id="notice" role="status"></p>
-      <button id="leave" type="button">Réglages</button>
-      <div class="pedal" data-button="drift">Dérapage</div>
-      <div class="pedal" data-button="brake">Frein</div>
-      <div class="pedal" data-button="accelerate">Gaz</div>
+      <button id="leave" type="button" data-text="settings">Settings</button>
+      <div class="pedal" data-button="drift" data-text="drift">Drift</div>
+      <div class="pedal" data-button="brake" data-text="brake">Brake</div>
+      <div class="pedal" data-button="accelerate" data-text="gas">Gas</div>
     </div>
   </body>
 </html>

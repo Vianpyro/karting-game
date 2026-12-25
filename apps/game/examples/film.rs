@@ -1,5 +1,5 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes]...
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs]...
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -25,7 +25,8 @@ use game::debug::tool::Profile;
 use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
-use game::{Screen, debug, hud, lobby, race, views};
+use game::settings::{InputDisplay, Settings};
+use game::{Screen, debug, hud, input_display, lobby, race, views};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -76,22 +77,24 @@ fn main() {
     let (args, options) = args.split_at(args.len().min(4));
     let [players, size, seconds, directory] = args else {
         eprintln!(
-            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes]..."
+            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs]..."
         );
         std::process::exit(2);
     };
     let mut profile = None;
     let mut cuts = Vec::new();
     let mut passes = None;
+    let mut settings = Settings::default();
     for option in options {
         match option.as_str() {
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
+            "inputs" => settings.inputs = InputDisplay::Shown,
             name => {
                 profile = Profile::ALL.iter().find(|p| p.name() == name);
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
-                    eprintln!("no-msaa, passes, or a profile: {}", all.join(", "));
+                    eprintln!("no-msaa, passes, inputs, or a profile: {}", all.join(", "));
                     std::process::exit(2);
                 }
             }
@@ -115,11 +118,13 @@ fn main() {
     .init_state::<Screen>()
     // Never those of the player.
     .insert_resource(Folders::under(Path::new(directory)))
+    .insert_resource(settings)
     .add_plugins((
         lobby::plugin,
         race::plugin,
         views::plugin,
         hud::plugin,
+        input_display::plugin,
         debug::plugin,
     ))
     .add_systems(
