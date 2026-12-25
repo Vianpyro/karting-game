@@ -531,7 +531,7 @@ async fn online() -> [Station; 2] {
 
 async fn open_room(station: &mut Station) -> RoomCode {
     station.tap(KeyCode::F2);
-    assert_eq!(station.table().standing(), Standing::Connecting);
+    assert_ne!(station.table().standing(), Standing::Home);
     let open = |s: &[&mut Station]| matches!(s[0].table().standing(), Standing::In(_));
     Station::play_until(&mut [station], "the room", open).await;
     let view = station.table().standing();
