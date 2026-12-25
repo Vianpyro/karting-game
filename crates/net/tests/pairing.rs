@@ -8,7 +8,7 @@ use net::testing::{
     FakePhone, ORIGIN, ask, connect, invitation, loopback, open_station, reach, serve_on,
     start_server, until,
 };
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, Refusal, Seat};
+use protocol::pairing::{Line, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings};
 
 const KEY: PhoneKey = PhoneKey::new([7; 16]);
 
@@ -60,6 +60,38 @@ async fn a_phone_is_shown_each_change_of_its_seat() {
     phones.seat(KEY, Seat::Waiting);
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.seats, [Seat::Waiting, playing, Seat::Waiting]);
+}
+
+#[tokio::test]
+async fn a_phone_is_told_each_change_of_the_standings() {
+    let server = start_server().await;
+    let (phones, token) = open_station(&server).await;
+    let line = |number, time| Line {
+        number,
+        color: [200, 100, 50],
+        time,
+    };
+    let racing = Standings {
+        lines: vec![line(2, None), line(1, None)],
+    };
+    let finished = Standings {
+        lines: vec![line(1, Some(8_345)), line(2, None)],
+    };
+    phones.tell(racing.clone());
+    let mut phone = FakePhone::join(&server, token, KEY).await;
+    phone.open().await;
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(
+        phone.standings.last(),
+        Some(&racing),
+        "it came during the race"
+    );
+    phones.tell(racing.clone());
+    phone.run(Duration::from_millis(100)).await;
+    phones.tell(finished.clone());
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phone.standings, [racing, finished]);
+    assert_eq!(phone.seats, [Seat::Waiting]);
 }
 
 #[tokio::test]

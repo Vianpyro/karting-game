@@ -189,7 +189,7 @@ The key is a random number that the page keeps in the phone. A phone that comes 
 
 The page removes the addresses of the phone from its offer. The station answers with its own, and learns that of the phone from the first datagram. It listens on the first free UDP port from 53282 to 53285, so that a firewall can be opened for it.
 
-A connection has two data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race.
+A connection has three data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. An older page does not open it, and an older game ignores it.
 
 == Inputs and states
 

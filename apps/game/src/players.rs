@@ -31,6 +31,11 @@ impl LocalPlayer {
     }
 }
 
+/// Of a kart, as phones are told.
+pub(crate) fn color(kart: usize) -> [u8; 3] {
+    PLAYERS[kart].to_srgba().to_u8_array_no_alpha()
+}
+
 /// At most one player per device or phone, and as many as a grid holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Resource)]
 pub struct LocalPlayers(Vec<LocalPlayer>);
@@ -90,7 +95,7 @@ impl LocalPlayers {
         let place = place.and_then(|place| places.nth(place));
         place.map_or(Seat::Waiting, |place| Seat::Playing {
             number: place as u8 + 1,
-            color: PLAYERS[place].to_srgba().to_u8_array_no_alpha(),
+            color: color(place),
         })
     }
 

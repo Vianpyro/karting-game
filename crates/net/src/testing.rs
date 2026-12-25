@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use input::{Button, Pedal, Steer, Throw};
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, Seat, Token};
+use protocol::pairing::{PairReply, PairRequest, PhoneKey, Seat, Standings, Token};
 use protocol::phone::{DrivePacket, Sequence};
 use str0m::change::SdpAnswer;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
@@ -151,9 +151,11 @@ pub struct FakePhone {
     rtc: Rtc,
     socket: UdpSocket,
     drive: ChannelId,
+    told: ChannelId,
     pub open: bool,
     pub hellos: usize,
     pub seats: Vec<Seat>,
+    pub standings: Vec<Standings>,
 }
 
 /// The message that starts the encryption, sent again after a second without an answer.
@@ -174,6 +176,7 @@ impl FakePhone {
             ..ChannelConfig::default()
         });
         change.add_channel("seat".into());
+        let told = change.add_channel("standings".into());
         let (offer, pending) = change.apply().unwrap();
         // The page hides the addresses of the phone in the same way.
         let offer: String = offer
@@ -196,9 +199,11 @@ impl FakePhone {
             rtc,
             socket,
             drive,
+            told,
             open: false,
             hellos: 0,
             seats: Vec::new(),
+            standings: Vec::new(),
         }
     }
 
@@ -216,6 +221,10 @@ impl FakePhone {
                         self.socket.send_to(&datagram.contents, to).await.unwrap();
                     }
                     Output::Event(Event::ChannelOpen(id, _)) => self.open |= id == self.drive,
+                    Output::Event(Event::ChannelData(message)) if message.id == self.told => {
+                        let standings = serde_json::from_slice(&message.data).unwrap();
+                        self.standings.push(standings);
+                    }
                     Output::Event(Event::ChannelData(message)) => {
                         self.seats
                             .push(serde_json::from_slice(&message.data).unwrap());

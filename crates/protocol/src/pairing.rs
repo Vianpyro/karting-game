@@ -165,3 +165,23 @@ pub enum Seat {
     /// The race has started without this phone, or the grid is full.
     Waiting,
 }
+
+/// The race on the screen of a station, sent to its phones on a channel of their own. An older page
+/// does not open it. Without a race there are no lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Standings {
+    /// From first to last.
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub number: u8,
+    pub color: [u8; 3],
+    /// In hundredths of a second, once this kart has finished.
+    pub time: Option<u32>,
+}

@@ -2,6 +2,7 @@ import type { PairReply } from "./generated/PairReply";
 import type { PairRequest } from "./generated/PairRequest";
 import type { Refusal } from "./generated/Refusal";
 import type { Seat } from "./generated/Seat";
+import type { Standings } from "./generated/Standings";
 
 const SERVER_PATIENCE = 8_000;
 const CHANNEL_PATIENCE = 8_000;
@@ -34,6 +35,7 @@ export class Link {
     private readonly token: string,
     private readonly phone: string,
     private readonly show: (state: LinkState) => void,
+    private readonly tell: (standings: Standings) => void,
   ) {}
 
   start(): void {
@@ -77,6 +79,8 @@ export class Link {
     this.#peer = peer;
     const drive = peer.createDataChannel("drive", { ordered: false, maxRetransmits: 0 });
     const seat = peer.createDataChannel("seat");
+    // An older game ignores this channel.
+    const standings = peer.createDataChannel("standings");
     await peer.setLocalDescription();
     // The station learns the address of the phone from its first datagram. The server need not.
     const offer = (peer.localDescription?.sdp ?? "").replace(/^a=(candidate|end-of).*\r\n/gm, "");
@@ -92,10 +96,14 @@ export class Link {
 
     this.#drive = drive;
     this.show({ type: "open", seat: { type: "waiting" } });
-    seat.onmessage = async ({ data }: MessageEvent<string | Blob | ArrayBuffer>) => {
-      const text = typeof data === "string" ? data : await new Response(data).text();
-      if (drive.readyState === "open") this.show({ type: "open", seat: JSON.parse(text) as Seat });
+    const read = <T>(channel: RTCDataChannel, use: (message: T) => void) => {
+      channel.onmessage = async ({ data }: MessageEvent<string | Blob | ArrayBuffer>) => {
+        const text = typeof data === "string" ? data : await new Response(data).text();
+        if (drive.readyState === "open") use(JSON.parse(text) as T);
+      };
     };
+    read<Seat>(seat, (seat) => this.show({ type: "open", seat }));
+    read<Standings>(standings, this.tell);
     const lost = () => {
       if (attempt === this.#attempt && this.#drive === drive) {
         this.#drive = undefined;
