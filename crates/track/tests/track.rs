@@ -558,9 +558,10 @@ fn both_ends_of_a_fork_are_alike() {
 
 #[test]
 fn what_is_on_a_fork_is_within_its_length() {
+    let flat = BYPASS.map(|[x, _, z]| [x, 0.0, z]);
     let row = |distance: f32| {
         let rest = format!("item_rows = [{{ distance = {distance:?}, boxes = 1 }}]\n");
-        Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, &rest)))
+        Track::parse(&stadium(&fork(20.0, 160.0, &flat, &rest)))
     };
     let track = row(0.0).unwrap();
     let road = track.forks().next().unwrap();
