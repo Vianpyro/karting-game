@@ -2,10 +2,26 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::invitation::EntryRefusal;
+use crate::pairing::{Pass, StationKey};
 use crate::race::RaceId;
 
 /// The largest message of the stream. A track file is the bulk of it.
 pub const MAX_MESSAGE: usize = 65_536;
+
+/// The first message of a station.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub pass: Pass,
+    pub key: StationKey,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServerMessage {
+    Room(RoomView),
+    /// The connection ends after it.
+    Refused(EntryRefusal),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StationMessage {

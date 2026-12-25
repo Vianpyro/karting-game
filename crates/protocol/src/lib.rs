@@ -1,5 +1,6 @@
 //! Messages between phones, stations and the server.
 
+pub mod invitation;
 pub mod pairing;
 pub mod phone;
 pub mod race;

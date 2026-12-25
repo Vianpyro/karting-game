@@ -22,7 +22,7 @@ COPY --from=server /src/target/dist/server /usr/local/bin/karting-server
 COPY --from=page /src/apps/controller/dist /srv/page
 ENV KARTING_PAGE=/srv/page
 USER nobody
-EXPOSE 8080
+EXPOSE 8080 53281/udp
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --start-interval=1s \
   CMD ["wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
 CMD ["karting-server"]

@@ -116,7 +116,7 @@ Each step ends with a stop for review.
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. *Written, to be tried on real iPhones.* Tilt, data channel and filmed delay are checked on real iPhones (V-0003, V-0013). *Stop: does driving feel good on each device?*
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*
-   - 4b. QUIC, rooms and their codes on the home server.
+   - 4b. QUIC, rooms and their codes on the home server. *Done, to be deployed.*
    - 4c. The game plays online, with any mix of screens.
 5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
 6. Items and sound.

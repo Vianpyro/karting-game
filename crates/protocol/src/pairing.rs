@@ -91,6 +91,10 @@ secret!(
     /// Chosen by a running copy of the game, so that it finds its karts again after a cut.
     StationKey
 );
+secret!(
+    /// Lets one station into one room, once.
+    Pass
+);
 
 /// The only message of a phone to the server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

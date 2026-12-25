@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 
-use crate::server::{Config, serve};
+use crate::server::{Config, Play, serve};
 use crate::station::{Invitation, Phones, Reach};
 
 pub const ORIGIN: &str = "https://karts.example";
@@ -32,12 +32,33 @@ pub async fn start_server() -> String {
 
 /// A server with its own runtime, like the real program. It stops when the sender is dropped.
 pub fn serve_on(address: SocketAddr) -> (String, oneshot::Sender<()>) {
+    let play = free_port();
+    serve_for(address, play, play)
+}
+
+/// A free UDP address of the loopback interface.
+pub fn free_port() -> SocketAddr {
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    free.local_addr().unwrap()
+}
+
+/// Races are played on `play`, and stations are told `public`.
+pub fn serve_for(
+    address: SocketAddr,
+    play: SocketAddr,
+    public: SocketAddr,
+) -> (String, oneshot::Sender<()>) {
     let listener = std::net::TcpListener::bind(address).unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
     let config = Config {
         origin: ORIGIN.into(),
         page: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page").into(),
+        play: Play {
+            listen: play,
+            public: public.to_string(),
+            track: include_str!("../../../tracks/house.toml").into(),
+        },
     };
     let (stop, stopped) = oneshot::channel::<()>();
     let runtime = tokio::runtime::Builder::new_current_thread()

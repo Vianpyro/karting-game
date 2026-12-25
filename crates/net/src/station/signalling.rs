@@ -7,13 +7,10 @@ use protocol::pairing::{PairReply, PhoneKey, Refusal, ServerToStation, StationRe
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tracing::{debug, info};
 
-use super::{Invitation, Shared};
+use super::{Invitation, Shared, web_socket};
 
-/// Room for an offer of a phone, once written inside another message.
-const MAX_NOTICE: usize = 32_768;
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 /// The server sends something every 20 seconds.
@@ -26,8 +23,6 @@ pub(super) struct Offer {
 }
 
 pub(super) async fn run(server: &str, shared: &Shared, offers: mpsc::Sender<Offer>) {
-    // Fails only if one is already installed.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut retry = FIRST_RETRY;
     loop {
         let result = talk(server, shared, &offers).await;
@@ -53,13 +48,8 @@ async fn talk(
     shared: &Shared,
     offers: &mpsc::Sender<Offer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // https becomes wss, and http becomes ws.
-    let address = format!("{}/station/{VERSION}", server.replacen("http", "ws", 1));
-    let config = WebSocketConfig::default()
-        .max_message_size(Some(MAX_NOTICE))
-        .max_frame_size(Some(MAX_NOTICE));
-    let connect = tokio_tungstenite::connect_async_with_config(address, Some(config), true);
-    let (mut socket, _) = timeout(SILENCE, connect).await??;
+    let path = format!("/station/{VERSION}");
+    let mut socket = timeout(SILENCE, web_socket(server, &path)).await??;
     let (replies, mut ready) = mpsc::channel::<StationReply>(16);
     loop {
         let message = tokio::select! {

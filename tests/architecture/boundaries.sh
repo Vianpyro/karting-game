@@ -12,7 +12,7 @@ declare -A allowed=(
   [prediction]="input protocol sim track authority session"
   [sim]="input track"
   [replay]="input sim track"
-  [net]="input net protocol"
+  [net]="authority input net prediction protocol session sim track"
   [server]="net"
   [game]="input net protocol replay sim track"
 )

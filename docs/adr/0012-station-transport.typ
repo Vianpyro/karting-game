@@ -23,12 +23,15 @@ The server is reachable from the Internet. Stations need messages that may be lo
 
 Stations talk to the server over QUIC with `quinn`. Datagrams carry inputs and states, and one stream carries the lobby. Each input datagram repeats the previous ones not yet acknowledged, so a single loss changes nothing.
 
-A room is joined by invitation. The station sends the room's code to the server over HTTPS, through the web proxy. It receives a ticket with the UDP address, the fingerprint of the QUIC certificate and a token that works once and expires after 30 seconds. The QUIC certificate therefore needs no authority, and the HTTPS one vouches for it.
+A room is joined by invitation. The station sends the room's code to the server over HTTPS, through the web proxy. It receives a ticket with the UDP address, the QUIC certificate and a token that works once and expires after 30 seconds. The server makes that certificate when it starts, and the station accepts no other. It therefore needs no authority, and the HTTPS one vouches for it.
+
+A station chooses a random key when it opens, and sends it with its token. A station that was cut asks for a new ticket with the same code, and its key gives it its karts back.
 
 === Consequences
 
 - There are no accounts. Whoever has the code can enter, until the room is full or the host player closes it.
-- Room codes hold at least 40 random bits. Wrong codes are limited per address and for the whole server.
+- Room codes hold 40 random bits, written as eight letters and digits that are not mistaken for each other. Wrong codes are limited per address and for the whole server.
+- A sender has to prove its address before the server keeps anything for it, which costs one more round trip when entering.
 - Every message has a maximum size and rate, and the decoders are fuzzed (#adr("0016")).
 
 #validation("V-0012")[
