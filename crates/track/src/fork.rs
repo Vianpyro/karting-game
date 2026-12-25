@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3Swizzles};
 
-use crate::definition;
+use crate::definition::{self, Visibility};
 use crate::road::{Curve, Station};
 use crate::track::{
     BRIDGE_CLEARANCE, COARSE, Place, SPACING, Sample, Track, TrackError, Way, are_clear, clearance,
@@ -22,6 +22,7 @@ const RAMP: f32 = 12.0;
 #[derive(Clone, Debug)]
 pub(crate) struct Fork {
     pub(crate) samples: Vec<Sample>,
+    pub(crate) visibility: Visibility,
     /// What each sample is worth along the lap. Always increases.
     worth: Vec<f32>,
     /// The first and the last sample whose ground is clear of the lap.
@@ -110,6 +111,7 @@ impl Fork {
 
         let fork = Self {
             samples,
+            visibility: from.visibility,
             worth,
             clear: [first, last],
             spacing,
