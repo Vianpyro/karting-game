@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/track"]
+members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/sound", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -20,6 +20,7 @@ protocol = { path = "crates/protocol" }
 replay = { path = "crates/replay" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
+sound = { path = "crates/sound" }
 track = { path = "crates/track" }
 
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
@@ -36,6 +37,7 @@ proptest = "1.12.0"
 qrcodegen = "1.8.0"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+rodio = { version = "0.22.2", default-features = false, features = ["playback"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

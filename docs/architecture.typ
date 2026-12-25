@@ -33,18 +33,19 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see (#adr("0022")).], [`input`, `sim`, `track`],
   [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`],
+  [`crates/sound`], [Computes what a race sounds like, without a sound card (#adr("0024"), #adr("0025")).], [none],
   [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`, `bots`],
   [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
   [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
   [`apps/server`], [The settings of the server, as a container for the home server.], [`net`],
-  [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018")).], [all crates],
+  [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
   [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
   [`tracks/`], [One TOML file per track.], [none],
 )
 
-A crate is created with its first working code. `tests/architecture/boundaries.sh` reads the crate graph and fails on any dependency missing from this table. Bevy may appear in `apps/game` only, and the network libraries in `crates/net` only.
+A crate is created with its first working code. `tests/architecture/boundaries.sh` reads the crate graph and fails on any dependency missing from this table. Bevy and the library that opens the sound card may appear in `apps/game` only, and the network libraries in `crates/net` only.
 
 `session` does not know about connections. Messages are translated into session commands, which keeps lobby and cup rules testable without a socket.
 

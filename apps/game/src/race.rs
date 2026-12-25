@@ -118,7 +118,7 @@ struct Live {
 }
 
 impl Driving {
-    fn live(view: &RaceView, recorded: bool) -> Option<Self> {
+    pub(crate) fn live(view: &RaceView, recorded: bool) -> Option<Self> {
         let grid = view.grid;
         let setup = Setup::new(&view.track, grid, Tuning::default());
         let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
@@ -237,7 +237,7 @@ impl Driving {
     }
 
     /// Takes the race out of its room, to change it by hand. A race over the network stays there.
-    #[cfg(feature = "workshop")]
+    #[cfg(any(test, feature = "workshop"))]
     pub(crate) fn take_apart(&mut self) -> Option<&mut Timeline> {
         let tick = self.tick();
         if let Activity::Race(live) = &mut self.activity {
@@ -271,7 +271,7 @@ impl Driving {
     }
 
     /// Goes to a tick already raced.
-    #[cfg(feature = "workshop")]
+    #[cfg(any(test, feature = "workshop"))]
     pub(crate) fn seek(&mut self, tick: usize) {
         if let Some(timeline) = self.take_apart() {
             timeline.seek(tick.saturating_sub(1));

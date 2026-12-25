@@ -44,6 +44,51 @@ impl From<WindowTheme> for Theme {
     }
 }
 
+/// In tenths of the loudest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "u8", into = "u8")]
+pub struct Volume(u8);
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self(8)
+    }
+}
+
+impl Volume {
+    const LOUDEST: u8 = 10;
+
+    fn louder(self) -> Self {
+        Self((self.0 + 1).min(Self::LOUDEST))
+    }
+
+    fn quieter(self) -> Self {
+        Self(self.0.saturating_sub(1))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0 * 10
+    }
+
+    /// What samples are multiplied by. Ears hear steps of a square as even.
+    pub fn gain(self) -> f32 {
+        (f32::from(self.0) / f32::from(Self::LOUDEST)).powi(2)
+    }
+}
+
+/// From a file that anyone can edit.
+impl From<u8> for Volume {
+    fn from(percent: u8) -> Self {
+        Self((percent / 10).min(Self::LOUDEST))
+    }
+}
+
+impl From<Volume> for u8 {
+    fn from(volume: Volume) -> Self {
+        volume.percent()
+    }
+}
+
 /// What the system asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct System {
@@ -60,6 +105,7 @@ pub struct Settings {
     #[serde(skip)]
     system: System,
     pub inputs: InputDisplay,
+    pub volume: Volume,
 }
 
 impl Settings {
@@ -162,6 +208,12 @@ fn change(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<Settings>) {
             InputDisplay::Shown => InputDisplay::Hidden,
         };
     }
+    if keys.just_pressed(KeyCode::PageUp) {
+        settings.volume = settings.volume.louder();
+    }
+    if keys.just_pressed(KeyCode::PageDown) {
+        settings.volume = settings.volume.quieter();
+    }
 }
 
 fn save(settings: Res<Settings>, file: Res<SettingsFile>) {
@@ -256,6 +308,26 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_stays_between_silence_and_the_loudest() {
+        let temporary = Temporary::new("volume");
+        let path = temporary.0.join("settings.toml");
+        let mut app = game(&path);
+        let volume = |app: &App| app.world().resource::<Settings>().volume;
+        assert_eq!(volume(&app).percent(), 80);
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(volume(&app).percent(), 70);
+        assert_eq!(Settings::read(&path).volume.percent(), 70);
+        (0..12).for_each(|_| press(&mut app, KeyCode::PageUp));
+        assert_eq!((volume(&app).percent(), volume(&app).gain()), (100, 1.0));
+        (0..12).for_each(|_| press(&mut app, KeyCode::PageDown));
+        assert_eq!((volume(&app).percent(), volume(&app).gain()), (0, 0.0));
+        assert_eq!(
+            [Volume::from(255), Volume::from(57)].map(Volume::percent),
+            [100, 50]
+        );
+    }
+
+    #[test]
     fn a_file_that_makes_no_sense_is_kept_aside() -> std::io::Result<()> {
         let temporary = Temporary::new("strange-settings");
         let path = temporary.0.join("settings.toml");
@@ -263,7 +335,7 @@ mod tests {
         assert_eq!(Settings::read(&path), Settings::default());
         let kept = std::fs::read_to_string(path.with_extension("toml.illisible"))?;
         assert_eq!(kept, "language = 3");
-        files::write(&path, "volume = 3")?;
+        files::write(&path, "music = 3")?;
         assert_eq!(Settings::read(&path), Settings::default());
         assert!(path.exists(), "a setting of a newer game is no error");
         Ok(())

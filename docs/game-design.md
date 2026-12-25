@@ -48,6 +48,8 @@ The menus are light or dark, as the system asks until F8 changes it. The phone p
 
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
+Page Up and Page Down change the volume, which the computer keeps. A screen of finer settings will follow, with the engines, the ground and the effects apart.
+
 ## Driving
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.
@@ -57,6 +59,8 @@ The phone is held in landscape. The left side steers by touch, or shows the tilt
 Holding drift through a turn charges a boost in two levels, released with the button. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
 
 On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
+
+The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points
 
@@ -101,7 +105,7 @@ The server is on the Internet and has no accounts, so a room is protected by its
 
 | Question | Needed before |
 |---|---|
-| Sound and music, synthesised by scripts or free recordings | Step 6 |
+| Music, computed like the sounds or free recordings | Step 6 |
 | Themes of tracks 2 to 4 | Step 8 |
 | Final name | First release for players |
 
@@ -122,6 +126,10 @@ Each step ends with a stop for review.
 3. Driving: `sim` without items, the grey house track, one and two views, with all three devices.
    - 3a. Keyboard and gamepad. *Done, to be judged by driving.*
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. *Done. Touch, tilt and the data channel work on a real iPhone.* iCloud Private Relay and the filmed delay remain to be checked (V-0003, V-0013). *Stop: does driving feel good on each device?*
+   - 3c. Driving sounds and the volume (ADR-0024). *To be judged by ear.*
+   - 3d. The screen of sound settings.
+   - 3e. Echoes and muffled karts from the scenery (ADR-0025).
+   - 3f. A display of sounds for deaf and hard-of-hearing players, on the same rays.
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*
    - 4b. QUIC, rooms and their codes on the home server. *Done, to be deployed.*
@@ -129,7 +137,7 @@ Each step ends with a stop for review.
 5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
    - 5a. Roads that split (ADR-0021).
    - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The arrows choose the size of the grid in the lobby.
-6. Items and sound.
+6. Items with their sounds, and music.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*
 
