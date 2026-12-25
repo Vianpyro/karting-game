@@ -140,7 +140,7 @@ impl Scene<'_> {
     /// The karts where the picture shows them.
     fn bodies(&self) -> impl Iterator<Item = (KartId, Body)> {
         let all = self.driving.between(self.fixed.overstep_fraction());
-        all.map(|(id, _, body)| (id, body))
+        all.into_iter().map(|(id, _, body)| (id, body))
     }
 
     fn inspected(&self) -> Option<(KartId, Body)> {
@@ -397,7 +397,7 @@ fn prediction(
     let Some(kart) = scene.inspected.among(scene.race()) else {
         return;
     };
-    let tick = scene.driving.timeline().tick();
+    let tick = scene.driving.tick();
     let fresh = |(at, of, _): &(usize, KartId, _)| *of == kart && at.abs_diff(tick) < PREDICT_EVERY;
     if !read.as_ref().is_some_and(fresh) {
         let mut race = scene.race().clone();

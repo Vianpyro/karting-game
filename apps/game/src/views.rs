@@ -31,6 +31,8 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 pub struct View {
     pub kart: KartId,
+    /// Among the views of this station.
+    rank: usize,
     heading: f32,
 }
 
@@ -68,29 +70,36 @@ pub(crate) fn lens() -> impl Bundle {
 }
 
 pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
-    for (kart, state) in driving.race().karts() {
+    let shown = driving.views();
+    let karts = driving.race().karts().enumerate();
+    for (rank, (kart, state)) in karts
+        .skip(shown.start)
+        .take(shown.len())
+        .map(|(i, k)| (i - shown.start, k))
+    {
         commands.spawn((
             DespawnOnExit(Screen::Race),
             View {
                 kart,
+                rank,
                 heading: state.body().heading,
             },
             lens(),
             Camera {
-                order: kart.index() as isize,
+                order: rank as isize,
                 ..default()
             },
         ));
     }
 }
 
-fn lay_out(driving: Res<Driving>, mut views: Query<(&View, &mut Camera)>) {
-    let players = driving.race().karts().count();
+fn lay_out(mut views: Query<(&View, &mut Camera)>) {
+    let players = views.iter().count();
     for (view, mut camera) in &mut views {
         let Some(screen) = camera.physical_target_size() else {
             continue;
         };
-        let cell = cell(view.kart.index(), players, screen);
+        let cell = cell(view.rank, players, screen);
         let current = camera.viewport.as_ref();
         if cell.is_empty()
             || current

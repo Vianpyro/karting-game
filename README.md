@@ -5,7 +5,7 @@
 
 A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
 
-Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone or in split screen, without items or bots.
+Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone, in split screen or over the network, without items or bots.
 
 ```sh
 nix develop -c cargo run --release -p game --bin karting
@@ -31,6 +31,8 @@ The lobby then shows a QR code. Phones reach the game directly over the local ne
 ### Races over the network
 
 The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`.
+
+With `KARTING_SERVER` set, F2 in the lobby opens a room and shows its code. F4 joins the room of a friend, whose code is then typed. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
 
 ## Documentation
 
@@ -70,6 +72,7 @@ cargo mutants --package game --features workshop --test-tool nextest --output ta
 cargo run --release -p game --example film -- 2 2560x1440 21 target  # pictures and frame times
 cargo run --release -p game --example film -- 1 1920x1080 9 target Performances  # with the debug mode open
 xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting  # the game in a window
+cargo run --release -p prediction --example cost  # time of a tick, and of a correction
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
 bash site/build.sh

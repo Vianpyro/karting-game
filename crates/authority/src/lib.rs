@@ -8,7 +8,8 @@ use input::DriveInput;
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId, State};
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
-use session::{Racing, Refusal, Session, Stage, StationId};
+pub use session::StationId;
+use session::{Racing, Refusal, Session, Stage};
 use track::{Track, TrackError};
 
 use line::Line;

@@ -3479,11 +3479,13 @@ dependencies = [
 name = "game"
 version = "0.1.0"
 dependencies = [
+ "authority",
  "bevy",
  "bevy_egui",
  "directories",
  "input",
  "net",
+ "prediction",
  "protocol",
  "qrcodegen",
  "replay",

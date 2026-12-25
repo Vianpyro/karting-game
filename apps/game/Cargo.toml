@@ -18,11 +18,13 @@ workshop = ["bevy/bevy_dev_tools", "bevy/bevy_ui_debug", "bevy/render_dev_tools"
 workspace = true
 
 [dependencies]
+authority.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
 directories.workspace = true
 input.workspace = true
 net = { workspace = true, features = ["station"] }
+prediction.workspace = true
 protocol.workspace = true
 qrcodegen.workspace = true
 replay.workspace = true

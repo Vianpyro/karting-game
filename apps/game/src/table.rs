@@ -1,0 +1,227 @@
+//! Where this station plays: a room of its own, or one of the server. The rules are the same.
+
+use std::ops::Range;
+
+use authority::{Room, StationId};
+use bevy::prelude::*;
+use input::DriveInput;
+use net::station::StationError;
+use net::station::online::{Link, Online};
+use prediction::{Prediction, Progress};
+use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
+use protocol::pairing::StationKey;
+use protocol::race::RaceId;
+use protocol::room::{RaceView, RoomView, StageView, StationMessage};
+use track::GRID_PLACES;
+
+const HOUSE: &str = include_str!("../../../tracks/house.toml");
+/// Nobody else enters the room of a station.
+const KEY: StationKey = StationKey::new([0; 16]);
+
+/// The address of the server, when there is one.
+#[derive(Clone, Debug, Resource)]
+pub struct Server(pub String);
+
+#[derive(Resource)]
+pub struct Table {
+    home: Home,
+    away: Option<Online>,
+    /// The last one known, even while the connection is being repaired.
+    view: Option<RoomView>,
+    /// A race this station went out of, which the server may still announce.
+    left: Option<RaceId>,
+}
+
+struct Home {
+    room: Room,
+    station: StationId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Home,
+    Connecting,
+    In(RoomCode),
+    Refused(EntryRefusal),
+}
+
+/// What a tick gave.
+pub(crate) struct Ran {
+    pub(crate) progress: Progress,
+    /// What each kart was asked. Only known at home, as the server does not tell every tick.
+    pub(crate) asked: Option<Vec<DriveInput>>,
+}
+
+impl Table {
+    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let mut room = Room::new(HOUSE)?;
+        let station = room.enter(KEY)?;
+        Ok(Self {
+            view: room.view(station),
+            home: Home { room, station },
+            away: None,
+            left: None,
+        })
+    }
+
+    /// Goes to a room of the server.
+    pub fn go(&mut self, server: &Server, entry: RoomRequest) -> Result<(), StationError> {
+        self.away = Some(Online::open(&server.0, entry)?);
+        self.view = None;
+        self.left = None;
+        Ok(())
+    }
+
+    pub fn go_home(&mut self) {
+        self.away = None;
+        self.home.tell(StationMessage::BackToLobby);
+        self.refresh();
+    }
+
+    pub fn standing(&self) -> Standing {
+        match self.away.as_ref().map(Online::link) {
+            None => Standing::Home,
+            Some(Link::Connecting) => Standing::Connecting,
+            Some(Link::Open { code, .. }) => Standing::In(code),
+            Some(Link::Refused(reason)) => Standing::Refused(reason),
+        }
+    }
+
+    pub fn is_home(&self) -> bool {
+        self.away.is_none()
+    }
+
+    pub fn view(&self) -> Option<&RoomView> {
+        self.view.as_ref()
+    }
+
+    pub fn is_host(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.you == view.host)
+    }
+
+    /// The race this station takes part in.
+    pub fn race(&self) -> Option<&RaceView> {
+        match &self.view.as_ref()?.stage {
+            StageView::Race(race) if race.karts > 0 && self.left != Some(race.id) => Some(race),
+            _ => None,
+        }
+    }
+
+    /// The places of the local players in the race, or in the next one.
+    pub fn places(&self) -> Range<usize> {
+        if let Some(race) = self.race() {
+            let first = usize::from(race.first);
+            return first..first + usize::from(race.karts);
+        }
+        let Some(view) = &self.view else {
+            return 0..GRID_PLACES;
+        };
+        let count = |stations: &[u8]| stations.iter().copied().map(usize::from).sum();
+        let you = usize::from(view.you);
+        let first: usize = count(view.stations.get(..you).unwrap_or_default());
+        let others =
+            count(&view.stations) - count(view.stations.get(you..=you).unwrap_or_default());
+        first..first + GRID_PLACES.saturating_sub(others)
+    }
+
+    /// How many players this station has. It counts from the next race.
+    pub fn bring(&mut self, players: usize) {
+        let players = players.min(GRID_PLACES) as u8;
+        match &self.away {
+            Some(online) => online.bring(players),
+            None => self.home.tell(StationMessage::Players(players)),
+        }
+    }
+
+    /// Without effect unless this station decides, and no race is under way.
+    pub fn start(&mut self) {
+        match &self.away {
+            Some(online) => online.start(),
+            None => self.home.tell(StationMessage::Start),
+        }
+    }
+
+    /// Goes out of the race. The others go on without a station that is not the host.
+    pub fn leave_race(&mut self) {
+        let Some(race) = self.race().map(|race| race.id) else {
+            return;
+        };
+        match &self.away {
+            Some(online) if self.is_host() => {
+                online.back_to_lobby();
+                self.left = Some(race);
+            }
+            _ => self.go_home(),
+        }
+    }
+
+    /// Reads again what the room is.
+    pub fn refresh(&mut self) {
+        match &self.away {
+            None => self.view = self.home.room.view(self.home.station),
+            Some(online) => match online.link() {
+                Link::Connecting => {}
+                Link::Open { room, .. } => self.view = Some(room),
+                Link::Refused(_) => self.view = None,
+            },
+        }
+    }
+
+    /// Runs one tick of a race, with what the local players ask.
+    pub(crate) fn run(&mut self, prediction: &mut Prediction, players: &[DriveInput]) -> Ran {
+        let Some(online) = &self.away else {
+            return self.home.run(prediction, players);
+        };
+        if let Some(state) = online.take_state()
+            && let Err(e) = prediction.receive(&state)
+        {
+            warn!("the server sent a state that cannot be used: {e}");
+        }
+        let progress = prediction.drive(players);
+        // Every other tick, each datagram repeating what the server may lack.
+        if prediction.race().tick().count().is_multiple_of(2)
+            && let Some(inputs) = prediction.outgoing()
+        {
+            online.drive(inputs);
+        }
+        Ran {
+            progress,
+            asked: None,
+        }
+    }
+
+    /// How fast ticks have to follow each other.
+    pub(crate) fn speed(&self, prediction: &Prediction) -> f64 {
+        match self.away {
+            Some(_) => prediction.speed(),
+            None => 1.0,
+        }
+    }
+}
+
+impl Home {
+    fn tell(&mut self, message: StationMessage) {
+        if let Err(refusal) = self.room.receive(self.station, message) {
+            debug!("the room refuses: {refusal}");
+        }
+    }
+
+    /// The room answers within the tick, so nothing is ever corrected.
+    fn run(&mut self, prediction: &mut Prediction, players: &[DriveInput]) -> Ran {
+        let progress = prediction.drive(players);
+        if let Some(inputs) = prediction.outgoing() {
+            self.room.drive(self.station, &inputs);
+        }
+        self.room.tick();
+        let state = self.room.state(self.station);
+        if let Some(state) = &state
+            && let Err(e) = prediction.receive(state)
+        {
+            error!("the room lost the race: {e}");
+        }
+        Ran {
+            progress,
+            asked: state.map(|s| s.inputs.into_iter().map(Into::into).collect()),
+        }
+    }
+}

@@ -14,7 +14,7 @@ use super::files::Folders;
 use super::journal::Events;
 use super::report::values;
 use crate::Screen;
-use crate::race::{Advance, Begin, Driving, Happened, Inputs, Runner, Show};
+use crate::race::{Advance, Begin, Driving, Happened, Inputs, Show};
 
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.05..=4.0;
 /// Ten seconds of race.
@@ -25,13 +25,13 @@ const TRACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tracks/house.tom
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Bench>()
-        .insert_resource(Runner::Workshop)
         .add_systems(PreUpdate, read_keys.in_set(ReadKeys))
         .add_systems(
             FixedUpdate,
             advance
                 .in_set(Advance)
-                .run_if(resource_exists::<Driving>.and_then(resource_equals(Runner::Workshop))),
+                .before(crate::race::advance)
+                .run_if(resource_exists::<Driving>),
         )
         .add_systems(Update, obey.in_set(Obey))
         .add_systems(OnEnter(Screen::Race), replace.after(Begin).before(Show))
@@ -56,7 +56,7 @@ pub struct Bench {
     places: Vec<(KartId, f32)>,
     held: Vec<KartId>,
     /// Replaces the race about to start.
-    next: Option<Timeline>,
+    next: Option<(Timeline, Source)>,
 }
 
 impl Bench {
@@ -75,9 +75,18 @@ impl Bench {
     /// Those the next tick will run with.
     pub fn values(&self, driving: &Driving) -> Tuning {
         match self.source {
-            Source::Players => self.tuning.unwrap_or(*driving.race().tuning()),
-            Source::Recording => *driving.race().tuning(),
+            Source::Players if driving.recording().is_some() => {
+                self.tuning.unwrap_or(*driving.race().tuning())
+            }
+            _ => *driving.race().tuning(),
         }
+    }
+
+    /// Whether something was asked that the race of a room does not allow.
+    fn is_wanted(&self, driving: &Driving) -> bool {
+        self.values(driving) != *driving.race().tuning()
+            || !self.places.is_empty()
+            || !self.held.is_empty()
     }
 
     fn tune(&mut self, now: Tuning, wanted: Tuning) {
@@ -106,11 +115,16 @@ fn advance(
     mut time: ResMut<Time<Virtual>>,
     mut happened: MessageWriter<Happened>,
 ) {
+    if driving.timeline().is_none()
+        && (!bench.is_wanted(&driving) || driving.take_apart().is_none())
+    {
+        return;
+    }
     // The race started again while an earlier one was being watched.
-    if driving.timeline().recording().is_empty() {
+    if driving.recording().is_some_and(Recording::is_empty) {
         bench.source = Source::Players;
     }
-    let events = driving.tick(|timeline| match bench.source {
+    let events = driving.tinker(|timeline| match bench.source {
         Source::Players => {
             let changes = bench.changes(timeline.race().tuning());
             timeline.drive(&inputs.0, &changes)
@@ -124,8 +138,10 @@ fn advance(
 }
 
 fn replace(mut commands: Commands, mut bench: ResMut<Bench>, mut next: ResMut<NextState<Screen>>) {
-    if let Some(timeline) = bench.next.take() {
-        commands.insert_resource(Driving::new(timeline));
+    bench.source = Source::Players;
+    if let Some((timeline, source)) = bench.next.take() {
+        bench.source = source;
+        commands.insert_resource(Driving::workshop(timeline));
         // Without a player, the race would have been refused.
         next.reset();
     }
@@ -158,11 +174,13 @@ fn read_keys(
     }
     if keys.just_pressed(KeyCode::F7) {
         let second = sim::TICKS_PER_SECOND as usize;
-        let tick = driving.timeline().tick().saturating_sub(second);
+        let tick = driving.tick().saturating_sub(second);
         commands.write(Command::Act(Action::Seek(tick)));
     }
 }
 
+pub(super) const ELSEWHERE: &str =
+    "Le serveur décide de cette course, qui ne peut pas être modifiée.";
 const NOT_DRIVING: &str = "Un enregistrement est rejoué. « conduire » rend la main, et oublie \
 la suite.";
 
@@ -189,8 +207,7 @@ fn obey(
         };
         match starts {
             Some(Ok(start)) => {
-                shop.bench.source = start.source;
-                shop.bench.next = Some(start.timeline);
+                shop.bench.next = Some((start.timeline, start.source));
                 next.set(Screen::Race);
                 replies.say(start.told);
                 continue;
@@ -252,7 +269,7 @@ fn restart(
     track: Option<String>,
 ) -> Result<Start, String> {
     let driving = driving.ok_or("Aucune course n'est en cours.")?;
-    let setup = driving.timeline().recording().setup();
+    let setup = driving.recording().ok_or(ELSEWHERE)?.setup();
     let source = track.as_deref().unwrap_or(setup.source());
     let grid = grid.unwrap_or(setup.grid());
     let setup = Setup::new(source, grid, bench.values(driving)).map_err(|e| e.to_string())?;
@@ -280,6 +297,9 @@ impl Shop<'_> {
             let found = driving.race().grid().karts().nth(index);
             found.ok_or_else(|| format!("Il n'y a pas de kart {}.", index + 1))
         };
+        if driving.recording().is_none() && !matches!(action, Action::ExportTuning) {
+            return Err(ELSEWHERE.into());
+        }
         let source = self.bench.source;
         let driven = || match source {
             Source::Players => Ok(()),
@@ -300,7 +320,7 @@ impl Shop<'_> {
                 return Ok(format!("Vitesse × {speed}."));
             }
             Action::Seek(tick) => {
-                if driving.timeline().tick() > MAX_TICKS {
+                if driving.tick() > MAX_TICKS {
                     return Err("La course dépasse la durée enregistrée.".into());
                 }
                 self.time.pause();

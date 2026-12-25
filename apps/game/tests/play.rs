@@ -1,19 +1,25 @@
 //! Plays without a window, through the same keys and buttons as a player.
 
-use std::time::Duration;
+#![allow(clippy::unwrap_used)]
 
-use bevy::input::InputPlugin;
+use std::time::{Duration, Instant};
+
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::{ButtonState, InputPlugin};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use game::devices::{Acceleration, Device, Half};
+use game::lobby::CodeField;
 use game::phones::{self, Phones};
 use game::players::{LocalPlayer, LocalPlayers};
-use game::race::{Driving, Inputs};
+use game::race::{Driving, Follow, Inputs};
+use game::table::{Server, Standing, Table};
 use game::views::{cell, cells};
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
 use net::testing::{FakePhone, open_station, start_server};
+use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{PhoneKey, Seat, Token};
 
 struct Station(App);
@@ -27,9 +33,16 @@ impl Station {
             )))
             .init_state::<Screen>()
             .add_plugins((phones::plugin, race::plugin))
+            .init_resource::<CodeField>()
             .add_systems(
                 Update,
-                lobby::join_and_start.run_if(in_state(Screen::Lobby)),
+                (
+                    lobby::join_and_start.run_if(resource_equals(CodeField::Closed)),
+                    lobby::choose_room,
+                )
+                    .chain()
+                    .before(Follow)
+                    .run_if(in_state(Screen::Lobby)),
             );
         app.update();
         Self(app)
@@ -129,6 +142,50 @@ impl Station {
         self.0.update();
     }
 
+    fn table(&self) -> &Table {
+        self.0.world().resource()
+    }
+
+    fn field(&self) -> &CodeField {
+        self.0.world().resource()
+    }
+
+    fn write(&mut self, key: Key) -> &mut Self {
+        self.0.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::F24,
+            logical_key: key,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        self.0.update();
+        self
+    }
+
+    fn write_code(&mut self, code: &str) -> &mut Self {
+        self.tap(KeyCode::F4);
+        for letter in code.chars() {
+            self.write(Key::Character(letter.to_string().into()));
+        }
+        self.write(Key::Enter)
+    }
+
+    /// Runs in real time, as a server does, until this is so.
+    async fn play_until(stations: &mut [&mut Self], what: &str, so: impl Fn(&[&mut Self]) -> bool) {
+        let started = Instant::now();
+        while !so(stations) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "no sign of {what}"
+            );
+            for station in &mut *stations {
+                station.0.update();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
     fn driving(&self) -> &Driving {
         self.0.world().resource::<Driving>()
     }
@@ -156,13 +213,12 @@ fn the_drift_button_joins_then_leaves() {
 #[test]
 fn a_station_holds_at_most_ten_players() {
     let mut players = LocalPlayers::default();
-    assert!(players.grid().is_none());
+    assert!(players.is_empty());
     for index in 0..12 {
         let pad = Entity::from_raw_u32(index).unwrap_or(Entity::PLACEHOLDER);
         players.toggle(Device::Gamepad(pad));
     }
     assert_eq!(players.iter().count(), 10);
-    assert!(players.grid().is_some());
 }
 
 #[test]
@@ -247,8 +303,8 @@ fn the_picture_moves_between_two_ticks() {
     station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(5.0);
     let along = |t: f32| {
         let driving = station.driving();
-        let from = driving.between(0.0).next().map(|(.., body)| body.position);
-        let at = driving.between(t).next().map(|(.., body)| body.position);
+        let from = driving.between(0.0).first().map(|(.., body)| body.position);
+        let at = driving.between(t).first().map(|(.., body)| body.position);
         from.zip(at).map(|(a, b)| a.distance(b)).unwrap_or(f32::NAN)
     };
     assert!(along(1.0) > 0.05);
@@ -261,8 +317,8 @@ fn the_picture_turns_between_two_ticks() {
     station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(4.0);
     station.press(KeyCode::KeyD).wait(0.5);
     let heading = |t: f32| {
-        let mut bodies = station.driving().between(t);
-        bodies.next().map_or(f32::NAN, |(.., body)| body.heading)
+        let bodies = station.driving().between(t);
+        bodies.first().map_or(f32::NAN, |(.., body)| body.heading)
     };
     let (from, to) = (heading(0.0), heading(1.0));
     assert!(to - from > 0.005 && to - from < 0.02, "{from} {to}");
@@ -351,16 +407,16 @@ fn phones_play_while_connected_and_at_most_ten() {
     };
     let now: Vec<_> = players.iter().copied().collect();
     assert_eq!(now, [holding, LocalPlayer::Phone(BRUNO)]);
-    assert_eq!(players.seat(ANNE), Seat::Waiting);
+    assert_eq!(players.seat(ANNE, 0..10), Seat::Waiting);
     assert!(matches!(
-        players.seat(BRUNO),
+        players.seat(BRUNO, 0..10),
         Seat::Playing { number: 2, .. }
     ));
 
     let crowd: Vec<_> = (1..=12).map(|i| PhoneKey::new([i; 16])).collect();
     players.follow_phones(&crowd);
     assert_eq!(players.iter().count(), 10);
-    assert_eq!(players.seat(crowd[11]), Seat::Waiting);
+    assert_eq!(players.seat(crowd[11], 0..10), Seat::Waiting);
 }
 
 /// The phones run in real time, and the game as fast as it can.
@@ -380,6 +436,7 @@ async fn a_phone_drives_its_kart() {
     let mut phone = FakePhone::join(&server, token, ANNE).await;
     phone.open().await;
     phone.run(MOMENT).await;
+    station.wait(0.1);
     station.tap(KeyCode::Space).tap(KeyCode::Enter);
     assert_eq!(station.screen(), Screen::Race);
     phone.send(1, 0);
@@ -411,4 +468,167 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
         phone.seats.last(),
         Some(Seat::Playing { number: 2, .. })
     ));
+}
+
+#[test]
+fn a_race_at_home_is_never_corrected() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.tap(KeyCode::Enter);
+    let before = station.driving().tick();
+    for frame in 0..400 {
+        if frame % 50 == 0 {
+            station.press(KeyCode::KeyA).release(KeyCode::KeyD);
+        } else if frame % 50 == 25 {
+            station.press(KeyCode::KeyD).release(KeyCode::KeyA);
+        }
+        station.0.update();
+        let driving = station.driving();
+        assert!(!driving.is_waiting());
+        for (_, kart, shown) in driving.between(1.0) {
+            assert_eq!(shown, *kart.body());
+        }
+    }
+    let driving = station.driving();
+    assert!(driving.tick() > before + 1000);
+    let recording = driving.recording().unwrap().clone();
+    assert_eq!(recording.len(), driving.tick());
+    let (mut again, divergence) = replay::Timeline::open(recording);
+    assert_eq!(divergence, None);
+    again.seek(usize::MAX);
+    assert_eq!(again.race().fingerprint(), driving.race().fingerprint());
+}
+
+async fn online() -> [Station; 2] {
+    let server = start_server().await;
+    [(); 2].map(|()| {
+        let mut station = Station::new();
+        station.0.insert_resource(Server(server.clone()));
+        station
+    })
+}
+
+async fn open_room(station: &mut Station) -> RoomCode {
+    station.tap(KeyCode::F2);
+    assert_eq!(station.table().standing(), Standing::Connecting);
+    let open = |s: &[&mut Station]| matches!(s[0].table().standing(), Standing::In(_));
+    Station::play_until(&mut [station], "the room", open).await;
+    let view = station.table().standing();
+    let code = if let Standing::In(code) = view {
+        Some(code)
+    } else {
+        None
+    };
+    code.unwrap()
+}
+
+fn stations(station: &Station) -> &[u8] {
+    station.table().view().map_or(&[], |view| &view.stations)
+}
+
+#[tokio::test]
+async fn a_split_screen_and_another_computer_race_together() {
+    let [mut tv, mut computer] = online().await;
+    tv.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    let code = open_room(&mut tv).await;
+    computer.tap(KeyCode::Space);
+    let typed = code.to_string().to_lowercase();
+    computer.write_code(&typed);
+    assert_eq!(*computer.field(), CodeField::Closed);
+    let mut both = [&mut tv, &mut computer];
+    let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [2, 1]);
+    Station::play_until(&mut both, "both in the room", together).await;
+    assert!(both[0].table().is_host() && !both[1].table().is_host());
+    assert_eq!(both[1].table().places(), 2..10);
+
+    both[1].tap(KeyCode::Enter);
+    assert_eq!(both[1].screen(), Screen::Lobby, "only the first decides");
+    both[0].tap(KeyCode::Enter);
+    let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
+    Station::play_until(&mut both, "the race", racing).await;
+    assert_eq!(both.each_ref().map(|s| s.driving().views()), [0..2, 2..3]);
+    assert!(both[0].driving().recording().is_none());
+    let gone = |s: &[&mut Station]| {
+        let moving = |s: &Station| s.driving().race().clock() > 1.5;
+        s.iter().all(|s| moving(s))
+    };
+    Station::play_until(&mut both, "the start", gone).await;
+    for station in &both {
+        let mut karts = station.driving().race().karts();
+        assert!(karts.all(|(_, kart)| kart.body().speed() > 5.0));
+        assert!(!station.driving().is_waiting());
+    }
+
+    both[0].tap(KeyCode::Escape);
+    let lobby = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Lobby);
+    Station::play_until(&mut both, "the lobby", lobby).await;
+    both[1].tap(KeyCode::Escape);
+    assert_eq!(both[1].table().standing(), Standing::Home);
+    let alone = |s: &[&mut Station]| stations(s[0]) == [2];
+    Station::play_until(&mut both, "the computer to leave", alone).await;
+    assert_eq!(both[0].screen(), Screen::Lobby, "it does not go back");
+
+    both[1].tap(KeyCode::Enter);
+    assert_eq!(both[1].driving().views(), 0..1, "home again");
+}
+
+#[tokio::test]
+async fn leaving_a_race_of_another_station_goes_home() {
+    let [mut host, mut guest] = online().await;
+    host.tap(KeyCode::Space);
+    let code = open_room(&mut host).await;
+    guest.tap(KeyCode::Space).write_code(&code.to_string());
+    let mut both = [&mut host, &mut guest];
+    let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [1, 1]);
+    Station::play_until(&mut both, "both in the room", together).await;
+    both[0].tap(KeyCode::Enter);
+    let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
+    Station::play_until(&mut both, "the race", racing).await;
+    both[1].tap(KeyCode::Escape).wait(0.1);
+    assert_eq!(both[1].screen(), Screen::Lobby);
+    assert_eq!(both[1].table().standing(), Standing::Home);
+    assert_eq!(both[0].screen(), Screen::Race);
+}
+
+#[tokio::test]
+async fn a_code_is_typed_corrected_and_refused() {
+    let [mut station, _] = online().await;
+    station.write_code("nope");
+    assert_eq!(*station.field(), CodeField::Wrong);
+    station.tap(KeyCode::Escape);
+    assert_eq!(*station.field(), CodeField::Closed);
+
+    station
+        .tap(KeyCode::F4)
+        .tap(KeyCode::Space)
+        .tap(KeyCode::Enter);
+    assert!(
+        station.devices().is_empty(),
+        "the keys write, and do not play"
+    );
+    for letter in ["a", "b"] {
+        station.write(Key::Character(letter.into()));
+    }
+    station.write(Key::Backspace);
+    assert_eq!(*station.field(), CodeField::Typing("a".into()));
+    station.write(Key::Character("0123456789abcdef".into()));
+    assert_eq!(*station.field(), CodeField::Typing("a0123456789a".into()));
+    station.write(Key::Escape);
+    assert_eq!(*station.field(), CodeField::Closed);
+
+    station.write_code("0000-0000");
+    let refused = |s: &[&mut Station]| {
+        s[0].table().standing() == Standing::Refused(EntryRefusal::UnknownRoom)
+    };
+    Station::play_until(&mut [&mut station], "the refusal", refused).await;
+    station.tap(KeyCode::Escape);
+    assert_eq!(station.table().standing(), Standing::Home);
+}
+
+#[test]
+fn rooms_need_a_server() {
+    let mut station = Station::new();
+    station.tap(KeyCode::F2).tap(KeyCode::F4);
+    assert_eq!(station.table().standing(), Standing::Home);
+    assert_eq!(*station.field(), CodeField::Closed);
 }

@@ -117,17 +117,18 @@ A kart cannot drift while spun out or hold an item while one is being drawn. Boo
 == Station
 
 ```rust
-struct Station {
-    server: ServerLink,
-    players: LocalPlayers,    // 1 to 10
+struct Table {
+    home: Home,               // a room of its own, run in memory
+    away: Option<Online>,     // a room of the server, which then replaces it
+    view: Option<RoomView>,   // the last one known
 }
 
-enum ServerLink {
-    Embedded(Authority),
-    Remote(Connection),
+enum Activity {
+    Race(Live),               // a prediction, and at home its recording
+    Workshop(Timeline),       // development builds only
 }
 
-struct LocalPlayer { seat: SeatId, device: Device }
+struct LocalPlayer { device: Device, acceleration: Acceleration }
 
 enum Device {
     Keyboard(Half),
@@ -137,6 +138,8 @@ enum Device {
 ```
 
 Two players cannot hold the same half of the keyboard, the same gamepad or the same phone. `LocalPlayers` checks this when a player is added.
+
+A race goes through a room and a prediction in both cases, and only the way their messages travel changes. The room at home answers within the tick, so its races are never corrected. Tests check it. They are also recorded, because the station then knows what every kart was asked at every tick. The workshop goes back in such a recording and drives on from there, which nobody could do in a race shared with others, so it is refused online.
 
 == Input
 

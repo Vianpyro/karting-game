@@ -300,6 +300,7 @@ fn a_cut_station_waits_and_finds_its_race_again() {
     world.run(2);
     let gone = &world.stations[1];
     assert!(gone.waited > 0);
+    assert!(gone.prediction.is_waiting() && !world.stations[0].prediction.is_waiting());
     let speed = |world: &World, kart| world.server().karts().nth(kart).unwrap().1.body().speed();
     assert!(speed(&world, 1) < speed(&world, 0), "nobody drives it");
 
@@ -333,4 +334,21 @@ fn the_picture_does_not_jump_when_a_state_arrives() {
         }
         last = now;
     }
+}
+
+#[test]
+fn what_each_kart_is_asked_is_known() {
+    let mut world = World::new(&[1, 1], CABLE);
+    let karts: Vec<_> = world.server().grid().karts().collect();
+    let braking = DriveInput {
+        pedal: Pedal::Brake,
+        ..DriveInput::default()
+    };
+    let prediction = &mut world.stations[0].prediction;
+    assert!(matches!(prediction.drive(&[braking]), Progress::Ran(_)));
+    assert_eq!(prediction.asked(karts[0]), Some(braking));
+    assert_eq!(prediction.asked(karts[1]), Some(DriveInput::default()));
+    world.run(2);
+    let other = world.stations[0].prediction.asked(karts[1]).unwrap();
+    assert_eq!(other.pedal, Pedal::Accelerate);
 }

@@ -81,6 +81,16 @@ impl Prediction {
         self.karts.clone()
     }
 
+    /// What a kart was last known to be asked.
+    pub fn asked(&self, kart: KartId) -> Option<DriveInput> {
+        self.inputs.get(kart.index()).copied()
+    }
+
+    /// Too far ahead of the last state to go on.
+    pub fn is_waiting(&self) -> bool {
+        self.pending.len() >= MAX_LEAD
+    }
+
     /// How fast the ticks have to follow each other, 1.0 being real time.
     pub fn speed(&self) -> f64 {
         self.pace.speed()
@@ -88,7 +98,7 @@ impl Prediction {
 
     /// Runs the next tick with one input per player of this station.
     pub fn drive(&mut self, players: &[DriveInput]) -> Progress {
-        if self.pending.len() >= MAX_LEAD {
+        if self.is_waiting() {
             return Progress::Waiting;
         }
         let players = self.karts.clone().enumerate().map(|(place, _)| {

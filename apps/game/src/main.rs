@@ -4,6 +4,7 @@ use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::phones::{self, Phones};
+use game::table::Server;
 use game::{Screen, debug, hud, lobby, race, views};
 
 fn main() -> AppExit {
@@ -35,6 +36,7 @@ fn main() -> AppExit {
     ))
     .add_systems(Update, toggle_fullscreen);
     if let Ok(server) = std::env::var("KARTING_SERVER") {
+        app.insert_resource(Server(server.clone()));
         match net::station::Phones::open(&server) {
             Ok(phones) => {
                 app.insert_resource(Phones(phones));

@@ -345,17 +345,15 @@ fn race(
             ui.label("Aucune course. Les joueurs se préparent.");
             return;
         };
-        let (race, timeline) = (driving.race(), driving.timeline());
-        let changes = timeline.recording().interventions().len();
+        let race = driving.race();
+        let recorded = driving.recording().map_or(0, |r| r.len());
+        let changes = driving.recording().map_or(0, |r| r.interventions().len());
         table(
             ui,
             "course",
             [
                 ("Horloge", format!("{:.3} s", race.clock())),
-                (
-                    "Tick",
-                    format!("{} / {}", timeline.tick(), timeline.recording().len()),
-                ),
+                ("Tick", format!("{} / {recorded}", driving.tick())),
                 (
                     "Piste",
                     format!("{}, {:.1} m", race.track().theme(), race.track().length()),
@@ -387,9 +385,10 @@ fn race(
                     }
                     ui.monospace((kart.progress().laps + 1).to_string());
                     ui.monospace(format!("{:.1}", kart.body().speed()));
-                    let player = players.iter().nth(id.index());
+                    let local = id.index().checked_sub(driving.views().start);
+                    let player = local.and_then(|place| players.iter().nth(place));
                     ui.label(player.map_or("aucun", LocalPlayer::controller));
-                    let input = inputs.0.get(id.index()).copied().unwrap_or_default();
+                    let input = input_of(&driving, &inputs, id);
                     ui.monospace(facts::asked(input));
                     ui.end_row();
                 }
@@ -397,16 +396,10 @@ fn race(
     })
 }
 
-/// What the driver of a kart asks for: of the recording when it is played again.
+/// What the driver of a kart asks for.
 pub(super) fn input_of(driving: &Driving, inputs: &Inputs, kart: sim::KartId) -> input::DriveInput {
-    let timeline = driving.timeline();
-    let recorded = timeline.recording().inputs(timeline.tick());
-    let from = if recorded.is_empty() {
-        &inputs.0
-    } else {
-        recorded
-    };
-    from.get(kart.index()).copied().unwrap_or_default()
+    let now = inputs.0.get(kart.index()).copied();
+    driving.asked(kart).or(now).unwrap_or_default()
 }
 
 fn kart(
@@ -711,7 +704,7 @@ fn performance(
             ui.label("Mesures prises pendant une course seulement.");
             return;
         };
-        let goal = budget(driving.race().grid().get());
+        let goal = budget(driving.views().len());
         let frames = metrics.frames().enumerate();
         let recent = metrics.frames().len().saturating_sub(720);
         let times: Vec<_> = frames

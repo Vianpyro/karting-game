@@ -215,8 +215,8 @@ fn read_keys(
 
 /// The time a frame may take, from ADR-0014: 360 frames per second up to two views, and the rate
 /// of a television beyond.
-pub fn budget(karts: usize) -> f32 {
-    if karts <= 2 { 1e3 / 360.0 } else { 1e3 / 60.0 }
+pub fn budget(views: usize) -> f32 {
+    if views <= 2 { 1e3 / 360.0 } else { 1e3 / 60.0 }
 }
 
 fn start_frame(
@@ -231,11 +231,7 @@ fn start_frame(
         return;
     };
     let Some(driving) = driving else { return };
-    metrics.add(
-        real.elapsed_secs(),
-        frame,
-        budget(driving.race().grid().get()),
-    );
+    metrics.add(real.elapsed_secs(), frame, budget(driving.views().len()));
     if !time.is_paused() {
         let lost = real.delta().saturating_sub(time.max_delta());
         metrics.dropped += lost.as_secs_f32();
@@ -271,8 +267,8 @@ fn follow(
         }
         return;
     }
-    if let Some(kart) = inspected.among(driving.race()) {
-        telemetry.follow(driving.timeline(), kart);
+    if let (Some(kart), Some(recording)) = (inspected.among(driving.race()), driving.recording()) {
+        telemetry.follow(driving.race(), recording, kart);
     }
 }
 
@@ -331,11 +327,13 @@ impl Evidence<'_, '_> {
             .logs
             .with(|book| report::write(&machine, metrics, driving, events, book))?;
         let mut files = vec![("rapport.json", text.into_bytes())];
-        if let Some(driving) = driving {
-            files.push(("course.kart", driving.timeline().recording().encode()));
+        if let Some(driving) = driving
+            && let Some(recording) = driving.recording()
+        {
+            files.push(("course.kart", recording.encode()));
             if let Some(kart) = self.inspected.among(driving.race()) {
                 let mut telemetry = Telemetry::default();
-                telemetry.follow(driving.timeline(), kart);
+                telemetry.follow(driving.race(), recording, kart);
                 files.push(("telemetrie.csv", telemetry.to_csv().into_bytes()));
             }
         }
