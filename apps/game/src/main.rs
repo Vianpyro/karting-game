@@ -10,7 +10,7 @@ use game::phones::{self, Phones};
 use game::settings::{self, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
-use game::{SERVER, Screen, debug, hud, input_display, lobby, race, views};
+use game::{SERVER, Screen, board, debug, hud, input_display, lobby, race, views};
 
 fn main() -> AppExit {
     let mut app = App::new();
@@ -41,6 +41,7 @@ fn main() -> AppExit {
         race::plugin,
         views::plugin,
         hud::plugin,
+        board::plugin,
         input_display::plugin,
         sound::plugin,
         debug::plugin,

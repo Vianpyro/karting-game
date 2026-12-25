@@ -1,11 +1,14 @@
 //! The station: local players, their devices and their views.
 
+pub mod board;
+mod chart;
 pub mod debug;
 pub mod devices;
 mod direct;
 mod files;
 pub mod hud;
 pub mod input_display;
+mod layout;
 pub mod lobby;
 mod paint;
 pub mod phones;

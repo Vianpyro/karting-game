@@ -11,6 +11,8 @@ use sim::KartId;
 
 use crate::Screen;
 use crate::direct::{self, Direct};
+pub(crate) use crate::layout::cell;
+use crate::layout::field;
 use crate::race::{Driving, Show};
 use crate::{scenery, sunlight};
 
@@ -19,8 +21,6 @@ const ABOVE: f32 = 2.5;
 const AHEAD: f32 = 4.0;
 /// How quickly the camera comes behind the kart, per second.
 const SWING: f32 = 5.0;
-const FIELD: f32 = 1.05;
-const BOOSTED_FIELD: f32 = 1.25;
 /// Below this speed the direction of the movement says nothing.
 const MOVING: f32 = 4.0;
 
@@ -51,8 +51,10 @@ fn keep_lights_unsorted(settings: Option<ResMut<GlobalClusterSettings>>) {
 pub struct View {
     pub kart: KartId,
     /// Among the views of this station.
-    rank: usize,
+    pub(crate) rank: usize,
     heading: f32,
+    /// From 0 to 1, how much of a boost the field of view shows.
+    rush: f32,
 }
 
 /// Where a view is on the screen.
@@ -66,30 +68,11 @@ pub struct Place {
 
 /// The camera that draws on the screen, which is the view itself when it is alone.
 #[derive(Component)]
-struct Front;
+pub(crate) struct Front;
 
 /// Shows the picture of a view on the screen.
 #[derive(Component)]
 struct Tile(Entity);
-
-/// Columns and rows for this many players.
-pub fn cells(players: usize) -> UVec2 {
-    match players {
-        0..=1 => UVec2::new(1, 1),
-        2 => UVec2::new(2, 1),
-        3..=4 => UVec2::new(2, 2),
-        5..=6 => UVec2::new(3, 2),
-        7..=9 => UVec2::new(3, 3),
-        _ => UVec2::new(4, 3),
-    }
-}
-
-/// The pixels of one view, which leave no gap when the screen does not divide evenly.
-pub fn cell(index: usize, players: usize, screen: UVec2) -> URect {
-    let cells = cells(players);
-    let at = UVec2::new(index as u32 % cells.x, index as u32 / cells.x);
-    URect::from_corners(at * screen / cells, (at + UVec2::ONE) * screen / cells)
-}
 
 /// How a camera shows the race, whoever holds it.
 pub(crate) fn lens() -> impl Bundle {
@@ -101,7 +84,7 @@ pub(crate) fn lens() -> impl Bundle {
         Tonemapping::None,
         DebandDither::Disabled,
         Projection::from(PerspectiveProjection {
-            fov: FIELD,
+            fov: field(16.0 / 9.0, 0.0),
             ..default()
         }),
     )
@@ -119,6 +102,7 @@ pub(crate) fn spawn(
                 kart,
                 rank,
                 heading,
+                rush: 0.0,
             },
             Place::default(),
             Direct,
@@ -247,12 +231,9 @@ fn follow(
         *at = Transform::from_translation(body.position - forward * BACK + Vec3::Y * ABOVE)
             .looking_at(body.position + forward * AHEAD + Vec3::Y * 0.6, Vec3::Y);
         if let Projection::Perspective(lens) = &mut *projection {
-            let field = if kart.is_boosted(now) {
-                BOOSTED_FIELD
-            } else {
-                FIELD
-            };
-            lens.fov += (field - lens.fov) * settle(4.0);
+            let rush = if kart.is_boosted(now) { 1.0 } else { 0.0 };
+            view.rush += (rush - view.rush) * settle(4.0);
+            lens.fov = field(lens.aspect_ratio, view.rush);
         }
     }
 }

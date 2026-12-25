@@ -61,6 +61,7 @@ impl Half {
 const PAD_ACCELERATE: [GamepadButton; 2] = [GamepadButton::South, GamepadButton::RightTrigger2];
 const PAD_BRAKE: [GamepadButton; 2] = [GamepadButton::East, GamepadButton::LeftTrigger2];
 const PAD_DRIFT: [GamepadButton; 2] = [GamepadButton::RightTrigger, GamepadButton::LeftTrigger];
+/// The acceleration in the lobby, and the standings in a race.
 const PAD_OPTION: GamepadButton = GamepadButton::North;
 
 #[derive(SystemParam)]
@@ -122,6 +123,18 @@ impl Devices<'_, '_> {
             |half| half.keys().option,
             |pad| pad.just_pressed(PAD_OPTION),
         )
+    }
+
+    /// Whether the player of this device looks at the standings.
+    pub fn standings(&self, device: Device) -> Button {
+        let held = match device {
+            Device::Keyboard(half) => self.keys.pressed(half.keys().option),
+            Device::Gamepad(pad) => {
+                let pad = self.pads.get(pad);
+                pad.is_ok_and(|(_, pad)| pad.pressed(PAD_OPTION))
+            }
+        };
+        if held { Button::Down } else { Button::Up }
     }
 
     pub fn starting(&self) -> bool {
