@@ -32,14 +32,15 @@ use crate::race::{Driving, Inputs};
 use crate::views::View;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_plugins(EguiPlugin::default())
+    // Bevy gives the flat cameras of a window one depth buffer, so their samples cannot differ.
+    app.register_required_components_with::<Camera2d, Msaa>(|| Msaa::Off)
+        .add_plugins(EguiPlugin::default())
         .insert_resource(EguiGlobalSettings {
             auto_create_primary_context: false,
             // While a text is written, the keys do not drive.
             enable_absorb_bevy_input_system: true,
             ..default()
         })
-        .init_resource::<Opened>()
         .init_resource::<Search>()
         .configure_sets(PreUpdate, ReadKeys.before(EguiPreUpdateSet::ProcessInput))
         .configure_sets(PostUpdate, FirstLayout.before(EguiPostUpdateSet::EndPass))
@@ -93,7 +94,6 @@ fn keep_screen(
                     clear_color: ClearColorConfig::Custom(Color::NONE),
                     ..default()
                 },
-                Msaa::Off,
                 RenderLayers::none(),
             ));
         }
@@ -108,12 +108,23 @@ pub(super) struct Panel<'w, 's> {
     contexts: EguiContexts<'w, 's>,
     preferences: ResMut<'w, Preferences>,
     cost: Res<'w, Cost>,
-    opened: ResMut<'w, Opened>,
 }
 
-/// When a window last appeared for the first time.
-#[derive(Default, Resource)]
+/// The pass when a window last appeared for the first time, forgotten with the interface.
+#[derive(Clone, Copy)]
 struct Opened(u64);
+
+/// Lets one new window appear at a time.
+fn turn(context: &egui::Context) -> bool {
+    let (last, pass) = (Id::new("opened"), context.cumulative_pass_nr());
+    context.data_mut(|d| {
+        let free = d.get_temp(last).is_none_or(|Opened(at)| pass >= at + 2);
+        if free {
+            d.insert_temp(last, Opened(pass));
+        }
+        free
+    })
+}
 
 impl Panel<'_, '_> {
     /// Opens a window where it was left.
@@ -121,13 +132,9 @@ impl Panel<'_, '_> {
         let _cost = self.cost.measure();
         let about = tool.describe();
         let (context, id) = (self.contexts.ctx_mut()?, Id::new(about.id));
-        if context.memory(|m| m.area_rect(id)).is_none() {
-            // One at a time: egui finds room for a window once it knows the size of the others.
-            let pass = context.cumulative_pass_nr();
-            if pass < self.opened.0 + 2 {
-                return Ok(());
-            }
-            self.opened.0 = pass;
+        // egui finds room for a window once it knows the size of the others.
+        if context.memory(|m| m.area_rect(id)).is_none() && !turn(context) {
+            return Ok(());
         }
         let mut window = egui::Window::new(about.name).id(id).default_width(width);
         // Otherwise where there is room.
@@ -895,4 +902,36 @@ fn report(
 pub(super) fn view_of(views: &Query<(Entity, &View)>, kart: sim::KartId) -> Option<Entity> {
     let mut all = views.iter();
     all.find(|(_, view)| view.kart == kart).map(|(e, _)| e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_cameras_have_the_same_samples() {
+        let mut app = App::new();
+        app.register_required_components::<Camera, Msaa>();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Shader>()
+            .add_plugins(plugin);
+        let camera = app.world_mut().spawn(Camera2d).id();
+        assert_eq!(app.world().get::<Msaa>(camera), Some(&Msaa::Off));
+    }
+
+    #[test]
+    fn new_windows_wait_for_each_other_but_not_for_a_closed_interface() {
+        let pass = |context: &egui::Context| {
+            let mut output = context.run_ui(egui::RawInput::default(), |_| {});
+            output.textures_delta.clear();
+        };
+        let first = egui::Context::default();
+        (0..5).for_each(|_| pass(&first));
+        assert!(turn(&first));
+        pass(&first);
+        assert!(!turn(&first));
+        pass(&first);
+        assert!(turn(&first));
+        assert!(turn(&egui::Context::default()));
+    }
 }
