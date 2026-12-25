@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+bots.workspace = true
 glam.workspace = true
 input.workspace = true
 protocol.workspace = true

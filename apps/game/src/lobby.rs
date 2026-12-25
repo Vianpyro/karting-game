@@ -12,7 +12,7 @@ use crate::players::{LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::race::Follow;
 use crate::settings::{Settings, Theme};
-use crate::table::{Server, Standing, Table};
+use crate::table::{Server, Standing, Table, players};
 use crate::texts::{Language, Texts, Wait};
 
 pub fn plugin(app: &mut App) {
@@ -30,10 +30,13 @@ pub fn plugin(app: &mut App) {
                 )
                     .chain()
                     .before(Follow),
-                show.before(list_players).before(tell_room).before(invite),
+                show.before(list_players)
+                    .before(tell_room)
+                    .before(tell_grid)
+                    .before(invite),
                 (
                     list_players,
-                    tell_room,
+                    (tell_room, tell_grid),
                     invite.run_if(resource_exists::<Phones>),
                 )
                     .after(Follow),
@@ -66,6 +69,10 @@ struct PlayerList;
 #[derive(Component)]
 struct RoomLine;
 
+/// Says how many karts will race.
+#[derive(Component)]
+struct GridLine;
+
 /// Where phones are invited, and what it shows now.
 #[derive(Component, Default)]
 struct InvitationPanel(Option<Invitation>);
@@ -76,6 +83,10 @@ fn join_and_start(devices: Devices, mut players: ResMut<LocalPlayers>, mut table
     }
     for device in devices.changing_option() {
         players.change_acceleration(device);
+    }
+    let more = devices.resizing();
+    if more != 0 {
+        table.resize(more);
     }
     if devices.starting() {
         table.bring(players.len());
@@ -157,6 +168,24 @@ fn tell_room(
         (CodeField::Wrong, _) => texts.wrong_code.into(),
         (CodeField::Closed, _) => describe(&table, texts),
     };
+    line.set_if_neq(Text(told));
+}
+
+fn tell_grid(
+    table: Res<Table>,
+    settings: Res<Settings>,
+    mut line: Single<&mut Text, With<GridLine>>,
+) {
+    let texts = settings.texts();
+    let told = table.view().map_or(String::new(), |view| {
+        let karts = view.grid.get();
+        let grid = (texts.grid)(karts, karts.saturating_sub(players(view)));
+        if table.is_host() {
+            format!("{grid}. {}", texts.resize)
+        } else {
+            grid
+        }
+    });
     line.set_if_neq(Text(told));
 }
 
@@ -251,6 +280,7 @@ fn show(
                     ),
                 ],
             ),
+            (GridLine, text("", 3.4)),
             text(texts.help, 2.8),
         ],
     ));

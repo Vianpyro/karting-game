@@ -36,7 +36,7 @@ fn state(race: &Race) -> State {
         race: RaceId(u32::MAX),
         awaited: Tick::new(u32::MAX),
         snapshot: race.snapshot(),
-        inputs: vec![DriveInput::default().into(); race.grid().get()],
+        inputs: vec![Some(DriveInput::default()).into(); race.grid().get()],
     }
 }
 
@@ -54,11 +54,11 @@ proptest! {
 
     #[test]
     fn an_input_keeps_its_meaning(input in input()) {
-        let wire = WireInput::from(input);
-        let back = DriveInput::from(wire);
+        let wire = WireInput::from(Some(input));
+        let back = Option::<DriveInput>::from(wire).unwrap();
         prop_assert!((back.steer.get() - input.steer.get()).abs() < 1e-4);
         prop_assert_eq!(DriveInput { steer: input.steer, ..back }, input);
-        prop_assert_eq!(WireInput::from(back), wire);
+        prop_assert_eq!(WireInput::from(Some(back)), wire);
         prop_assert_eq!(WireInput::try_from(<[u8; 3]>::from(wire)), Ok(wire));
         prop_assert_eq!(decode(&encode(&wire)), Ok(wire));
     }
@@ -103,7 +103,7 @@ fn a_full_station_fits_in_one_datagram() {
     let inputs = Inputs {
         race: RaceId(u32::MAX),
         first: Tick::new(u32::MAX),
-        rows: vec![vec![WireInput::default(); 10]; MAX_LEAD],
+        rows: vec![vec![WireInput::from(None); 10]; MAX_LEAD],
     };
     let bytes = encode(&inputs);
     assert!(bytes.len() <= MAX_DATAGRAM, "{} bytes", bytes.len());
@@ -114,10 +114,24 @@ fn a_full_station_fits_in_one_datagram() {
 
 #[test]
 fn unknown_input_bytes_are_refused() {
-    for bytes in [[0, 0, 3], [0, 0, 0b1_1000], [0, 0, 0x20], [0, 0x80, 0]] {
+    for bytes in [
+        [0, 0, 0b111],
+        [1, 0, 0b11],
+        [0, 0, 0b1_1000],
+        [0, 0, 0x20],
+        [0, 0x80, 0],
+    ] {
         assert_eq!(WireInput::try_from(bytes), Err(WireInputError));
     }
     assert!(WireInput::try_from([1, 0x80, 0b1_0110]).is_ok());
+}
+
+#[test]
+fn nobody_is_told_from_someone_who_asks_nothing() {
+    let wires = [None, Some(DriveInput::default())].map(WireInput::from);
+    let read: [Option<DriveInput>; 2] =
+        wires.map(|wire| decode::<WireInput>(&encode(&wire)).unwrap().into());
+    assert_eq!(read, [None, Some(DriveInput::default())]);
 }
 
 #[test]

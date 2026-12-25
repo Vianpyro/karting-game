@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use track::Track;
 
 use crate::kart::Kart;
 use crate::race::GridSize;
@@ -28,11 +29,16 @@ impl Snapshot {
         self.tick
     }
 
-    pub(crate) fn check(&self, grid: GridSize) -> Result<(), SnapshotError> {
+    pub(crate) fn check(&self, grid: GridSize, track: &Track) -> Result<(), SnapshotError> {
         if self.karts.len() != grid.get() {
             return Err(SnapshotError::Grid(self.karts.len()));
         }
-        if self.tick > LAST_TICK || !self.karts.iter().all(|kart| kart.is_possible(self.tick)) {
+        if self.tick > LAST_TICK
+            || !self
+                .karts
+                .iter()
+                .all(|kart| kart.is_possible(self.tick, track))
+        {
             return Err(SnapshotError::Impossible);
         }
         Ok(())
@@ -42,7 +48,7 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use glam::Vec3;
-    use track::Track;
+    use track::{Spot, Way};
 
     use super::*;
     use crate::kart::{Charge, Motion, Side};
@@ -60,7 +66,7 @@ mod tests {
                 tick: Tick(tick),
                 karts,
             };
-            snapshot.check(GridSize::new(2).unwrap())
+            snapshot.check(GridSize::new(2).unwrap(), &track)
         };
         let nan = f32::NAN;
         let drift = |charge| Motion::Drifting {
@@ -75,7 +81,7 @@ mod tests {
                 }
             }),
             (9, &|k| k.motion = drift(9)),
-            (9, &|k| k.motion = Motion::Airborne { left: 4.0 }),
+            (9, &|k| k.motion = Motion::Airborne { left: 4.0.into() }),
             (9, &|k| k.motion = Motion::Respawning { until: Tick(2409) }),
             (9, &|k| k.motion = Motion::Rolling),
             (9, &|k| k.finished = Some(Tick(9))),
@@ -83,14 +89,19 @@ mod tests {
         for (index, (tick, change)) in possible.into_iter().enumerate() {
             assert_eq!(check(tick, change), Ok(()), "possible {index}");
         }
-        let impossible: [Change; 11] = [
+        let nowhere = Spot {
+            distance: 4.0,
+            way: Way::Fork(200),
+        };
+        let impossible: [Change; 12] = [
+            &|k| k.motion = Motion::Airborne { left: nowhere },
             &|k| {
                 k.motion = Motion::OnGrid {
                     pressed: Some(Tick(10)),
                 }
             },
             &|k| k.motion = drift(10),
-            &|k| k.motion = Motion::Airborne { left: nan },
+            &|k| k.motion = Motion::Airborne { left: nan.into() },
             &|k| k.motion = Motion::Respawning { until: Tick(2410) },
             &|k| k.finished = Some(Tick(10)),
             &|k| k.body.position = Vec3::splat(nan),

@@ -127,10 +127,12 @@ Each step ends with a stop for review.
    - 4b. QUIC, rooms and their codes on the home server. *Done, to be deployed.*
    - 4c. The game plays online, with any mix of screens. *Done, to be tried between two houses.*
 5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
+   - 5a. Roads that split (ADR-0021). *In progress, they are not drawn yet.*
+   - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The arrows choose the size of the grid in the lobby.
 6. Items and sound.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*
 
-Splitting roads change what progress along a lap means, so they need a decision record that completes ADR-0005. They come before the bots, which have to choose a way, and before the final models of the first track.
+Splitting roads change what progress along a lap means, which ADR-0021 decides. They come before the bots, which have to choose a way, and before the final models of the first track.
 
 The network comes before the full race because prediction shapes the simulation, and adding it later would mean writing the race twice.

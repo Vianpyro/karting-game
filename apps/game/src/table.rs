@@ -12,6 +12,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
+use sim::GridSize;
 use track::GRID_PLACES;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -43,13 +44,6 @@ pub enum Standing {
     Connecting,
     In(RoomCode),
     Refused(EntryRefusal),
-}
-
-/// What a tick gave.
-pub(crate) struct Ran {
-    pub(crate) progress: Progress,
-    /// What each kart was asked. Only known at home, as the server does not tell every tick.
-    pub(crate) asked: Option<Vec<DriveInput>>,
 }
 
 impl Table {
@@ -133,6 +127,21 @@ impl Table {
         }
     }
 
+    /// Adds karts to the next race, or removes some. Without effect unless this station decides.
+    pub fn resize(&mut self, more: isize) {
+        let Some(view) = self.view.as_ref().filter(|_| self.is_host()) else {
+            return;
+        };
+        let karts = view.grid.get().saturating_add_signed(more);
+        let Some(grid) = GridSize::new(karts.max(players(view))) else {
+            return;
+        };
+        match &self.away {
+            Some(online) => online.resize(grid),
+            None => self.home.tell(StationMessage::Grid(grid)),
+        }
+    }
+
     /// Without effect unless this station decides, and no race is under way.
     pub fn start(&mut self) {
         match &self.away {
@@ -168,7 +177,11 @@ impl Table {
     }
 
     /// Runs one tick of a race, with what the local players ask.
-    pub(crate) fn run(&mut self, prediction: &mut Prediction, players: &[DriveInput]) -> Ran {
+    pub(crate) fn run(
+        &mut self,
+        prediction: &mut Prediction,
+        players: &[Option<DriveInput>],
+    ) -> Progress {
         let Some(online) = &self.away else {
             return self.home.run(prediction, players);
         };
@@ -184,10 +197,7 @@ impl Table {
         {
             online.drive(inputs);
         }
-        Ran {
-            progress,
-            asked: None,
-        }
+        progress
     }
 
     /// How fast ticks have to follow each other.
@@ -199,6 +209,11 @@ impl Table {
     }
 }
 
+/// Those of every station of the room.
+pub(crate) fn players(view: &RoomView) -> usize {
+    view.stations.iter().copied().map(usize::from).sum()
+}
+
 impl Home {
     fn tell(&mut self, message: StationMessage) {
         if let Err(refusal) = self.room.receive(self.station, message) {
@@ -207,21 +222,17 @@ impl Home {
     }
 
     /// The room answers within the tick, so nothing is ever corrected.
-    fn run(&mut self, prediction: &mut Prediction, players: &[DriveInput]) -> Ran {
+    fn run(&mut self, prediction: &mut Prediction, players: &[Option<DriveInput>]) -> Progress {
         let progress = prediction.drive(players);
         if let Some(inputs) = prediction.outgoing() {
             self.room.drive(self.station, &inputs);
         }
         self.room.tick();
-        let state = self.room.state(self.station);
-        if let Some(state) = &state
-            && let Err(e) = prediction.receive(state)
+        if let Some(state) = self.room.state(self.station)
+            && let Err(e) = prediction.receive(&state)
         {
             error!("the room lost the race: {e}");
         }
-        Ran {
-            progress,
-            asked: state.map(|s| s.inputs.into_iter().map(Into::into).collect()),
-        }
+        progress
     }
 }

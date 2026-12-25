@@ -27,7 +27,10 @@ fn main() -> Result<(), StationError> {
             phones.seat(*phone, seat);
             let now = phones.take(*phone);
             if input != Some(now) {
-                println!("{:.2} {:?} {:?}", now.steer.get(), now.pedal, now.drift);
+                match now {
+                    Some(now) => println!("{:.2} {:?} {:?}", now.steer.get(), now.pedal, now.drift),
+                    None => println!("silent"),
+                }
                 input = Some(now);
             }
         } else if input.take().is_some() {

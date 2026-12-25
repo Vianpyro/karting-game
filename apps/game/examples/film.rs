@@ -27,7 +27,6 @@ use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{InputDisplay, Settings};
 use game::{Screen, debug, hud, input_display, lobby, race, views};
-use input::{Button, DriveInput, Pedal, Steer};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -311,27 +310,9 @@ fn wait(
     }
 }
 
-fn drive(driving: Res<Driving>, mut inputs: ResMut<Inputs>) {
-    let race = driving.race();
+/// Leaves every kart to the bots.
+fn drive(mut inputs: ResMut<Inputs>) {
     inputs.0.clear();
-    inputs.0.extend(race.karts().map(|(id, kart)| {
-        let offset = (id.index() % 5) as f32 * 1.6 - 3.2;
-        let ahead = race.track().at(kart.progress().distance + 9.0);
-        let aim = ahead.across(offset) - kart.body().position;
-        let facing = kart.body().facing();
-        let across = facing.x * aim.z - facing.z * aim.x;
-        let steer = across.atan2(facing.x * aim.x + facing.z * aim.z) * 3.0;
-        DriveInput {
-            steer: Steer::new(steer),
-            pedal: Pedal::Accelerate,
-            drift: if steer.abs() > 0.5 {
-                Button::Down
-            } else {
-                Button::Up
-            },
-            item: None,
-        }
-    }));
 }
 
 fn aim(

@@ -20,8 +20,8 @@ pub struct Room {
     session: Session,
     guests: Vec<Guest>,
     race: RaceId,
-    /// What each kart did during the last tick.
-    applied: Vec<DriveInput>,
+    /// What each kart was asked during the last tick. A bot drove the others.
+    applied: Vec<Option<DriveInput>>,
 }
 
 #[derive(Debug)]
@@ -73,6 +73,7 @@ impl Room {
     pub fn receive(&mut self, from: StationId, message: StationMessage) -> Result<(), Refusal> {
         match message {
             StationMessage::Players(count) => self.session.bring(from, count.into()),
+            StationMessage::Grid(size) => self.session.resize(from, size)?,
             StationMessage::Start => {
                 self.session.start(from)?;
                 self.race.0 = self.race.0.wrapping_add(1);
@@ -112,8 +113,7 @@ impl Room {
         let race = racing.race();
         let now = race.tick();
         self.applied.clear();
-        self.applied
-            .resize(race.grid().get(), DriveInput::default());
+        self.applied.resize(race.grid().get(), None);
         for guest in &mut self.guests {
             let karts = racing.karts_of(guest.station);
             let asked = guest.line.take(now);
@@ -121,7 +121,8 @@ impl Room {
                 *kart = *input;
             }
         }
-        racing.step(|kart| self.applied[kart.index()]);
+        let inputs = bots::complete(racing.race(), &self.applied);
+        racing.step(|kart| inputs[kart.index()]);
     }
 
     /// What to send a station now.
@@ -146,6 +147,7 @@ impl Room {
             stations: line_up.iter().map(|(_, k)| k.len() as u8).collect(),
             you: place(station)? as u8,
             host: place(self.session.host()?)? as u8,
+            grid: self.session.grid(),
             stage: match self.session.stage() {
                 Stage::Lobby => StageView::Lobby,
                 Stage::Race(racing) => StageView::Race(self.race_view(racing, station)),
@@ -158,7 +160,7 @@ impl Room {
         RaceView {
             id: self.race,
             track: self.source.clone(),
-            grid: racing.race().grid().get() as u8,
+            grid: racing.race().grid(),
             first: karts.start as u8,
             karts: karts.len() as u8,
         }

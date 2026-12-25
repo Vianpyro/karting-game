@@ -18,6 +18,7 @@ workshop = ["bevy/bevy_dev_tools", "bevy/bevy_ui_debug", "bevy/render_dev_tools"
 workspace = true
 
 [dependencies]
+bots.workspace = true
 authority.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true

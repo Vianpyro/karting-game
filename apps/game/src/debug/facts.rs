@@ -4,6 +4,7 @@ use input::{Button, DriveInput, Pedal};
 use serde::Serialize;
 use sim::{Boost, Kart, KartId, Motion, Race, Side, TICKS_PER_SECOND};
 use track::VERGE;
+use track::Way;
 
 use super::telemetry::slip;
 use crate::race::Driving;
@@ -35,7 +36,9 @@ pub fn motion(kart: &Kart, race: &Race) -> String {
                 Some(Boost::Large) => "grand boost",
             }
         ),
-        Motion::Airborne { left } => format!("en l'air, a quitté la route à {left:.1} m"),
+        Motion::Airborne { left } => {
+            format!("en l'air, a quitté la route à {:.1} m", left.distance)
+        }
         Motion::Respawning { until } => {
             format!("revient dans {:.2} s", until.seconds_since(race.tick()))
         }
@@ -49,8 +52,8 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
         return Vec::new();
     };
     let (body, progress, track) = (kart.body(), kart.progress(), race.track());
-    let place = track.place(body.position, progress.distance);
-    let road = track.at(progress.distance);
+    let place = track.place(body.position, progress.spot());
+    let road = track.at(place.spot());
     let mut facts = Vec::new();
     let mut add = |name, value| facts.push(Fact { name, value });
     let [x, y, z] = body.position.to_array();
@@ -73,10 +76,14 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
     add(
         "Tour et distance",
         format!(
-            "{} · {:.1} / {:.1} m",
+            "{} · {:.1} / {:.1} m{}",
             progress.laps + 1,
             progress.distance,
-            track.length()
+            track.length(),
+            match progress.way {
+                Way::Lap => String::new(),
+                Way::Fork(index) => format!(", fourche {}", index + 1),
+            }
         ),
     );
     let edge = place.offset.abs() - road.half_width;

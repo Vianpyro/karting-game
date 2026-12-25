@@ -219,7 +219,7 @@ fn surface(scene: Scene, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Surface);
     for (_, kart) in scene.race().karts() {
-        let road = scene.race().track().at(kart.progress().distance);
+        let road = scene.race().track().at(kart.progress().spot());
         let from = road.position + road.up() * LIFT;
         lines.arrow(from, from + road.forward * 2.0, color);
         lines.arrow(

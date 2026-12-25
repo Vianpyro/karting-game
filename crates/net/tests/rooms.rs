@@ -11,9 +11,9 @@ use net::station::StationError;
 use net::station::online::{Link, Online};
 use net::testing::{ORIGIN, connect, free_port, serve_for, start_server, until};
 use prediction::Prediction;
-use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
+use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
-use sim::{GridSize, Race, Tuning};
+use sim::{Race, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UdpSocket;
 use tokio::time::sleep;
@@ -60,9 +60,8 @@ fn race_of(room: &RoomView) -> Option<&RaceView> {
 fn prediction(room: &RoomView) -> Prediction {
     let view = race_of(room).unwrap();
     let track = Arc::new(Track::parse(&view.track).unwrap());
-    let grid = GridSize::new(view.grid.into()).unwrap();
     let first = usize::from(view.first);
-    let race = Race::new(track, grid, Tuning::default());
+    let race = Race::new(track, view.grid, Tuning::default());
     Prediction::new(view.id, race, first..first + usize::from(view.karts))
 }
 
@@ -76,7 +75,7 @@ async fn drive(stations: &mut [(&Online, Prediction)], seconds: f32) {
                 prediction.receive(&state).unwrap();
             }
             for _ in 0..2 {
-                prediction.drive(&[GO; 10]);
+                prediction.drive(&[Some(GO); 10]);
             }
             if let Some(inputs) = prediction.outgoing() {
                 online.drive(inputs);
@@ -251,7 +250,7 @@ async fn a_server_that_restarts_is_asked_again() {
 #[tokio::test]
 async fn a_page_cannot_ask_for_a_room() {
     let server = start_server().await;
-    let answer = connect(&server, "/room/1", &[("origin", ORIGIN)]).await;
+    let answer = connect(&server, &format!("/room/{VERSION}"), &[("origin", ORIGIN)]).await;
     assert_eq!(answer.err(), Some(403));
 }
 

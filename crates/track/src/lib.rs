@@ -1,10 +1,11 @@
 //! Tracks described by data. A [`Track`] that exists is one the karts can race on.
 
 mod definition;
+mod fork;
 mod road;
 mod track;
 
-pub use track::{Place, Sample, Track, TrackError};
+pub use track::{Place, Sample, Spot, Track, TrackError, Way};
 
 /// Places on the start grid of every track.
 pub const GRID_PLACES: usize = 10;

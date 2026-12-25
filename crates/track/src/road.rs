@@ -24,7 +24,17 @@ impl Station {
     }
 }
 
-/// A closed curve measured along its chords.
+impl From<&Point> for Station {
+    fn from(point: &Point) -> Self {
+        Self {
+            at: Vec3::from(point.at),
+            half_width: point.width / 2.0,
+            bank: point.bank.to_radians(),
+        }
+    }
+}
+
+/// A curve measured along its chords.
 pub(crate) struct Curve {
     stations: Vec<Station>,
     /// Distance of each station from the first.
@@ -33,44 +43,47 @@ pub(crate) struct Curve {
 }
 
 impl Curve {
-    /// A centripetal Catmull-Rom curve, which has no loop or cusp between two points.
+    /// A closed centripetal Catmull-Rom curve, which has no loop or cusp between two points.
     /// Consecutive points must be distinct.
     pub(crate) fn through(points: &[Point]) -> Self {
         let n = points.len();
-        let at = |i: usize| Vec3::from(points[i % n].at);
+        let at = |i: usize| Station::from(&points[i % n]);
         let mut stations = Vec::with_capacity(n * STEPS_PER_SEGMENT);
         for i in 0..n {
-            let p = [at(i + n - 1), at(i), at(i + 1), at(i + 2)];
-            let knots = [
-                p[0].distance(p[1]).sqrt(),
-                p[1].distance(p[2]).sqrt(),
-                p[2].distance(p[3]).sqrt(),
-            ];
-            let edge = |point: Point| Station {
-                at: Vec3::ZERO,
-                half_width: point.width / 2.0,
-                bank: point.bank.to_radians(),
-            };
-            let (from, to) = (edge(points[i]), edge(points[(i + 1) % n]));
-            for step in 0..STEPS_PER_SEGMENT {
-                let t = step as f32 / STEPS_PER_SEGMENT as f32;
-                stations.push(Station {
-                    at: catmull_rom(p, knots, t),
-                    ..from.lerp(to, t * t * (3.0 - 2.0 * t))
-                });
-            }
+            let around = [at(i + n - 1).at, at(i + 2).at];
+            stations.extend(segment(around, at(i), at(i + 1)));
         }
+        let closing = stations[stations.len() - 1].at.distance(stations[0].at);
+        let mut curve = Self::along(stations);
+        curve.length += closing;
+        curve
+    }
 
-        let mut length = 0.0;
-        let starts = (0..stations.len())
-            .map(|i| {
-                let start = length;
-                length += stations[i]
-                    .at
-                    .distance(stations[(i + 1) % stations.len()].at);
-                start
+    /// An open curve through these stations, with the position and direction of the road it
+    /// leaves and of the one it joins.
+    pub(crate) fn between([from, to]: [(Vec3, Vec3); 2], through: Vec<Station>) -> Self {
+        let n = through.len();
+        let gap = |i: usize| through[i].at.distance(through[i + 1].at);
+        let before = from.0 - from.1 * gap(0);
+        let after = to.0 + to.1 * gap(n - 2);
+        let at = |i: usize| through.get(i).map_or(after, |station| station.at);
+        let mut stations: Vec<_> = (0..n - 1)
+            .flat_map(|i| {
+                let behind = i.checked_sub(1).map_or(before, at);
+                segment([behind, at(i + 2)], through[i], through[i + 1])
             })
             .collect();
+        stations.extend(through.last());
+        Self::along(stations)
+    }
+
+    fn along(stations: Vec<Station>) -> Self {
+        let mut length = 0.0;
+        let mut starts = vec![0.0];
+        starts.extend(stations.windows(2).map(|pair| {
+            length += pair[0].at.distance(pair[1].at);
+            length
+        }));
         Self {
             stations,
             starts,
@@ -78,11 +91,11 @@ impl Curve {
         }
     }
 
-    /// `count` stations at equal distances, the first on the first point.
-    pub(crate) fn resample(&self, count: usize) -> Vec<Station> {
+    /// The first `count` stations, starting on the first point, that cut the curve in `parts`.
+    pub(crate) fn resample(&self, parts: usize, count: usize) -> Vec<Station> {
         (0..count)
             .map(|i| {
-                let target = i as f32 / count as f32 * self.length;
+                let target = i as f32 / parts as f32 * self.length;
                 // The first start is 0, so at least one is not beyond the target.
                 let segment = self.starts.partition_point(|start| *start <= target) - 1;
                 let from = self.stations[segment];
@@ -92,6 +105,27 @@ impl Curve {
             })
             .collect()
     }
+}
+
+/// From one station to just before the next, with the points before and after them.
+fn segment(
+    [before, after]: [Vec3; 2],
+    from: Station,
+    to: Station,
+) -> impl Iterator<Item = Station> {
+    let p = [before, from.at, to.at, after];
+    let knots = [
+        p[0].distance(p[1]).sqrt(),
+        p[1].distance(p[2]).sqrt(),
+        p[2].distance(p[3]).sqrt(),
+    ];
+    (0..STEPS_PER_SEGMENT).map(move |step| {
+        let t = step as f32 / STEPS_PER_SEGMENT as f32;
+        Station {
+            at: catmull_rom(p, knots, t),
+            ..from.lerp(to, t * t * (3.0 - 2.0 * t))
+        }
+    })
 }
 
 fn catmull_rom(p: [Vec3; 4], [d0, d1, d2]: [f32; 3], t: f32) -> Vec3 {

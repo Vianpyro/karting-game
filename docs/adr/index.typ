@@ -28,6 +28,8 @@
   [#adr("0017", body: "0017")], [Recorded races], [Accepted],
   [#adr("0018", body: "0018")], [A debug mode in every build], [Accepted, to validate],
   [#adr("0019", body: "0019")], [360 frames per second on a modest PC], [Accepted, to validate],
+  [#adr("0021", body: "0021")], [Forks leave the lap and join it again], [Proposed],
+  [#adr("0022", body: "0022")], [Bots are a function of the race], [Proposed],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -49,3 +51,5 @@
 #include "0017-recorded-races.typ"
 #include "0018-debug-mode.typ"
 #include "0019-target-pc.typ"
+#include "0021-forked-roads.typ"
+#include "0022-bots.typ"

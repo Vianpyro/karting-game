@@ -1,12 +1,15 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use std::sync::Arc;
+
 use authority::Room;
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
 use protocol::room::{RaceView, StageView, StationMessage::*};
 use session::{Refusal, StationId};
-use sim::Tick;
+use sim::{GridSize, Race, Tick, Tuning};
+use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 
@@ -21,8 +24,13 @@ fn room(players: &[u8]) -> (Room, Vec<StationId>) {
         room.receive(id, Players(*count)).unwrap();
         id
     });
-    let ids = ids.collect();
+    let ids: Vec<_> = ids.collect();
+    room.receive(ids[0], Grid(grid(1))).unwrap();
     (room, ids)
+}
+
+fn grid(karts: usize) -> GridSize {
+    GridSize::new(karts).unwrap()
 }
 
 fn race(room: &Room, station: StationId) -> RaceView {
@@ -44,14 +52,14 @@ fn inputs(first: u32, rows: usize, players: usize) -> Inputs {
     Inputs {
         race: RaceId(1),
         first: Tick::new(first),
-        rows: vec![vec![go().into(); players]; rows],
+        rows: vec![vec![Some(go()).into(); players]; rows],
     }
 }
 
-fn applied(room: &mut Room, station: StationId) -> Vec<DriveInput> {
+fn applied(room: &mut Room, station: StationId) -> Vec<Option<DriveInput>> {
     room.tick();
     let state = room.state(station).unwrap();
-    state.inputs.into_iter().map(DriveInput::from).collect()
+    state.inputs.into_iter().map(Into::into).collect()
 }
 
 #[test]
@@ -76,10 +84,8 @@ fn a_station_comes_back_to_its_karts() {
     room.lose(late);
     assert!(room.state(late).is_none());
     assert_eq!(room.enter(key(1)).unwrap(), ids[1]);
-    let RaceView {
-        first, karts, grid, ..
-    } = race(&room, ids[1]);
-    assert_eq!((first, karts, grid), (1, 2, 3));
+    let race = race(&room, ids[1]);
+    assert_eq!((race.first, race.karts, race.grid), (1, 2, grid(3)));
 }
 
 #[test]
@@ -101,23 +107,22 @@ fn inputs_wait_for_their_tick() {
     let (mut room, ids) = room(&[1, 1]);
     room.receive(ids[0], Start).unwrap();
     room.drive(ids[1], &inputs(1, 2, 1));
-    let coast = DriveInput::default();
     let changed = Inputs {
-        rows: vec![vec![coast.into()]; 2],
+        rows: vec![vec![Some(DriveInput::default()).into()]; 2],
         ..inputs(1, 2, 1)
     };
     room.drive(ids[1], &changed);
-    assert_eq!(applied(&mut room, ids[0]), [coast, coast]);
+    assert_eq!(applied(&mut room, ids[0]), [None, None]);
     assert_eq!(room.state(ids[1]).unwrap().awaited, Tick::new(3));
     assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(0));
     for _ in 0..2 {
-        assert_eq!(applied(&mut room, ids[0]), [coast, go()]);
+        assert_eq!(applied(&mut room, ids[0]), [None, Some(go())]);
     }
-    let held = DriveInput { item: None, ..go() };
+    let held = Some(DriveInput { item: None, ..go() });
     for _ in 0..59 {
-        assert_eq!(applied(&mut room, ids[0]), [coast, held]);
+        assert_eq!(applied(&mut room, ids[0]), [None, held]);
     }
-    assert_eq!(applied(&mut room, ids[0]), [coast, coast]);
+    assert_eq!(applied(&mut room, ids[0]), [None, None]);
 }
 
 #[test]
@@ -151,7 +156,7 @@ fn late_inputs_tell_the_station_that_it_is_late() {
     (0..10).for_each(|_| room.tick());
     room.drive(ids[0], &inputs(4, 2, 1));
     assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(6));
-    assert_eq!(applied(&mut room, ids[0]), [DriveInput::default()]);
+    assert_eq!(applied(&mut room, ids[0]), [None]);
 }
 
 #[test]
@@ -165,4 +170,36 @@ fn only_the_host_decides() {
     assert_eq!(room.view(ids[1]).unwrap().stage, StageView::Lobby);
     room.receive(ids[0], Start).unwrap();
     assert_eq!(race(&room, ids[1]).id, RaceId(2));
+}
+
+#[test]
+fn bots_fill_the_grid_and_replace_silent_players() {
+    let (mut room, ids) = room(&[1, 1]);
+    assert_eq!(room.receive(ids[1], Grid(grid(5))), Err(Refusal::NotHost));
+    room.receive(ids[0], Grid(grid(5))).unwrap();
+    assert_eq!(room.view(ids[1]).unwrap().grid, grid(5));
+    room.receive(ids[0], Start).unwrap();
+    assert_eq!(race(&room, ids[1]).grid, grid(5));
+
+    let braking = DriveInput {
+        pedal: Pedal::Brake,
+        ..DriveInput::default()
+    };
+    for tick in 0..6 * 120 {
+        room.drive(
+            ids[0],
+            &Inputs {
+                rows: vec![vec![Some(braking).into()]],
+                ..inputs(tick, 1, 1)
+            },
+        );
+        room.tick();
+    }
+    let state = room.state(ids[0]).unwrap();
+    let track = Arc::new(Track::parse(HOUSE).unwrap());
+    let mut seen = Race::new(track, grid(5), Tuning::default());
+    seen.restore(&state.snapshot).unwrap();
+    let speeds: Vec<_> = seen.karts().map(|(_, k)| k.body().speed()).collect();
+    assert!(speeds[0] < 0.0, "a player is obeyed");
+    assert!(speeds[1..].iter().all(|speed| *speed > 15.0), "{speeds:?}");
 }

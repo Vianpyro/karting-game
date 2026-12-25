@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use input::DriveInput;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
 use crate::event::{Event, KartEvent};
@@ -17,10 +19,31 @@ pub const LAPS: i32 = 3;
 const START: Tick = Tick(0).after(COUNTDOWN);
 
 /// From one kart to a full grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
 pub struct GridSize(usize);
 
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+#[error("a grid has from 1 to {GRID_PLACES} karts")]
+pub struct GridSizeError;
+
+impl TryFrom<u8> for GridSize {
+    type Error = GridSizeError;
+
+    fn try_from(karts: u8) -> Result<Self, GridSizeError> {
+        Self::new(karts.into()).ok_or(GridSizeError)
+    }
+}
+
+impl From<GridSize> for u8 {
+    fn from(grid: GridSize) -> Self {
+        grid.0 as Self
+    }
+}
+
 impl GridSize {
+    pub const FULL: Self = Self(GRID_PLACES);
+
     pub fn new(karts: usize) -> Option<Self> {
         (1..=GRID_PLACES).contains(&karts).then_some(Self(karts))
     }
@@ -154,7 +177,7 @@ impl Race {
 
     /// Goes to the state of another copy of this race.
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<(), SnapshotError> {
-        snapshot.check(self.grid())?;
+        snapshot.check(self.grid(), &self.track)?;
         self.tick = snapshot.tick;
         self.karts.clone_from(&snapshot.karts);
         Ok(())
@@ -270,6 +293,16 @@ mod tests {
         karts[1].motion = motions[1];
         collide(&mut karts, 0.5, &mut Vec::new());
         karts
+    }
+
+    #[test]
+    fn a_grid_travels_as_its_number_of_karts() {
+        for karts in 1..=GRID_PLACES as u8 {
+            assert_eq!(GridSize::try_from(karts).map(u8::from), Ok(karts));
+        }
+        for karts in [0, 11] {
+            assert_eq!(GridSize::try_from(karts), Err(GridSizeError));
+        }
     }
 
     #[test]

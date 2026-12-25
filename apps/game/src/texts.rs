@@ -53,6 +53,8 @@ pub struct Texts {
     pub entering: &'static str,
     pub room: fn(&str, Wait) -> String,
     pub refused: fn(EntryRefusal) -> String,
+    pub grid: fn(usize, usize) -> String,
+    pub resize: &'static str,
     pub elsewhere: &'static str,
     pub without_place: fn(&str) -> String,
     pub phone: &'static str,
@@ -106,6 +108,13 @@ F6 : Français, F7 to show what each driver presses, F8 for the light or dark th
         };
         format!("{reason}. Escape to come back")
     },
+    grid: |karts, bots| match (karts, bots) {
+        (1, _) => "1 kart".into(),
+        (_, 0) => format!("{karts} karts"),
+        (_, 1) => format!("{karts} karts, with 1 bot"),
+        _ => format!("{karts} karts, with {bots} bots"),
+    },
+    resize: "Up and Down to change",
     elsewhere: "on another screen",
     without_place: |controls| format!("{controls}, waiting for a place"),
     phone: "phone",
@@ -167,6 +176,13 @@ F6: English, F7 pour montrer ce que chaque pilote presse, F8 pour le thème clai
         };
         format!("{reason}. Échap pour revenir")
     },
+    grid: |karts, bots| match (karts, bots) {
+        (1, _) => "1 kart".into(),
+        (_, 0) => format!("{karts} karts"),
+        (_, 1) => format!("{karts} karts, dont 1 bot"),
+        _ => format!("{karts} karts, dont {bots} bots"),
+    },
+    resize: "Haut et bas pour changer",
     elsewhere: "sur un autre écran",
     without_place: |controls| format!("{controls}, en attente d'une place"),
     phone: "téléphone",

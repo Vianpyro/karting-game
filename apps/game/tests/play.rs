@@ -125,8 +125,10 @@ impl Station {
         *self.0.world().resource::<State<Screen>>().get()
     }
 
-    fn inputs(&self) -> &[input::DriveInput] {
-        &self.0.world().resource::<Inputs>().0
+    /// Of the players whose device answers.
+    fn inputs(&self) -> Vec<input::DriveInput> {
+        let inputs = &self.0.world().resource::<Inputs>().0;
+        inputs.iter().copied().flatten().collect()
     }
 
     fn finish_time(&self) -> Option<f32> {
@@ -263,7 +265,7 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
     assert_eq!(modes, [Acceleration::Automatic, Acceleration::Manual]);
 
     station.press(KeyCode::KeyA).press(KeyCode::ShiftRight);
-    let [left, right] = station.inputs() else {
+    let [left, right] = station.inputs()[..] else {
         panic!("one input per kart");
     };
     assert_eq!((left.steer.get(), left.pedal), (-1.0, Pedal::Accelerate));
@@ -272,7 +274,7 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
 
     station.press(KeyCode::KeyS).press(KeyCode::ArrowUp);
     station.press(KeyCode::ArrowRight).press(KeyCode::KeyD);
-    let [left, right] = station.inputs() else {
+    let [left, right] = station.inputs()[..] else {
         panic!("one input per kart");
     };
     assert_eq!((left.steer.get(), left.pedal), (0.0, Pedal::Brake));
@@ -294,7 +296,7 @@ fn a_gamepad_drives_and_may_be_unplugged() {
 
     station.0.world_mut().entity_mut(pad).remove::<Gamepad>();
     station.wait(0.1);
-    assert_eq!(station.inputs()[0], input::DriveInput::default());
+    assert!(station.inputs().is_empty());
 }
 
 #[test]
@@ -346,7 +348,8 @@ fn the_picture_turns_between_two_ticks() {
     let (from, to) = (heading(0.0), heading(1.0));
     assert!(to - from > 0.005 && to - from < 0.02, "{from} {to}");
     let mut karts = station.driving().race().karts();
-    assert!(karts.all(|(_, kart)| (kart.body().heading - to).abs() < 1e-5));
+    let first = karts.next().unwrap().1;
+    assert!((first.body().heading - to).abs() < 1e-5);
     assert!((heading(0.25) - from - (to - from) / 4.0).abs() < 1e-5);
 }
 
@@ -536,7 +539,7 @@ async fn online() -> [Station; 2] {
 
 async fn open_room(station: &mut Station) -> RoomCode {
     station.tap(KeyCode::F2);
-    assert_eq!(station.table().standing(), Standing::Connecting);
+    assert_ne!(station.table().standing(), Standing::Home);
     let open = |s: &[&mut Station]| matches!(s[0].table().standing(), Standing::In(_));
     Station::play_until(&mut [station], "the room", open).await;
     let view = station.table().standing();
@@ -627,6 +630,12 @@ async fn leaving_a_race_of_another_station_goes_home() {
     let mut both = [&mut host, &mut guest];
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [1, 1]);
     Station::play_until(&mut both, "both in the room", together).await;
+    both[1].tap(KeyCode::ArrowDown);
+    both[0].tap(KeyCode::ArrowDown);
+    let smaller = |s: &[&mut Station]| s.iter().all(|s| karts(s) == Some(9));
+    Station::play_until(&mut both, "one kart less", smaller).await;
+    assert!(both[0].shows("9 karts, dont 7 bots. Haut et bas pour changer"));
+    assert!(both[1].shows("9 karts, dont 7 bots"));
     both[0].tap(KeyCode::Enter);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
     Station::play_until(&mut both, "the race", racing).await;
@@ -748,4 +757,34 @@ fn the_lobby_is_written_again_in_another_language() {
     station.tap(KeyCode::F6);
     assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
     assert!(!station.shows("Press your drift button to play"));
+}
+
+fn karts(station: &Station) -> Option<usize> {
+    station.table().view().map(|view| view.grid.get())
+}
+
+#[test]
+fn the_size_of_the_grid_is_chosen_in_the_lobby() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    assert!(station.shows("10 karts, dont 8 bots. Haut et bas pour changer"));
+    station.tap(KeyCode::ArrowUp);
+    assert_eq!(karts(&station), Some(10), "a grid holds no more");
+    for _ in 0..7 {
+        station.tap(KeyCode::ArrowDown);
+    }
+    assert!(station.shows("3 karts, dont 1 bot. Haut et bas pour changer"));
+    station.tap(KeyCode::ArrowDown).tap(KeyCode::ArrowDown);
+    assert!(station.shows("2 karts. Haut et bas pour changer"));
+    let pad = station.gamepad();
+    station.click(pad, GamepadButton::DPadUp);
+    assert_eq!(
+        karts(&station),
+        Some(3),
+        "nothing was kept below the players"
+    );
+    station.click(pad, GamepadButton::DPadDown);
+    assert_eq!(karts(&station), Some(2));
+    station.tap(KeyCode::Enter);
+    assert_eq!(station.driving().race().karts().count(), 2);
 }
