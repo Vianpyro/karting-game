@@ -30,3 +30,14 @@ boost_pads = [
   { distance = 235, offset = 2 },
   { distance = 520, offset = -2 },
 ]
+
+# Shorter and narrower than the wide turn.
+[[forks]]
+leaves = 408
+joins = 556
+points = [
+  { at = [149, 3.8, 27], width = 9, bank = 8 },
+  { at = [150, 3, 52], width = 7 },
+  { at = [142, 2, 80], width = 8, bank = 6 },
+]
+boost_pads = [{ distance = 45, offset = 0 }]

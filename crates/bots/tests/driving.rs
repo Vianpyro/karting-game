@@ -8,18 +8,6 @@ use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Race, TICKS_PER_SECOND, 
 use track::{Track, Way};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
-/// A shortcut inside the widest turn of the house.
-const SHORTCUT: &str = r#"
-[[forks]]
-leaves = 408
-joins = 556
-points = [
-  { at = [149, 3.8, 27], width = 9, bank = 8 },
-  { at = [150, 3, 52], width = 7 },
-  { at = [142, 2, 80], width = 8, bank = 6 },
-]
-boost_pads = [{ distance = 45, offset = 0 }]
-"#;
 
 fn race(track: &str, karts: usize) -> Race {
     let track = Arc::new(Track::parse(track).unwrap());
@@ -81,7 +69,7 @@ fn ten_bots_race_cleanly_and_not_alike() {
 
 #[test]
 fn bots_go_by_both_roads_of_a_fork() {
-    let mut race = race(&format!("{HOUSE}{SHORTCUT}"), 10);
+    let mut race = race(HOUSE, 10);
     let (events, turnings) = whole_race(&mut race);
     assert_eq!(falls(&events), 0);
     let all = 10 * LAPS as usize;
@@ -138,11 +126,7 @@ proptest! {
         steers in prop::collection::vec((-1.0_f32..1.0, any::<bool>(), any::<bool>()), 1..12),
         on_fork in any::<bool>(),
     ) {
-        let mut race = if on_fork {
-            race(&format!("{HOUSE}{SHORTCUT}"), 1)
-        } else {
-            race(HOUSE, 1)
-        };
+        let mut race = race(HOUSE, 1);
         let kart = race.grid().kart(0).unwrap();
         (0..4 * TICKS_PER_SECOND).for_each(|_| { step(&mut race, &[]); });
         race.place(kart, if on_fork { 415.0 } else { 30.0 });
