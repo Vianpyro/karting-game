@@ -241,5 +241,5 @@ The gates applied to every change are in #adr("0016"). Each component is tested 
 - `session`: random sequences of joins, losses and returns across a full cup.
 - `protocol`: round trips, fuzzing, and the same test vectors read by Rust and TypeScript.
 - `authority` and prediction: bots on several stations over a simulated network that delays, loses and reorders packets.
-- `apps/game`: pictures compared with reference ones, and frame times measured on the reference machine at each milestone.
+- `apps/game`: pictures compared with reference ones, and frame times measured on the reference machine and on the target PC of #adr("0019") at each milestone.
 - `apps/controller`: Chromium and WebKit in CI, and a real iPhone at each milestone.

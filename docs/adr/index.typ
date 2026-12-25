@@ -25,6 +25,7 @@
   [#adr("0014", body: "0014")], [360 frames per second without lowering quality], [Accepted, to validate],
   [#adr("0015", body: "0015")], [Windows, Linux and macOS builds], [Accepted, to validate],
   [#adr("0016", body: "0016")], [Quality gates], [Accepted],
+  [#adr("0019", body: "0019")], [360 frames per second on a modest PC], [Proposed, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -43,3 +44,4 @@
 #include "0014-frame-rate-and-quality.typ"
 #include "0015-platforms.typ"
 #include "0016-quality-gates.typ"
+#include "0019-target-pc.typ"

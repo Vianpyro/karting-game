@@ -10,7 +10,7 @@ This document says what the game does. [`architecture.typ`](architecture.typ) de
 - Two players on one PC, in split screen or in two copies of the game with different controls.
 - Phones as controllers with nothing to install, next to keyboards and gamepads.
 - A full cup of four tracks, with items, points and bots.
-- 360 frames per second on a PC, without any visible loss of quality. The refresh rate of the television otherwise.
+- 360 frames per second at 2560 × 1440, without any visible loss of quality, on a PC with 4 cores, 8 GB of memory and a GeForce GTX 1050 Ti Mobile. Drops and the most detailed tracks stay at 240 or more in 99 % of frames (ADR-0019). The refresh rate of the television otherwise.
 - At most 80 ms from touch to picture on the television.
 - Original models, characters and tracks, detailed enough to be looked at up close.
 
@@ -105,7 +105,11 @@ Each step ends with a stop for review.
    - 1a. Ten views in 4K. *Done, see ADR-0007.*
    - 1b. The phone page on real iPhones. *Merged into step 3, which needs the phone.*
    - 1c. One kart and one corner of the kitchen from scripts. *Done, style accepted with more detail asked.*
-   - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014).
+   - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014), then on the target PC (V-0019). *Waits for the phone and debug mode work under way.* In this order:
+     1. `film` lets one frame queue, as a window does, and reports the time of the processor and of the graphics card separately.
+     2. The target PC runs it with and without shadow maps, which gives what they cost. The slow frames seen at 640 × 360 are looked for in the same runs.
+     3. Baked light and the shared shadow of the karts replace the shadow maps, and the target PC is measured again.
+     4. The detailed models get their budget from what is left.
 2. Foundation: workspace, quality gates, input, tracks and the driving packet.
 3. Driving: `sim` without items, the grey house track, one and two views, with all three devices.
    - 3a. Keyboard and gamepad. *Done, to be judged by driving.*
