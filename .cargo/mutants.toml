@@ -1,2 +1,5 @@
-# On measured distances, "<" and "<=" differ only when two floats are exactly equal.
-exclude_re = ["crates/track/.*replace [<>] with [<>]="]
+profile = "mutants"
+# On measured distances, speeds and times, "<" and "<=" differ only when two floats are exactly equal.
+exclude_re = ["(crates/(track|sim)|apps/game)/.*replace [<>] with [<>]="]
+# What only shows is judged by eye until pictures are compared with reference ones.
+exclude_globs = ["apps/game/examples/**", "apps/game/src/{hud,lobby,main,paint,scenery,views}.rs"]

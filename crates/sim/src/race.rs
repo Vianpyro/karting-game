@@ -1,0 +1,203 @@
+use std::cmp::Ordering;
+use std::sync::Arc;
+
+use glam::Vec3;
+use input::DriveInput;
+use track::{GRID_PLACES, Track};
+
+use crate::kart::Kart;
+use crate::time::Tick;
+use crate::tuning::{BOUNCE, COUNTDOWN, KART_RADIUS};
+
+pub const LAPS: i32 = 3;
+
+const START: Tick = Tick(0).after(COUNTDOWN);
+
+/// From one kart to a full grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSize(usize);
+
+impl GridSize {
+    pub fn new(karts: usize) -> Option<Self> {
+        (1..=GRID_PLACES).contains(&karts).then_some(Self(karts))
+    }
+}
+
+/// Its place on the grid at the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct KartId(usize);
+
+impl KartId {
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Race {
+    track: Arc<Track>,
+    tick: Tick,
+    karts: Vec<Kart>,
+}
+
+impl Race {
+    pub fn new(track: Arc<Track>, size: GridSize) -> Self {
+        let karts = track.grid()[..size.0]
+            .iter()
+            .map(|spot| Kart::on_grid(spot, &track))
+            .collect();
+        Self {
+            track,
+            tick: Tick::default(),
+            karts,
+        }
+    }
+
+    /// The same track and grid, from the countdown.
+    pub fn again(&self) -> Self {
+        Self::new(self.track.clone(), GridSize(self.karts.len()))
+    }
+
+    /// Asks for the input of each kart, then moves them all by one tick. A kart that has finished
+    /// is not asked, and coasts.
+    pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) {
+        for (index, kart) in self.karts.iter_mut().enumerate() {
+            let input = match kart.finished {
+                Some(_) => DriveInput::default(),
+                None => input(KartId(index)),
+            };
+            kart.step(input, &self.track, START, self.tick);
+        }
+        collide(&mut self.karts);
+        self.tick.0 += 1;
+        for kart in &mut self.karts {
+            if kart.finished.is_none() && kart.progress().laps >= LAPS {
+                kart.finished = Some(self.tick);
+            }
+        }
+    }
+
+    pub fn track(&self) -> &Track {
+        &self.track
+    }
+
+    pub fn tick(&self) -> Tick {
+        self.tick
+    }
+
+    /// Seconds since the start, negative during the countdown.
+    pub fn clock(&self) -> f32 {
+        self.tick.seconds_since(START)
+    }
+
+    /// Seconds a kart took to finish.
+    pub fn time_of(&self, kart: &Kart) -> Option<f32> {
+        kart.finished().map(|at| at.seconds_since(START))
+    }
+
+    pub fn karts(&self) -> impl Iterator<Item = (KartId, &Kart)> {
+        self.karts.iter().enumerate().map(|(i, k)| (KartId(i), k))
+    }
+
+    /// From first to last.
+    pub fn ranking(&self) -> Vec<KartId> {
+        let mut ranking: Vec<_> = self.karts().collect();
+        ranking.sort_by(|(_, a), (_, b)| {
+            let further = || {
+                let order = b.progress().partial_cmp(&a.progress());
+                order.unwrap_or(Ordering::Equal)
+            };
+            match (a.finished(), b.finished()) {
+                (Some(a), Some(b)) => a.cmp(&b).then_with(further),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => further(),
+            }
+        });
+        ranking.into_iter().map(|(id, _)| id).collect()
+    }
+}
+
+/// Karts are balls of equal weight.
+fn collide(karts: &mut [Kart]) {
+    for second in 1..karts.len() {
+        let (before, rest) = karts.split_at_mut(second);
+        let b = &mut rest[0];
+        for a in before.iter_mut().filter(|a| a.is_solid()) {
+            let between = b.body.position - a.body.position;
+            let overlap = 2.0 * KART_RADIUS - between.length();
+            if overlap <= 0.0 || !b.is_solid() {
+                continue;
+            }
+            let normal = between.normalize_or(Vec3::X);
+            a.body.position -= normal * overlap / 2.0;
+            b.body.position += normal * overlap / 2.0;
+            let closing = (a.body.velocity - b.body.velocity).dot(normal).max(0.0);
+            let push = normal * closing * (1.0 + BOUNCE) / 2.0;
+            a.body.velocity -= push;
+            b.body.velocity += push;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kart::Motion;
+
+    /// Two karts whose centres are `between` apart, closing at 10 m/s.
+    fn contact(between: Vec3) -> [Kart; 2] {
+        contact_in(between, [Motion::Rolling; 2])
+    }
+
+    fn contact_in(between: Vec3, motions: [Motion; 2]) -> [Kart; 2] {
+        let source = include_str!("../../../tracks/house.toml");
+        let track = Track::parse(source).unwrap();
+        let mut karts = [Kart::on_grid(&track.grid()[0], &track); 2];
+        karts[1].body.position += between;
+        karts[0].body.velocity = Vec3::X * 7.0;
+        karts[1].body.velocity = Vec3::X * -3.0;
+        karts[0].motion = motions[0];
+        karts[1].motion = motions[1];
+        collide(&mut karts);
+        karts
+    }
+
+    #[test]
+    fn a_contact_separates_and_bounces() {
+        let [a, b] = contact(Vec3::X);
+        assert!((b.body.position - a.body.position).distance(Vec3::X * 1.6) < 1e-4);
+        assert!(a.body.velocity.distance(Vec3::X * -0.5) < 1e-4);
+        assert!(b.body.velocity.distance(Vec3::X * 4.5) < 1e-4);
+        let middle = (a.body.position + b.body.position) / 2.0;
+        let start = contact(Vec3::X * 5.0)[0].body.position;
+        assert!(middle.distance(start + Vec3::X * 0.5) < 1e-4);
+    }
+
+    #[test]
+    fn karts_side_by_side_or_moving_apart_keep_their_speed() {
+        for between in [Vec3::X * 1.7, Vec3::NEG_X, Vec3::Z * 1.7] {
+            let [a, b] = contact(between);
+            assert_eq!(a.body.velocity, Vec3::X * 7.0);
+            assert_eq!(b.body.velocity, Vec3::X * -3.0);
+        }
+    }
+
+    #[test]
+    fn karts_at_the_same_point_are_separated() {
+        let [a, b] = contact(Vec3::ZERO);
+        assert!(b.body.position.x - a.body.position.x > 1.59);
+    }
+
+    #[test]
+    fn a_returning_kart_cannot_be_hit() {
+        let away = Motion::Respawning {
+            until: Tick::default(),
+        };
+        for motions in [[away, Motion::Rolling], [Motion::Rolling, away]] {
+            let [a, b] = contact_in(Vec3::X, motions);
+            assert_eq!(b.body.position - a.body.position, Vec3::X);
+            assert_eq!(a.body.velocity, Vec3::X * 7.0);
+        }
+    }
+}

@@ -65,8 +65,7 @@ struct Cup {
 }
 
 enum Stage {
-    Countdown { race: Race, starts_at: Tick },
-    Racing { race: Race },
+    Racing { race: Race }, // countdown included
     Results { ranking: Ranking },
     Podium { standings: Standings },
 }
@@ -81,7 +80,7 @@ enum Holder {
 enum Control { Station(StationId), StandIn }
 ```
 
-A race exists only during the countdown and the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
+The countdown belongs to the race, because pressing drift during it can give a boost. A race exists only in the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
 
 == Kart
 
@@ -89,15 +88,17 @@ A race exists only during the countdown and the racing stage, so no code can rea
 struct Kart {
     body: Body,            // position, velocity, heading
     motion: Motion,
+    progress: Progress,    // laps completed, distance from the line
+    finished: Option<Tick>,
     effects: Effects,      // expiry ticks: boost, shield, slowed, protected
     item: ItemSlot,
-    course: Course,
 }
 
 enum Motion {
+    OnGrid { pressed: Option<Tick> },
     Rolling,
     Drifting { side: Side, charge: Charge },
-    Airborne,
+    Airborne { left: f32 },  // where to put the kart back
     SpunOut { until: Tick },
     Respawning { until: Tick },
 }
@@ -106,11 +107,6 @@ enum ItemSlot {
     Empty,
     Drawing { until: Tick },
     Holding(Item),
-}
-
-enum Course {
-    Running(Progress),
-    Finished { at: Tick },
 }
 ```
 
@@ -132,7 +128,7 @@ enum ServerLink {
 struct LocalPlayer { seat: SeatId, device: Device }
 
 enum Device {
-    Keyboard(KeyMap),         // whole keyboard or one half
+    Keyboard(Half),
     Gamepad(GamepadId),
     Phone(PhoneLink),
 }

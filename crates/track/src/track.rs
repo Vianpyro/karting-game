@@ -1,9 +1,9 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use thiserror::Error;
 
-use crate::GRID_PLACES;
 use crate::definition::{Definition, Point};
 use crate::road::{Curve, Station};
+use crate::{GRID_PLACES, VERGE};
 
 const SPACING: f32 = 0.5;
 const POINTS: std::ops::RangeInclusive<usize> = 4..=256;
@@ -13,10 +13,10 @@ const WIDTHS: std::ops::RangeInclusive<f32> = 6.0..=30.0;
 const LENGTHS: std::ops::RangeInclusive<f32> = 100.0..=3_000.0;
 const MAX_BANK: f32 = 45.0;
 const MAX_SLOPE: f32 = 35.0;
-/// Between the inner edge of a turn and its centre.
-const MIN_INNER_RADIUS: f32 = 2.0;
+/// Between the inner edge of a turn and its centre, so that the verge does not fold.
+const MIN_INNER_RADIUS: f32 = VERGE;
 /// Between two roads side by side, and between a bridge and the road below.
-const SIDE_CLEARANCE: f32 = 1.0;
+const SIDE_CLEARANCE: f32 = 2.0 * VERGE;
 const BRIDGE_CLEARANCE: f32 = 4.0;
 
 const GRID_FIRST: f32 = 3.0;

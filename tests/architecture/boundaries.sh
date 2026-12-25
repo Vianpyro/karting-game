@@ -7,6 +7,8 @@ declare -A allowed=(
   [input]=""
   [track]=""
   [protocol]="input"
+  [sim]="input track"
+  [game]="input sim track"
 )
 # Crates that only one component may use.
 declare -A owner=([bevy]=game [quinn]=net [str0m]=net [axum]=net)

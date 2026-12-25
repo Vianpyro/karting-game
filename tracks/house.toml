@@ -2,23 +2,31 @@ theme = "house"
 
 points = [
   { at = [0, 0, 0], width = 12 },
-  { at = [0, 0, -45], width = 12 },
-  { at = [12, 1, -85], width = 11, bank = 6 },
-  { at = [50, 3, -100], width = 10, bank = 10 },
-  { at = [85, 5, -80], width = 10, bank = 6 },
-  { at = [95, 6, -40], width = 10 },
-  { at = [70, 6, -15], width = 10, bank = 8 },
-  { at = [62, 5, 20], width = 10, bank = -8 },
-  { at = [90, 3, 50], width = 11 },
-  { at = [85, 1, 90], width = 11, bank = 10 },
-  { at = [40, 0, 100], width = 12, bank = 10 },
-  { at = [6, 0, 80], width = 12, bank = 6 },
+  { at = [0, 0, -60], width = 12 },
+  { at = [12, 1, -110], width = 11, bank = 6 },
+  { at = [50, 3, -130], width = 10, bank = 10 },
+  { at = [90, 5, -110], width = 10, bank = 8 },
+  { at = [100, 6, -65], width = 10 },
+  { at = [72, 6, -35], width = 10, bank = -4 },
+  { at = [66, 5, 5], width = 10, bank = -10 },
+  { at = [100, 4, 25], width = 10 },
+  { at = [140, 4, 15], width = 11, bank = 6 },
+  { at = [172, 3, 45], width = 11, bank = 10 },
+  { at = [155, 2, 92], width = 11, bank = 8 },
+  { at = [108, 1, 100], width = 11 },
+  { at = [75, 1, 75], width = 11, bank = -6 },
+  { at = [40, 0, 95], width = 12, bank = 6 },
+  { at = [6, 0, 85], width = 12, bank = 8 },
   { at = [0, 0, 40], width = 12 },
 ]
 
 item_rows = [
-  { distance = 110, boxes = 5 },
-  { distance = 300, boxes = 4 },
+  { distance = 90, boxes = 5 },
+  { distance = 330, boxes = 4 },
+  { distance = 560, boxes = 5 },
 ]
 
-boost_pads = [{ distance = 215, offset = 2 }]
+boost_pads = [
+  { distance = 235, offset = 2 },
+  { distance = 520, offset = -2 },
+]

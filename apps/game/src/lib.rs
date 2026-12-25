@@ -1,0 +1,19 @@
+//! The station: local players, their devices and their views.
+
+pub mod devices;
+pub mod hud;
+pub mod lobby;
+mod paint;
+pub mod players;
+pub mod race;
+mod scenery;
+pub mod views;
+
+use bevy::prelude::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, States)]
+pub enum Screen {
+    #[default]
+    Lobby,
+    Race,
+}

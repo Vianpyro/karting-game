@@ -48,7 +48,7 @@ The phone is held in landscape. The left side steers by touch, or shows the tilt
 
 Holding drift through a turn charges a boost in two levels, released with the button. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
 
-Leaving the road slows the kart. Falling off returns it to the road after a short wait, at the point where it left.
+On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
 
 ## Races and points
 
@@ -104,7 +104,7 @@ Each step ends with a stop for review.
    - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014).
 2. Foundation: workspace, quality gates, input, tracks and the driving packet.
 3. Driving: `sim` without items, the grey house track, one and two views, with all three devices.
-   - 3a. Keyboard and gamepad.
+   - 3a. Keyboard and gamepad. *Done, to be judged by driving.*
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. Tilt, data channel and filmed delay are checked on real iPhones (V-0003, V-0013). *Stop: does driving feel good on each device?*
 4. Network: `session`, `authority`, races on the home server, prediction. *Stop: a race between two houses.*
 5. Full race: bots, every layout, disconnection. *Stop: an evening with six players.*

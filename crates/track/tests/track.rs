@@ -186,10 +186,10 @@ fn side_by_side(gap: f32) -> String {
 
 #[test]
 fn two_roads_side_by_side_need_room() {
-    let apart = Track::parse(&side_by_side(13.0));
+    let apart = Track::parse(&side_by_side(16.0));
     assert!(apart.is_ok(), "{:?}", apart.err());
     assert!(matches!(
-        refused(&side_by_side(12.5)),
+        refused(&side_by_side(15.5)),
         TrackError::TouchesItself(..)
     ));
 }

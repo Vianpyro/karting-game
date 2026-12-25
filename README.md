@@ -5,7 +5,11 @@
 
 A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
 
-The game cannot be played yet. The foundations are being written, in the order given by the [game design](docs/game-design.md).
+Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard or gamepads, alone or in split screen, without items or bots.
+
+```sh
+nix develop -c cargo run --release -p game --bin karting
+```
 
 ## Documentation
 
@@ -21,6 +25,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 
 | Path | Contents |
 |---|---|
+| `apps/game` | The game, built with Bevy |
 | `crates/` | Libraries, which do not depend on the game engine |
 | `tracks/` | One file per track |
 | `fuzz/` | Fuzz targets of the decoders |
@@ -30,13 +35,14 @@ Published at <https://vianpyro.github.io/karting-game/>.
 
 ## Development
 
-`nix develop` provides every tool. Without Nix, the crates need only the Rust version of `rust-toolchain.toml`.
+`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of udev, Wayland and xkbcommon.
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
 cargo mutants --workspace --test-tool nextest --output target
+cargo run --release -p game --example film -- 2 2560x1440 21 target  # pictures and frame times
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
 bash site/build.sh

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/input", "crates/protocol", "crates/track"]
+members = ["apps/game", "crates/input", "crates/protocol", "crates/sim", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -12,8 +12,12 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 input = { path = "crates/input" }
+sim = { path = "crates/sim" }
+track = { path = "crates/track" }
 
-glam = "0.34.4"
+bevy = { version = "0.20.1", default-features = false, features = ["3d_bevy_render", "ui_bevy_render", "default_app", "default_platform"] }
+# The version Bevy uses, so that both sides share one Vec3.
+glam = "0.33.12"
 proptest = "1.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.24"
@@ -28,6 +32,13 @@ expect_used = "deny"
 panic = "deny"
 unwrap_used = "deny"
 
-[profile.release]
+# For the files players download. It takes ten minutes to link.
+[profile.dist]
+inherits = "release"
 codegen-units = 1
 lto = "fat"
+
+# Linking the game takes most of the time of a mutant, and debug information most of the linking.
+[profile.mutants]
+inherits = "dev"
+debug = false

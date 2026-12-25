@@ -80,6 +80,9 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-llvm-cov@0.9.1,cargo-deny@0.20.2
 
+      - name: Libraries of the game
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
+
       - name: Format
         run: cargo fmt --all --check
 
@@ -93,11 +96,14 @@ jobs:
         run: cargo deny --locked check bans licenses sources
 
       - name: Tests and coverage
+        env:
+          # What only shows, as in .cargo/mutants.toml.
+          SHOWN: apps/game/(examples|src/(hud|lobby|main|paint|scenery|views)\.rs)
         run: |
           {
             echo '### Coverage'
             echo '```'
-            cargo llvm-cov nextest --locked --workspace --fail-under-lines 90
+            cargo llvm-cov nextest --locked --workspace --fail-under-lines 90 --ignore-filename-regex "$SHOWN"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -128,7 +134,7 @@ jobs:
 
   mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:
@@ -144,6 +150,9 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
+
+      - name: Libraries of the game
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
 
       - name: Changed lines
         run: |
