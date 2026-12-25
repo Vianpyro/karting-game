@@ -16,6 +16,8 @@ pub enum Layer {
     Boosts,
     Impacts,
     Countdown,
+    /// What tells a driver where they are in the race.
+    Laps,
     /// How clear engines and wheels are. The others are loudnesses, except the next one.
     Tone,
     /// How much engines and wheels change by themselves.
@@ -23,7 +25,7 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::OwnEngine,
         Self::OtherEngines,
         Self::Rolling,
@@ -32,6 +34,7 @@ impl Layer {
         Self::Boosts,
         Self::Impacts,
         Self::Countdown,
+        Self::Laps,
         Self::Tone,
         Self::Life,
     ];
@@ -41,6 +44,7 @@ impl Layer {
             Effect::Boost(_) => Self::Boosts,
             Effect::Hit(_) | Effect::Landing | Effect::Fall | Effect::Return => Self::Impacts,
             Effect::Count | Effect::Go => Self::Countdown,
+            Effect::Lap | Effect::LastLap | Effect::Finish(_) => Self::Laps,
         }
     }
 }

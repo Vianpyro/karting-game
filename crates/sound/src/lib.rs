@@ -9,7 +9,7 @@ mod signal;
 mod taste;
 mod wheels;
 
-pub use effect::Effect;
+pub use effect::{Effect, Finish};
 pub use engine::{Answer, Engine, SINGLE, TWIN};
 pub use mixer::{Cue, Hum, KARTS, Kart, Mixer, Place, Scene, Starter, Whose};
 pub use signal::Around;

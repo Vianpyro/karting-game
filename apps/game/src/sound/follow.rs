@@ -5,11 +5,12 @@
 //! again. Contacts leave no trace in the state and are taken from the events.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use bevy::prelude::*;
 use input::Pedal;
-use sim::{Boost, Kart as Racer, KartId, Motion, Race};
-use sound::{Cue, Effect, GRAVEL, Hum, KARTS, Kart, Place, ROAD, Whose};
+use sim::{Boost, Kart as Racer, KartId, LAPS, Motion, Race};
+use sound::{Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Place, ROAD, Whose};
 
 use crate::race::Driving;
 use crate::views::cell;
@@ -33,13 +34,57 @@ enum Noise {
     Contact(usize, usize),
 }
 
+/// How far a kart is in the race. A later stage is greater.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    /// Laps completed.
+    Lap(i32),
+    Finished,
+}
+
+impl Stage {
+    fn of(kart: &Racer) -> Self {
+        match kart.finished() {
+            Some(_) => Self::Finished,
+            None => Self::Lap(kart.progress().laps),
+        }
+    }
+
+    /// What tells a driver that they are there.
+    fn effect(self, id: KartId, race: &Race) -> Option<Effect> {
+        match self {
+            Self::Lap(..1) => None,
+            Self::Lap(laps) if laps == LAPS - 1 => Some(Effect::LastLap),
+            Self::Lap(_) => Some(Effect::Lap),
+            Self::Finished => {
+                let ahead = race.ranking().into_iter().take_while(|other| *other != id);
+                Some(Effect::Finish(finish(ahead.count(), race.grid().get())))
+            }
+        }
+    }
+}
+
+fn finish(ahead: usize, karts: usize) -> Finish {
+    match ahead {
+        0 => Finish::First,
+        _ if ahead + 1 == karts => Finish::Last,
+        1 | 2 => Finish::Podium,
+        _ => Finish::Middle,
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Seen {
     motion: Motion,
     boost: f32,
+    /// The furthest one, so that a correction or a kart that turns back does not repeat it.
+    stage: Stage,
 }
 
 #[derive(Default)]
 pub(super) struct Follower {
+    /// The karts of the players, who alone are told their laps.
+    views: Range<usize>,
     seen: Vec<Seen>,
     tick: u32,
     /// Seconds left before the start, rounded up.
@@ -48,6 +93,13 @@ pub(super) struct Follower {
 }
 
 impl Follower {
+    pub(super) fn new(views: Range<usize>) -> Self {
+        Self {
+            views,
+            ..Self::default()
+        }
+    }
+
     /// What to play after a tick, or None when the race did not move.
     pub(super) fn follow(
         &mut self,
@@ -59,24 +111,35 @@ impl Follower {
             return None;
         }
         if tick < self.tick || tick - self.tick > LEAP || self.seen.len() != race.grid().get() {
-            *self = Self::default();
+            *self = Self::new(self.views.clone());
         }
         self.tick = tick;
         let mut cues = Vec::new();
         cues.extend(self.count_down(race));
+        let mut seen = Vec::with_capacity(race.grid().get());
         for (id, kart) in race.karts() {
+            let mut stage = Stage::of(kart);
             let boost = kart.boost_left(race.tick());
-            if let Some(before) = self.seen.get(id.index()) {
+            if let Some(before) = self.seen.get(id.index()).copied() {
                 let (motion, gained) = (before.motion, boost - before.boost);
                 let moved = self.moved(id.index(), motion, kart.motion());
                 let boosted = (gained > NEW_BOOST && self.is_new(Noise::Boost(id.index())))
                     .then_some(Effect::Boost(boost));
-                let effects = moved.into_iter().chain(boosted);
+                let arrived = (stage > before.stage && self.views.contains(&id.index()))
+                    .then(|| stage.effect(id, race))
+                    .flatten();
+                stage = stage.max(before.stage);
+                let effects = moved.into_iter().chain(boosted).chain(arrived);
                 cues.extend(effects.map(|effect| Cue {
                     kart: Some(id.index()),
                     effect,
                 }));
             }
+            seen.push(Seen {
+                motion: kart.motion(),
+                boost,
+                stage,
+            });
         }
         for (karts, speed) in contacts.filter(|(_, speed)| *speed > TOUCH) {
             let [first, second] = karts.map(KartId::index);
@@ -91,11 +154,7 @@ impl Follower {
                 });
             }
         }
-        let seen = race.karts().map(|(_, kart)| Seen {
-            motion: kart.motion(),
-            boost: kart.boost_left(race.tick()),
-        });
-        self.seen = seen.collect();
+        self.seen = seen;
         Some(cues)
     }
 
@@ -310,6 +369,77 @@ mod tests {
             "{ticks:?}"
         );
         assert_eq!(ticks[3], 360);
+    }
+
+    #[test]
+    fn players_are_told_their_laps_and_how_they_finish() {
+        let mut race = setup(5).race();
+        let mut follower = Follower::new(1..5);
+        let mut heard = Vec::new();
+        while race.karts().any(|(_, kart)| kart.finished().is_none()) {
+            let inputs = bots::complete(&race, &[None; 5]);
+            race.step(|id| inputs[id.index()]);
+            let cues = follower.follow(&race, std::iter::empty()).unwrap();
+            let told = cues.into_iter().filter(|cue| {
+                matches!(
+                    cue.effect,
+                    Effect::Lap | Effect::LastLap | Effect::Finish(_)
+                )
+            });
+            heard.extend(told.map(|cue| (cue.kart.unwrap(), cue.effect)));
+        }
+        let ranking = race.ranking();
+        for (id, _) in race.karts() {
+            let told = heard.iter().filter(|(kart, _)| *kart == id.index());
+            let told: Vec<_> = told.map(|(_, effect)| *effect).collect();
+            let ahead = ranking.iter().take_while(|other| **other != id).count();
+            let end = Effect::Finish(finish(ahead, 5));
+            match id.index() {
+                0 => assert_eq!(told, [], "nobody is in front of this screen"),
+                _ => assert_eq!(told, [Effect::Lap, Effect::LastLap, end]),
+            }
+        }
+    }
+
+    #[test]
+    fn each_place_has_its_end() {
+        use Finish::{First, Last, Middle, Podium};
+        let ends = |karts: usize| {
+            (0..karts)
+                .map(|ahead| finish(ahead, karts))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ends(1), [First]);
+        assert_eq!(ends(2), [First, Last]);
+        assert_eq!(ends(3), [First, Podium, Last]);
+        assert_eq!(ends(6), [First, Podium, Podium, Middle, Middle, Last]);
+    }
+
+    #[test]
+    fn a_lap_undone_by_a_correction_is_told_once() {
+        let mut race = setup(1).race();
+        let mut follower = Follower::new(0..1);
+        let mut turn = |kart: Option<Racer>| {
+            let input = bots::complete(&race, &[None]);
+            race.step(|_| input[0]);
+            if let Some(kart) = kart {
+                race.put_back(first(), kart);
+            }
+            let cues = effects(follower.follow(&race, std::iter::empty()));
+            (*race.kart(first()).unwrap(), cues.contains(&Effect::Lap))
+        };
+        let mut before = turn(None).0;
+        let after = (0..10_000).find_map(|_| {
+            let (kart, is_told) = turn(None);
+            if !is_told {
+                before = kart;
+            }
+            is_told.then_some(kart)
+        });
+        let after = after.unwrap();
+        assert_eq!((before.progress().laps, after.progress().laps), (0, 1));
+        assert!(!turn(Some(before)).1);
+        assert!(!turn(Some(after)).1);
     }
 
     #[test]

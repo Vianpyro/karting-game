@@ -1,7 +1,9 @@
 //! A kart to listen to while the sound is set, when no race can be heard.
 
 use bevy::math::Vec3;
-use sound::{Cue, Effect, GRAVEL, Hum, KARTS, Kart, Layer, Place, ROAD, Scene, Taste, Whose};
+use sound::{
+    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Layer, Place, ROAD, Scene, Taste, Whose,
+};
 
 use crate::settings::Row;
 
@@ -58,7 +60,9 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
                 on: &GRAVEL,
                 ..driving
             },
-            Layer::Rolling | Layer::Grains | Layer::Boosts | Layer::Impacts => driving,
+            Layer::Rolling | Layer::Grains | Layer::Boosts | Layer::Impacts | Layer::Laps => {
+                driving
+            }
             Layer::Drift => drifting,
         },
     };
@@ -109,6 +113,11 @@ fn script(row: Row) -> &'static [(f32, Effect)] {
             (1.5, Effect::Count),
             (2.5, Effect::Count),
             (3.5, Effect::Go),
+        ],
+        Row::Layer(Layer::Laps) => &[
+            (0.3, Effect::Lap),
+            (1.5, Effect::LastLap),
+            (3.0, Effect::Finish(Finish::First)),
         ],
         Row::Layer(_) => &[],
     }

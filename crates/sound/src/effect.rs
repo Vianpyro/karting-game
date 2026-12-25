@@ -20,10 +20,68 @@ pub enum Effect {
     /// Each second before the start.
     Count,
     Go,
+    /// Another lap begins.
+    Lap,
+    LastLap,
+    Finish(Finish),
+}
+
+/// How a race ended for a driver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    First,
+    /// Second or third.
+    Podium,
+    Middle,
+    Last,
+}
+
+/// Bars struck one after the other: when, in hertz, and how long each one rings.
+type Tune = &'static [(f32, f32, f32)];
+
+const LAP: Tune = &[(0.0, 329.6, 0.16), (0.13, 440.0, 0.30)];
+/// Pressing, unlike the other laps.
+const LAST_LAP: Tune = &[
+    (0.0, 440.0, 0.08),
+    (0.10, 440.0, 0.08),
+    (0.20, 440.0, 0.08),
+    (0.32, 659.3, 0.38),
+];
+
+impl Finish {
+    fn tune(self) -> Tune {
+        match self {
+            // Climbs, then the whole chord.
+            Self::First => &[
+                (0.0, 220.0, 0.15),
+                (0.12, 277.2, 0.15),
+                (0.24, 329.6, 0.15),
+                (0.36, 440.0, 0.22),
+                (0.60, 329.6, 0.14),
+                (0.74, 440.0, 0.45),
+                (0.74, 554.4, 0.45),
+                (0.74, 659.3, 0.45),
+            ],
+            Self::Podium => &[
+                (0.0, 277.2, 0.15),
+                (0.13, 329.6, 0.15),
+                (0.28, 440.0, 0.38),
+                (0.28, 554.4, 0.38),
+            ],
+            Self::Middle => &[(0.0, 329.6, 0.18), (0.18, 277.2, 0.18), (0.36, 329.6, 0.34)],
+            // Down, and lower than where it began.
+            Self::Last => &[
+                (0.0, 293.7, 0.16),
+                (0.18, 261.6, 0.16),
+                (0.36, 220.0, 0.18),
+                (0.60, 146.8, 0.40),
+            ],
+        }
+    }
 }
 
 impl Effect {
-    const KINDS: usize = 7;
+    const KINDS: usize = 13;
 
     fn kind(self) -> usize {
         match self {
@@ -34,6 +92,9 @@ impl Effect {
             Self::Return => 4,
             Self::Count => 5,
             Self::Go => 6,
+            Self::Lap => 7,
+            Self::LastLap => 8,
+            Self::Finish(finish) => 9 + finish as usize,
         }
     }
 
@@ -42,8 +103,8 @@ impl Effect {
             Self::Hit(_) => 5,
             Self::Boost(_) | Self::Landing | Self::Fall => 3,
             Self::Return => 2,
-            // Players press on these, so they never change.
-            Self::Count | Self::Go => 1,
+            // Players press on the first two and learn what the others mean, so they never change.
+            Self::Count | Self::Go | Self::Lap | Self::LastLap | Self::Finish(_) => 1,
         }
     }
 
@@ -56,8 +117,17 @@ impl Effect {
             Self::Return => 0.6,
             Self::Count => 0.9,
             Self::Go => 1.6,
+            Self::Lap => lasting(LAP),
+            Self::LastLap => lasting(LAST_LAP),
+            Self::Finish(finish) => lasting(finish.tune()),
         }
     }
+}
+
+/// Until its last bars are 40 dB down.
+fn lasting(tune: Tune) -> f32 {
+    let ends = tune.iter().map(|(from, _, seconds)| from + 4.6 * seconds);
+    ends.fold(0.0, f32::max)
 }
 
 const BOOST_END: f32 = 0.5;
@@ -137,6 +207,17 @@ fn blow(t: f32, from: f32, seconds: f32) -> f32 {
     ((t - from) * 900.0).min(1.0) * (-(t - from) / seconds).exp()
 }
 
+/// The bars of the countdown, several at once.
+fn bars(t: f32, tune: Tune) -> f32 {
+    let struck = tune.iter().filter(|(from, ..)| t >= *from);
+    let bars = struck.map(|(from, hertz, seconds)| {
+        let turns = hertz * (t - from);
+        let note = (turns * TAU).sin() * blow(t, *from, *seconds);
+        0.45 * note + 0.12 * (4.0 * turns * TAU).sin() * blow(t, *from, 0.021)
+    });
+    bars.sum()
+}
+
 impl Voice {
     pub(crate) fn layer(&self) -> Layer {
         Layer::of(self.effect)
@@ -160,6 +241,9 @@ impl Voice {
             Effect::Return => self.back(t),
             Effect::Count => self.bar(t, 220.0, 0.17),
             Effect::Go => self.bar(t, 329.6, 0.33),
+            Effect::Lap => bars(t, LAP),
+            Effect::LastLap => bars(t, LAST_LAP),
+            Effect::Finish(finish) => bars(t, finish.tune()),
         };
         sound * self.level
     }
@@ -322,7 +406,7 @@ mod tests {
     use super::*;
     use crate::RATE;
 
-    const ALL: [Effect; 7] = [
+    const ALL: [Effect; 13] = [
         Effect::Boost(1.0),
         Effect::Hit(1.0),
         Effect::Landing,
@@ -330,7 +414,20 @@ mod tests {
         Effect::Return,
         Effect::Count,
         Effect::Go,
+        Effect::Lap,
+        Effect::LastLap,
+        Effect::Finish(Finish::First),
+        Effect::Finish(Finish::Podium),
+        Effect::Finish(Finish::Middle),
+        Effect::Finish(Finish::Last),
     ];
+
+    #[test]
+    fn effects_do_not_share_their_last_recipe() {
+        let kinds = ALL.map(Effect::kind);
+        assert_eq!(kinds, std::array::from_fn(|n| n));
+        assert_eq!(kinds.len(), Effect::KINDS);
+    }
 
     fn sound(mut voice: Voice) -> Vec<f32> {
         let mut sound = Vec::new();
@@ -372,9 +469,10 @@ mod tests {
     }
 
     #[test]
-    fn the_countdown_never_changes() {
+    fn what_players_learn_never_changes() {
         let mut deck = Deck::new(4);
-        for effect in [Effect::Count, Effect::Go] {
+        for effect in &ALL[5..] {
+            let effect = *effect;
             let first = sound(deck.play(effect, 0.0));
             assert_eq!(first, sound(deck.play(effect, 0.0)));
         }

@@ -138,6 +138,7 @@ fn name(layer: Layer) -> &'static str {
         Layer::Boosts => "boosts",
         Layer::Impacts => "impacts",
         Layer::Countdown => "countdown",
+        Layer::Laps => "laps",
         Layer::Tone => "tone",
         Layer::Life => "life",
     }
@@ -158,8 +159,8 @@ impl Preset {
     pub fn levels(self) -> Levels {
         Levels(match self {
             Self::Tuned => return Levels::default(),
-            Self::Calm => [8, 5, 9, 6, 7, 7, 6, 8, 7, 7].map(Level),
-            Self::Engines => [13, 12, 6, 5, 8, 9, 8, 10, 11, 13].map(Level),
+            Self::Calm => [8, 5, 9, 6, 7, 7, 6, 8, 8, 7, 7].map(Level),
+            Self::Engines => [13, 12, 6, 5, 8, 9, 8, 10, 10, 11, 13].map(Level),
         })
     }
 

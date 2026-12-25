@@ -65,7 +65,7 @@ impl Playing {
             .collect();
         Self {
             speaker: output.play(&starters),
-            follower: Follower::default(),
+            follower: Follower::new(driving.views()),
             karts,
         }
     }

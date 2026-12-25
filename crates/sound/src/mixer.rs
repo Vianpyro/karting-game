@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
+use std::f32::consts::{FRAC_PI_4, SQRT_2};
 
 use glam::Vec3;
 
@@ -9,7 +9,7 @@ use crate::limiter::Limiter;
 use crate::signal::{Around, Traits, pace};
 use crate::taste::{Layer, Taste};
 use crate::wheels::{Terrain, Wheels};
-use crate::{BLOCK, BLOCK_PERIOD, Frame, PERIOD};
+use crate::{BLOCK, BLOCK_PERIOD, Frame};
 
 /// The most karts in a race.
 pub const KARTS: usize = 10;
@@ -22,7 +22,6 @@ const ENGINE: f32 = 0.34;
 /// How loud all the karts without a view are together, next to one that has one.
 const CROWD: f32 = 0.4;
 const WHEELS: f32 = 0.42;
-const CHARGE: f32 = 0.06;
 const EFFECT: f32 = 0.5;
 const COUNTDOWN: f32 = 0.3;
 
@@ -117,8 +116,6 @@ struct Player {
     ears: Ears,
     /// By how much its effects come late, so that ten boosts do not make one.
     late: f32,
-    charge: f32,
-    phase: f32,
     gains: Frame,
 }
 
@@ -145,8 +142,6 @@ impl Mixer {
                 Answer::Exact => 0.0,
                 Answer::Loose => Traits::of(kart).draw(Around::new(0.07, 1.0)),
             },
-            charge: 0.0,
-            phase: 0.0,
             gains: [0.0; 2],
         });
         Self {
@@ -252,12 +247,12 @@ fn crowd(karts: &[Option<Kart>]) -> f32 {
 
 impl Player {
     fn play(&mut self, now: &Kart, level: f32, taste: &Taste) -> [f32; BLOCK] {
-        let (slip, slide, note) = match now.hum {
-            Hum::Rolling => (0.0, 0.0, None),
-            Hum::Airborne => (1.0, 0.0, None),
-            Hum::Drifting => (0.6, 1.0, None),
-            Hum::Charged => (0.6, 1.0, Some(220.5)),
-            Hum::FullyCharged => (0.6, 1.0, Some(294.0)),
+        let (slip, drift) = match now.hum {
+            Hum::Rolling => (0.0, None),
+            Hum::Airborne => (1.0, None),
+            Hum::Drifting => (0.6, Some(0.0)),
+            Hum::Charged => (0.6, Some(0.5)),
+            Hum::FullyCharged => (0.6, Some(1.0)),
         };
         let speed = match now.hum {
             Hum::Airborne => 0.0,
@@ -270,15 +265,9 @@ impl Player {
             slip,
         };
         self.motor.play(work, taste, &mut engine);
-        self.wheels.play(now.on, speed, slide, taste, &mut wheels);
-        let goal = if note.is_some() { CHARGE } else { 0.0 };
+        self.wheels.play(now.on, speed, drift, taste, &mut wheels);
         let own = taste[now.whose.engine()];
-        self.charge += (goal - self.charge) * pace(0.05);
-        std::array::from_fn(|n| {
-            self.phase = (self.phase + note.unwrap_or(220.5) * PERIOD).fract();
-            let charge = taste[Layer::Drift] * self.charge * (self.phase * TAU).sin();
-            (own * engine[n] + WHEELS / ENGINE * wheels[n] + charge / ENGINE) * level
-        })
+        std::array::from_fn(|n| (own * engine[n] + WHEELS / ENGINE * wheels[n]) * level)
     }
 
     fn place(&mut self, now: &Kart, sound: &[f32; BLOCK], mix: &mut [Frame; BLOCK]) {
@@ -535,34 +524,22 @@ mod tests {
     }
 
     #[test]
-    fn a_charged_drift_sings_over_the_engine_and_the_wheels() {
-        for (hum, note) in [(Hum::Charged, 220.5), (Hum::FullyCharged, 294.0)] {
-            let (mut singing, mut plain) = (player(), player());
-            let mut run = |hum: Hum| {
-                let mut song = Vec::new();
-                for _ in 0..(1.0 / BLOCK_PERIOD) as usize {
-                    let with = |hum| Kart {
-                        hum,
-                        ..kart(0.8, Place::Screen(0.0))
-                    };
-                    let sung = singing.play(&with(hum), 0.5, &Taste::NEUTRAL);
-                    let other = plain.play(&with(Hum::Drifting), 0.5, &Taste::NEUTRAL);
-                    song.extend(sung.iter().zip(other).map(|(a, b)| a - b));
-                }
-                song
+    fn a_drift_is_heard_over_the_engine_and_more_when_charged() {
+        let of = |hum| {
+            let mut player = player();
+            let kart = Kart {
+                hum,
+                ..kart(0.8, Place::Screen(0.0))
             };
-            let song = run(hum);
-            let peak = song[24_000..].iter().fold(0.0_f32, |m, x| m.max(*x));
-            assert!(
-                (peak / (0.5 * CHARGE / ENGINE) - 1.0).abs() < 0.02,
-                "{peak}"
-            );
-            assert!(song[..240].iter().all(|x| x.abs() < 0.5 * peak));
-            let rises = song.windows(2).filter(|two| two[0] < 0.0 && two[1] >= 0.0);
-            assert!((rises.count() as f32 - note).abs() < 3.0);
-            let after = run(Hum::Drifting);
-            assert!(after[40_000..].iter().all(|x| x.abs() < 1e-3));
-        }
+            let blocks = 0..(3.0 / BLOCK_PERIOD) as usize;
+            let sound = blocks.flat_map(|_| player.play(&kart, 1.0, &Taste::NEUTRAL));
+            level(&sound.map(|x| [x; 2]).collect::<Vec<_>>(), 0)
+        };
+        let heard = [Hum::Rolling, Hum::Drifting, Hum::Charged, Hum::FullyCharged].map(of);
+        assert!(
+            heard.windows(2).all(|two| two[1] > 1.04 * two[0]),
+            "{heard:?}"
+        );
     }
 
     #[test]
@@ -713,6 +690,11 @@ mod tests {
                 Layer::Countdown,
                 gravel(player, Hum::Rolling),
                 Some(Effect::Go),
+            ),
+            (
+                Layer::Laps,
+                gravel(player, Hum::Rolling),
+                Some(Effect::LastLap),
             ),
         ] {
             let (heard, silenced) = (of(Some(layer), kart, effect), of(None, kart, effect));
