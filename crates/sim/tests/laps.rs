@@ -140,7 +140,7 @@ fn step_through_the_fork(race: &mut Race) {
 
 #[test]
 fn a_shortcut_is_faster() {
-    let track = forked_house();
+    let track = house();
     let lap = |drive: fn(&mut Race)| {
         let mut race = race(&track, 1);
         let mut ways = Vec::new();
@@ -173,7 +173,7 @@ fn a_shortcut_is_faster() {
 
 #[test]
 fn a_kart_that_falls_from_a_fork_returns_to_it() {
-    let mut race = race(&forked_house(), 1);
+    let mut race = race(&house(), 1);
     while first(&race).progress().way != FORK {
         step_through_the_fork(&mut race);
     }

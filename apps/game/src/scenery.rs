@@ -271,6 +271,7 @@ fn blocks(track: &Track) -> impl Iterator<Item = Mesh> {
         let room = track
             .samples()
             .iter()
+            .chain(track.forks().flatten())
             .all(|s| s.position.xz().distance(at.xz()) > s.half_width + VERGE + half * 1.5);
         room.then(|| {
             let block = Cuboid::new(2.0 * half, height, 2.0 * half);
@@ -339,64 +340,96 @@ fn grey(level: f32) -> Color {
     Color::srgb(level, level, level * 1.04)
 }
 
-fn road(track: &Track) -> Mesh {
-    let samples = track.samples();
-    let mut quads = Quads::default();
-    for (i, from) in samples.iter().enumerate() {
-        let to = samples[(i + 1) % samples.len()];
-        let band = |every: usize| i / every % 2 == 0;
-        let mut strip = |start: [f32; 2], end: [f32; 2], drop: [f32; 2], color| {
-            let point = |s: &track::Sample, [share, extra]: [f32; 2], drop: f32| {
-                s.across(share * s.half_width + extra) - s.up() * drop
-            };
-            quads.add(
-                [
-                    point(from, start, drop[0]),
-                    point(from, end, drop[1]),
-                    point(&to, end, drop[1]),
-                    point(&to, start, drop[0]),
-                ],
-                [from.up(), from.up(), to.up(), to.up()],
-                color,
-            );
-        };
+/// How far below its true place each surface is drawn. Where roads meet, they are at the same height,
+/// and the lap must cover the forks, whose tarmac covers every edge.
+#[derive(Clone, Copy)]
+struct Depths {
+    tarmac: f32,
+    edge: f32,
+}
 
-        let grass = if band(12) {
-            Color::srgb(0.52, 0.62, 0.5)
-        } else {
-            Color::srgb(0.48, 0.58, 0.46)
-        };
-        let kerb = if band(4) {
-            Color::srgb(0.92, 0.9, 0.86)
-        } else {
-            Color::srgb(0.85, 0.5, 0.4)
-        };
-        for side in [-1.0, 1.0] {
-            let (outer, edge, inner) = ([side, side * VERGE], [side, 0.0], [side, -side * KERB]);
-            strip(outer, outer, [0.0, SLAB], grey(0.35));
-            // From left to right, or the light would come from below.
-            if side < 0.0 {
-                strip(outer, edge, [0.0; 2], grass);
-                strip(edge, inner, [0.0; 2], kerb);
-            } else {
-                strip(inner, edge, [0.0; 2], kerb);
-                strip(edge, outer, [0.0; 2], grass);
-            }
-        }
-        for lane in 0..LANES {
-            let at = |edge: usize| {
-                let share = 2.0 * edge as f32 / LANES as f32 - 1.0;
-                [share, -share * KERB]
-            };
-            let color = match (i, lane) {
-                (0..4, _) => grey(if (i / 2 + lane) % 2 == 0 { 0.95 } else { 0.12 }),
-                _ if band(10) => grey(0.5),
-                _ => grey(0.47),
-            };
-            strip(at(lane), at(lane + 1), [0.0; 2], color);
+const LAP: Depths = Depths {
+    tarmac: 0.0,
+    edge: 0.08,
+};
+const FORK: Depths = Depths {
+    tarmac: 0.04,
+    edge: 0.12,
+};
+
+fn road(track: &Track) -> Mesh {
+    let mut quads = Quads::default();
+    let lap = track.samples();
+    for (i, ends) in lap.iter().zip(lap.iter().cycle().skip(1)).enumerate() {
+        pave(&mut quads, i, ends, LAP, i < 4);
+    }
+    for fork in track.forks() {
+        for (i, ends) in fork.iter().zip(&fork[1..]).enumerate() {
+            pave(&mut quads, i, ends, FORK, false);
         }
     }
     quads.mesh()
+}
+
+/// Draws a road from one sample to the next.
+fn pave(
+    quads: &mut Quads,
+    i: usize,
+    (from, to): (&track::Sample, &track::Sample),
+    depths: Depths,
+    is_start_line: bool,
+) {
+    let band = |every: usize| i / every % 2 == 0;
+    let mut strip = |start: [f32; 2], end: [f32; 2], drop: [f32; 2], color| {
+        let point = |s: &track::Sample, [share, extra]: [f32; 2], drop: f32| {
+            s.across(share * s.half_width + extra) - s.up() * drop
+        };
+        quads.add(
+            [
+                point(from, start, drop[0]),
+                point(from, end, drop[1]),
+                point(to, end, drop[1]),
+                point(to, start, drop[0]),
+            ],
+            [from.up(), from.up(), to.up(), to.up()],
+            color,
+        );
+    };
+
+    let grass = if band(12) {
+        Color::srgb(0.52, 0.62, 0.5)
+    } else {
+        Color::srgb(0.48, 0.58, 0.46)
+    };
+    let kerb = if band(4) {
+        Color::srgb(0.92, 0.9, 0.86)
+    } else {
+        Color::srgb(0.85, 0.5, 0.4)
+    };
+    for side in [-1.0, 1.0] {
+        let (outer, edge, inner) = ([side, side * VERGE], [side, 0.0], [side, -side * KERB]);
+        strip(outer, outer, [depths.edge, SLAB], grey(0.35));
+        // From left to right, or the light would come from below.
+        if side < 0.0 {
+            strip(outer, edge, [depths.edge; 2], grass);
+            strip(edge, inner, [depths.edge, depths.tarmac], kerb);
+        } else {
+            strip(inner, edge, [depths.tarmac, depths.edge], kerb);
+            strip(edge, outer, [depths.edge; 2], grass);
+        }
+    }
+    for lane in 0..LANES {
+        let at = |edge: usize| {
+            let share = 2.0 * edge as f32 / LANES as f32 - 1.0;
+            [share, -share * KERB]
+        };
+        let color = match i {
+            _ if is_start_line => grey(if (i / 2 + lane) % 2 == 0 { 0.95 } else { 0.12 }),
+            _ if band(10) => grey(0.5),
+            _ => grey(0.47),
+        };
+        strip(at(lane), at(lane + 1), [depths.tarmac; 2], color);
+    }
 }
 
 fn floor(track: &Track) -> Mesh {

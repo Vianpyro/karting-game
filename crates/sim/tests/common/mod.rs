@@ -12,23 +12,6 @@ pub(crate) fn house() -> Arc<Track> {
     Arc::new(Track::parse(source).unwrap())
 }
 
-/// The house with a shortcut inside its widest turn.
-pub(crate) fn forked_house() -> Arc<Track> {
-    let source = include_str!("../../../../tracks/house.toml");
-    let fork = r#"
-[[forks]]
-leaves = 408
-joins = 556
-points = [
-  { at = [149, 3.8, 27], width = 9, bank = 8 },
-  { at = [150, 3, 52], width = 7 },
-  { at = [142, 2, 80], width = 8, bank = 6 },
-]
-boost_pads = [{ distance = 45, offset = 0 }]
-"#;
-    Arc::new(Track::parse(&format!("{source}{fork}")).unwrap())
-}
-
 pub(crate) fn ring(
     radius: f32,
     width: f32,
