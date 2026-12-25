@@ -18,3 +18,9 @@ blender -b --python spikes/models/kart.py -- target/models/kart_c.glb 5 "#8a4fd0
 blender -b --python spikes/models/kitchen.py -- target/models/kitchen.glb
 CARGO_TARGET_DIR=target/spike-render cargo run --release --manifest-path spikes/render/Cargo.toml --bin look -- "$PWD/target/models" "$PWD/target/look"
 ```
+
+Sounds with echoes and the grounds that no track has yet (ADR-0025), written into `target/sounds4`:
+
+```sh
+CARGO_TARGET_DIR=target/spike-sound cargo run --release --manifest-path spikes/sound/Cargo.toml --bin sound-spike -- target/sounds4
+```
