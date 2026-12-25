@@ -587,6 +587,31 @@ mod tests {
     }
 
     #[test]
+    fn the_road_and_the_place_of_a_kart_are_in_its_fingerprint() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let print = |distance, way| {
+            let mut kart = Kart::on_grid(&track.grid()[0], &track);
+            kart.progress = Progress {
+                laps: 0,
+                distance,
+                way,
+            };
+            let mut digest = Digest::new();
+            kart.digest(&mut digest);
+            digest.finish()
+        };
+        let all = [
+            print(1.0, Way::Lap),
+            print(2.0, Way::Lap),
+            print(1.0, Way::Fork(0)),
+            print(1.0, Way::Fork(1)),
+        ];
+        for (index, one) in all.iter().enumerate() {
+            assert!(!all[..index].contains(one));
+        }
+    }
+
+    #[test]
     fn only_the_start_line_changes_the_lap() {
         let mut progress = Progress {
             laps: 1,
