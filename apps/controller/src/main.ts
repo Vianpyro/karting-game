@@ -7,7 +7,7 @@ import { label, languageOf, textsIn } from "./texts";
 
 const PACKETS_PER_SECOND = 60;
 
-type ButtonName = "drift" | "brake" | "accelerate";
+type ButtonName = "drift" | "brake" | "accelerate" | "standings";
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -156,7 +156,8 @@ function send(): void {
   const pedal: Packet["pedal"] = held.has("brake") ? "brake" : accelerates ? "accelerate" : "coast";
   sequence = (sequence + 1) % 65536;
   const drift = held.has("drift") ? "down" : "up";
-  link.send(encode({ sequence, steer, pedal, drift, itemUses: 0, throw: "forward" }));
+  const standings = held.has("standings") ? "down" : "up";
+  link.send(encode({ sequence, steer, pedal, drift, itemUses: 0, throw: "forward", standings }));
 }
 
 drive.addEventListener("pointerdown", (event) => {

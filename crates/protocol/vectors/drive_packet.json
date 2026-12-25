@@ -1,6 +1,8 @@
 [
-  { "sequence": 0, "steer": 0, "pedal": "coast", "drift": "up", "itemUses": 0, "throw": "forward", "bytes": [1, 0, 0, 0, 0, 0, 0, 0] },
-  { "sequence": 4660, "steer": 1, "pedal": "brake", "drift": "up", "itemUses": 9, "throw": "forward", "bytes": [1, 52, 18, 255, 127, 2, 9, 0] },
-  { "sequence": 1, "steer": -0.5, "pedal": "accelerate", "drift": "down", "itemUses": 0, "throw": "backward", "bytes": [1, 1, 0, 0, 192, 5, 0, 1] },
-  { "sequence": 65535, "steer": -1, "pedal": "coast", "drift": "down", "itemUses": 255, "throw": "backward", "bytes": [1, 255, 255, 1, 128, 4, 255, 1] }
+  { "sequence": 0, "steer": 0, "pedal": "coast", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "up", "bytes": [1, 0, 0, 0, 0, 0, 0, 0] },
+  { "sequence": 4660, "steer": 1, "pedal": "brake", "drift": "up", "itemUses": 9, "throw": "forward", "standings": "up", "bytes": [1, 52, 18, 255, 127, 2, 9, 0] },
+  { "sequence": 1, "steer": -0.5, "pedal": "accelerate", "drift": "down", "itemUses": 0, "throw": "backward", "standings": "up", "bytes": [1, 1, 0, 0, 192, 5, 0, 1] },
+  { "sequence": 65535, "steer": -1, "pedal": "coast", "drift": "down", "itemUses": 255, "throw": "backward", "standings": "up", "bytes": [1, 255, 255, 1, 128, 4, 255, 1] },
+  { "sequence": 2, "steer": 0, "pedal": "accelerate", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [1, 2, 0, 0, 0, 9, 0, 0] },
+  { "sequence": 3, "steer": 0, "pedal": "brake", "drift": "down", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [1, 3, 0, 0, 0, 14, 0, 0] }
 ]

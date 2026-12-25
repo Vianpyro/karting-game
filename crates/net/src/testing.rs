@@ -266,6 +266,7 @@ impl FakePhone {
             drift: Button::Down,
             item_uses,
             throw: Throw::Backward,
+            standings: Button::Down,
         };
         let mut channel = self.rtc.channel(self.drive).unwrap();
         assert!(channel.write(true, &packet.encode()).unwrap());

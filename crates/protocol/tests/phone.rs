@@ -11,6 +11,7 @@ fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
         drift: Button::Down,
         item_uses,
         throw: Throw::Backward,
+        standings: Button::Up,
     }
 }
 
@@ -24,6 +25,7 @@ struct Vector {
     item_uses: u8,
     #[serde(rename = "throw")]
     direction: String,
+    standings: String,
     bytes: [u8; PACKET_LEN],
 }
 
@@ -33,6 +35,11 @@ fn bytes_are_stable() {
     let vectors = include_str!("../vectors/drive_packet.json");
     let vectors: Vec<Vector> = serde_json::from_str(vectors).unwrap();
     assert!(vectors.len() > 3);
+    let button = |name: &str| match name {
+        "up" => Button::Up,
+        "down" => Button::Down,
+        other => panic!("{other}"),
+    };
     for vector in vectors {
         let packet = DrivePacket {
             sequence: Sequence(vector.sequence),
@@ -43,17 +50,14 @@ fn bytes_are_stable() {
                 "brake" => Pedal::Brake,
                 other => panic!("{other}"),
             },
-            drift: match vector.drift.as_str() {
-                "up" => Button::Up,
-                "down" => Button::Down,
-                other => panic!("{other}"),
-            },
+            drift: button(&vector.drift),
             item_uses: vector.item_uses,
             throw: match vector.direction.as_str() {
                 "forward" => Throw::Forward,
                 "backward" => Throw::Backward,
                 other => panic!("{other}"),
             },
+            standings: button(&vector.standings),
         };
         assert_eq!(packet.encode(), vector.bytes);
     }
@@ -71,7 +75,7 @@ fn refuses_malformed_packets() {
     assert_eq!(DrivePacket::decode(&[1; 9]), Err(PacketError::Length(9)));
     assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(2)));
     assert_eq!(with(5, 3), Err(PacketError::Controls(3)));
-    assert_eq!(with(5, 0b1000), Err(PacketError::Controls(8)));
+    assert_eq!(with(5, 0b10000), Err(PacketError::Controls(16)));
     assert_eq!(with(7, 2), Err(PacketError::Throw(2)));
 
     let full_left = DrivePacket {
@@ -113,6 +117,22 @@ fn an_item_press_survives_a_lost_packet_and_fires_once() {
     phone.receive(packet(3, 201));
     assert_eq!(phone.take().item, Some(Throw::Backward));
     assert_eq!(phone.take().item, None);
+}
+
+#[test]
+fn the_standings_are_asked_for_beside_the_driving() {
+    let mut phone = PhoneInput::default();
+    assert_eq!(phone.standings(), Button::Up);
+    phone.receive(packet(1, 0));
+    let driving = phone.take();
+    phone.receive(DrivePacket {
+        standings: Button::Down,
+        ..packet(2, 0)
+    });
+    assert_eq!(phone.standings(), Button::Down);
+    assert_eq!(phone.take(), driving);
+    phone.receive(packet(3, 0));
+    assert_eq!(phone.standings(), Button::Up);
 }
 
 #[test]

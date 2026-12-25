@@ -10,7 +10,7 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use input::DriveInput;
+use input::{Button, DriveInput};
 use protocol::pairing::{PhoneKey, Seat};
 use protocol::phone::{DrivePacket, PhoneInput};
 use thiserror::Error;
@@ -154,6 +154,14 @@ impl Phones {
         let mut state = self.shared.lock();
         let phone = state.phones.get_mut(&phone)?;
         (phone.heard.elapsed() < SILENCE).then(|| phone.input.take())
+    }
+
+    /// Whether this phone asks for the standings. A silent one does not.
+    pub fn standings(&self, phone: PhoneKey) -> Button {
+        let state = self.shared.lock();
+        let phone = state.phones.get(&phone);
+        let heard = phone.filter(|phone| phone.heard.elapsed() < SILENCE);
+        heard.map_or(Button::Up, |phone| phone.input.standings())
     }
 
     /// Shows a phone its place.
