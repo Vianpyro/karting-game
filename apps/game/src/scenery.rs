@@ -3,15 +3,16 @@
 use std::f32::consts::PI;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::render::storage::ShaderBuffer;
 use sim::{Boost, KartId, Motion};
 use track::{Track, VERGE};
 
 use crate::Screen;
 use crate::paint::PLAYERS;
 use crate::race::Driving;
+use crate::sunlight::{Shadows, Toy};
 
 const FLOOR: f32 = -7.0;
 const KERB: f32 = 0.5;
@@ -41,6 +42,9 @@ pub(crate) fn build(
     driving: Res<Driving>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut toys: ResMut<Assets<Toy>>,
+    mut images: ResMut<Assets<Image>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
     let track = driving.race().track();
     commands.insert_resource(ClearColor(Color::srgb(0.78, 0.86, 0.92)));
@@ -49,40 +53,36 @@ pub(crate) fn build(
         brightness: 380.0,
         ..default()
     });
+    let sun = Transform::from_xyz(-14.0, 40.0, 18.0).looking_at(Vec3::ZERO, Vec3::Y);
     commands.spawn((
         DespawnOnExit(Screen::Race),
         DirectionalLight {
             illuminance: 5200.0,
             color: Color::srgb(1.0, 0.95, 0.86),
-            shadow_maps_enabled: true,
             ..default()
         },
-        CascadeShadowConfigBuilder {
-            num_cascades: 2,
-            maximum_distance: 90.0,
-            first_cascade_far_bound: 18.0,
-            ..default()
-        }
-        .build(),
-        Transform::from_xyz(-14.0, 40.0, 18.0).looking_at(Vec3::ZERO, Vec3::Y),
+        sun,
     ));
 
-    let painted = materials.add(StandardMaterial {
-        perceptual_roughness: 0.9,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    commands.spawn((
-        DespawnOnExit(Screen::Race),
-        Mesh3d(meshes.add(road(track))),
-        MeshMaterial3d(painted.clone()),
-    ));
-    commands.spawn((
-        DespawnOnExit(Screen::Race),
-        Mesh3d(meshes.add(floor(track))),
-        MeshMaterial3d(painted),
-    ));
+    // The blocks come first because they hide the road.
+    let casters = join(blocks(track).chain([road(track)]));
+    let shadows = Shadows::new(
+        &sun,
+        [casters, kart(PLAYERS[0])],
+        driving.race().karts().count(),
+        &mut meshes,
+        &mut images,
+        &mut buffers,
+    );
+    let toy = toys.add(shadows.toy());
+    for mesh in [shadows.scenery(), meshes.add(floor(track))] {
+        commands.spawn((
+            DespawnOnExit(Screen::Race),
+            Mesh3d(mesh),
+            MeshMaterial3d(toy.clone()),
+        ));
+    }
+    commands.insert_resource(shadows);
 
     let pad = meshes.add(Cuboid::new(2.4, 0.06, 2.8));
     let glow = |color: Color| StandardMaterial {
@@ -105,7 +105,6 @@ pub(crate) fn build(
             Transform::from_translation(*at).looking_to(road.forward, road.up()),
         ));
     }
-    build_blocks(&mut commands, track, &mut meshes, &mut materials);
 
     let sparks = SparkPaints {
         none: materials.add(glow(Color::srgb(0.95, 0.95, 0.95))),
@@ -113,44 +112,19 @@ pub(crate) fn build(
         large: materials.add(glow(Color::srgb(1.0, 0.45, 0.1))),
     };
     let flame_paint = materials.add(glow(Color::srgb(1.0, 0.6, 0.1)));
-    let rubber = materials.add(Color::srgb(0.12, 0.12, 0.14));
-    let skin = materials.add(Color::srgb(0.95, 0.78, 0.6));
-    let frame = meshes.add(Cuboid::new(1.0, 0.28, 1.9));
-    let nose = meshes.add(Cuboid::new(0.7, 0.2, 0.5));
-    let seat = meshes.add(Cuboid::new(0.7, 0.6, 0.18));
-    let torso = meshes.add(Capsule3d::new(0.26, 0.35));
-    let head = meshes.add(Sphere::new(0.32));
-    let wheel = meshes.add(Cylinder::new(0.3, 0.26));
     let flame = meshes.add(Cone::new(0.17, 0.9));
     let spark = meshes.add(Sphere::new(0.13));
 
     for (id, _) in driving.race().karts() {
-        let paint = materials.add(StandardMaterial {
-            base_color: PLAYERS[id.index()],
-            perceptual_roughness: 0.4,
-            ..default()
-        });
         commands
             .spawn((
                 DespawnOnExit(Screen::Race),
                 Model(id),
+                Mesh3d(meshes.add(kart(PLAYERS[id.index()]))),
+                MeshMaterial3d(toy.clone()),
                 Transform::default(),
-                Visibility::default(),
             ))
             .with_children(|kart| {
-                let mut part = |mesh: &Handle<Mesh>, paint: &Handle<StandardMaterial>, at| {
-                    kart.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at));
-                };
-                part(&frame, &paint, Transform::from_xyz(0.0, 0.34, 0.0));
-                part(&nose, &paint, Transform::from_xyz(0.0, 0.32, -1.1));
-                part(&seat, &rubber, Transform::from_xyz(0.0, 0.7, 0.55));
-                part(&torso, &paint, Transform::from_xyz(0.0, 0.8, 0.25));
-                part(&head, &skin, Transform::from_xyz(0.0, 1.42, 0.22));
-                let axle = Quat::from_rotation_z(PI / 2.0);
-                for (x, z) in [(-0.68, -0.7), (0.68, -0.7), (-0.68, 0.72), (0.68, 0.72)] {
-                    let at = Transform::from_xyz(x, 0.3, z).with_rotation(axle);
-                    part(&wheel, &rubber, at);
-                }
                 for x in [-0.3, 0.3] {
                     kart.spawn((
                         Flame(id),
@@ -219,22 +193,76 @@ pub(crate) fn move_karts(
     }
 }
 
-/// Large toys on the floor, which give the eye something to measure speed against.
-fn build_blocks(
-    commands: &mut Commands,
-    track: &Track,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+/// Tells the shadows where [`move_karts`] put the karts.
+pub(crate) fn move_shadows(
+    shadows: Res<Shadows>,
+    karts: Query<&Transform, With<Model>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
+    shadows.place(karts.iter(), &mut buffers);
+}
+
+/// Seen from its origin on the ground, facing -z.
+fn kart(paint: Color) -> Mesh {
+    let rubber = Color::srgb(0.12, 0.12, 0.14);
+    let skin = Color::srgb(0.95, 0.78, 0.6);
+    let part = |shape: Mesh, color, roughness, x, y, z| {
+        painted(shape, color, roughness).translated_by(Vec3::new(x, y, z))
+    };
+    let wheel = Mesh::from(Cylinder::new(0.3, 0.26)).rotated_by(Quat::from_rotation_z(PI / 2.0));
+    let wheels = [(-0.68, -0.7), (0.68, -0.7), (-0.68, 0.72), (0.68, 0.72)]
+        .map(|(x, z)| part(wheel.clone(), rubber, 0.5, x, 0.3, z));
+    join(
+        [
+            part(
+                Cuboid::new(1.0, 0.28, 1.9).into(),
+                paint,
+                0.4,
+                0.0,
+                0.34,
+                0.0,
+            ),
+            part(
+                Cuboid::new(0.7, 0.2, 0.5).into(),
+                paint,
+                0.4,
+                0.0,
+                0.32,
+                -1.1,
+            ),
+            part(
+                Cuboid::new(0.7, 0.6, 0.18).into(),
+                rubber,
+                0.5,
+                0.0,
+                0.7,
+                0.55,
+            ),
+            part(
+                Capsule3d::new(0.26, 0.35).into(),
+                paint,
+                0.4,
+                0.0,
+                0.8,
+                0.25,
+            ),
+            part(Sphere::new(0.32).into(), skin, 0.5, 0.0, 1.42, 0.22),
+        ]
+        .into_iter()
+        .chain(wheels),
+    )
+}
+
+/// Large toys on the floor, which give the eye something to measure speed against.
+fn blocks(track: &Track) -> impl Iterator<Item = Mesh> {
     const GAP: f32 = 24.0;
-    let paints = [
-        (0.8, 0.55, 0.45),
-        (0.5, 0.65, 0.75),
-        (0.85, 0.75, 0.5),
-        (0.55, 0.7, 0.55),
-    ]
-    .map(|(r, g, b)| materials.add(Color::srgb(r, g, b)));
-    for i in 0..(track.length() / GAP) as usize {
+    const PAINTS: [Color; 4] = [
+        Color::srgb(0.8, 0.55, 0.45),
+        Color::srgb(0.5, 0.65, 0.75),
+        Color::srgb(0.85, 0.75, 0.5),
+        Color::srgb(0.55, 0.7, 0.55),
+    ];
+    (0..(track.length() / GAP) as usize).filter_map(|i| {
         let road = track.at(i as f32 * GAP);
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let half = 2.0 + (i * 7 % 5) as f32 * 0.6;
@@ -244,16 +272,37 @@ fn build_blocks(
             .samples()
             .iter()
             .all(|s| s.position.xz().distance(at.xz()) > s.half_width + VERGE + half * 1.5);
-        if room {
-            commands.spawn((
-                DespawnOnExit(Screen::Race),
-                Mesh3d(meshes.add(Cuboid::new(2.0 * half, height, 2.0 * half))),
-                MeshMaterial3d(paints[i % paints.len()].clone()),
+        room.then(|| {
+            let block = Cuboid::new(2.0 * half, height, 2.0 * half);
+            painted(block.into(), PAINTS[i % PAINTS.len()], 0.5).transformed_by(
                 Transform::from_xyz(at.x, FLOOR + height / 2.0, at.z)
                     .with_rotation(Quat::from_rotation_y(i as f32)),
-            ));
+            )
+        })
+    })
+}
+
+/// The colour of a vertex as [`Toy`] reads it.
+fn vertex_color(color: Color, roughness: f32) -> [f32; 4] {
+    color.to_linear().with_alpha(roughness).to_f32_array()
+}
+
+fn painted(mut mesh: Mesh, color: Color, roughness: f32) -> Mesh {
+    let colors = vec![vertex_color(color, roughness); mesh.count_vertices()];
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    // The quads have none, and joined meshes must agree.
+    mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0);
+    mesh
+}
+
+fn join(parts: impl IntoIterator<Item = Mesh>) -> Mesh {
+    let joined = parts.into_iter().reduce(|mut whole, part| {
+        if let Err(error) = whole.merge(&part) {
+            error!("a part of the scenery is missing: {error}");
         }
-    }
+        whole
+    });
+    joined.unwrap_or_else(|| Quads::default().mesh())
 }
 
 /// Flat quads, each with its own colour.
@@ -269,7 +318,7 @@ impl Quads {
     fn add(&mut self, corners: [Vec3; 4], normals: [Vec3; 4], color: Color) {
         self.positions.extend(corners);
         self.normals.extend(normals);
-        self.colors.extend([color.to_linear().to_f32_array(); 4]);
+        self.colors.extend([vertex_color(color, 0.9); 4]);
     }
 
     fn mesh(self) -> Mesh {
@@ -277,7 +326,7 @@ impl Quads {
         let indices = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|corner| q * 4 + corner));
         Mesh::new(
             PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
+            RenderAssetUsages::default(),
         )
         .with_inserted_indices(Indices::U32(indices.collect()))
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
@@ -382,4 +431,35 @@ fn floor(track: &Track) -> Mesh {
         }
     }
     quads.mesh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sunlight::{KART_REACH, positions};
+
+    #[test]
+    fn a_whole_kart_fits_in_its_shadow_map() {
+        let kart = kart(PLAYERS[0]);
+        let furthest = positions(&kart)
+            .iter()
+            .map(|at| Vec3::from_array(*at).length())
+            .fold(0.0, f32::max);
+        // Room for the filter around the shadow.
+        assert!((1.0..KART_REACH * 0.96).contains(&furthest), "{furthest}");
+    }
+
+    #[test]
+    fn joined_shapes_keep_every_vertex() {
+        let vertices = |mesh: &Mesh| mesh.count_vertices();
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let parts: Vec<_> = blocks(&track).chain([road(&track)]).collect();
+        let expected: usize = parts.iter().map(vertices).sum();
+        let whole = join(parts);
+        assert_eq!(positions(&whole).len(), expected);
+        assert_eq!(
+            whole.attribute(Mesh::ATTRIBUTE_COLOR).map(|c| c.len()),
+            Some(expected)
+        );
+    }
 }

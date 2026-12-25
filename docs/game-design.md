@@ -105,10 +105,10 @@ Each step ends with a stop for review.
    - 1a. Ten views in 4K. *Done, see ADR-0007.*
    - 1b. The phone page on real iPhones. *Merged into step 3, which needs the phone.*
    - 1c. One kart and one corner of the kitchen from scripts. *Done, style accepted with more detail asked.*
-   - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014), then on the target PC (V-0019). *Waits for the phone and debug mode work under way.* In this order:
+   - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014), then on the target PC (V-0019). In this order:
      1. `film` lets one frame queue, as a window does, and reports the 95th and 99.9th centiles and the time of the processor and of the graphics card separately.
-     2. The target PC runs it with and without shadow maps, which gives what they cost. The slow frames seen at 640 × 360 are looked for in the same runs.
-     3. Baked light and the shared shadow of the karts replace the shadow maps, and the target PC is measured again.
+     2. The target PC runs it with and without shadow maps, then with and without 4x MSAA, which gives what each costs. MSAA stays in the game, since removing it would show. The slow frames seen at 640 × 360 are looked for in the same runs.
+     3. Baked light and the shared shadow of the karts replace the shadow maps. The scenery moves to a cheaper material in the same change, because baked light no longer needs the full one of Bevy. The target PC is measured again.
      4. The detailed models get their budget from what is left.
 2. Foundation: workspace, quality gates, input, tracks and the driving packet.
 3. Driving: `sim` without items, the grey house track, one and two views, with all three devices.

@@ -10,6 +10,7 @@ pub mod players;
 mod qr_code;
 pub mod race;
 mod scenery;
+mod sunlight;
 pub mod table;
 pub mod views;
 

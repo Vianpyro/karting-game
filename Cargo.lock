@@ -3495,6 +3495,7 @@ dependencies = [
  "tokio",
  "toml",
  "track",
+ "wgpu",
 ]
 
 [[package]]

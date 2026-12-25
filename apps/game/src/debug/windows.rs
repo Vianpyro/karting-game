@@ -29,7 +29,7 @@ use super::telemetry::{Sample, Telemetry, gained};
 use super::tool::{Accuracy, Category, Kind, Profile, Tool};
 use crate::players::{LocalPlayer, LocalPlayers};
 use crate::race::{Driving, Inputs};
-use crate::views::View;
+use crate::views::{Place, View};
 
 pub(super) fn plugin(app: &mut App) {
     // Bevy gives the flat cameras of a window one depth buffer, so their samples cannot differ.
@@ -439,7 +439,7 @@ fn pick(
     buttons: Res<ButtonInput<MouseButton>>,
     wants: Res<EguiWantsInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    cameras: Query<(&Camera, &GlobalTransform, Option<&Place>), With<Camera3d>>,
     driving: Option<Res<Driving>>,
     mut inspected: ResMut<Inspected>,
 ) {
@@ -449,16 +449,27 @@ fn pick(
     }
     let (Some(driving), Some(cursor)) = (
         driving,
-        windows.iter().next().and_then(Window::cursor_position),
+        windows
+            .iter()
+            .next()
+            .and_then(Window::physical_cursor_position),
     ) else {
         return;
     };
-    let views = cameras.iter().filter(|(camera, _)| {
-        let area = camera.logical_viewport_rect();
-        camera.is_active && area.is_some_and(|area| area.contains(cursor))
+    // A free camera has the whole screen.
+    let views = cameras.iter().filter_map(|(camera, at, place)| {
+        let area = match place {
+            Some(place) => place.area.as_rect(),
+            None => Rect::from_corners(Vec2::ZERO, camera.physical_target_size()?.as_vec2()),
+        };
+        if !camera.is_active || !area.contains(cursor) {
+            return None;
+        }
+        let inside = (cursor - area.min) / camera.target_scaling_factor()?;
+        Some((camera, at, inside))
     });
     // The topmost one.
-    let Some((camera, at)) = views.max_by_key(|(camera, _)| camera.order) else {
+    let Some((camera, at, cursor)) = views.max_by_key(|(camera, ..)| camera.order) else {
         return;
     };
     let Ok(ray) = camera.viewport_to_world(at, cursor) else {

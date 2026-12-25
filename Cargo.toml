@@ -47,6 +47,8 @@ tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.24"
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
+# The version Bevy uses, so that both sides share one device.
+wgpu = { version = "30.0.2", default-features = false }
 
 [workspace.lints.rust]
 unreachable_pub = "warn"
