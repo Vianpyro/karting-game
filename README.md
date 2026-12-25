@@ -66,6 +66,7 @@ cargo mutants --package game --features workshop --test-tool nextest --output ta
 cargo run --release -p game --example film -- 2 2560x1440 21 target  # pictures and frame times
 cargo run --release -p game --example film -- 1 1920x1080 9 target Performances  # with the debug mode open
 cargo run --release -p game --example film -- 1 2560x1440 21 target no-shadows no-msaa  # without a part of the picture, to know its cost
+cargo run --release -p game --example film -- 1 2560x1440 21 target passes  # with the time of the graphics card in each pass
 xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting  # the game in a window
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main

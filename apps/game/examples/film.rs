@@ -1,14 +1,16 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa]...
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa | passes]...
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::RenderTarget;
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::renderer::{
     PendingCommandBuffers, RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue,
@@ -76,21 +78,26 @@ fn main() {
     let (args, options) = args.split_at(args.len().min(4));
     let [players, size, seconds, directory] = args else {
         eprintln!(
-            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa]..."
+            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa | passes]..."
         );
         std::process::exit(2);
     };
     let mut profile = None;
     let mut cuts = Vec::new();
+    let mut passes = None;
     for option in options {
         match option.as_str() {
             "no-shadows" => cuts.push(Cut::Shadows),
             "no-msaa" => cuts.push(Cut::Msaa),
+            "passes" => passes = Some(Passes::default()),
             name => {
                 profile = Profile::ALL.iter().find(|p| p.name() == name);
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
-                    eprintln!("no-shadows, no-msaa, or a profile: {}", all.join(", "));
+                    eprintln!(
+                        "no-shadows, no-msaa, passes, or a profile: {}",
+                        all.join(", ")
+                    );
                     std::process::exit(2);
                 }
             }
@@ -138,6 +145,11 @@ fn main() {
             .resource_mut::<Preferences>()
             .apply(*profile);
         app.insert_resource(Mode::Open);
+    }
+    if let Some(passes) = passes {
+        app.add_plugins(RenderDiagnosticsPlugin)
+            .insert_resource(passes)
+            .add_systems(Update, time_passes.before(record));
     }
     let target = app
         .world_mut()
@@ -353,10 +365,41 @@ fn cut(
     }
 }
 
+/// Time the graphics card spent in each pass, all views together. Asking for it slows the frame.
+#[derive(Resource, Default)]
+struct Passes {
+    last: Option<Instant>,
+    frames: u32,
+    total: BTreeMap<String, f64>,
+}
+
+fn time_passes(store: Res<DiagnosticsStore>, mut passes: ResMut<Passes>) {
+    let of_passes = || {
+        store.iter().filter_map(|d| {
+            let path = d.path().as_str().strip_prefix("render/")?;
+            Some((path.strip_suffix("/elapsed_gpu")?, d))
+        })
+    };
+    let latest = of_passes()
+        .filter_map(|(_, d)| Some(d.measurement()?.time))
+        .max();
+    if latest.is_none() || latest == passes.last {
+        return;
+    }
+    passes.last = latest;
+    passes.frames += 1;
+    for (name, diagnostic) in of_passes() {
+        // Every view adds its own measurement, all with the time of the frame.
+        let views = diagnostic.measurements().filter(|m| Some(m.time) == latest);
+        *passes.total.entry(name.to_owned()).or_default() += views.map(|m| m.value).sum::<f64>();
+    }
+}
+
 fn record(
     mut commands: Commands,
     driving: Res<Driving>,
     frames: Res<Frames>,
+    passes: Option<Res<Passes>>,
     mut film: ResMut<Film>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -383,6 +426,13 @@ fn record(
     }
     if clock > film.seconds {
         report(&film);
+        if let Some(passes) = passes {
+            let mut total: Vec<_> = passes.total.iter().collect();
+            total.sort_by(|a, b| b.1.total_cmp(a.1));
+            for (name, time) in total {
+                println!("pass {name:<40}{:>9.3}", time / f64::from(passes.frames));
+            }
+        }
         exit.write(AppExit::Success);
     }
 }
