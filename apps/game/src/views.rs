@@ -9,7 +9,7 @@ use sim::KartId;
 
 use crate::Screen;
 use crate::race::{Driving, Show};
-use crate::scenery;
+use crate::{scenery, sunlight};
 
 const BACK: f32 = 5.4;
 const ABOVE: f32 = 2.5;
@@ -22,10 +22,16 @@ const BOOSTED_FIELD: f32 = 1.25;
 const MOVING: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
+    app.add_plugins(sunlight::plugin)
+        .add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
         .add_systems(
             Update,
-            (lay_out, scenery::move_karts, follow).run_if(resource_exists::<Driving>),
+            (
+                lay_out,
+                (scenery::move_karts, scenery::move_shadows).chain(),
+                follow,
+            )
+                .run_if(resource_exists::<Driving>),
         );
 }
 

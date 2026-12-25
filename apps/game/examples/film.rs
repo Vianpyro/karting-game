@@ -1,5 +1,5 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa | passes]...
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes]...
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -42,7 +42,6 @@ const QUEUED: usize = 1;
 /// A part of the picture left out to know its cost.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Cut {
-    Shadows,
     Msaa,
 }
 
@@ -78,7 +77,7 @@ fn main() {
     let (args, options) = args.split_at(args.len().min(4));
     let [players, size, seconds, directory] = args else {
         eprintln!(
-            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-shadows | no-msaa | passes]..."
+            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes]..."
         );
         std::process::exit(2);
     };
@@ -87,17 +86,13 @@ fn main() {
     let mut passes = None;
     for option in options {
         match option.as_str() {
-            "no-shadows" => cuts.push(Cut::Shadows),
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
             name => {
                 profile = Profile::ALL.iter().find(|p| p.name() == name);
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
-                    eprintln!(
-                        "no-shadows, no-msaa, passes, or a profile: {}",
-                        all.join(", ")
-                    );
+                    eprintln!("no-msaa, passes, or a profile: {}", all.join(", "));
                     std::process::exit(2);
                 }
             }
@@ -351,16 +346,7 @@ fn aim(
     }
 }
 
-fn cut(
-    cuts: Res<Cuts>,
-    mut lights: Query<&mut DirectionalLight, Added<DirectionalLight>>,
-    mut cameras: Query<&mut Msaa, Added<Camera>>,
-) {
-    if cuts.0.contains(&Cut::Shadows) {
-        for mut light in &mut lights {
-            light.shadow_maps_enabled = false;
-        }
-    }
+fn cut(cuts: Res<Cuts>, mut cameras: Query<&mut Msaa, Added<Camera>>) {
     if cuts.0.contains(&Cut::Msaa) {
         for mut msaa in &mut cameras {
             *msaa = Msaa::Off;
