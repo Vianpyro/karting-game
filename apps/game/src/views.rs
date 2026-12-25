@@ -3,11 +3,14 @@
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::image::ImageSampler;
+use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureFormat};
+use bevy::render::view::NoIndirectDrawing;
 use sim::KartId;
 
 use crate::Screen;
+use crate::direct::{self, Direct};
 use crate::race::{Driving, Show};
 use crate::{scenery, sunlight};
 
@@ -22,7 +25,8 @@ const BOOSTED_FIELD: f32 = 1.25;
 const MOVING: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(sunlight::plugin)
+    app.add_plugins((sunlight::plugin, direct::plugin))
+        .add_systems(Startup, keep_lights_unsorted)
         .add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
         .add_systems(
             Update,
@@ -33,6 +37,13 @@ pub fn plugin(app: &mut App) {
             )
                 .run_if(resource_exists::<Driving>),
         );
+}
+
+/// The graphics card would sort the lights in every view, and the sun is the only one.
+fn keep_lights_unsorted(settings: Option<ResMut<GlobalClusterSettings>>) {
+    if let Some(mut settings) = settings {
+        settings.gpu_clustering = None;
+    }
 }
 
 /// Follows the kart of one local player.
@@ -84,6 +95,8 @@ pub fn cell(index: usize, players: usize, screen: UVec2) -> URect {
 pub(crate) fn lens() -> impl Bundle {
     (
         Camera3d::default(),
+        // Listing what to draw on the graphics card pays off with thousands of objects.
+        NoIndirectDrawing,
         Msaa::Sample4,
         Tonemapping::None,
         DebandDither::Disabled,
@@ -108,6 +121,7 @@ pub(crate) fn spawn(
                 heading,
             },
             Place::default(),
+            Direct,
             lens(),
             Camera {
                 order: rank as isize,
@@ -128,6 +142,7 @@ pub(crate) fn spawn(
         .spawn((
             DespawnOnExit(Screen::Race),
             Front,
+            Direct,
             Camera2d,
             Msaa::Off,
             Camera {
