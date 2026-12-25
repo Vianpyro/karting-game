@@ -47,21 +47,49 @@ press() {
 write() {
   xdotool mousemove 600 "$1" click 1
   sleep 1
+  xdotool key --repeat 10 BackSpace
   xdotool type --delay 100 "$2"
   press Return
+}
+
+# The first shapes in 3D can freeze a software renderer for seconds, which loses keys.
+until_done() {
+  local what=$1 check=$2
+  shift 2
+  for _ in $(seq 12); do
+    "$@"
+    for _ in $(seq 10); do
+      kill -0 "$game" 2>/dev/null || fail "$what: the game stopped"
+      if "$check" > /dev/null; then
+        echo "ok    $what"
+        return
+      fi
+      sleep 0.5
+    done
+  done
+  fail "$what: nothing after 12 attempts"
 }
 
 # The help fills the console, whose field then stays at the same height.
 EMPTY=342
 FULL=606
 
-kart_is_shown() { grep -A1 '^\[outils.kart\]' "$preferences" | grep '"debug"'; }
-races() { find "$reports" -name course.kart | wc -l; }
-reports() { find "$reports" -name rapport.json | wc -l; }
-report_of_a_race() { [ "$(races)" -eq 1 ]; }
-report_without_a_race() {
-  [ "$(reports)" -eq 2 ] && [ "$(races)" -eq 1 ]
+report() { write "$FULL" rapport; }
+help_and_report() {
+  write "$EMPTY" aide
+  report
 }
+# The first key takes the keyboard back from the console.
+leave_and_report() {
+  press Escape
+  press Escape
+  report
+}
+
+kart_is_shown() { grep -A1 '^\[outils.kart\]' "$preferences" | grep '"debug"'; }
+files() { find "$reports" -name "$1" 2>/dev/null | wc -l; }
+in_race() { [ "$(files course.kart)" -gt 0 ]; }
+in_lobby() { [ "$(($(files rapport.json) - $(files course.kart)))" -gt "$before" ]; }
 
 wait_for "the window opens" xdotool search --name '^Karting$'
 xdotool search --name '^Karting$' windowfocus --sync
@@ -72,19 +100,16 @@ press k
 xdotool keyup F3
 wait_for "F3 and a letter show a tool in the lobby" kart_is_shown
 
+before=0
+until_done "the console writes a report in the lobby" in_lobby help_and_report
+
+press Escape
 press space
 press Return
-sleep 3
-write "$EMPTY" aide
-write "$FULL" rapport
-wait_for "the console writes a report of the race" report_of_a_race
+until_done "the console writes a report of the race" in_race report
 
-# The first takes the keyboard back from the console.
-press Escape
-press Escape
-sleep 1
-write "$FULL" rapport
-wait_for "the debug mode stays open back in the lobby" report_without_a_race
+before=$(($(files rapport.json) - $(files course.kart)))
+until_done "the debug mode stays open back in the lobby" in_lobby leave_and_report
 
 press Escape
 press F3
