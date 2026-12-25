@@ -117,6 +117,8 @@ fn driving_from_the_past_forgets_the_future() {
     assert!(timeline.recording().inputs(500).is_empty());
 
     let end = timeline.race().fingerprint();
+    timeline.seek(500);
+    assert_eq!(timeline.race().fingerprint(), end);
     let (mut opened, divergence) = Timeline::open(timeline.recording().clone());
     assert_eq!(divergence, None);
     opened.seek(500);
