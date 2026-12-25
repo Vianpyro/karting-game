@@ -26,6 +26,8 @@ docker run -p 53281:53281/udp --read-only --cap-drop ALL -e KARTING_ORIGIN=https
 KARTING_SERVER=https://karts.example nix develop -c cargo run --release -p game --bin karting
 ```
 
+A published game uses `https://gpp.thevhome.com` unless `KARTING_SERVER` gives another address. A development build has no server by default.
+
 The lobby then shows a QR code. Phones reach the game directly over the local network, so the firewall of the PC has to accept UDP on ports 53282 to 53285. Guest networks usually keep devices apart, and phones cannot play from there.
 
 ### Races over the network

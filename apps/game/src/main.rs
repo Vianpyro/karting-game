@@ -9,7 +9,7 @@ use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::phones::{self, Phones};
 use game::settings::{self, SettingsFile};
 use game::table::Server;
-use game::{Screen, debug, hud, input_display, lobby, race, views};
+use game::{SERVER, Screen, debug, hud, input_display, lobby, race, views};
 
 fn main() -> AppExit {
     let mut app = App::new();
@@ -44,13 +44,14 @@ fn main() -> AppExit {
         debug::plugin,
     ))
     .add_systems(Update, toggle_fullscreen);
-    if let Ok(server) = std::env::var("KARTING_SERVER") {
+    let chosen = std::env::var("KARTING_SERVER").ok();
+    if let Some(server) = chosen.or(SERVER.map(Into::into)) {
         app.insert_resource(Server(server.clone()));
         match net::station::Phones::open(&server) {
             Ok(phones) => {
                 app.insert_resource(Phones(phones));
             }
-            Err(e) => error!("KARTING_SERVER cannot be used: {e}"),
+            Err(e) => error!("the server {server} cannot be used: {e}"),
         }
     }
     app.run()
