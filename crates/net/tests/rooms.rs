@@ -11,7 +11,7 @@ use net::station::StationError;
 use net::station::online::{Link, Online};
 use net::testing::{ORIGIN, connect, free_port, serve_for, start_server, until};
 use prediction::Prediction;
-use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
+use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
 use sim::{GridSize, Race, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -251,7 +251,7 @@ async fn a_server_that_restarts_is_asked_again() {
 #[tokio::test]
 async fn a_page_cannot_ask_for_a_room() {
     let server = start_server().await;
-    let answer = connect(&server, "/room/1", &[("origin", ORIGIN)]).await;
+    let answer = connect(&server, &format!("/room/{VERSION}"), &[("origin", ORIGIN)]).await;
     assert_eq!(answer.err(), Some(403));
 }
 
