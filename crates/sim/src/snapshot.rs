@@ -1,0 +1,117 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::kart::Kart;
+use crate::race::GridSize;
+use crate::time::Tick;
+
+/// Half a year of racing, far from where counting further would overflow.
+const LAST_TICK: Tick = Tick(1 << 31);
+
+/// The whole state of a race at one tick, without its track and its tuning.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub(crate) tick: Tick,
+    pub(crate) karts: Vec<Kart>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum SnapshotError {
+    #[error("the state has {0} karts, which is not the size of the grid")]
+    Grid(usize),
+    #[error("the state could not come from a race")]
+    Impossible,
+}
+
+impl Snapshot {
+    pub fn tick(&self) -> Tick {
+        self.tick
+    }
+
+    pub(crate) fn check(&self, grid: GridSize) -> Result<(), SnapshotError> {
+        if self.karts.len() != grid.get() {
+            return Err(SnapshotError::Grid(self.karts.len()));
+        }
+        if self.tick > LAST_TICK || !self.karts.iter().all(|kart| kart.is_possible(self.tick)) {
+            return Err(SnapshotError::Impossible);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+    use track::Track;
+
+    use super::*;
+    use crate::kart::{Charge, Motion, Side};
+
+    type Change<'a> = &'a dyn Fn(&mut Kart);
+
+    #[test]
+    fn a_state_that_no_race_reaches_is_refused() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let kart = Kart::on_grid(&track.grid()[0], &track);
+        let check = |tick, change: Change| {
+            let mut karts = vec![kart; 2];
+            change(&mut karts[1]);
+            let snapshot = Snapshot {
+                tick: Tick(tick),
+                karts,
+            };
+            snapshot.check(GridSize::new(2).unwrap())
+        };
+        let nan = f32::NAN;
+        let drift = |charge| Motion::Drifting {
+            side: Side::Left,
+            charge: Charge::held(charge),
+        };
+        let possible: [(u32, Change); 7] = [
+            (1 << 31, &|_| {}),
+            (9, &|k| {
+                k.motion = Motion::OnGrid {
+                    pressed: Some(Tick(9)),
+                }
+            }),
+            (9, &|k| k.motion = drift(9)),
+            (9, &|k| k.motion = Motion::Airborne { left: 4.0 }),
+            (9, &|k| k.motion = Motion::Respawning { until: Tick(2409) }),
+            (9, &|k| k.motion = Motion::Rolling),
+            (9, &|k| k.finished = Some(Tick(9))),
+        ];
+        for (index, (tick, change)) in possible.into_iter().enumerate() {
+            assert_eq!(check(tick, change), Ok(()), "possible {index}");
+        }
+        let impossible: [Change; 11] = [
+            &|k| {
+                k.motion = Motion::OnGrid {
+                    pressed: Some(Tick(10)),
+                }
+            },
+            &|k| k.motion = drift(10),
+            &|k| k.motion = Motion::Airborne { left: nan },
+            &|k| k.motion = Motion::Respawning { until: Tick(2410) },
+            &|k| k.finished = Some(Tick(10)),
+            &|k| k.body.position = Vec3::splat(nan),
+            &|k| k.body.velocity = Vec3::splat(f32::INFINITY),
+            &|k| k.body.heading = nan,
+            &|k| k.body.turn = nan,
+            &|k| k.set_progress(0, nan),
+            &|k| k.set_progress(10_001, 0.0),
+        ];
+        for (index, change) in impossible.into_iter().enumerate() {
+            assert_eq!(
+                check(9, change),
+                Err(SnapshotError::Impossible),
+                "impossible {index}"
+            );
+        }
+        let laps = |k: &mut Kart| k.set_progress(-10_000, 0.0);
+        assert_eq!(check(9, &laps), Ok(()));
+        assert_eq!(
+            check((1 << 31) + 1, &|_| {}),
+            Err(SnapshotError::Impossible)
+        );
+    }
+}

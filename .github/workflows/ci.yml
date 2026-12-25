@@ -214,6 +214,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Tests
+        env:
+          # Windows takes up to 25 minutes to link the game with it.
+          CARGO_PROFILE_DEV_DEBUG: "false"
         run: cargo test --locked --workspace
 
   mutants:

@@ -1,6 +1,9 @@
 //! Delivers the phone page and relays one offer and one answer between a phone and a station.
 
 mod limits;
+mod quic;
+mod room;
+mod rooms;
 mod stations;
 
 use std::net::{IpAddr, SocketAddr};
@@ -16,7 +19,10 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use protocol::invitation::{self, RoomRequest};
 use protocol::pairing::{MAX_MESSAGE, PairReply, PairRequest, Refusal, StationReply, VERSION};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, interval, timeout};
@@ -25,6 +31,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{info, warn};
 
 use limits::Limits;
+use rooms::Rooms;
 use stations::Stations;
 
 /// A phone sends its request as soon as it is connected.
@@ -39,11 +46,24 @@ pub struct Config {
     pub origin: String,
     /// The built phone page.
     pub page: PathBuf,
+    pub play: Play,
+}
+
+/// Where races are played.
+#[derive(Clone, Debug)]
+pub struct Play {
+    /// The UDP address to listen on.
+    pub listen: SocketAddr,
+    /// Where stations reach it, such as `karts.example:53281`.
+    pub public: String,
+    /// The track file.
+    pub track: String,
 }
 
 struct Shared {
     origin: String,
     stations: Stations,
+    rooms: Rooms,
     limits: Limits,
 }
 
@@ -53,15 +73,18 @@ pub async fn serve(
     config: Config,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let app = router(config).into_make_service_with_connect_info::<SocketAddr>();
+    let rooms = Rooms::open(config.play)?;
+    let app = router(config.origin, config.page, rooms)
+        .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(stop)
         .await
 }
 
-fn router(config: Config) -> Router {
+fn router(origin: String, page: PathBuf, rooms: Rooms) -> Router {
     let shared = Arc::new(Shared {
-        origin: config.origin,
+        origin,
+        rooms,
         stations: Stations::default(),
         limits: Limits::default(),
     });
@@ -71,8 +94,9 @@ fn router(config: Config) -> Router {
     Router::new()
         .route(&format!("/station/{VERSION}"), get(open_station))
         .route("/phone", get(open_phone))
+        .route(&format!("/room/{}", invitation::VERSION), get(open_room))
         .route("/health", get(|| async { "ok" }))
-        .fallback_service(ServeDir::new(config.page))
+        .fallback_service(ServeDir::new(page))
         .layer(header(CACHE_CONTROL, "no-cache"))
         .layer(header(
             CONTENT_SECURITY_POLICY,
@@ -129,6 +153,32 @@ async fn open_station(
     limited(socket).on_upgrade(async move |socket| run_station(socket, &shared).await)
 }
 
+async fn open_room(
+    Client(address): Client,
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+) -> Response {
+    if headers.contains_key(ORIGIN) {
+        warn!(%address, "refused a page posing as a station");
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    limited(socket).on_upgrade(async move |mut socket| {
+        let request = timeout(PHONE_PATIENCE, receive_request::<RoomRequest>(&mut socket));
+        if let Ok(Some(request)) = request.await {
+            finish(&mut socket, &shared.rooms.invite(request, Instant::now())).await;
+        }
+    })
+}
+
+/// Sends the only answer of a connection.
+async fn finish(socket: &mut WebSocket, reply: &impl Serialize) {
+    if let Ok(text) = serde_json::to_string(reply) {
+        let _ = socket.send(Message::text(text)).await;
+    }
+    let _ = socket.send(Message::Close(None)).await;
+}
+
 async fn open_phone(
     Client(address): Client,
     State(shared): State<Arc<Shared>>,
@@ -141,16 +191,14 @@ async fn open_phone(
         return StatusCode::FORBIDDEN.into_response();
     }
     limited(socket).on_upgrade(async move |mut socket| {
-        let reply = match timeout(PHONE_PATIENCE, receive_request(&mut socket)).await {
+        let reply = match timeout(PHONE_PATIENCE, receive_request::<PairRequest>(&mut socket)).await
+        {
             Ok(Some(request)) => shared.stations.pair(request).await,
             _ => PairReply::Refused {
                 reason: Refusal::Malformed,
             },
         };
-        if let Ok(text) = serde_json::to_string(&reply) {
-            let _ = socket.send(Message::text(text)).await;
-        }
-        let _ = socket.send(Message::Close(None)).await;
+        finish(&mut socket, &reply).await;
     })
 }
 
@@ -160,7 +208,7 @@ fn limited(socket: WebSocketUpgrade) -> WebSocketUpgrade {
         .max_frame_size(MAX_MESSAGE)
 }
 
-async fn receive_request(socket: &mut WebSocket) -> Option<PairRequest> {
+async fn receive_request<T: DeserializeOwned>(socket: &mut WebSocket) -> Option<T> {
     loop {
         match socket.recv().await?.ok()? {
             Message::Text(text) => return serde_json::from_str(&text).ok(),

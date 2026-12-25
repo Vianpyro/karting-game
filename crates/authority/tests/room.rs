@@ -1,0 +1,168 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+use authority::Room;
+use input::{DriveInput, Pedal, Throw};
+use protocol::pairing::StationKey;
+use protocol::race::{Inputs, RaceId};
+use protocol::room::{RaceView, StageView, StationMessage::*};
+use session::{Refusal, StationId};
+use sim::Tick;
+
+const HOUSE: &str = include_str!("../../../tracks/house.toml");
+
+fn key(index: u8) -> StationKey {
+    StationKey::new([index; 16])
+}
+
+fn room(players: &[u8]) -> (Room, Vec<StationId>) {
+    let mut room = Room::new(HOUSE).unwrap();
+    let ids = (0..).zip(players).map(|(i, count)| {
+        let id = room.enter(key(i)).unwrap();
+        room.receive(id, Players(*count)).unwrap();
+        id
+    });
+    let ids = ids.collect();
+    (room, ids)
+}
+
+fn race(room: &Room, station: StationId) -> RaceView {
+    match room.view(station).unwrap().stage {
+        StageView::Race(race) => race,
+        StageView::Lobby => panic!("the race is on"),
+    }
+}
+
+fn go() -> DriveInput {
+    DriveInput {
+        pedal: Pedal::Accelerate,
+        item: Some(Throw::Forward),
+        ..DriveInput::default()
+    }
+}
+
+fn inputs(first: u32, rows: usize, players: usize) -> Inputs {
+    Inputs {
+        race: RaceId(1),
+        first: Tick::new(first),
+        rows: vec![vec![go().into(); players]; rows],
+    }
+}
+
+fn applied(room: &mut Room, station: StationId) -> Vec<DriveInput> {
+    room.tick();
+    let state = room.state(station).unwrap();
+    state.inputs.into_iter().map(DriveInput::from).collect()
+}
+
+#[test]
+fn the_lobby_shows_each_station_its_place() {
+    let (room, ids) = room(&[2, 9, 1]);
+    let view = room.view(ids[1]).unwrap();
+    assert_eq!(view.stations, [2, 8, 0], "ten players at most");
+    assert_eq!((view.you, view.host), (1, 0));
+    assert_eq!(view.stage, StageView::Lobby);
+    assert!(room.state(ids[0]).is_none());
+}
+
+#[test]
+fn a_station_comes_back_to_its_karts() {
+    let (mut room, ids) = room(&[1, 2]);
+    room.receive(ids[0], Start).unwrap();
+    room.lose(ids[1]);
+    assert_eq!(room.view(ids[0]).unwrap().stations, [1]);
+    let late = room.enter(key(9)).unwrap();
+    assert_eq!(race(&room, late).karts, 0);
+    assert!(room.state(late).is_some(), "it can watch");
+    room.lose(late);
+    assert!(room.state(late).is_none());
+    assert_eq!(room.enter(key(1)).unwrap(), ids[1]);
+    let RaceView {
+        first, karts, grid, ..
+    } = race(&room, ids[1]);
+    assert_eq!((first, karts, grid), (1, 2, 3));
+}
+
+#[test]
+fn a_station_lost_in_the_lobby_is_forgotten() {
+    let (mut room, ids) = room(&[1, 2]);
+    room.lose(ids[0]);
+    assert!(room.view(ids[0]).is_none());
+    assert_eq!(room.view(ids[1]).unwrap().host, 0, "the next one decides");
+    let room_mate = room.enter(key(0)).unwrap();
+    assert_ne!(room_mate, ids[0]);
+    room.lose(ids[1]);
+    assert!(!room.is_empty());
+    room.lose(room_mate);
+    assert!(room.is_empty());
+}
+
+#[test]
+fn inputs_wait_for_their_tick() {
+    let (mut room, ids) = room(&[1, 1]);
+    room.receive(ids[0], Start).unwrap();
+    room.drive(ids[1], &inputs(1, 2, 1));
+    let coast = DriveInput::default();
+    let changed = Inputs {
+        rows: vec![vec![coast.into()]; 2],
+        ..inputs(1, 2, 1)
+    };
+    room.drive(ids[1], &changed);
+    assert_eq!(applied(&mut room, ids[0]), [coast, coast]);
+    assert_eq!(room.state(ids[1]).unwrap().awaited, Tick::new(3));
+    assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(0));
+    for _ in 0..2 {
+        assert_eq!(applied(&mut room, ids[0]), [coast, go()]);
+    }
+    let held = DriveInput { item: None, ..go() };
+    for _ in 0..59 {
+        assert_eq!(applied(&mut room, ids[0]), [coast, held]);
+    }
+    assert_eq!(applied(&mut room, ids[0]), [coast, coast]);
+}
+
+#[test]
+fn inputs_that_make_no_sense_are_ignored() {
+    let (mut room, ids) = room(&[1, 1]);
+    room.drive(ids[0], &inputs(0, 1, 1));
+    room.receive(ids[0], Start).unwrap();
+    let other_race = Inputs {
+        race: RaceId(2),
+        ..inputs(0, 1, 1)
+    };
+    for wrong in [
+        other_race,
+        inputs(0, 1, 2),
+        inputs(0, 1, 0),
+        inputs(60, 1, 1),
+    ] {
+        room.drive(ids[0], &wrong);
+        assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(0));
+    }
+    room.drive(ids[0], &inputs(0, 1000, 1));
+    assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(60));
+    room.drive(ids[0], &inputs(u32::MAX, 3, 1));
+    assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(60));
+}
+
+#[test]
+fn late_inputs_tell_the_station_that_it_is_late() {
+    let (mut room, ids) = room(&[1]);
+    room.receive(ids[0], Start).unwrap();
+    (0..10).for_each(|_| room.tick());
+    room.drive(ids[0], &inputs(4, 2, 1));
+    assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(6));
+    assert_eq!(applied(&mut room, ids[0]), [DriveInput::default()]);
+}
+
+#[test]
+fn only_the_host_decides() {
+    let (mut room, ids) = room(&[0, 1]);
+    assert_eq!(room.receive(ids[1], Start), Err(Refusal::NotHost));
+    room.receive(ids[0], Start).unwrap();
+    assert_eq!(room.receive(ids[0], Start), Err(Refusal::Racing));
+    assert_eq!(room.receive(ids[1], BackToLobby), Err(Refusal::NotHost));
+    room.receive(ids[0], BackToLobby).unwrap();
+    assert_eq!(room.view(ids[1]).unwrap().stage, StageView::Lobby);
+    room.receive(ids[0], Start).unwrap();
+    assert_eq!(race(&room, ids[1]).id, RaceId(2));
+}

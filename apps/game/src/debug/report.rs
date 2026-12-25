@@ -134,8 +134,10 @@ pub fn write(
         RaceState {
             theme: race.track().theme().into(),
             clock: race.clock(),
-            ticks: driving.timeline().tick(),
-            altered_by_hand: !driving.timeline().recording().interventions().is_empty(),
+            ticks: driving.tick(),
+            altered_by_hand: driving
+                .recording()
+                .is_some_and(|r| !r.interventions().is_empty()),
             fingerprint: format!("{:016x}", race.fingerprint().to_bits()),
             tuning: values(race.tuning()),
             karts: race

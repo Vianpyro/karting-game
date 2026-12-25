@@ -115,7 +115,8 @@ pub(crate) fn spawn(
             },
         )
     };
-    let karts = driving.race().karts();
+    let shown = driving.views();
+    let karts = driving.race().karts().skip(shown.start).take(shown.len());
     let karts: Vec<_> = karts.map(|(id, k)| (id, k.body().heading)).collect();
     if let [(kart, heading)] = karts[..] {
         commands.spawn((view(0, kart, heading), Front));

@@ -1,0 +1,285 @@
+//! Stations in a room of a real server, over the loopback interface.
+#![allow(clippy::panic, clippy::unwrap_used)]
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::Duration;
+
+use input::{DriveInput, Pedal};
+use net::station::StationError;
+use net::station::online::{Link, Online};
+use net::testing::{ORIGIN, connect, free_port, serve_for, start_server, until};
+use prediction::Prediction;
+use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
+use protocol::room::{RaceView, RoomView, StageView};
+use sim::{GridSize, Race, Tuning};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UdpSocket;
+use tokio::time::sleep;
+use track::Track;
+
+const GO: DriveInput = DriveInput {
+    steer: input::Steer::STRAIGHT,
+    pedal: Pedal::Accelerate,
+    drift: input::Button::Up,
+    item: None,
+};
+
+async fn room(online: &Online, what: &str, wanted: impl Fn(&RoomView) -> bool) -> RoomView {
+    let open = until(what, || match online.link() {
+        Link::Open { room, .. } if wanted(&room) => Some(room),
+        _ => None,
+    });
+    open.await
+}
+
+async fn host(server: &str, players: u8) -> (Online, RoomCode) {
+    let online = Online::open(server, RoomRequest::Create).unwrap();
+    online.bring(players);
+    room(&online, "the room", |room| room.stations == [players]).await;
+    match online.link() {
+        Link::Open { code, .. } => (online, code),
+        _ => panic!("the room is open"),
+    }
+}
+
+fn join(server: &str, code: RoomCode, players: u8) -> Online {
+    let online = Online::open(server, RoomRequest::Join { code }).unwrap();
+    online.bring(players);
+    online
+}
+
+fn race_of(room: &RoomView) -> Option<&RaceView> {
+    match &room.stage {
+        StageView::Race(race) => Some(race),
+        StageView::Lobby => None,
+    }
+}
+
+fn prediction(room: &RoomView) -> Prediction {
+    let view = race_of(room).unwrap();
+    let track = Arc::new(Track::parse(&view.track).unwrap());
+    let grid = GridSize::new(view.grid.into()).unwrap();
+    let first = usize::from(view.first);
+    let race = Race::new(track, grid, Tuning::default());
+    Prediction::new(view.id, race, first..first + usize::from(view.karts))
+}
+
+/// Drives straight on for a while, 60 times per second.
+async fn drive(stations: &mut [(&Online, Prediction)], seconds: f32) {
+    let mut clock = tokio::time::interval(Duration::from_secs(1) / 60);
+    for _ in 0..(seconds * 60.0) as u32 {
+        clock.tick().await;
+        for (online, prediction) in &mut *stations {
+            if let Some(state) = online.take_state() {
+                prediction.receive(&state).unwrap();
+            }
+            for _ in 0..2 {
+                prediction.drive(&[GO; 10]);
+            }
+            if let Some(inputs) = prediction.outgoing() {
+                online.drive(inputs);
+            }
+        }
+    }
+}
+
+fn distances(prediction: &Prediction) -> Vec<f32> {
+    let track = prediction.race().track();
+    let from = |grid: usize| track.grid()[grid].position;
+    let karts = prediction.race().karts().map(|(_, kart)| *kart);
+    let moved = karts.enumerate();
+    moved
+        .map(|(i, kart)| kart.body().position.distance(from(i)))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_television_and_two_computers_race_together() {
+    let server = start_server().await;
+    let (tv, code) = host(&server, 3).await;
+    let first = join(&server, code, 1);
+    room(&first, "the first computer", |r| r.stations == [3, 1]).await;
+    let second = join(&server, code, 2);
+    let lobby = room(&second, "the second computer", |r| r.stations == [3, 1, 2]).await;
+    assert_eq!((lobby.you, lobby.host), (2, 0));
+
+    first.start();
+    sleep(Duration::from_millis(200)).await;
+    assert!(race_of(&room(&first, "the room", |_| true).await).is_none());
+    tv.start();
+    let mut stations = Vec::new();
+    for (online, karts) in [(&tv, 0..3), (&first, 3..4), (&second, 4..6)] {
+        let room = room(online, "the race", |r| race_of(r).is_some()).await;
+        let prediction = prediction(&room);
+        assert_eq!(prediction.karts(), karts);
+        stations.push((online, prediction));
+    }
+    drive(&mut stations, 4.5).await;
+    for (_, prediction) in &stations {
+        let moved = distances(prediction);
+        assert!(moved.iter().all(|m| *m > 3.0), "{moved:?}");
+    }
+
+    tv.back_to_lobby();
+    room(&second, "the lobby", |r| race_of(r).is_none()).await;
+    drop(tv);
+    let left = room(&first, "the television to leave", |r| r.stations == [1, 2]).await;
+    assert_eq!((left.you, left.host), (0, 0));
+}
+
+/// The first byte that the server sent through the relay.
+static ANSWER: AtomicU8 = AtomicU8::new(0);
+
+/// Carries datagrams between one station and the server, until it is cut.
+async fn relay(listen: SocketAddr, to: SocketAddr, open: Arc<AtomicBool>) {
+    let front = UdpSocket::bind(listen).await.unwrap();
+    let back = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut station = None;
+    let (mut up, mut down) = ([0; 2048], [0; 2048]);
+    loop {
+        tokio::select! {
+            Ok((length, from)) = front.recv_from(&mut up) => {
+                station = Some(from);
+                if open.load(Ordering::Relaxed) {
+                    back.send_to(&up[..length], to).await.unwrap();
+                }
+            }
+            Ok((length, _)) = back.recv_from(&mut down) => {
+                let _ = ANSWER.compare_exchange(0, down[0], Ordering::Relaxed, Ordering::Relaxed);
+                if let Some(station) = station && open.load(Ordering::Relaxed) {
+                    front.send_to(&down[..length], station).await.unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_station_finds_its_karts_again_after_a_cut() {
+    let (play, public) = (free_port(), free_port());
+    let open = Arc::new(AtomicBool::new(true));
+    tokio::spawn(relay(public, play, open.clone()));
+    let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), play, public);
+    let (online, _) = host(&server, 1).await;
+    let retry = ANSWER.load(Ordering::Relaxed) >> 4;
+    assert_eq!(retry, 0b1111, "an address is checked before anything else");
+    online.bring(2);
+    room(&online, "the second player", |r| r.stations == [2]).await;
+    online.start();
+    let before = room(&online, "the race", |r| race_of(r).is_some()).await;
+
+    open.store(false, Ordering::Relaxed);
+    let lost = async {
+        while online.link() != Link::Connecting {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(8), lost)
+        .await
+        .unwrap();
+    open.store(true, Ordering::Relaxed);
+    let back = async {
+        loop {
+            if let Link::Open { room, .. } = online.link() {
+                return room;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let after = tokio::time::timeout(Duration::from_secs(15), back)
+        .await
+        .unwrap();
+    // Nobody else was there to keep the race going.
+    assert_eq!(after.stations, before.stations);
+}
+
+#[tokio::test]
+async fn an_eleventh_station_is_refused() {
+    let server = start_server().await;
+    let (tv, code) = host(&server, 1).await;
+    let others: Vec<_> = (0..9).map(|_| join(&server, code, 0)).collect();
+    room(&tv, "nine others", |r| r.stations.len() == 10).await;
+    let late = join(&server, code, 1);
+    until("the refusal", || {
+        (late.link() == Link::Refused(EntryRefusal::RoomFull)).then_some(())
+    })
+    .await;
+    drop(others);
+    room(&tv, "them to leave", |r| r.stations == [1]).await;
+}
+
+#[tokio::test]
+async fn a_wrong_code_or_an_old_server_is_final() {
+    let server = start_server().await;
+    let lost = join(&server, RoomCode::new([1; 5]), 1);
+    until("the refusal", || {
+        (lost.link() == Link::Refused(EntryRefusal::UnknownRoom)).then_some(())
+    })
+    .await;
+
+    let (old, _listener) = answered_by("404 Not Found").await;
+    until("the refusal", || {
+        (old.link() == Link::Refused(EntryRefusal::Version)).then_some(())
+    })
+    .await;
+    let nowhere = Online::open("karts.example", RoomRequest::Create);
+    assert!(matches!(nowhere, Err(StationError::Address)));
+}
+
+/// A station whose first request gets this HTTP status. The listener still takes the next ones.
+async fn answered_by(status: &str) -> (Online, tokio::net::TcpListener) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let online = Online::open(&server, RoomRequest::Create).unwrap();
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let _ = socket.read(&mut [0; 1024]).await.unwrap();
+    let answer = format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n");
+    socket.write_all(answer.as_bytes()).await.unwrap();
+    (online, listener)
+}
+
+#[tokio::test]
+async fn a_server_that_restarts_is_asked_again() {
+    let (online, listener) = answered_by("502 Bad Gateway").await;
+    let again = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await;
+    assert!(again.is_ok());
+    assert_eq!(online.link(), Link::Connecting);
+}
+
+#[tokio::test]
+async fn a_page_cannot_ask_for_a_room() {
+    let server = start_server().await;
+    let answer = connect(&server, "/room/1", &[("origin", ORIGIN)]).await;
+    assert_eq!(answer.err(), Some(403));
+}
+
+#[tokio::test]
+async fn a_flood_does_not_disturb_a_race() {
+    let play = free_port();
+    let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), play, play);
+    let (online, _) = host(&server, 1).await;
+    online.start();
+    let start = room(&online, "the race", |r| race_of(r).is_some()).await;
+    // About 10 Mbit/s of nonsense.
+    let flood = tokio::spawn(async move {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut clock = tokio::time::interval(Duration::from_millis(1));
+        let mut seed = 0_u32;
+        loop {
+            seed = seed.wrapping_add(1);
+            clock.tick().await;
+            let bytes: Vec<_> = (0..1200_u32)
+                .map(|i| (seed.wrapping_mul(2_654_435_761) ^ i.wrapping_mul(40_503)) as u8)
+                .collect();
+            let _ = socket.send_to(&bytes, play).await;
+        }
+    });
+    let mut stations = [(&online, prediction(&start))];
+    drive(&mut stations, 5.0).await;
+    flood.abort();
+    let moved = distances(&stations[0].1);
+    assert!(moved[0] > 10.0, "{moved:?}");
+    assert!(matches!(online.link(), Link::Open { .. }));
+}

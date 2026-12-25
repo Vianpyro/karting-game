@@ -33,10 +33,11 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see.], [`input`, `sim`, `track`],
   [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`, `bots`],
-  [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`, `session`],
-  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")).], [`protocol`],
+  [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`],
+  [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
+  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
-  [`apps/server`], [`authority` behind `net`, as a container for the home server.], [`authority`, `net`],
+  [`apps/server`], [The settings of the server, as a container for the home server.], [`net`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
   [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
@@ -116,26 +117,31 @@ A kart cannot drift while spun out or hold an item while one is being drawn. Boo
 == Station
 
 ```rust
-struct Station {
-    server: ServerLink,
-    players: LocalPlayers,    // 1 to 10
+struct Table {
+    home: Home,               // a room of its own, run in memory
+    away: Option<Online>,     // a room of the server, which then replaces it
+    view: Option<RoomView>,   // the last one known
 }
 
-enum ServerLink {
-    Embedded(Authority),
-    Remote(Connection),
+enum Activity {
+    Race(Live),               // a prediction, and at home its recording
+    Workshop(Timeline),       // development builds only
 }
 
-struct LocalPlayer { seat: SeatId, device: Device }
+enum LocalPlayer {
+    Holding { device: Device, acceleration: Acceleration },
+    Phone(PhoneKey),          // its page knows how the player accelerates
+}
 
 enum Device {
     Keyboard(Half),
-    Gamepad(GamepadId),
-    Phone(PhoneLink),
+    Gamepad(Entity),
 }
 ```
 
 Two players cannot hold the same half of the keyboard, the same gamepad or the same phone. `LocalPlayers` checks this when a player is added.
+
+A race goes through a room and a prediction in both cases, and only the way their messages travel changes. The room at home answers within the tick, so its races are never corrected. Tests check it. They are also recorded, because the station then knows what every kart was asked at every tick. The workshop goes back in such a recording and drives on from there, which nobody could do in a race shared with others, so it is refused online.
 
 == Input
 
@@ -186,7 +192,9 @@ A connection has two data channels. `drive` is unordered, drops what is lost and
 
 == Inputs and states
 
-A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick and the last input tick received from each seat. The state is quantised, and fits in one datagram of 1200 bytes.
+A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick, what each kart was last asked for, and the first tick for which it has nothing from this station.
+
+An input takes three bytes, and the station drives with what those bytes say, so that both sides use the same steering. The state is sent exactly as it is. Ten karts take about 600 bytes, which leaves room in one datagram, and a station that starts again from an exact state finds the same race as the server. A state that no race could reach is refused.
 
 == Session messages
 
@@ -196,7 +204,7 @@ Each pair of programs has tagged unions, one for each direction, defined in `cra
 
 The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages. The inputs of phones are the exception. Their thread keeps the newest packet of each phone, and the game takes it at each tick, because a queue would only add delay.
 
-The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock is steered slightly so that its inputs reach the server just before their tick.
+The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to eight per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock runs up to 10 % faster or slower so that its inputs reach the server two ticks before they are needed. The worst moment of each half second decides, and a station that is late hurries at once.
 
 On a television with phones, the target of 80 ms from touch to picture is split as follows. These are estimates until the spike measures them.
 

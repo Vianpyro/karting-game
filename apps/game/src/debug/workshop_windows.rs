@@ -19,7 +19,7 @@ use super::command::{Action, Command};
 use super::control::Inspected;
 use super::tool::Tool;
 use super::windows::{Panel, table, visible};
-use super::workshop::{Bench, SPEEDS, Source, tuning_text};
+use super::workshop::{Bench, ELSEWHERE, SPEEDS, Source, tuning_text};
 use crate::Screen;
 use crate::race::Driving;
 use crate::views::{View, lens};
@@ -62,8 +62,11 @@ fn time(
         let mut act = |action| {
             commands.write(Command::Act(action));
         };
-        let timeline = driving.timeline();
-        let (tick, length) = (timeline.tick(), timeline.recording().len());
+        let Some(recording) = driving.recording() else {
+            ui.label(ELSEWHERE);
+            return;
+        };
+        let (tick, length) = (driving.tick(), recording.len());
         ui.label(match (bench.source(), clock.is_paused()) {
             (Source::Players, false) => "Les joueurs conduisent.",
             (Source::Players, true) => "En pause, les joueurs conduisent.",

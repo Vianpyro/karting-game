@@ -137,8 +137,13 @@ impl Station {
         self.app.world().resource()
     }
 
-    fn timeline(&self) -> &Timeline {
-        self.driving().timeline()
+    fn tick(&self) -> usize {
+        self.driving().tick()
+    }
+
+    #[cfg(feature = "workshop")]
+    fn recorded(&self) -> usize {
+        self.driving().recording().map_or(0, Recording::len)
     }
 
     fn fingerprint(&self) -> Fingerprint {
@@ -237,7 +242,7 @@ fn the_path_is_gathered_while_it_is_shown() {
     let gathered = |s: &Station| s.app.world().resource::<Telemetry>().samples().len();
     station.tell(Command::Show(Tool::Trail, Shown::Always));
     station.frames(5);
-    assert_eq!(gathered(&station), station.timeline().tick());
+    assert_eq!(gathered(&station), station.tick());
     station.tell(Command::Show(Tool::Trail, Shown::Never));
     station.frames(1);
     assert_eq!(gathered(&station), 0);
@@ -255,11 +260,11 @@ fn watching_changes_nothing_in_the_race() {
     for _ in 0..200 {
         watched.frames(1);
         alone.frames(1);
-        assert_eq!(watched.timeline().tick(), alone.timeline().tick());
+        assert_eq!(watched.tick(), alone.tick());
         assert_eq!(watched.fingerprint(), alone.fingerprint());
     }
     let telemetry = |s: &Station| s.app.world().resource::<Telemetry>().samples().len();
-    assert_eq!(telemetry(&watched), watched.timeline().tick());
+    assert_eq!(telemetry(&watched), watched.tick());
     assert_eq!(telemetry(&alone), 0, "nothing is gathered for nobody");
 }
 
@@ -268,7 +273,7 @@ fn a_report_holds_the_race() {
     let mut station = Station::racing("report");
     station.frames(200);
     let report = station.report();
-    let (ticks, fingerprint) = (station.timeline().tick(), station.fingerprint());
+    let (ticks, fingerprint) = (station.tick(), station.fingerprint());
     let recording = Recording::decode(&fs::read(report.join("course.kart")).unwrap()).unwrap();
     let (mut again, divergence) = Timeline::open(recording);
     assert!(divergence.is_none());
@@ -324,6 +329,9 @@ fn a_new_race_forgets_the_events_of_the_last() {
 mod workshop {
     use game::debug::command::Action;
     use game::debug::workshop::{Bench, MOST_BYTES, Source};
+    use game::table::{Server, Standing, Table};
+    use net::testing::start_server;
+    use protocol::invitation::RoomRequest;
     use sim::Tuning;
 
     use super::*;
@@ -336,7 +344,7 @@ mod workshop {
 
     fn at(ticks: usize, test: &str) -> Station {
         let mut station = Station::racing(test);
-        while station.timeline().tick() < ticks {
+        while station.tick() < ticks {
             station.frames(1);
         }
         station
@@ -346,29 +354,29 @@ mod workshop {
     fn pause_then_tick_by_tick() {
         let mut station = at(300, "pause");
         station.tap(KeyCode::F5, "");
-        let tick = station.timeline().tick();
+        let tick = station.tick();
         station.frames(10);
-        assert_eq!(station.timeline().tick(), tick);
+        assert_eq!(station.tick(), tick);
         for ahead in 1..=5 {
             station.tap(KeyCode::F6, "");
             station.frames(3);
-            assert_eq!(station.timeline().tick(), tick + ahead);
+            assert_eq!(station.tick(), tick + ahead);
         }
         station.tell(Command::Act(Action::Step(120)));
         station.frames(40);
-        assert_eq!(station.timeline().tick(), tick + 125);
+        assert_eq!(station.tick(), tick + 125);
         station.tap(KeyCode::F5, "");
         station.frames(1);
-        assert!(station.timeline().tick() > tick + 125);
+        assert!(station.tick() > tick + 125);
     }
 
     #[test]
     fn speed_changes_how_many_ticks_run() {
         let mut station = at(60, "speed");
         station.tell(Command::Act(Action::Speed(0.5)));
-        let tick = station.timeline().tick();
+        let tick = station.tick();
         station.frames(40);
-        assert_eq!(station.timeline().tick() - tick, 40 * TICKS_PER_FRAME / 2);
+        assert_eq!(station.tick() - tick, 40 * TICKS_PER_FRAME / 2);
         station.go_to(Screen::Lobby);
         let time = station.app.world().resource::<Time<Virtual>>();
         assert_eq!(time.relative_speed(), 1.0);
@@ -377,19 +385,19 @@ mod workshop {
     #[test]
     fn going_back_finds_the_same_race() {
         let mut station = at(400, "back");
-        let (tick, there) = (station.timeline().tick(), station.fingerprint());
+        let (tick, there) = (station.tick(), station.fingerprint());
         station.frames(200);
         station.tell(Command::Act(Action::Pause));
-        let (last, end) = (station.timeline().tick(), station.fingerprint());
+        let (last, end) = (station.tick(), station.fingerprint());
         station.tell(Command::Act(Action::Seek(tick)));
         station.frames(1);
-        assert_eq!(station.timeline().tick(), tick);
+        assert_eq!(station.tick(), tick);
         assert_eq!(station.fingerprint(), there);
         assert_eq!(bench(&station).source(), Source::Recording);
 
         station.tell(Command::Act(Action::Watch));
         station.frames(300);
-        assert_eq!(station.timeline().tick(), last, "stops at the end");
+        assert_eq!(station.tick(), last, "stops at the end");
         assert_eq!(station.fingerprint(), end);
     }
 
@@ -402,9 +410,8 @@ mod workshop {
         station.tell(Command::Act(Action::TakeOver));
         assert_eq!(bench(&station).source(), Source::Players);
         station.frames(10);
-        let timeline = station.timeline();
-        assert_eq!(timeline.tick(), timeline.recording().len());
-        assert!(timeline.tick() < 400);
+        assert_eq!(station.tick(), station.recorded());
+        assert!(station.tick() < 400);
     }
 
     #[test]
@@ -463,12 +470,12 @@ mod workshop {
         assert!(distance(&station, 1) > held + 1.0);
 
         let report = station.report();
-        let (ticks, fingerprint) = (station.timeline().tick(), station.fingerprint());
+        let (ticks, fingerprint) = (station.tick(), station.fingerprint());
         let path = report.join("course.kart");
         station.tell(Command::Act(Action::Open(path)));
         assert!(station.last_reply().ends_with("rejoué à l'identique."));
         station.frames(ticks);
-        assert_eq!(station.timeline().tick(), ticks);
+        assert_eq!(station.tick(), ticks);
         assert_eq!(station.fingerprint(), fingerprint);
     }
 
@@ -479,7 +486,7 @@ mod workshop {
         station.tell(Command::Act(Action::Grid(grid)));
         station.frames(3);
         assert_eq!(station.driving().race().karts().count(), 10);
-        assert!(station.timeline().tick() < 100);
+        assert!(station.tick() < 100);
     }
 
     #[test]
@@ -488,11 +495,11 @@ mod workshop {
         fs::create_dir_all(&station.folder).unwrap();
         let path = station.folder.join("notes.kart");
         fs::write(&path, "KART, but not really").unwrap();
-        let tick = station.timeline().tick();
+        let tick = station.tick();
         station.tell(Command::Act(Action::Open(path)));
         assert!(station.last_reply().contains("notes.kart"));
         station.frames(1);
-        assert!(station.timeline().tick() > tick, "the race goes on");
+        assert!(station.tick() > tick, "the race goes on");
     }
 
     #[test]
@@ -523,9 +530,61 @@ mod workshop {
         station.ask("regler grip 4");
         station.tell(Command::Act(Action::ReloadTrack));
         station.frames(3);
-        assert!(station.timeline().tick() < 200);
+        assert!(station.tick() < 200);
         let race = station.driving().race();
         assert_eq!((race.karts().count(), race.tuning().grip), (2, 4.0));
+    }
+
+    #[test]
+    fn a_race_leaves_its_room_once_it_is_changed() {
+        for (i, line) in ["figer 1", "placer 1 60", "regler grip 4"]
+            .iter()
+            .enumerate()
+        {
+            let mut station = at(300, &format!("leaves-{i}"));
+            assert!(station.driving().id().is_some());
+            station.ask(line);
+            station.frames(2);
+            assert!(station.driving().id().is_none(), "{line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_race_of_the_server_cannot_be_changed() {
+        let mut station = at(300, "elsewhere");
+        station.ask("regler grip 4");
+        station.go_to(Screen::Lobby);
+        let server = Server(start_server().await);
+        let mut table = station.app.world_mut().resource_mut::<Table>();
+        table.go(&server, RoomRequest::Create).unwrap();
+        for _ in 0..400 {
+            if matches!(
+                station.app.world().resource::<Table>().standing(),
+                Standing::In(_)
+            ) {
+                break;
+            }
+            station.frames(1);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        station.app.world_mut().resource_mut::<Table>().start();
+        for _ in 0..400 {
+            if station.app.world().contains_resource::<Driving>() {
+                break;
+            }
+            station.frames(1);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(station.driving().recording().is_none());
+        station.tell(Command::Act(Action::Pause));
+        assert!(station.last_reply().starts_with("Le serveur décide"));
+        station.tell(Command::Act(Action::ExportTuning));
+        assert!(station.last_reply().starts_with("Réglages enregistrés"));
+        station.frames(3);
+        assert!(station.driving().id().is_some());
+        let race = *station.driving().race().tuning();
+        assert_eq!(bench(&station).values(station.driving()), race);
+        assert_eq!(race, Tuning::default());
     }
 
     #[test]
@@ -550,9 +609,8 @@ mod workshop {
         station.go_to(Screen::Lobby);
         station.go_to(Screen::Race);
         station.frames(20);
-        let timeline = station.timeline();
-        assert!(timeline.tick() > 30, "neither paused nor replayed");
-        assert_eq!(timeline.tick(), timeline.recording().len());
+        assert!(station.tick() > 30, "neither paused nor replayed");
+        assert_eq!(station.tick(), station.recorded());
     }
 
     #[test]
