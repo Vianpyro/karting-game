@@ -1,8 +1,8 @@
 //! What the wheels tell of the ground: a low bed, and grains hit one by one.
 
-use crate::BLOCK;
 use crate::signal::{Around, Dice, Filter, Wander, fade, pace};
 use crate::taste::{Layer, Taste};
+use crate::{BLOCK, PERIOD};
 
 /// One kind of ground. Another one only needs another of these.
 #[derive(Debug, PartialEq)]
@@ -13,9 +13,6 @@ pub struct Terrain {
     pub grains: Grains,
     /// Thuds of the wheels for each metre, and how strong.
     pub bumps: (f32, f32),
-    /// What a drift crackles with. The charge brings more of them, stronger
-    /// and higher.
-    pub slide: Grains,
 }
 
 #[derive(Debug, PartialEq)]
@@ -37,12 +34,6 @@ pub static ROAD: Terrain = Terrain {
         level: 0.30,
     },
     bumps: (0.05, 0.25),
-    slide: Grains {
-        per_metre: 8.0,
-        pitch: Around::new(1300.0, 0.45),
-        seconds: 0.0018,
-        level: 4.6,
-    },
 };
 
 pub static GRAVEL: Terrain = Terrain {
@@ -54,12 +45,6 @@ pub static GRAVEL: Terrain = Terrain {
         level: 0.80,
     },
     bumps: (0.22, 0.9),
-    slide: Grains {
-        per_metre: 9.0,
-        pitch: Around::new(950.0, 0.55),
-        seconds: 0.0022,
-        level: 3.4,
-    },
 };
 
 /// The top speed on the road, in metres per second.
@@ -117,14 +102,82 @@ impl Shower {
 
 /// Nothing sharp comes from any ground, in hertz.
 const CUT: f32 = 1150.0;
-/// The same for a drift, which has to be heard above it.
-const DRIFT_CUT: f32 = 3200.0;
+/// Sparks are brighter than any ground, and still not shrill.
+const SPARK_CUT: f32 = 4200.0;
+
+/// An electric arc, which catches and breaks, and buzzes while it holds.
+struct Sparks {
+    dice: Dice,
+    is_lit: bool,
+    /// Seconds before it breaks or catches again.
+    left: f32,
+    /// What this arc is multiplied by, in loudness and in pitch.
+    strength: f32,
+    pitch: f32,
+    glow: f32,
+    phase: f32,
+    grains: Shower,
+    crisp: Filter,
+}
+
+impl Sparks {
+    fn new(seed: u32) -> Self {
+        Self {
+            dice: Dice::new(seed),
+            is_lit: false,
+            left: 0.0,
+            strength: 0.0,
+            pitch: 1.0,
+            glow: 0.0,
+            phase: 0.0,
+            grains: Shower::new(),
+            crisp: Filter::default(),
+        }
+    }
+
+    fn next(&mut self, charge: f32) -> f32 {
+        self.left -= PERIOD;
+        if self.left < 0.0 {
+            self.is_lit = !self.is_lit;
+            let luck = self.dice.unit();
+            self.left = if self.is_lit {
+                0.015 + 0.09 * luck * luck + 0.03 * charge
+            } else {
+                0.008 + (0.07 - 0.045 * charge) * luck
+            };
+            if self.is_lit {
+                self.strength = 0.45 + 0.55 * self.dice.unit();
+                self.pitch = 1.0 + 0.3 * self.dice.noise();
+            }
+        }
+        let glow = if self.is_lit { self.strength } else { 0.0 };
+        self.glow += (glow - self.glow) * (PERIOD / 0.001);
+
+        let hertz = (1700.0 + 1500.0 * charge) * self.pitch;
+        self.phase += (95.0 + 75.0 * charge) * PERIOD;
+        if self.phase >= 1.0 {
+            // No two beats are as long, or it would be a note.
+            self.phase = 0.22 * self.dice.unit();
+            let level = self.glow * (0.6 + 0.4 * self.dice.unit());
+            self.grains
+                .strike(hertz, 0.0016, (6.0 + 3.0 * charge) * level);
+        }
+        if self.dice.strikes(9.0 + 14.0 * charge) {
+            self.grains
+                .strike(1.5 * hertz, 0.0009, 9.0 * self.dice.unit());
+        }
+        // A steady push makes the beats alike, which buzzes. Noise alone would hiss.
+        let sound = self.grains.next(0.6 + 0.6 * self.dice.noise());
+        let sound = self.crisp.low(sound);
+        // Rounded, so that a strong one does not turn the engine down.
+        sound / (1.0 + 1.5 * sound.abs())
+    }
+}
 
 pub(crate) struct Wheels {
     dice: Dice,
     bed: Filter,
     soft: Filter,
-    crisp: Filter,
     speed: f32,
     slip: f32,
     charge: f32,
@@ -133,7 +186,7 @@ pub(crate) struct Wheels {
     swell: f32,
     levels: [Wander; 3],
     grains: Shower,
-    crackle: Shower,
+    sparks: Sparks,
     bump: Grain,
 }
 
@@ -143,7 +196,6 @@ impl Wheels {
         Self {
             bed: Filter::default(),
             soft: Filter::default(),
-            crisp: Filter::default(),
             speed: 0.0,
             slip: 0.0,
             charge: 0.0,
@@ -151,7 +203,7 @@ impl Wheels {
             swell: 0.0,
             levels: std::array::from_fn(|_| Wander::new(dice.seed())),
             grains: Shower::new(),
-            crackle: Shower::new(),
+            sparks: Sparks::new(dice.seed()),
             bump: Grain::silent(),
             dice,
         }
@@ -193,13 +245,9 @@ impl Wheels {
             * uneven
             * 10.0_f32.powf(0.25 * louder);
         let drift_level = taste[Layer::Drift] * self.slip;
-        let crackles = match self.slip {
-            ..0.01 => 0.0,
-            _ => speed * TOP_SPEED * on.slide.per_metre * (1.0 + 0.7 * self.charge) * uneven,
-        };
 
         self.soft.tune(CUT * taste[Layer::Tone], 1.4);
-        self.crisp.tune(DRIFT_CUT * taste[Layer::Tone], 1.4);
+        self.sparks.crisp.tune(SPARK_CUT * taste[Layer::Tone], 1.4);
         let metres = speed * TOP_SPEED;
         let sliding = 1.0 + 1.5 * self.slip;
         let grains = metres * on.grains.per_metre * (1.0 + 0.6 * denser) * sliding;
@@ -215,19 +263,6 @@ impl Wheels {
                 let hertz = pitch.at(self.dice.noise());
                 self.grains.strike(hertz, seconds, level * strength);
             }
-            if self.dice.strikes(crackles) {
-                // Many faint ones and a few strong, or they would blend into a hiss.
-                let strength = 0.1 + 0.9 * self.dice.unit().powi(4);
-                let Grains {
-                    pitch,
-                    seconds,
-                    level,
-                    ..
-                } = on.slide;
-                let hertz = pitch.at(self.dice.noise()) * (1.0 + 0.9 * self.charge);
-                let strength = strength * (1.0 + 0.6 * self.charge);
-                self.crackle.strike(hertz, seconds, level * strength);
-            }
             if self.dice.strikes(metres * on.bumps.0) {
                 self.bump.body.tune(65.0 + 45.0 * self.dice.unit(), 0.8);
                 self.bump.level = on.bumps.1 * (0.3 + 0.7 * self.dice.unit()) * speed;
@@ -237,10 +272,10 @@ impl Wheels {
             let mut sound = self.bed.band(noise) * bed_level;
             sound += 1.6 * taste[Layer::Grains] * self.grains.next(noise);
             sound += 5.0 * taste[Layer::Rolling] * self.bump.next(noise);
-            let crackle = self.crisp.low(self.crackle.next(noise));
-            // Rounded, so that a strong one does not turn the engine down.
-            let crackle = crackle / (1.0 + 1.5 * crackle.abs());
-            *sample = self.soft.low(sound) + drift_level * crackle;
+            *sample = self.soft.low(sound);
+            if self.slip > 0.001 {
+                *sample += drift_level * self.sparks.next(self.charge);
+            }
         }
     }
 }
@@ -273,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drift_crackles_more_and_higher_as_it_charges() {
+    fn a_drift_sparks_louder_and_higher_as_it_charges() {
         for on in [&ROAD, &GRAVEL] {
             let heard = [0.0, 0.5, 1.0].map(|charge| {
                 let mut wheels = Wheels::new(0);

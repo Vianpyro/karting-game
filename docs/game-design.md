@@ -60,7 +60,7 @@ Holding drift through a turn charges a boost in two levels, released with the bu
 
 On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
 
-The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. A drift crackles, higher and stronger as it charges. They stay low and muffled, and vary all the time so that a long evening does not tire.
+The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. A drift buzzes like an electric arc, higher and stronger as it charges. They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points
 
