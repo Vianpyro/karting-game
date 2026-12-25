@@ -10,16 +10,26 @@ license.workspace = true
 name = "karting"
 path = "src/main.rs"
 
+[features]
+# Changing a race by hand: pause, rewind, teleport, tuning. Never in a release.
+workshop = ["bevy/bevy_dev_tools", "bevy/bevy_ui_debug", "bevy/render_dev_tools"]
+
 [lints]
 workspace = true
 
 [dependencies]
 bevy.workspace = true
+bevy_egui.workspace = true
+directories.workspace = true
 input.workspace = true
 net = { workspace = true, features = ["station"] }
 protocol.workspace = true
 qrcodegen.workspace = true
+replay.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sim.workspace = true
+toml = { workspace = true, features = ["display"] }
 track.workspace = true
 
 [dev-dependencies]

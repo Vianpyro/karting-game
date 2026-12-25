@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use net::station::Invitation;
 
 use crate::Screen;
-use crate::devices::{Acceleration, Device, Devices, Half};
+use crate::devices::{Acceleration, Devices};
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
@@ -56,6 +56,7 @@ pub fn join_and_start(
 fn show(mut commands: Commands, font: Res<GameFont>, mut players: ResMut<LocalPlayers>) {
     commands.spawn((
         DespawnOnExit(Screen::Lobby),
+        IsDefaultUiCamera,
         Camera2d,
         Camera {
             clear_color: PAPER.into(),
@@ -178,18 +179,14 @@ fn list_players(
                         device,
                         acceleration,
                     } => {
-                        let device = match device {
-                            Device::Keyboard(Half::Left) => "clavier, moitié gauche",
-                            Device::Keyboard(Half::Right) => "clavier, moitié droite",
-                            Device::Gamepad(_) => "manette",
-                        };
+                        let device = device.name();
                         let acceleration = match acceleration {
                             Acceleration::Automatic => "automatique",
                             Acceleration::Manual => "manuelle",
                         };
                         format!("{device}, accélération {acceleration}")
                     }
-                    LocalPlayer::Phone(_) => "téléphone".into(),
+                    LocalPlayer::Phone(_) => player.controller().into(),
                 };
                 list.spawn((
                     Node {

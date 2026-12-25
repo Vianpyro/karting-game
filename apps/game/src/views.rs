@@ -53,6 +53,20 @@ pub fn cell(index: usize, players: usize, screen: UVec2) -> URect {
     URect::from_corners(at * screen / cells, (at + UVec2::ONE) * screen / cells)
 }
 
+/// How a camera shows the race, whoever holds it.
+pub(crate) fn lens() -> impl Bundle {
+    (
+        Camera3d::default(),
+        Msaa::Sample4,
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Projection::from(PerspectiveProjection {
+            fov: FIELD,
+            ..default()
+        }),
+    )
+}
+
 pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
     for (kart, state) in driving.race().karts() {
         commands.spawn((
@@ -61,18 +75,11 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
                 kart,
                 heading: state.body().heading,
             },
-            Camera3d::default(),
+            lens(),
             Camera {
                 order: kart.index() as isize,
                 ..default()
             },
-            Msaa::Sample4,
-            Tonemapping::None,
-            DebandDither::Disabled,
-            Projection::from(PerspectiveProjection {
-                fov: FIELD,
-                ..default()
-            }),
         ));
     }
 }

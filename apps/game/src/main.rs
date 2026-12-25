@@ -1,21 +1,29 @@
 use std::num::NonZero;
 
+use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::phones::{self, Phones};
-use game::{Screen, hud, lobby, race, views};
+use game::{Screen, debug, hud, lobby, race, views};
 
 fn main() -> AppExit {
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "Karting".into(),
-            present_mode: PresentMode::AutoNoVsync,
-            desired_maximum_frame_latency: NonZero::new(1),
-            ..default()
-        }),
-        ..default()
-    }))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Karting".into(),
+                    present_mode: PresentMode::AutoNoVsync,
+                    desired_maximum_frame_latency: NonZero::new(1),
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(LogPlugin {
+                custom_layer: debug::journal::layer,
+                ..default()
+            }),
+    )
     .init_state::<Screen>()
     .add_plugins((
         lobby::plugin,
@@ -23,6 +31,7 @@ fn main() -> AppExit {
         race::plugin,
         views::plugin,
         hud::plugin,
+        debug::plugin,
     ))
     .add_systems(Update, toggle_fullscreen);
     if let Ok(server) = std::env::var("KARTING_SERVER") {

@@ -1,6 +1,7 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE]
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
@@ -12,10 +13,13 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
+use game::debug::files::Folders;
+use game::debug::preferences::{Mode, Preferences};
+use game::debug::tool::Profile;
 use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
-use game::{Screen, hud, lobby, race, views};
+use game::{Screen, debug, hud, lobby, race, views};
 use input::{Button, DriveInput, Pedal, Steer};
 
 /// Seconds of the race at which a picture is saved.
@@ -33,10 +37,19 @@ struct Film {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [players, size, seconds, directory] = args.as_slice() else {
-        eprintln!("usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY");
+    let (args, profile) = args.split_at(args.len().min(4));
+    let [players, size, seconds, directory] = args else {
+        eprintln!("usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE]");
         std::process::exit(2);
     };
+    let known = |name: &String| Profile::ALL.iter().find(|p| p.name() == name);
+    let profile = profile.first().map(|name| {
+        known(name).unwrap_or_else(|| {
+            let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
+            eprintln!("profiles: {}", all.join(", "));
+            std::process::exit(2);
+        })
+    });
     let number = |text: &str| text.parse::<u32>().unwrap_or(1);
     let (width, height) = size.split_once('x').unwrap_or(("1280", "720"));
     let seconds = number(seconds) as f32;
@@ -53,7 +66,15 @@ fn main() {
     )
     .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
     .init_state::<Screen>()
-    .add_plugins((lobby::plugin, race::plugin, views::plugin, hud::plugin))
+    // Never those of the player.
+    .insert_resource(Folders::under(Path::new(directory)))
+    .add_plugins((
+        lobby::plugin,
+        race::plugin,
+        views::plugin,
+        hud::plugin,
+        debug::plugin,
+    ))
     .add_systems(
         FixedUpdate,
         drive
@@ -63,6 +84,12 @@ fn main() {
     )
     .add_systems(Update, (aim, record).run_if(resource_exists::<Driving>));
 
+    if let Some(profile) = profile {
+        app.world_mut()
+            .resource_mut::<Preferences>()
+            .apply(*profile);
+        app.insert_resource(Mode::Open);
+    }
     let target = app
         .world_mut()
         .resource_mut::<Assets<Image>>()
@@ -124,10 +151,16 @@ fn drive(driving: Res<Driving>, mut inputs: ResMut<Inputs>) {
     }));
 }
 
-fn aim(film: Res<Film>, mut commands: Commands, cameras: Query<Entity, Added<Camera>>) {
-    for camera in &cameras {
+fn aim(
+    film: Res<Film>,
+    mut commands: Commands,
+    mut cameras: Query<(Entity, &mut Projection), Added<Camera>>,
+) {
+    for (entity, mut projection) in &mut cameras {
+        // Bevy reads the size of the target again only when the projection changes.
+        projection.set_changed();
         commands
-            .entity(camera)
+            .entity(entity)
             .insert(RenderTarget::Image(film.target.clone().into()));
     }
 }

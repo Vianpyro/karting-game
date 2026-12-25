@@ -16,6 +16,16 @@ pub enum LocalPlayer {
     Phone(PhoneKey),
 }
 
+impl LocalPlayer {
+    /// What this player holds.
+    pub fn controller(&self) -> &'static str {
+        match self {
+            Self::Holding { device, .. } => device.name(),
+            Self::Phone(_) => "téléphone",
+        }
+    }
+}
+
 /// At most one player per device or phone, and as many as a grid holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Resource)]
 pub struct LocalPlayers(Vec<LocalPlayer>);
@@ -85,5 +95,20 @@ impl LocalPlayers {
     /// None while nobody has joined.
     pub fn grid(&self) -> Option<GridSize> {
         GridSize::new(self.0.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_player_is_told_by_what_they_hold() {
+        let mut players = LocalPlayers::default();
+        let device = Device::Gamepad(Entity::PLACEHOLDER);
+        players.toggle(device);
+        players.follow_phones(&[PhoneKey::new([1; 16])]);
+        let told: Vec<_> = players.iter().map(LocalPlayer::controller).collect();
+        assert_eq!(told, [device.name(), "téléphone"]);
     }
 }

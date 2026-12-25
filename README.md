@@ -11,6 +11,12 @@ Work follows the order given by the [game design](docs/game-design.md). Today on
 nix develop -c cargo run --release -p game --bin karting
 ```
 
+F3 opens the debug mode, and F3 with a letter shows one of its tools. Its reports hold the race, the last messages and the description of the computer, but no name or address. A development build can also pause, go back, move karts and tune the driving:
+
+```sh
+nix develop -c cargo run --release -p game --bin karting --features workshop
+```
+
 ### Phones
 
 Phones need the server, which delivers their page and pairs them with the game. It runs behind a reverse proxy that terminates HTTPS, forwards WebSockets and sets `X-Real-IP`.
@@ -53,9 +59,12 @@ Published at <https://vianpyro.github.io/karting-game/>.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run --workspace
-cargo mutants --workspace --test-tool nextest --output target
+cargo clippy --workspace --all-targets --features game/workshop -- -D warnings
+cargo nextest run --workspace --features game/workshop
+cargo mutants --workspace --exclude 'apps/game/**' --test-tool nextest --output target
+cargo mutants --package game --features workshop --test-tool nextest --output target
 cargo run --release -p game --example film -- 2 2560x1440 21 target  # pictures and frame times
+cargo run --release -p game --example film -- 1 1920x1080 9 target Performances  # with the debug mode open
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
 bash site/build.sh

@@ -1,5 +1,6 @@
 //! The station: local players, their devices and their views.
 
+pub mod debug;
 pub mod devices;
 pub mod hud;
 pub mod lobby;
