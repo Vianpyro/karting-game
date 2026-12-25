@@ -31,7 +31,7 @@
   [#adr("0020", body: "0020")], [A version at each merge], [Accepted, to validate],
   [#adr("0021", body: "0021")], [Forks leave the lap and join it again], [Proposed],
   [#adr("0022", body: "0022")], [Bots are a function of the race], [Proposed],
-  [#adr("0023", body: "0023")], [A fork of wgpu with one commit], [Proposed],
+  [#adr("0023", body: "0023")], [A fork of wgpu with one commit], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"

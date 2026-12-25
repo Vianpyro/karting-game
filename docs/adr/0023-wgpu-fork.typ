@@ -2,7 +2,7 @@
 
 == ADR-0023: A fork of wgpu with one commit <adr-0023>
 
-*Status:* proposed.
+*Status:* accepted on 2026-12-25, to validate.
 
 === Context
 
