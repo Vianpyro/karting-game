@@ -3,18 +3,19 @@
 use bevy::prelude::*;
 use bevy::text::FontSource;
 
-/// One per place on the grid.
+/// One per place on the grid, the easiest to tell apart first. Colour-blind players have to tell
+/// them apart too, which the tests below check.
 pub(crate) const PLAYERS: [Color; 10] = [
-    Color::srgb(1.0, 0.72, 0.1),
-    Color::srgb(0.1, 0.7, 0.62),
-    Color::srgb(0.93, 0.36, 0.6),
-    Color::srgb(0.5, 0.78, 0.2),
-    Color::srgb(0.55, 0.4, 0.85),
-    Color::srgb(1.0, 0.5, 0.2),
-    Color::srgb(0.35, 0.72, 0.95),
-    Color::srgb(0.93, 0.91, 0.85),
-    Color::srgb(0.6, 0.4, 0.25),
-    Color::srgb(0.55, 0.6, 0.68),
+    Color::srgb_u8(253, 221, 4),
+    Color::srgb_u8(212, 94, 181),
+    Color::srgb_u8(195, 176, 252),
+    Color::srgb_u8(248, 248, 248),
+    Color::srgb_u8(254, 159, 97),
+    Color::srgb_u8(88, 133, 248),
+    Color::srgb_u8(66, 199, 177),
+    Color::srgb_u8(163, 134, 108),
+    Color::srgb_u8(108, 254, 158),
+    Color::srgb_u8(255, 69, 31),
 ];
 
 pub(crate) const INK: Color = Color::srgb(0.13, 0.12, 0.2);
@@ -39,5 +40,66 @@ impl FromWorld for GameFont {
     fn from_world(world: &mut World) -> Self {
         let font = Font::from_bytes(include_bytes!("../assets/fonts/Fredoka.ttf").to_vec());
         Self(world.resource_mut::<Assets<Font>>().add(font).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::color::{Luminance, color_difference::EuclideanDistance};
+    use bevy::math::Mat3;
+
+    use super::*;
+
+    /// Machado, Oliveira and Fernandes, 2009, for a complete deficiency.
+    const SIGHTS: [(&str, Mat3, f32); 4] = [
+        ("full", Mat3::IDENTITY, 0.16),
+        (
+            "protanopia",
+            Mat3::from_cols_array(&[
+                0.152_286, 0.114_503, -0.003_882, 1.052_583, 0.786_281, -0.048_116, -0.204_868,
+                0.099_216, 1.051_998,
+            ]),
+            0.095,
+        ),
+        (
+            "deuteranopia",
+            Mat3::from_cols_array(&[
+                0.367_322, 0.280_085, -0.011_82, 0.860_646, 0.672_501, 0.042_94, -0.227_968,
+                0.047_413, 0.968_881,
+            ]),
+            0.095,
+        ),
+        (
+            "tritanopia",
+            Mat3::from_cols_array(&[
+                1.255_528, -0.078_411, 0.004_733, -0.076_749, 0.930_809, 0.691_367, -0.178_779,
+                0.147_602, 0.303_9,
+            ]),
+            0.095,
+        ),
+    ];
+
+    #[test]
+    fn every_sight_tells_the_karts_apart() {
+        for (sight, matrix, apart) in SIGHTS {
+            let seen = PLAYERS.map(|color| {
+                let seen = (matrix * color.to_linear().to_vec3()).clamp(Vec3::ZERO, Vec3::ONE);
+                Oklaba::from(LinearRgba::from_vec3(seen))
+            });
+            for (i, a) in seen.iter().enumerate() {
+                for (j, b) in seen.iter().enumerate().skip(i + 1) {
+                    let gap = a.distance(b);
+                    assert!(gap >= apart, "{sight}: {} and {}, {gap}", i + 1, j + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_can_be_read_on_every_kart_colour() {
+        for (i, color) in PLAYERS.iter().enumerate() {
+            let contrast = (color.luminance() + 0.05) / (INK.luminance() + 0.05);
+            assert!(contrast >= 4.5, "{}: {contrast}", i + 1);
+        }
     }
 }
