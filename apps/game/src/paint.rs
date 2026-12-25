@@ -3,6 +3,8 @@
 use bevy::prelude::*;
 use bevy::text::FontSource;
 
+use crate::settings::Theme;
+
 /// One per place on the grid, the easiest to tell apart first. Colour-blind players have to tell
 /// them apart too, which the tests below check.
 pub(crate) const PLAYERS: [Color; 10] = [
@@ -17,6 +19,28 @@ pub(crate) const PLAYERS: [Color; 10] = [
     Color::srgb_u8(108, 254, 158),
     Color::srgb_u8(255, 69, 31),
 ];
+
+/// What a screen is drawn with. On the colour of a kart, texts are always in [`INK`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Palette {
+    pub(crate) ground: Color,
+    pub(crate) text: Color,
+}
+
+impl Theme {
+    pub(crate) const fn palette(self) -> Palette {
+        match self {
+            Self::Light => Palette {
+                ground: PAPER,
+                text: INK,
+            },
+            Self::Dark => Palette {
+                ground: Color::srgb_u8(16, 18, 37),
+                text: Color::srgb_u8(245, 234, 209),
+            },
+        }
+    }
+}
 
 pub(crate) const INK: Color = Color::srgb(0.13, 0.12, 0.2);
 pub(crate) const PAPER: Color = Color::srgb(0.98, 0.96, 0.9);
@@ -95,10 +119,26 @@ mod tests {
         }
     }
 
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (a, b) = (a.luminance() + 0.05, b.luminance() + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn texts_can_be_read_in_both_themes() {
+        for theme in [Theme::Light, Theme::Dark] {
+            let palette = theme.palette();
+            let contrast = contrast(palette.ground, palette.text);
+            assert!(contrast >= 7.0, "{theme:?}: {contrast}");
+        }
+        let brightness = |theme: Theme| theme.palette().ground.luminance();
+        assert!(brightness(Theme::Light) > brightness(Theme::Dark));
+    }
+
     #[test]
     fn a_number_can_be_read_on_every_kart_colour() {
         for (i, color) in PLAYERS.iter().enumerate() {
-            let contrast = (color.luminance() + 0.05) / (INK.luminance() + 0.05);
+            let contrast = contrast(*color, INK);
             assert!(contrast >= 4.5, "{}: {contrast}", i + 1);
         }
     }

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
+use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
@@ -17,13 +18,47 @@ pub enum InputDisplay {
     Shown,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl Theme {
+    fn other(self) -> Self {
+        match self {
+            Self::Light => Self::Dark,
+            Self::Dark => Self::Light,
+        }
+    }
+}
+
+impl From<WindowTheme> for Theme {
+    fn from(theme: WindowTheme) -> Self {
+        match theme {
+            WindowTheme::Light => Self::Light,
+            WindowTheme::Dark => Self::Dark,
+        }
+    }
+}
+
+/// What the system asks for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct System {
+    language: Language,
+    theme: Theme,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// None follows the system.
+    /// None follows the system, like the theme.
     language: Option<Language>,
+    theme: Option<Theme>,
     #[serde(skip)]
-    system: Language,
+    system: System,
     pub inputs: InputDisplay,
 }
 
@@ -36,7 +71,11 @@ impl Settings {
     }
 
     pub fn language(&self) -> Language {
-        self.language.unwrap_or(self.system)
+        self.language.unwrap_or(self.system.language)
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme.unwrap_or(self.system.theme)
     }
 
     pub fn texts(&self) -> &'static Texts {
@@ -79,24 +118,48 @@ impl SettingsFile {
 pub fn plugin(app: &mut App) {
     if let Some(file) = app.world().get_resource::<SettingsFile>() {
         let settings = Settings {
-            system: Language::preferred(sys_locale::get_locales()),
+            system: System {
+                language: Language::preferred(sys_locale::get_locales()),
+                ..System::default()
+            },
             ..Settings::read(&file.0)
         };
         app.insert_resource(settings);
     }
-    app.init_resource::<Settings>().add_systems(
-        Update,
-        (
-            change,
-            save.run_if(resource_exists::<SettingsFile>.and_then(resource_changed::<Settings>)),
-        )
-            .chain(),
-    );
+    app.init_resource::<Settings>()
+        .add_message::<WindowThemeChanged>()
+        .add_systems(
+            Update,
+            (
+                follow_system,
+                change,
+                save.run_if(resource_exists::<SettingsFile>.and_then(resource_changed::<Settings>)),
+            )
+                .chain(),
+        );
+}
+
+fn follow_system(
+    opened: Query<&Window, (Added<Window>, With<PrimaryWindow>)>,
+    mut changed: MessageReader<WindowThemeChanged>,
+    mut settings: ResMut<Settings>,
+) {
+    let first = opened.iter().filter_map(|window| window.window_theme);
+    let now = first
+        .chain(changed.read().map(|change| change.theme))
+        .last();
+    if let Some(theme) = now {
+        // Nobody chose it, so there is nothing to save.
+        settings.bypass_change_detection().system.theme = theme.into();
+    }
 }
 
 fn change(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<Settings>) {
     if keys.just_pressed(KeyCode::F6) {
         settings.language = Some(settings.language().next());
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        settings.theme = Some(settings.theme().other());
     }
     if keys.just_pressed(KeyCode::F7) {
         settings.inputs = match settings.inputs {
@@ -144,9 +207,11 @@ mod tests {
 
     fn press(app: &mut App, key: KeyCode) {
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.reset_all();
         keys.press(key);
         app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
     }
 
     #[test]
@@ -165,6 +230,34 @@ mod tests {
         assert_eq!(found.inputs, InputDisplay::Shown);
         press(&mut first, KeyCode::F7);
         assert_eq!(Settings::read(&path).inputs, InputDisplay::Hidden);
+    }
+
+    #[test]
+    fn the_theme_follows_the_system_until_one_is_chosen() {
+        let temporary = Temporary::new("theme");
+        let path = temporary.0.join("settings.toml");
+        let mut app = game(&path);
+        let theme = |app: &App| app.world().resource::<Settings>().theme();
+        let window = Window {
+            window_theme: Some(WindowTheme::Dark),
+            ..default()
+        };
+        let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+        app.update();
+        assert_eq!(theme(&app), Theme::Dark);
+        let system = |app: &mut App, theme| {
+            app.world_mut()
+                .write_message(WindowThemeChanged { window, theme });
+            app.update();
+        };
+        system(&mut app, WindowTheme::Light);
+        assert_eq!(theme(&app), Theme::Light);
+        assert!(!path.exists(), "nothing was chosen");
+        press(&mut app, KeyCode::F8);
+        assert_eq!(theme(&app), Theme::Dark);
+        system(&mut app, WindowTheme::Light);
+        assert_eq!(theme(&app), Theme::Dark);
+        assert_eq!(Settings::read(&path).theme(), Theme::Dark);
     }
 
     #[test]

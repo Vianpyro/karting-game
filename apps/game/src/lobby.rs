@@ -11,7 +11,7 @@ use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::race::Follow;
-use crate::settings::Settings;
+use crate::settings::{Settings, Theme};
 use crate::table::{Server, Standing, Table};
 use crate::texts::{Language, Texts, Wait};
 
@@ -55,9 +55,9 @@ pub enum CodeField {
 /// More than any way to write a code.
 const LONGEST_CODE: usize = 12;
 
-/// The texts of this screen, in the language they were written in.
+/// The texts of this screen, with the language and the theme they were written in.
 #[derive(Component, PartialEq)]
-struct Written(Language);
+struct Written(Language, Theme);
 
 #[derive(Component)]
 struct PlayerList;
@@ -180,37 +180,30 @@ fn describe(table: &Table, texts: &Texts) -> String {
 }
 
 fn open(mut commands: Commands) {
-    commands.spawn((
-        DespawnOnExit(Screen::Lobby),
-        IsDefaultUiCamera,
-        Camera2d,
-        Camera {
-            clear_color: PAPER.into(),
-            ..default()
-        },
-    ));
+    commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, Camera2d));
 }
 
-/// Writes the texts, and again in the new language when it changes.
+/// Writes the texts, and again when the language or the theme changes.
 fn show(
     mut commands: Commands,
     font: Res<GameFont>,
     settings: Res<Settings>,
     written: Query<(Entity, &Written)>,
 ) {
-    let now = Written(settings.language());
-    if written.iter().any(|(_, language)| *language == now) {
+    let now = Written(settings.language(), settings.theme());
+    if written.iter().any(|(_, before)| *before == now) {
         return;
     }
     for (old, _) in &written {
         commands.entity(old).despawn();
     }
     let texts = settings.texts();
+    let palette = settings.theme().palette();
     let text = |text: &str, size| {
         (
             Text::new(text),
             font.sized(FontSize::VMin(size)),
-            TextColor(INK),
+            TextColor(palette.text),
             TextLayout::justify(Justify::Center),
         )
     };
@@ -225,6 +218,7 @@ fn show(
             justify_content: JustifyContent::SpaceEvenly,
             ..default()
         },
+        BackgroundColor(palette.ground),
         children![
             text("Karting", 13.0),
             text(texts.join, 4.5),
@@ -297,7 +291,7 @@ fn invite(
             panel.spawn((
                 Text::new(line),
                 font.sized(FontSize::VMin(2.8)),
-                TextColor(INK),
+                TextColor(settings.theme().palette().text),
             ));
         });
     panel.0 = Some(invitation);
@@ -348,6 +342,7 @@ fn list_players(
 ) {
     let (list, mut node, mut listed) = list.into_inner();
     let texts = settings.texts();
+    let palette = settings.theme().palette();
     if !listed.set_if_neq(Listed(everyone(&players, &table, texts))) {
         return;
     }
@@ -362,12 +357,17 @@ fn list_players(
         .despawn_children()
         .with_children(|list| {
             for (place, controls) in &listed.0 {
-                let (color, line) = match place {
+                let (color, ink, line) = match place {
                     Some(place) => (
                         PLAYERS.get(*place).copied().unwrap_or(PAPER),
+                        INK,
                         format!("{}   {controls}", place + 1),
                     ),
-                    None => (PAPER, (texts.without_place)(controls)),
+                    None => (
+                        palette.ground,
+                        palette.text,
+                        (texts.without_place)(controls),
+                    ),
                 };
                 list.spawn((
                     Node {
@@ -379,7 +379,7 @@ fn list_players(
                     children![(
                         Text::new(line),
                         font.sized(FontSize::VMin(2.6)),
-                        TextColor(INK),
+                        TextColor(ink),
                     )],
                 ));
             }
