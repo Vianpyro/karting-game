@@ -87,7 +87,9 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --features game/workshop -- -D warnings
 
       - name: Boundaries
         run: bash tests/architecture/boundaries.sh
@@ -98,12 +100,12 @@ jobs:
       - name: Tests and coverage
         env:
           # What only shows, as in .cargo/mutants.toml.
-          SHOWN: (apps/game/(examples|src/(hud|lobby|main|paint|scenery|views)\.rs)|apps/server|crates/net/(examples|src/testing\.rs))
+          SHOWN: (apps/game/(examples|src/(debug/(draw|mod|plot|windows|workshop_windows)|hud|lobby|main|paint|scenery|views)\.rs)|apps/server|crates/net/(examples|src/testing\.rs))
         run: |
           {
             echo '### Coverage'
             echo '```'
-            cargo llvm-cov nextest --locked --workspace --fail-under-lines 90 --ignore-filename-regex "$SHOWN"
+            cargo llvm-cov nextest --locked --workspace --features game/workshop --fail-under-lines 90 --ignore-filename-regex "$SHOWN"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -181,6 +183,10 @@ jobs:
         run: cargo test --locked --workspace
 
   mutants:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -203,12 +209,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
 
       - name: Changed lines
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p target
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD
           git diff "$BASE" HEAD -- '*.rs' > target/changed.diff
           if [ -s target/changed.diff ]; then
-            cargo mutants --workspace --in-diff target/changed.diff --test-tool nextest --output target
+            # A crate without the feature would not build, and its mutants would count as unviable.
+            run() { cargo mutants "$@" --in-diff target/changed.diff --shard "$SHARD/6" --test-tool nextest --output target; }
+            run --workspace --exclude 'apps/game/**'
+            run --package game --features workshop
           fi
 
   docs:

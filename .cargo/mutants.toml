@@ -6,7 +6,15 @@ exclude_re = [
   'crates/track/src/track\.rs:\d+:\d+: replace \* with \+$',
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
+  # Truncating at the end removes nothing.
+  "replace < with <= in Timeline::drive",
+  # Chooses between adding a tick and reading the race again, which give the same samples.
+  "in Telemetry::follow",
+  # Only differs on the exact tick after 30 minutes.
+  "replace > with == in Shop<'_>::act",
 ]
+# A test that never ends is stopped by .config/nextest.toml first, which counts as caught.
+minimum_test_timeout = 60
 # What only shows is judged by eye until pictures are compared with reference ones.
 exclude_globs = [
   "apps/game/examples/**",
@@ -15,4 +23,5 @@ exclude_globs = [
   # Checked by the browser tests of the phone page.
   "apps/server/**",
   "apps/game/src/{hud,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
 ]

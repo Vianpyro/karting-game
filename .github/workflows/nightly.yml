@@ -37,6 +37,10 @@ jobs:
 
   mutants:
     if: github.event.schedule != '23 4 * * *'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -57,4 +61,9 @@ jobs:
       - name: Libraries of the game
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev
 
-      - run: cargo mutants --workspace --test-tool nextest --output target
+      # A crate without the feature would not build, and its mutants would count as unviable.
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          cargo mutants --workspace --exclude 'apps/game/**' --shard "$SHARD/8" --test-tool nextest --output target
+          cargo mutants --package game --features workshop --shard "$SHARD/8" --test-tool nextest --output target
