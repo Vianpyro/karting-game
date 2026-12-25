@@ -104,7 +104,7 @@ fn speed_settles_on_each_target() {
         },
         1.0,
     );
-    near(coasting.body().speed(), 20.0, 0.2);
+    near(coasting.body().speed(), 15.0, 0.2);
     let braking = hold(
         &mut race,
         DriveInput {
@@ -113,7 +113,7 @@ fn speed_settles_on_each_target() {
         },
         0.25,
     );
-    near(braking.body().speed(), 12.0, 0.3);
+    near(braking.body().speed(), 8.0, 0.3);
     let reversing = hold(
         &mut race,
         DriveInput {

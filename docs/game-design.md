@@ -20,7 +20,7 @@ This document says what the game does. [`architecture.typ`](architecture.typ) de
 - Wireless projection to the television, whose delay is too long for driving.
 - Names, characters, items or tracks taken from an existing game.
 - A steering aid, since everyone in the group knows the genre.
-- Forked roads, bot difficulty levels and sound from the phones.
+- Bot difficulty levels and sound from the phones.
 
 ## Playing together
 
@@ -77,6 +77,10 @@ After a hit, a kart cannot be hit again for two seconds. With ten karts, a playe
 
 The first track is set in a house where the karts are toy-sized. The themes of the other three are chosen after it has been played. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
+The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
+
+Some tracks have roads that split and join again. The two ways are either equal in length and difficulty, or one is shorter and harder to drive. A track may also hide a shortcut, which nothing on the screen or the map announces.
+
 ## Disconnection and late arrival
 
 If a device or a whole PC stops sending input for half a second, a bot drives its karts. The players take over again on returning, with their seats and points. Someone who arrives during a cup replaces a bot at the next race, or waits for the next cup if there is none.
@@ -107,9 +111,11 @@ Each step ends with a stop for review.
    - 3a. Keyboard and gamepad. *Done, to be judged by driving.*
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. Tilt, data channel and filmed delay are checked on real iPhones (V-0003, V-0013). *Stop: does driving feel good on each device?*
 4. Network: `session`, `authority`, races on the home server, prediction. *Stop: a race between two houses.*
-5. Full race: bots, every layout, disconnection. *Stop: an evening with six players.*
+5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
 6. Items and sound.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*
+
+Splitting roads change what progress along a lap means, so they need a decision record that completes ADR-0005. They come before the bots, which have to choose a way, and before the final models of the first track.
 
 The network comes before the full race because prediction shapes the simulation, and adding it later would mean writing the race twice.

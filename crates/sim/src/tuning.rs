@@ -15,7 +15,8 @@ pub(crate) const BOOST_SPEED: f32 = 33.0;
 
 pub(crate) const ENGINE: f32 = 13.0;
 pub(crate) const BOOST_ENGINE: f32 = 45.0;
-pub(crate) const ROLLING_DRAG: f32 = 5.0;
+/// Strong enough to choose a speed by releasing the accelerator.
+pub(crate) const ROLLING_DRAG: f32 = 10.0;
 pub(crate) const BRAKE: f32 = 32.0;
 /// How sharply the speed settles on its target, per second.
 pub(crate) const SETTLE: f32 = 1.6;
