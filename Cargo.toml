@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "apps/server", "crates/input", "crates/net", "crates/protocol", "crates/sim", "crates/track"]
+members = ["apps/game", "apps/server", "crates/input", "crates/net", "crates/protocol", "crates/replay", "crates/sim", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -14,6 +14,7 @@ license = "AGPL-3.0-or-later"
 input = { path = "crates/input" }
 net = { path = "crates/net" }
 protocol = { path = "crates/protocol" }
+replay = { path = "crates/replay" }
 sim = { path = "crates/sim" }
 track = { path = "crates/track" }
 
