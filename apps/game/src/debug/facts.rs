@@ -147,11 +147,11 @@ mod tests {
     fn a_kart_is_described_as_it_drives() {
         let house = include_str!("../../../../tracks/house.toml");
         let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
-        let mut driving = Driving::new(Timeline::new(setup));
+        let mut driving = Driving::workshop(Timeline::new(setup));
         let id = driving.race().karts().next().unwrap().0;
         let mut drive = |ticks, input: DriveInput| {
             for _ in 0..ticks {
-                driving.tick(|t| t.drive(&[input], &[])).for_each(drop);
+                driving.tinker(|t| t.drive(&[input], &[]));
             }
             of(&driving, id, Some(input))
         };
@@ -193,13 +193,13 @@ mod tests {
     fn acceleration_is_the_one_of_the_last_tick() {
         let house = include_str!("../../../../tracks/house.toml");
         let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
-        let mut driving = Driving::new(Timeline::new(setup));
+        let mut driving = Driving::workshop(Timeline::new(setup));
         let go = DriveInput {
             pedal: Pedal::Accelerate,
             ..DriveInput::default()
         };
         for _ in 0..480 {
-            driving.tick(|t| t.drive(&[go], &[])).for_each(drop);
+            driving.tinker(|t| t.drive(&[go], &[]));
         }
         let speed = |race: &Race| race.karts().next().unwrap().1.body().speed();
         let gained = (speed(driving.race()) - speed(driving.previous())) * 120.0;

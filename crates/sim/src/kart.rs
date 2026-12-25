@@ -1,11 +1,18 @@
 use glam::Vec3;
 use input::{Button, DriveInput, Pedal};
+use serde::{Deserialize, Serialize};
 use track::{Sample, Track};
 
 use crate::event::{BoostCause, KartEvent};
 use crate::fingerprint::Digest;
 use crate::time::{STEP, Tick, ticks};
 use crate::tuning::{ROAD_THICKNESS, Tuning};
+
+/// A kart that moves further in one tick was put back on the road.
+const JUMP: f32 = 2.0;
+/// In seconds, above every duration of the tuning.
+const LONGEST_WAIT: f32 = 20.0;
+const MOST_LAPS: u32 = 10_000;
 
 /// What a kart needs to know of the race during a tick.
 #[derive(Clone, Copy)]
@@ -41,7 +48,7 @@ impl Forces {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Body {
     /// Between the wheels, on the road.
     pub position: Vec3,
@@ -68,9 +75,21 @@ impl Body {
     pub fn speed(&self) -> f32 {
         self.velocity.dot(self.facing())
     }
+
+    /// `t` goes from 0, this body, to 1, the one a tick later. A kart that was put back on the road
+    /// does not cross the space in between.
+    pub fn towards(&self, later: &Self, t: f32) -> Self {
+        let mut body = *later;
+        if self.position.distance(later.position) < JUMP {
+            body.position = self.position.lerp(later.position, t);
+            body.velocity = self.velocity.lerp(later.velocity, t);
+            body.heading = self.heading + (later.heading - self.heading) * t;
+        }
+        body
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Side {
     Left,
     Right,
@@ -92,7 +111,7 @@ pub enum Boost {
 }
 
 /// How long a drift has been held, in ticks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Charge(u32);
 
 impl Charge {
@@ -112,7 +131,7 @@ impl Charge {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Motion {
     /// Waiting for the start, with the moment drift was pressed if it still is.
     OnGrid {
@@ -133,7 +152,7 @@ pub enum Motion {
 }
 
 /// Where a kart is in the race. A later progress is greater.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct Progress {
     /// Laps completed, -1 before the start line is first crossed.
     pub laps: i32,
@@ -151,7 +170,7 @@ impl Progress {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kart {
     pub(crate) body: Body,
     pub(crate) motion: Motion,
@@ -430,6 +449,35 @@ impl Kart {
 }
 
 impl Kart {
+    /// Whether a race at this tick can go on from this state without overflowing.
+    pub(crate) fn is_possible(&self, now: Tick) -> bool {
+        let Self {
+            body,
+            motion,
+            progress,
+            boost_until,
+            finished,
+        } = *self;
+        let past = |tick: Tick| tick <= now;
+        let soon = |tick: Tick| tick <= now.after(LONGEST_WAIT);
+        let motion = match motion {
+            Motion::OnGrid { pressed } => pressed.is_none_or(past),
+            Motion::Rolling => true,
+            Motion::Drifting { charge, .. } => past(Tick(charge.0)),
+            Motion::Airborne { left } => left.is_finite(),
+            Motion::Respawning { until } => soon(until),
+        };
+        motion
+            && body.position.is_finite()
+            && body.velocity.is_finite()
+            && body.heading.is_finite()
+            && body.turn.is_finite()
+            && progress.distance.is_finite()
+            && progress.laps.unsigned_abs() <= MOST_LAPS
+            && soon(boost_until)
+            && finished.is_none_or(past)
+    }
+
     /// Takes every field apart, so that a new one cannot be forgotten.
     pub(crate) fn digest(&self, digest: &mut Digest) {
         let Self {
@@ -480,8 +528,45 @@ impl Kart {
 }
 
 #[cfg(test)]
+impl Charge {
+    pub(crate) fn held(ticks: u32) -> Self {
+        Self(ticks)
+    }
+}
+
+#[cfg(test)]
+impl Kart {
+    pub(crate) fn set_progress(&mut self, laps: i32, distance: f32) {
+        self.progress = Progress { laps, distance };
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_moves_between_two_ticks_but_not_across_a_return() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let from = Body::at_rest(&track.at(0.0));
+        let near = Body {
+            position: from.position + Vec3::X,
+            velocity: Vec3::Z * 4.0,
+            heading: from.heading + 1.0,
+            turn: 0.0,
+        };
+        let between = from.towards(&near, 0.25);
+        assert!(between.position.distance(from.position + Vec3::X * 0.25) < 1e-4);
+        assert_eq!(between.velocity, Vec3::Z);
+        assert!((between.heading - from.heading - 0.25).abs() < 1e-5);
+        for far in [2.0, 3.0] {
+            let far = Body {
+                position: from.position + Vec3::Y * far,
+                ..near
+            };
+            assert_eq!(from.towards(&far, 0.25), far);
+        }
+    }
 
     #[test]
     fn only_the_start_line_changes_the_lap() {

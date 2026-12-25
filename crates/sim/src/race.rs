@@ -8,6 +8,7 @@ use track::{GRID_PLACES, Track};
 use crate::event::{Event, KartEvent};
 use crate::fingerprint::{Digest, Fingerprint};
 use crate::kart::{Forces, Kart, Moment};
+use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
 use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
 
@@ -26,6 +27,10 @@ impl GridSize {
 
     pub fn get(self) -> usize {
         self.0
+    }
+
+    pub fn kart(self, index: usize) -> Option<KartId> {
+        (index < self.0).then_some(KartId(index))
     }
 
     pub fn karts(self) -> impl Iterator<Item = KartId> {
@@ -137,6 +142,22 @@ impl Race {
         if let Some(kart) = self.karts.get_mut(id.0) {
             *kart = earlier;
         }
+    }
+
+    /// The state of this tick, to be given to another copy of the race.
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            tick: self.tick,
+            karts: self.karts.clone(),
+        }
+    }
+
+    /// Goes to the state of another copy of this race.
+    pub fn restore(&mut self, snapshot: &Snapshot) -> Result<(), SnapshotError> {
+        snapshot.check(self.grid())?;
+        self.tick = snapshot.tick;
+        self.karts.clone_from(&snapshot.karts);
+        Ok(())
     }
 
     pub fn tuning(&self) -> &Tuning {

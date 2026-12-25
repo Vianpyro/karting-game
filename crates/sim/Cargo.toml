@@ -10,7 +10,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-glam.workspace = true
+glam = { workspace = true, features = ["serde"] }
 input.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 track.workspace = true

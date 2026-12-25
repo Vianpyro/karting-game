@@ -15,7 +15,12 @@ export const test = base.extend<{ station: Station }, { server: string }>({
       const port = PORT + parallelIndex;
       const origin = `http://127.0.0.1:${port}`;
       const server = spawn(`${PROGRAMS}server`, {
-        env: { KARTING_ORIGIN: origin, KARTING_PAGE: "dist", KARTING_LISTEN: `127.0.0.1:${port}` },
+        env: {
+          KARTING_ORIGIN: origin,
+          KARTING_PAGE: "dist",
+          KARTING_LISTEN: `127.0.0.1:${port}`,
+          KARTING_PLAY_LISTEN: "127.0.0.1:0",
+        },
         stdio: "inherit",
       });
       await expect

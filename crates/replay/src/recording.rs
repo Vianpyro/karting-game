@@ -46,7 +46,8 @@ impl Setup {
         &self.tuning
     }
 
-    pub(crate) fn race(&self) -> Race {
+    /// At its start.
+    pub fn race(&self) -> Race {
         Race::new(self.track.clone(), self.grid, self.tuning)
     }
 }
@@ -94,12 +95,25 @@ pub struct Recording {
 }
 
 impl Recording {
-    pub(crate) fn new(setup: Setup) -> Self {
+    pub fn new(setup: Setup) -> Self {
         Self {
             setup,
             inputs: Vec::new(),
             interventions: Vec::new(),
             checkpoints: Vec::new(),
+        }
+    }
+
+    /// Adds a tick that was raced elsewhere from the same setup, and led to `after`.
+    pub fn add(&mut self, inputs: &[DriveInput], after: &Race) {
+        if self.len() >= MAX_TICKS {
+            return;
+        }
+        let karts = 0..self.setup.grid.get();
+        let input = |kart| inputs.get(kart).copied().unwrap_or_default();
+        self.inputs.extend(karts.map(input));
+        if self.len().is_multiple_of(SECOND) {
+            self.checkpoints.push(after.fingerprint());
         }
     }
 

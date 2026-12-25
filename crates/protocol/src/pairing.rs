@@ -22,7 +22,6 @@ macro_rules! secret {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-        #[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "string"))]
         #[serde(try_from = "String", into = "String")]
         pub struct $name([u8; SECRET_BYTES]);
 
@@ -80,11 +79,21 @@ macro_rules! secret {
 
 secret!(
     /// Shown in the QR code of a station. Whoever has it can offer a phone to that station.
+    #[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "string"))]
     Token
 );
 secret!(
     /// Chosen by a phone and kept by it, so that it finds its kart again after a cut.
+    #[cfg_attr(test, derive(ts_rs::TS), ts(export, type = "string"))]
     PhoneKey
+);
+secret!(
+    /// Chosen by a running copy of the game, so that it finds its karts again after a cut.
+    StationKey
+);
+secret!(
+    /// Lets one station into one room, once.
+    Pass
 );
 
 /// The only message of a phone to the server.

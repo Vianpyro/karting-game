@@ -5,7 +5,7 @@ use std::ops::Range;
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
 use input::{Button, DriveInput, Pedal};
-use replay::Timeline;
+use replay::{Recording, Timeline};
 use sim::{KartId, Motion, Race};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,8 +85,8 @@ impl Telemetry {
     }
 
     /// Adds the last tick, or reads the whole race again when more than that is missing.
-    pub fn follow(&mut self, timeline: &Timeline, kart: KartId) {
-        let (tick, recorded) = (timeline.tick(), timeline.recording().len());
+    pub fn follow(&mut self, race: &Race, recording: &Recording, kart: KartId) {
+        let (tick, recorded) = (race.tick().count() as usize, recording.len());
         if self.kart != Some(kart) || self.samples.len() > recorded {
             self.samples.clear();
             self.kart = Some(kart);
@@ -97,20 +97,19 @@ impl Telemetry {
         // Driven, and not played again: only this tick is new.
         if tick == recorded && self.samples.len() + 1 >= tick {
             self.samples.truncate(tick - 1);
-            self.add(timeline.race(), timeline, tick - 1);
+            self.add(race, recording, tick - 1);
         } else if self.samples.len() < recorded {
             self.samples.clear();
-            let mut again = timeline.clone();
-            again.seek(0);
+            let (mut again, _) = Timeline::open(recording.clone());
             while again.replay().is_some() {
-                self.add(again.race(), &again, again.tick() - 1);
+                self.add(again.race(), recording, again.tick() - 1);
             }
         }
     }
 
-    fn add(&mut self, race: &Race, timeline: &Timeline, tick: usize) {
+    fn add(&mut self, race: &Race, recording: &Recording, tick: usize) {
         if let Some(kart) = self.kart {
-            let input = timeline.recording().inputs(tick).get(kart.index());
+            let input = recording.inputs(tick).get(kart.index());
             let input = input.copied().unwrap_or_default();
             self.samples.extend(Sample::read(race, kart, input));
         }
@@ -218,34 +217,34 @@ mod tests {
         let mut timeline = timeline(2).unwrap();
         let kart = timeline.race().grid().karts().nth(1).unwrap();
         let mut live = Telemetry::default();
-        live.follow(&timeline, kart);
+        live.follow(timeline.race(), timeline.recording(), kart);
         assert!(live.samples().is_empty());
         for _ in 0..500 {
             timeline.drive(&[GO; 2], &[]);
-            live.follow(&timeline, kart);
+            live.follow(timeline.race(), timeline.recording(), kart);
         }
-        live.follow(&timeline, kart);
+        live.follow(timeline.race(), timeline.recording(), kart);
         assert_eq!(live.samples().len(), 500, "the same tick is added once");
         let mut late = Telemetry::default();
-        late.follow(&timeline, kart);
+        late.follow(timeline.race(), timeline.recording(), kart);
         assert_eq!(late.samples(), live.samples());
 
         // Going back changes nothing, driving from there does.
         timeline.seek(200);
-        live.follow(&timeline, kart);
+        live.follow(timeline.race(), timeline.recording(), kart);
         assert_eq!(live.samples().len(), 500);
         timeline.replay();
-        live.follow(&timeline, kart);
+        live.follow(timeline.race(), timeline.recording(), kart);
         assert_eq!(live.samples(), late.samples());
         timeline.seek(200);
         timeline.drive(&[DriveInput::default(); 2], &[]);
-        live.follow(&timeline, kart);
+        live.follow(timeline.race(), timeline.recording(), kart);
         assert_eq!(live.samples().len(), 201);
         assert_eq!(live.samples()[..200], late.samples()[..200]);
         assert_eq!(live.samples()[200].pedal, Pedal::Coast);
 
         let other = timeline.race().grid().karts().next().unwrap();
-        live.follow(&timeline, other);
+        live.follow(timeline.race(), timeline.recording(), other);
         assert_eq!(live.samples().len(), 201);
         assert_ne!(live.samples()[0].position, late.samples()[0].position);
         assert_eq!(live.to_csv().lines().count(), 202);
@@ -321,7 +320,7 @@ mod tests {
         };
         for tick in 0..620 {
             timeline.drive(&[if tick < 560 { GO } else { drift }], &[]);
-            telemetry.follow(&timeline, kart);
+            telemetry.follow(timeline.race(), timeline.recording(), kart);
         }
         let charges: Vec<_> = telemetry.samples().iter().map(|s| s.charge).collect();
         assert_eq!(charges[..560].iter().sum::<f32>(), 0.0);

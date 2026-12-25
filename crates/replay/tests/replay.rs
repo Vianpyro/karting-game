@@ -290,6 +290,36 @@ fn a_file_keeps_the_tuning_of_the_start() {
 }
 
 #[test]
+fn a_race_run_elsewhere_is_recorded() {
+    let setup = setup(3);
+    let mut race = setup.race();
+    let mut recording = Recording::new(setup);
+    for tick in 0..3 * SECOND {
+        let mut asked = inputs(tick, 3);
+        race.step(|kart| asked[kart.index()]);
+        if asked[2] == DriveInput::default() {
+            asked.pop();
+        }
+        recording.add(&asked, &race);
+    }
+    assert_eq!(recording.len(), 3 * SECOND);
+    let (mut again, divergence) = Timeline::open(recording.clone());
+    assert_eq!(divergence, None);
+    again.seek(usize::MAX);
+    assert_eq!(again.race().fingerprint(), race.fingerprint());
+
+    let other = Setup::new(HOUSE, GridSize::new(3).unwrap(), slow()).unwrap();
+    let mut wrong = Recording::new(other);
+    let mut race = recording.setup().race();
+    for tick in 0..4 * SECOND {
+        let asked = inputs(tick, 3);
+        race.step(|kart| asked[kart.index()]);
+        wrong.add(&asked, &race);
+    }
+    assert!(Timeline::open(wrong).1.is_some(), "every second is checked");
+}
+
+#[test]
 fn half_an_hour_is_recorded_at_most() {
     assert_eq!(MAX_TICKS, 30 * 60 * SECOND);
     let mut timeline = Timeline::new(setup(1));

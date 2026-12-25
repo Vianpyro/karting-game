@@ -1,6 +1,7 @@
+use std::ops::Range;
+
 use bevy::prelude::*;
 use protocol::pairing::{PhoneKey, Seat};
-use sim::GridSize;
 use track::GRID_PLACES;
 
 use crate::devices::{Acceleration, Device};
@@ -79,9 +80,10 @@ impl LocalPlayers {
         }
     }
 
-    /// What a phone shows of its place.
-    pub fn seat(&self, phone: PhoneKey) -> Seat {
+    /// What a phone shows of its place, among those its station has in the room.
+    pub fn seat(&self, phone: PhoneKey, mut places: Range<usize>) -> Seat {
         let place = self.0.iter().position(|p| *p == LocalPlayer::Phone(phone));
+        let place = place.and_then(|place| places.nth(place));
         place.map_or(Seat::Waiting, |place| Seat::Playing {
             number: place as u8 + 1,
             color: PLAYERS[place].to_srgba().to_u8_array_no_alpha(),
@@ -92,9 +94,12 @@ impl LocalPlayers {
         self.0.iter()
     }
 
-    /// None while nobody has joined.
-    pub fn grid(&self) -> Option<GridSize> {
-        GridSize::new(self.0.len())
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 

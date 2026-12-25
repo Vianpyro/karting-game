@@ -110,6 +110,7 @@ fn write(driving: Res<Driving>, views: Query<&View>, mut labels: Query<(&Label, 
             }
             Label::Centre => match time {
                 Some(time) => format!("{}\n{}", ordinal(rank), minutes(time, 2)),
+                None if driving.is_waiting() => "Connexion perdue…".into(),
                 None => countdown(race),
             },
         };

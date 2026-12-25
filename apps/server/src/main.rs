@@ -2,10 +2,13 @@
 //!
 //! `KARTING_ORIGIN` is the public address, such as `https://karts.example`. `KARTING_PAGE` is the
 //! folder of the built page, and `KARTING_LISTEN` the address to listen on.
+//!
+//! Races are played over UDP, on `KARTING_PLAY_LISTEN`. `KARTING_PLAY` is where stations reach it,
+//! such as `karts.example:53281`.
 
 use std::process::ExitCode;
 
-use net::server::{Config, serve};
+use net::server::{Config, Play, serve};
 use tokio::net::TcpListener;
 
 #[tokio::main(flavor = "current_thread")]
@@ -16,7 +19,20 @@ async fn main() -> ExitCode {
         eprintln!("KARTING_ORIGIN is not set");
         return ExitCode::FAILURE;
     };
+    let host = origin.split_once("://").map_or(&*origin, |(_, host)| host);
+    let host = host.split(['/', ':']).next().unwrap_or(host);
+    let listen = variable("KARTING_PLAY_LISTEN").unwrap_or("0.0.0.0:53281".into());
+    let Ok(listen) = listen.parse() else {
+        eprintln!("KARTING_PLAY_LISTEN is not an address and a port");
+        return ExitCode::FAILURE;
+    };
+    let play = Play {
+        listen,
+        public: variable("KARTING_PLAY").unwrap_or(format!("{host}:53281")),
+        track: include_str!("../../../tracks/house.toml").into(),
+    };
     let config = Config {
+        play,
         origin,
         page: variable("KARTING_PAGE").unwrap_or("page".into()).into(),
     };

@@ -10,20 +10,26 @@ license.workspace = true
 workspace = true
 
 [features]
-server = ["dep:axum", "dep:tower-http"]
-station = ["dep:futures-util", "dep:if-addrs", "dep:rustls", "dep:str0m", "dep:tokio-tungstenite"]
+server = ["dep:authority", "dep:axum", "dep:rcgen", "dep:session", "dep:sim", "dep:tower-http"]
+station = ["dep:futures-util", "dep:if-addrs", "dep:str0m", "dep:tokio-tungstenite"]
 # The rig of the tests, for this crate and the game.
 testing = ["server", "station", "tokio/time"]
 
 [dependencies]
+authority = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 getrandom.workspace = true
 if-addrs = { workspace = true, optional = true }
 input.workspace = true
 protocol.workspace = true
-rustls = { workspace = true, optional = true }
+quinn.workspace = true
+rcgen = { workspace = true, optional = true }
+rustls.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+session = { workspace = true, optional = true }
+sim = { workspace = true, optional = true }
 str0m = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
@@ -32,6 +38,9 @@ tower-http = { workspace = true, optional = true }
 tracing.workspace = true
 
 [dev-dependencies]
+prediction.workspace = true
+sim.workspace = true
+track.workspace = true
 net = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 

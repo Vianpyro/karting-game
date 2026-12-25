@@ -1,52 +1,70 @@
-//! Runs the simulation at its own rate and gives the picture a state between two ticks.
+//! Runs the race at its own rate and gives the picture a state between two ticks.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use bevy::prelude::*;
 use input::DriveInput;
-use replay::{Setup, Timeline};
-use sim::{Body, Event, Kart, KartId, Race, TICKS_PER_SECOND, Tuning};
+use prediction::{Prediction, Progress};
+use protocol::race::RaceId;
+use protocol::room::RaceView;
+#[cfg(any(test, feature = "workshop"))]
+use replay::Timeline;
+use replay::{Recording, Setup};
+use sim::{Body, Event, GridSize, Kart, KartId, Race, TICKS_PER_SECOND, Tuning};
 
 use crate::Screen;
 use crate::devices::Devices;
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
+use crate::table::Table;
 
-const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// A slower computer slows the race down instead of falling further behind.
 const TICKS_PER_FRAME: u32 = 8;
-/// A kart that moves further in one tick was put back on the road.
-const JUMP: f32 = 2.0;
 
 pub fn plugin(app: &mut App) {
+    match Table::new() {
+        Ok(table) => {
+            app.insert_resource(table);
+        }
+        Err(e) => error!("the track cannot be used: {e}"),
+    }
     app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND.into()))
         .insert_resource(Time::<Virtual>::from_max_delta(
             Duration::from_secs(1) * TICKS_PER_FRAME / TICKS_PER_SECOND,
         ))
         .init_resource::<LocalPlayers>()
         .init_resource::<Inputs>()
-        .init_resource::<Runner>()
         .add_message::<Happened>()
-        .add_systems(OnEnter(Screen::Race), begin.in_set(Begin))
+        .add_systems(
+            OnEnter(Screen::Race),
+            begin.in_set(Begin).run_if(resource_exists::<Table>),
+        )
         .configure_sets(
             OnEnter(Screen::Race),
             Show.after(Begin).run_if(resource_exists::<Driving>),
         )
-        .add_systems(OnExit(Screen::Race), |mut commands: Commands| {
-            commands.remove_resource::<Driving>();
-        })
+        .add_systems(OnExit(Screen::Race), end)
+        .add_systems(
+            OnEnter(Screen::Lobby),
+            (|mut table: ResMut<Table>| table.leave_race()).run_if(resource_exists::<Table>),
+        )
         .add_systems(
             FixedUpdate,
             (
                 read_devices.in_set(ReadInputs),
-                advance
-                    .in_set(Advance)
-                    .run_if(resource_equals(Runner::Players)),
+                advance.in_set(Advance).run_if(resource_exists::<Table>),
             )
                 .run_if(resource_exists::<Driving>),
         )
         .configure_sets(FixedUpdate, Advance.after(ReadInputs))
-        .add_systems(Update, leave_or_restart.run_if(in_state(Screen::Race)));
+        .add_systems(
+            Update,
+            (leave_or_restart.run_if(resource_exists::<Driving>), follow)
+                .chain()
+                .in_set(Follow)
+                .run_if(resource_exists::<Table>),
+        );
 }
 
 /// Creates the race.
@@ -64,14 +82,9 @@ pub struct ReadInputs;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
 pub struct Advance;
 
-/// Who runs the ticks of the race.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
-pub enum Runner {
-    #[default]
-    Players,
-    /// The debug mode of development builds, in [`Advance`] too.
-    Workshop,
-}
+/// Goes where the room is. Whatever changes the room comes before.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
+pub struct Follow;
 
 /// Something the race told during a tick, with its clock.
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
@@ -80,7 +93,7 @@ pub struct Happened {
     pub event: Event,
 }
 
-/// One input per kart, in the order of the grid.
+/// One input per local player.
 #[derive(Debug, Default, Resource)]
 pub struct Inputs(pub Vec<DriveInput>);
 
@@ -88,83 +101,209 @@ pub struct Inputs(pub Vec<DriveInput>);
 #[derive(Resource)]
 pub struct Driving {
     previous: Race,
-    timeline: Timeline,
+    activity: Activity,
+}
+
+enum Activity {
+    Race(Live),
+    /// A race that is changed by hand, or played again. No room decides it.
+    #[cfg(any(test, feature = "workshop"))]
+    Workshop(Timeline),
+}
+
+struct Live {
+    prediction: Prediction,
+    /// None over the network, where the inputs of the others are not all known.
+    recording: Option<Recording>,
 }
 
 impl Driving {
-    pub(crate) fn new(timeline: Timeline) -> Self {
+    fn live(view: &RaceView, recorded: bool) -> Option<Self> {
+        let grid = GridSize::new(view.grid.into())?;
+        let setup = Setup::new(&view.track, grid, Tuning::default());
+        let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
+        let setup = setup.ok()?;
+        let first = usize::from(view.first);
+        let karts = first..first + usize::from(view.karts);
+        if karts.end > grid.get() {
+            return None;
+        }
+        let race = setup.race();
+        Some(Self {
+            previous: race.clone(),
+            activity: Activity::Race(Live {
+                prediction: Prediction::new(view.id, race, karts),
+                recording: recorded.then(|| Recording::new(setup)),
+            }),
+        })
+    }
+
+    #[cfg(any(test, feature = "workshop"))]
+    pub(crate) fn workshop(timeline: Timeline) -> Self {
         Self {
             previous: timeline.race().clone(),
-            timeline,
+            activity: Activity::Workshop(timeline),
         }
     }
 
     pub fn race(&self) -> &Race {
-        self.timeline.race()
+        match &self.activity {
+            Activity::Race(live) => live.prediction.race(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => timeline.race(),
+        }
     }
 
     pub fn previous(&self) -> &Race {
         &self.previous
     }
 
-    pub fn timeline(&self) -> &Timeline {
-        &self.timeline
+    /// Ticks since the karts appeared on the grid.
+    pub fn tick(&self) -> usize {
+        self.race().tick().count() as usize
     }
 
-    /// Runs one tick, and tells what happened.
-    pub(crate) fn tick(
+    /// The whole race, unless it is decided elsewhere.
+    pub fn recording(&self) -> Option<&Recording> {
+        match &self.activity {
+            Activity::Race(live) => live.recording.as_ref(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => Some(timeline.recording()),
+        }
+    }
+
+    /// The karts to show, those of the local players. A workshop shows them all.
+    pub fn views(&self) -> Range<usize> {
+        match &self.activity {
+            Activity::Race(live) => live.prediction.karts(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => 0..timeline.race().grid().get(),
+        }
+    }
+
+    /// What a kart is asked at this tick, if it is not known yet by [`Inputs`].
+    pub fn asked(&self, kart: KartId) -> Option<DriveInput> {
+        match &self.activity {
+            Activity::Race(live) => live.prediction.asked(kart),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => {
+                let recorded = timeline.recording().inputs(timeline.tick());
+                recorded.get(kart.index()).copied()
+            }
+        }
+    }
+
+    /// The server has said nothing for a quarter of a second.
+    pub fn is_waiting(&self) -> bool {
+        match &self.activity {
+            Activity::Race(live) => live.prediction.is_waiting(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(_) => false,
+        }
+    }
+
+    /// `t` goes from 0, the previous tick, to 1, the current one.
+    pub fn between(&self, t: f32) -> Vec<(KartId, &Kart, Body)> {
+        match &self.activity {
+            Activity::Race(live) => live.prediction.between(t).collect(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => {
+                let pairs = self.previous.karts().zip(timeline.race().karts());
+                pairs
+                    .map(|((_, from), (id, to))| (id, to, from.body().towards(to.body(), t)))
+                    .collect()
+            }
+        }
+    }
+
+    /// The race of the room that is shown, if it is one.
+    pub fn id(&self) -> Option<RaceId> {
+        match &self.activity {
+            Activity::Race(live) => Some(live.prediction.id()),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(_) => None,
+        }
+    }
+}
+
+#[cfg(any(test, feature = "workshop"))]
+impl Driving {
+    #[cfg(feature = "workshop")]
+    pub(crate) fn timeline(&self) -> Option<&Timeline> {
+        match &self.activity {
+            Activity::Race(_) => None,
+            Activity::Workshop(timeline) => Some(timeline),
+        }
+    }
+
+    /// Takes the race out of its room, to change it by hand. A race over the network stays there.
+    #[cfg(feature = "workshop")]
+    pub(crate) fn take_apart(&mut self) -> Option<&mut Timeline> {
+        let tick = self.tick();
+        if let Activity::Race(live) = &mut self.activity {
+            // A race that outlasted its recording cannot be found again.
+            let recording = live.recording.take_if(|r| r.len() == tick)?;
+            let (mut timeline, _) = Timeline::open(recording);
+            timeline.seek(usize::MAX);
+            self.activity = Activity::Workshop(timeline);
+        }
+        match &mut self.activity {
+            Activity::Race(_) => None,
+            Activity::Workshop(timeline) => Some(timeline),
+        }
+    }
+
+    /// Runs one tick of a workshop, and tells what happened.
+    pub(crate) fn tinker(
         &mut self,
         run: impl FnOnce(&mut Timeline) -> Vec<Event>,
-    ) -> impl Iterator<Item = Happened> {
-        self.previous.clone_from(self.timeline.race());
-        let events = run(&mut self.timeline);
-        let clock = self.race().clock();
+    ) -> Vec<Happened> {
+        let Activity::Workshop(timeline) = &mut self.activity else {
+            return Vec::new();
+        };
+        self.previous.clone_from(timeline.race());
+        let events = run(timeline);
+        let clock = timeline.race().clock();
         events
             .into_iter()
-            .map(move |event| Happened { clock, event })
+            .map(|event| Happened { clock, event })
+            .collect()
     }
 
     /// Goes to a tick already raced.
     #[cfg(feature = "workshop")]
     pub(crate) fn seek(&mut self, tick: usize) {
-        self.timeline.seek(tick.saturating_sub(1));
-        self.previous.clone_from(self.timeline.race());
-        self.timeline.seek(tick);
-    }
-
-    /// `t` goes from 0, the previous tick, to 1, the current one.
-    pub fn between(&self, t: f32) -> impl Iterator<Item = (KartId, &Kart, Body)> {
-        let pairs = self.previous.karts().zip(self.race().karts());
-        pairs.map(move |((_, from), (id, to))| (id, to, blend(from.body(), to.body(), t)))
-    }
-
-    fn is_over(&self) -> bool {
-        self.race().karts().all(|(_, k)| k.finished().is_some())
-    }
-}
-
-fn blend(from: &Body, to: &Body, t: f32) -> Body {
-    let mut body = *to;
-    if from.position.distance(to.position) < JUMP {
-        body.position = from.position.lerp(to.position, t);
-        body.velocity = from.velocity.lerp(to.velocity, t);
-        body.heading = from.heading + (to.heading - from.heading) * t;
-    }
-    body
-}
-
-fn begin(mut commands: Commands, players: Res<LocalPlayers>, mut next: ResMut<NextState<Screen>>) {
-    let setup = players
-        .grid()
-        .map(|grid| Setup::new(HOUSE, grid, Tuning::default()));
-    match setup {
-        Some(Ok(setup)) => commands.insert_resource(Driving::new(Timeline::new(setup))),
-        Some(Err(e)) => {
-            error!("the track cannot be used: {e}");
-            next.set(Screen::Lobby);
+        if let Some(timeline) = self.take_apart() {
+            timeline.seek(tick.saturating_sub(1));
+            let previous = timeline.race().clone();
+            timeline.seek(tick);
+            self.previous = previous;
         }
+    }
+}
+
+/// The room may not have started yet, as when a single station opens this screen by itself.
+fn begin(
+    mut commands: Commands,
+    mut table: ResMut<Table>,
+    players: Res<LocalPlayers>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    if table.race().is_none() {
+        table.bring(players.len());
+        table.start();
+        table.refresh();
+    }
+    let recorded = table.is_home();
+    match table.race().and_then(|race| Driving::live(race, recorded)) {
+        Some(driving) => commands.insert_resource(driving),
         None => next.set(Screen::Lobby),
     }
+}
+
+fn end(mut commands: Commands, mut fixed: ResMut<Time<Fixed>>) {
+    commands.remove_resource::<Driving>();
+    fixed.set_timestep_hz(TICKS_PER_SECOND.into());
 }
 
 fn read_devices(
@@ -187,22 +326,87 @@ fn read_devices(
     inputs.0.extend(read);
 }
 
-fn advance(
+pub(crate) fn advance(
     mut driving: ResMut<Driving>,
+    mut table: ResMut<Table>,
     inputs: Res<Inputs>,
+    mut fixed: ResMut<Time<Fixed>>,
     mut happened: MessageWriter<Happened>,
 ) {
-    happened.write_batch(driving.tick(|timeline| timeline.drive(&inputs.0, &[])));
+    let Driving { previous, activity } = &mut *driving;
+    #[cfg_attr(
+        not(any(test, feature = "workshop")),
+        expect(irrefutable_let_patterns, reason = "the workshop is not built")
+    )]
+    let Activity::Race(live) = activity else {
+        return;
+    };
+    let Live {
+        prediction,
+        recording,
+    } = live;
+    let before = prediction.race().clone();
+    let ran = table.run(prediction, &inputs.0);
+    fixed.set_timestep_hz(f64::from(TICKS_PER_SECOND) * table.speed(prediction));
+    let Progress::Ran(events) = ran.progress else {
+        return;
+    };
+    *previous = before;
+    if let (Some(recording), Some(asked)) = (recording, ran.asked) {
+        recording.add(&asked, prediction.race());
+    }
+    let clock = prediction.race().clock();
+    happened.write_batch(events.into_iter().map(|event| Happened { clock, event }));
 }
 
+#[cfg_attr(not(any(test, feature = "workshop")), expect(unused_mut))]
 fn leave_or_restart(
     devices: Devices,
+    mut table: ResMut<Table>,
     mut driving: ResMut<Driving>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     if devices.leaving() {
         next.set(Screen::Lobby);
-    } else if devices.starting() && driving.is_over() {
-        *driving = Driving::new(driving.timeline.again());
+    } else if devices.starting() {
+        match &driving.activity {
+            // The room refuses while the race is not over.
+            Activity::Race(_) => table.start(),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(timeline) => {
+                let race = timeline.race();
+                let over = race.karts().all(|(_, kart)| kart.finished().is_some());
+                if over {
+                    *driving = Driving::workshop(timeline.again());
+                }
+            }
+        }
+    }
+}
+
+/// Tells the room who plays, then goes to the screen that shows what it does.
+fn follow(
+    mut table: ResMut<Table>,
+    players: Res<LocalPlayers>,
+    driving: Option<Res<Driving>>,
+    screen: Res<State<Screen>>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    table.bring(players.len());
+    table.refresh();
+    if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let room = table.race().map(|race| race.id);
+    match (screen.get(), room) {
+        (Screen::Lobby, Some(_)) => next.set(Screen::Race),
+        (Screen::Lobby, None) => {}
+        (Screen::Race, room) => match driving.and_then(|driving| driving.id()) {
+            Some(shown) if Some(shown) == room => {}
+            Some(_) if room.is_some() => next.set(Screen::Race),
+            Some(_) => next.set(Screen::Lobby),
+            // A workshop goes on by itself.
+            None => {}
+        },
     }
 }

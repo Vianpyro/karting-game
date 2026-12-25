@@ -11,10 +11,13 @@ workspace = true
 
 [dependencies]
 input.workspace = true
+postcard.workspace = true
 serde.workspace = true
+sim.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 serde_json.workspace = true
+track.workspace = true
 ts-rs.workspace = true
