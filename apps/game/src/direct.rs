@@ -247,7 +247,8 @@ mod tests {
     use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
     use bevy::render::gpu_readback::{Readback, ReadbackComplete};
     use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-    use bevy::render::render_resource::{TextureFormat, TextureUsages};
+    use bevy::render::render_resource::{PollType, TextureFormat, TextureUsages};
+    use bevy::render::renderer::RenderDevice;
     use bevy::render::sync_world::RenderEntity;
     use bevy::render::view::prepare_windows;
     use bevy::render::{Extract, ExtractSchedule, RenderPlugin};
@@ -260,8 +261,8 @@ mod tests {
     /// Rows of this many pixels are read back without padding.
     const SIDE: u32 = 64;
     const CLEAR: Color = Color::srgb(0.2, 0.4, 0.7);
-    /// Enough for the times of the passes to come back from the graphics card.
-    const FRAMES: usize = 12;
+    /// Enough to draw everything, then to read it back.
+    const FRAMES: usize = 6;
     /// Copying a picture can round a channel.
     const ROUNDING: u8 = 1;
 
@@ -383,6 +384,11 @@ mod tests {
         }
         for _ in 0..FRAMES {
             app.update();
+            // A slow renderer would still be giving back the first frames.
+            let device = app.world().resource::<RenderDevice>();
+            device
+                .poll(PollType::wait_indefinitely())
+                .expect("the frame is drawn");
         }
         let times = app.world().resource::<DiagnosticsStore>();
         let is_timed = |pass: &str| {
