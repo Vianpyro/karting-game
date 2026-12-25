@@ -1,8 +1,10 @@
 //! One chase camera per local player.
 
-use bevy::camera::Viewport;
+use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureFormat};
 use sim::KartId;
 
 use crate::Screen;
@@ -31,8 +33,27 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 pub struct View {
     pub kart: KartId,
+    /// Among the views of this station.
+    rank: usize,
     heading: f32,
 }
+
+/// Where a view is on the screen.
+#[derive(Clone, Copy, Component, Default, PartialEq)]
+pub struct Place {
+    /// In pixels of the screen.
+    pub area: URect,
+    /// Pixels of the screen in one logical pixel.
+    pub scale: f32,
+}
+
+/// The camera that draws on the screen, which is the view itself when it is alone.
+#[derive(Component)]
+struct Front;
+
+/// Shows the picture of a view on the screen.
+#[derive(Component)]
+struct Tile(Entity);
 
 /// Columns and rows for this many players.
 pub fn cells(players: usize) -> UVec2 {
@@ -67,40 +88,111 @@ pub(crate) fn lens() -> impl Bundle {
     )
 }
 
-pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
-    for (kart, state) in driving.race().karts() {
-        commands.spawn((
+pub(crate) fn spawn(
+    mut commands: Commands,
+    driving: Res<Driving>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let view = |rank: usize, kart: KartId, heading| {
+        (
             DespawnOnExit(Screen::Race),
             View {
                 kart,
-                heading: state.body().heading,
+                rank,
+                heading,
             },
+            Place::default(),
             lens(),
             Camera {
-                order: kart.index() as isize,
+                order: rank as isize,
                 ..default()
             },
+        )
+    };
+    let karts = driving.race().karts();
+    let karts: Vec<_> = karts.map(|(id, k)| (id, k.body().heading)).collect();
+    if let [(kart, heading)] = karts[..] {
+        commands.spawn((view(0, kart, heading), Front));
+        return;
+    }
+    // Each view has its own picture, because the antialiasing of a view is worked out on the whole
+    // of what it draws on, viewport or not.
+    let front = commands
+        .spawn((
+            DespawnOnExit(Screen::Race),
+            Front,
+            Camera2d,
+            Msaa::Off,
+            Camera {
+                order: karts.len() as isize,
+                ..default()
+            },
+        ))
+        .id();
+    for (rank, (kart, heading)) in karts.into_iter().enumerate() {
+        let picture = images.add(Image {
+            data: None,
+            copy_on_resize: false,
+            sampler: ImageSampler::nearest(),
+            ..Image::new_target_texture(1, 1, TextureFormat::Rgba8UnormSrgb, None)
+        });
+        let target = RenderTarget::Image(picture.clone().into());
+        let view = commands.spawn((view(rank, kart, heading), target)).id();
+        commands.spawn((
+            DespawnOnExit(Screen::Race),
+            Tile(view),
+            UiTargetCamera(front),
+            ImageNode::new(picture),
         ));
     }
 }
 
-fn lay_out(driving: Res<Driving>, mut views: Query<(&View, &mut Camera)>) {
-    let players = driving.race().karts().count();
-    for (view, mut camera) in &mut views {
-        let Some(screen) = camera.physical_target_size() else {
-            continue;
-        };
-        let cell = cell(view.kart.index(), players, screen);
-        let current = camera.viewport.as_ref();
-        if cell.is_empty()
-            || current
-                .is_some_and(|v| v.physical_position == cell.min && v.physical_size == cell.size())
-        {
-            continue;
+fn lay_out(
+    front: Single<&Camera, With<Front>>,
+    mut views: Query<(&View, &mut Place, &mut RenderTarget)>,
+    mut tiles: Query<(&Tile, &mut Node)>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let (Some(screen), Some(scale)) = (front.physical_target_size(), front.target_scaling_factor())
+    else {
+        return;
+    };
+    let players = views.iter().count();
+    for (view, mut place, target) in &mut views {
+        let area = cell(view.rank, players, screen);
+        if !area.is_empty() && place.set_if_neq(Place { area, scale }) && players > 1 {
+            resize(target, *place, &mut images);
         }
-        camera.viewport = Some(Viewport {
-            physical_position: cell.min,
-            physical_size: cell.size(),
+    }
+    for (tile, mut node) in &mut tiles {
+        if let Ok((_, place, _)) = views.get(tile.0) {
+            let at = place.area.as_rect();
+            let logical = |pixels: f32| px(pixels / place.scale.max(f32::EPSILON));
+            node.set_if_neq(Node {
+                position_type: PositionType::Absolute,
+                left: logical(at.min.x),
+                top: logical(at.min.y),
+                width: logical(at.width()),
+                height: logical(at.height()),
+                ..default()
+            });
+        }
+    }
+}
+
+fn resize(mut target: Mut<RenderTarget>, place: Place, images: &mut Assets<Image>) {
+    let RenderTarget::Image(ImageRenderTarget {
+        handle,
+        scale_factor,
+    }) = &mut *target
+    else {
+        return;
+    };
+    *scale_factor = place.scale;
+    if let Some(mut picture) = images.get_mut(&*handle) {
+        picture.resize(Extent3d {
+            width: place.area.width(),
+            height: place.area.height(),
             ..default()
         });
     }

@@ -337,9 +337,12 @@ fn drive(driving: Res<Driving>, mut inputs: ResMut<Inputs>) {
 fn aim(
     film: Res<Film>,
     mut commands: Commands,
-    mut cameras: Query<(Entity, &mut Projection), Added<Camera>>,
+    mut cameras: Query<(Entity, &mut Projection, &RenderTarget), Added<Camera>>,
 ) {
-    for (entity, mut projection) in &mut cameras {
+    for (entity, mut projection, target) in &mut cameras {
+        if target.as_image().is_some() {
+            continue;
+        }
         // Bevy reads the size of the target again only when the projection changes.
         projection.set_changed();
         commands
