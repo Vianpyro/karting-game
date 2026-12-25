@@ -20,6 +20,25 @@ pub mod views;
 
 use bevy::prelude::*;
 
+/// Set by the workflow that publishes the game.
+const RELEASE: Option<&str> = option_env!("KARTING_VERSION");
+
+pub const VERSION: &str = match RELEASE {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+/// The server of a published game. A development build has none, so tests reach nobody.
+pub const SERVER: Option<&str> = match RELEASE {
+    Some(_) => Some("https://gpp.thevhome.com"),
+    None => None,
+};
+
+const _: () = assert!(
+    RELEASE.is_none() || !cfg!(feature = "workshop"),
+    "a released game cannot contain the workshop"
+);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, States)]
 pub enum Screen {
     #[default]

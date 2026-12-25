@@ -1,9 +1,9 @@
-# karting-game
+# Grand Petit Prix
 
 [![CI](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Vianpyro/karting-game/badge)](https://scorecard.dev/viewer/?uri=github.com/Vianpyro/karting-game)
 
-A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
+A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both.
 
 Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone, in split screen or over the network, without items or bots.
 
@@ -25,6 +25,8 @@ Phones need the server, which delivers their page and pairs them with the game. 
 docker run -p 53281:53281/udp --read-only --cap-drop ALL -e KARTING_ORIGIN=https://karts.example ghcr.io/vianpyro/karting-server
 KARTING_SERVER=https://karts.example nix develop -c cargo run --release -p game --bin karting
 ```
+
+A published game uses `https://gpp.thevhome.com` unless `KARTING_SERVER` gives another address. A development build has no server by default.
 
 The lobby then shows a QR code. Phones reach the game directly over the local network, so the firewall of the PC has to accept UDP on ports 53282 to 53285. Guest networks usually keep devices apart, and phones cannot play from there.
 
@@ -55,6 +57,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | `tracks/` | One file per track |
 | `fuzz/` | Fuzz targets of the decoders |
 | `tests/` | Checks of the repository itself |
+| `release/` | The files players download, and their version |
 | `docs/`, `site/` | Documents and their web page |
 | `spikes/` | Throwaway studies that settle a decision |
 
@@ -78,6 +81,7 @@ xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke
 cargo run --release -p prediction --example cost  # time of a tick, and of a correction
 bash tests/architecture/boundaries.sh
 bash tests/policy/adr.sh origin/main
+bash tests/policy/version.sh
 bash site/build.sh
 ```
 

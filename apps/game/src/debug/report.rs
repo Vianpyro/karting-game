@@ -147,7 +147,7 @@ pub fn write(
         }
     });
     serde_json::to_string_pretty(&Report {
-        version: env!("CARGO_PKG_VERSION"),
+        version: crate::VERSION,
         build: if cfg!(feature = "workshop") {
             "workshop"
         } else {

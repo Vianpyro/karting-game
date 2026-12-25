@@ -249,7 +249,7 @@ fn show(
         },
         BackgroundColor(palette.ground),
         children![
-            text("Karting", 13.0),
+            text("Grand Petit Prix", 13.0),
             text(texts.join, 4.5),
             (RoomLine, text("", 3.4)),
             (
