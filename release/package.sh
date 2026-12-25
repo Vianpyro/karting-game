@@ -6,7 +6,7 @@ set -euo pipefail
 system=$1 program=$2 notices=$3 version=$4
 out=$PWD/target/package
 rm -rf "$out"
-folder=$out/karting
+folder=$out/grand-petit-prix
 mkdir -p "$folder"
 cp LICENSE "$folder/LICENSE.txt"
 cp "$notices" "$folder/THIRD-PARTY.txt"
@@ -14,21 +14,21 @@ cp apps/game/assets/fonts/OFL.txt "$folder/FONT.txt"
 
 case $system in
   linux)
-    install -m 755 "$program" "$folder/karting"
-    tar -C "$out" -czf "$out/karting-linux.tar.gz" karting
+    install -m 755 "$program" "$folder/grand-petit-prix"
+    tar -C "$out" -czf "$out/grand-petit-prix-linux.tar.gz" grand-petit-prix
     ;;
   macos)
-    app=$folder/Karting.app
+    app="$folder/Grand Petit Prix.app"
     mkdir -p "$app/Contents/MacOS"
     sed "s/VERSION/$version/" release/macos/Info.plist > "$app/Contents/Info.plist"
-    install -m 755 "$program" "$app/Contents/MacOS/karting"
+    install -m 755 "$program" "$app/Contents/MacOS/grand-petit-prix"
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
-    ditto -c -k --keepParent "$folder" "$out/karting-macos.zip"
+    ditto -c -k --keepParent "$folder" "$out/grand-petit-prix-macos.zip"
     ;;
   windows)
-    cp "$program" "$folder/karting.exe"
-    (cd "$out" && 7z a -bso0 karting-windows.zip karting)
+    cp "$program" "$folder/grand-petit-prix.exe"
+    (cd "$out" && 7z a -bso0 grand-petit-prix-windows.zip grand-petit-prix)
     ;;
   *)
     echo "unknown system: $system" >&2

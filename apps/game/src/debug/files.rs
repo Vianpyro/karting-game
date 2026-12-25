@@ -29,7 +29,7 @@ pub enum Read {
 impl Folders {
     /// None when the system does not say where the player's files go.
     pub fn of_the_player() -> Option<Self> {
-        let all = ProjectDirs::from("", "", "karting")?;
+        let all = ProjectDirs::from("", "", "grand-petit-prix")?;
         Some(Self {
             preferences: all.config_dir().join("debug.toml"),
             reports: all.data_local_dir().join("rapports"),

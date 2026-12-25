@@ -107,12 +107,12 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: github.event_name == 'push'
         with:
-          subject-path: target/package/karting-*
+          subject-path: target/package/grand-petit-prix-*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: karting-${{ matrix.system }}
-          path: target/package/karting-*
+          name: grand-petit-prix-${{ matrix.system }}
+          path: target/package/grand-petit-prix-*
           if-no-files-found: error
           compression-level: 0
 
@@ -151,5 +151,5 @@ jobs:
         run: |
           gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true &&
             gh release delete "$TAG" --yes
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Karting $TAG" --notes-file notes.md karting-*
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Grand Petit Prix $TAG" --notes-file notes.md grand-petit-prix-*
           gh release edit "$TAG" --draft=false

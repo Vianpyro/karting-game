@@ -7,8 +7,8 @@ set -euo pipefail
 folder=$(mktemp -d)
 export XDG_CONFIG_HOME=$folder/config XDG_DATA_HOME=$folder/data NO_COLOR=1
 unset WAYLAND_DISPLAY KARTING_SERVER
-preferences=$XDG_CONFIG_HOME/karting/debug.toml
-reports=$XDG_DATA_HOME/karting/rapports
+preferences=$XDG_CONFIG_HOME/grand-petit-prix/debug.toml
+reports=$XDG_DATA_HOME/grand-petit-prix/rapports
 mkdir -p "$(dirname "$preferences")"
 printf '[outils.console]\naffichage = "debug"\nposition = [500.0, 300.0]\n' > "$preferences"
 
@@ -91,8 +91,8 @@ files() { find "$reports" -name "$1" 2>/dev/null | wc -l; }
 in_race() { [ "$(files course.kart)" -gt 0 ]; }
 in_lobby() { [ "$(($(files rapport.json) - $(files course.kart)))" -gt "$before" ]; }
 
-wait_for "the window opens" xdotool search --name '^Karting$'
-xdotool search --name '^Karting$' windowfocus --sync
+wait_for "the window opens" xdotool search --name '^Grand Petit Prix$'
+xdotool search --name '^Grand Petit Prix$' windowfocus --sync
 sleep 3
 
 xdotool keydown F3

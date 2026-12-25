@@ -110,7 +110,7 @@ pub struct SettingsFile(pub PathBuf);
 impl SettingsFile {
     /// None when the system does not say where the player's files go.
     pub fn of_the_player() -> Option<Self> {
-        let folders = ProjectDirs::from("", "", "karting")?;
+        let folders = ProjectDirs::from("", "", "grand-petit-prix")?;
         Some(Self(folders.config_dir().join("settings.toml")))
     }
 }

@@ -1,9 +1,9 @@
-# karting-game
+# Grand Petit Prix
 
 [![CI](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vianpyro/karting-game/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Vianpyro/karting-game/badge)](https://scorecard.dev/viewer/?uri=github.com/Vianpyro/karting-game)
 
-A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both. The name is provisional.
+A kart racing game for one to ten players. They share one television with their phones as controllers, or play on their own PCs over the network, or mix both.
 
 Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone, in split screen or over the network, without items or bots.
 

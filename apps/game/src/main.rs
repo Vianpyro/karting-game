@@ -17,7 +17,7 @@ fn main() -> AppExit {
         DefaultPlugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Karting".into(),
+                    title: "Grand Petit Prix".into(),
                     present_mode: PresentMode::AutoNoVsync,
                     desired_maximum_frame_latency: NonZero::new(1),
                     ..default()
