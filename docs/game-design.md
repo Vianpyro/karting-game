@@ -89,7 +89,6 @@ The server is on the Internet and has no accounts, so a room is protected by its
 
 | Question | Needed before |
 |---|---|
-| Subdomain for the server, and its UDP port | Step 4 |
 | Sound and music, synthesised by scripts or free recordings | Step 6 |
 | Themes of tracks 2 to 4 | Step 8 |
 | Final name | First release for players |
@@ -100,13 +99,15 @@ Each step ends with a stop for review.
 
 1. Spikes, whose code is deleted once the ADR they settle is final.
    - 1a. Ten views in 4K. *Done, see ADR-0007.*
-   - 1b. The phone page on real iPhones, with tilt, data channel and filmed delay (V-0003, V-0013).
+   - 1b. The phone page on real iPhones. *Merged into step 3, which needs the phone.*
    - 1c. One kart and one corner of the kitchen from scripts. *Done, style accepted with more detail asked.*
    - 1d. Shared kart shadows and detailed models at 360 frames per second (V-0014).
 2. Foundation: workspace, quality gates, input, tracks and the driving packet.
-3. Driving: `sim` without items, the grey house track, one and two views, keyboard and gamepad. *Stop: does driving feel good?*
-4. Network: `session`, `authority`, server on the home server, prediction. *Stop: a race between two houses.*
-5. Full race: bots, every layout, phones, disconnection. *Stop: an evening with six players.*
+3. Driving: `sim` without items, the grey house track, one and two views, with all three devices.
+   - 3a. Keyboard and gamepad.
+   - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. Tilt, data channel and filmed delay are checked on real iPhones (V-0003, V-0013). *Stop: does driving feel good on each device?*
+4. Network: `session`, `authority`, races on the home server, prediction. *Stop: a race between two houses.*
+5. Full race: bots, every layout, disconnection. *Stop: an evening with six players.*
 6. Items and sound.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*

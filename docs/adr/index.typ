@@ -21,7 +21,7 @@
   [#adr("0010", body: "0010")], [One server and stations of local players], [Accepted, to validate],
   [#adr("0011", body: "0011")], [Prediction and correction], [Proposed],
   [#adr("0012", body: "0012")], [QUIC and invitations], [Proposed, to validate],
-  [#adr("0013", body: "0013")], [The phone page comes from the server], [Proposed, to validate],
+  [#adr("0013", body: "0013")], [The phone page comes from the server], [Accepted, to validate],
   [#adr("0014", body: "0014")], [360 frames per second without lowering quality], [Accepted, to validate],
   [#adr("0015", body: "0015")], [Windows, Linux and macOS builds], [Accepted, to validate],
   [#adr("0016", body: "0016")], [Quality gates], [Accepted],

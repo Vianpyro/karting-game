@@ -2,7 +2,7 @@
 
 == ADR-0013: The phone page comes from the server <adr-0013>
 
-*Status:* proposed, to validate. Supersedes #adr("0004").
+*Status:* accepted on 2026-12-24, to validate. Supersedes #adr("0004").
 
 === Context
 
