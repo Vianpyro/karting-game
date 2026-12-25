@@ -1,24 +1,13 @@
 import { type Circle, pressed, Slider } from "./fingers";
-import { Link, type LinkState, type Trouble } from "./link";
+import { Link, type LinkState } from "./link";
 import { encode, type Packet } from "./packet";
 import { type Mount, mountOf, pageTurn, sky, tiltSteer, toControls, type Vector } from "./posture";
 import { loadSettings, parseSettings, phoneKey, type Settings, saveSettings } from "./settings";
+import { label, languageOf, textsIn } from "./texts";
 
 const PACKETS_PER_SECOND = 60;
 
 type ButtonName = "drift" | "brake" | "accelerate";
-
-const TROUBLES: Record<Trouble, string> = {
-  unknownStation: "Ce code n’est plus valable. Scannez celui qui est à l’écran.",
-  stationFull: "Dix téléphones sont déjà connectés à cet écran.",
-  unreachable:
-    "L’ordinateur du jeu n’est relié à aucun réseau local. Branchez-le ou connectez-le au Wi-Fi.",
-  silent: "Le jeu ne répond pas. Vérifiez qu’il est ouvert.",
-  malformed: "Cette page ne correspond pas à la version du jeu. Mettez le jeu à jour.",
-  server: "Le serveur est injoignable. Vérifiez votre connexion.",
-  network:
-    "Le téléphone ne trouve pas l’ordinateur. Mettez-les sur le même Wi-Fi, qui ne doit pas être un réseau invité, et vérifiez le pare-feu de l’ordinateur.",
-};
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -38,6 +27,13 @@ const number = element("number");
 const notice = element("notice");
 const buttons = [...drive.querySelectorAll<HTMLElement>("[data-button]")];
 
+const language = languageOf(navigator.languages);
+const texts = textsIn(language);
+document.documentElement.lang = language;
+for (const shown of document.querySelectorAll<HTMLElement>("[data-text]")) {
+  shown.textContent = label(texts, shown.dataset.text ?? "");
+}
+
 let settings = loadSettings();
 let mount: Mount = 90;
 let up: Vector | undefined;
@@ -56,23 +52,23 @@ function showLink(state: LinkState): void {
   retry.hidden = state.type !== "failed";
   form.hidden = state.type === "failed";
   if (state.type === "failed") {
-    status.textContent = TROUBLES[state.trouble];
+    status.textContent = texts.troubles[state.trouble];
     stopDriving();
     return;
   }
   if (!open) {
-    status.textContent = "Connexion à l’écran…";
-    notice.textContent = "Connexion perdue, un instant…";
+    status.textContent = texts.connecting;
+    notice.textContent = texts.interrupted;
     return;
   }
   if (state.seat.type === "waiting") {
-    status.textContent = "Connecté. Vous jouerez à la prochaine course.";
-    notice.textContent = "Vous jouerez à la prochaine course.";
+    status.textContent = texts.waitingConnected;
+    notice.textContent = texts.waiting;
     number.textContent = "";
     document.body.style.removeProperty("--kart");
     return;
   }
-  status.textContent = `Connecté. Vous êtes le joueur ${state.seat.number}.`;
+  status.textContent = texts.playing(state.seat.number);
   notice.textContent = "";
   number.textContent = String(state.seat.number);
   document.body.style.setProperty("--kart", `rgb(${state.seat.color.join(" ")})`);
@@ -91,8 +87,7 @@ async function allowMotion(): Promise<boolean> {
 
 async function startDriving(): Promise<void> {
   if (settings.steering === "tilt" && !(await allowMotion())) {
-    status.textContent =
-      "Safari a refusé l’accès aux capteurs. Fermez puis rouvrez l’onglet pour l’accorder, ou dirigez au doigt.";
+    status.textContent = texts.motionRefused;
     return;
   }
   mount = mountOf(up, screenAngle());
@@ -262,5 +257,5 @@ if (/^[0-9a-f]{32}$/.test(token)) {
   link.start();
 } else {
   form.hidden = true;
-  status.textContent = "Scannez le code affiché sur l’écran du jeu.";
+  status.textContent = texts.scan;
 }
