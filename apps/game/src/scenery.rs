@@ -210,7 +210,7 @@ pub(crate) fn move_karts(
                 continue;
             };
             spark.set_if_neq(Visibility::Inherited);
-            paint.set_if_neq(MeshMaterial3d(match charge.boost() {
+            paint.set_if_neq(MeshMaterial3d(match charge.boost(race.tuning()) {
                 None => paints.none.clone(),
                 Some(Boost::Small) => paints.small.clone(),
                 Some(Boost::Large) => paints.large.clone(),

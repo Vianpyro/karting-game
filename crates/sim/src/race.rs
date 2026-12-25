@@ -5,9 +5,11 @@ use glam::Vec3;
 use input::DriveInput;
 use track::{GRID_PLACES, Track};
 
-use crate::kart::Kart;
+use crate::event::{Event, KartEvent};
+use crate::fingerprint::{Digest, Fingerprint};
+use crate::kart::{Forces, Kart, Moment};
 use crate::time::Tick;
-use crate::tuning::{BOUNCE, COUNTDOWN, KART_RADIUS};
+use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
 
 pub const LAPS: i32 = 3;
 
@@ -20,6 +22,14 @@ pub struct GridSize(usize);
 impl GridSize {
     pub fn new(karts: usize) -> Option<Self> {
         (1..=GRID_PLACES).contains(&karts).then_some(Self(karts))
+    }
+
+    pub fn get(self) -> usize {
+        self.0
+    }
+
+    pub fn karts(self) -> impl Iterator<Item = KartId> {
+        (0..self.0).map(KartId)
     }
 }
 
@@ -36,45 +46,109 @@ impl KartId {
 #[derive(Clone, Debug)]
 pub struct Race {
     track: Arc<Track>,
+    tuning: Tuning,
     tick: Tick,
     karts: Vec<Kart>,
 }
 
 impl Race {
-    pub fn new(track: Arc<Track>, size: GridSize) -> Self {
+    pub fn new(track: Arc<Track>, size: GridSize, tuning: Tuning) -> Self {
         let karts = track.grid()[..size.0]
             .iter()
             .map(|spot| Kart::on_grid(spot, &track))
             .collect();
         Self {
             track,
+            tuning,
             tick: Tick::default(),
             karts,
         }
     }
 
-    /// The same track and grid, from the countdown.
+    /// The same track, grid and tuning, from the countdown.
     pub fn again(&self) -> Self {
-        Self::new(self.track.clone(), GridSize(self.karts.len()))
+        Self::new(self.track.clone(), self.grid(), self.tuning)
     }
 
     /// Asks for the input of each kart, then moves them all by one tick. A kart that has finished
     /// is not asked, and coasts.
-    pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) {
+    pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) -> Vec<Event> {
+        let mut events = Vec::new();
+        let moment = Moment {
+            track: &self.track,
+            tuning: &self.tuning,
+            start: START,
+            now: self.tick,
+        };
         for (index, kart) in self.karts.iter_mut().enumerate() {
+            let id = KartId(index);
             let input = match kart.finished {
                 Some(_) => DriveInput::default(),
-                None => input(KartId(index)),
+                None => input(id),
             };
-            kart.step(input, &self.track, START, self.tick);
+            kart.step(input, moment, &mut |event| {
+                events.push(Event::Kart(id, event));
+            });
         }
-        collide(&mut self.karts);
+        collide(&mut self.karts, self.tuning.bounce, &mut events);
         self.tick.0 += 1;
-        for kart in &mut self.karts {
+        for (index, kart) in self.karts.iter_mut().enumerate() {
             if kart.finished.is_none() && kart.progress().laps >= LAPS {
                 kart.finished = Some(self.tick);
+                events.push(Event::Kart(KartId(index), KartEvent::Finished));
             }
         }
+        events
+    }
+
+    /// What will move a kart during the next tick with this input. None when it is not on the
+    /// road.
+    pub fn forces(&self, id: KartId, input: DriveInput) -> Option<Forces> {
+        let kart = self.kart(id)?;
+        let input = match kart.finished {
+            Some(_) => DriveInput::default(),
+            None => input,
+        };
+        kart.forces(
+            input,
+            Moment {
+                track: &self.track,
+                tuning: &self.tuning,
+                start: START,
+                now: self.tick,
+            },
+        )
+    }
+
+    /// Drives on with other values.
+    pub fn retune(&mut self, tuning: Tuning) {
+        self.tuning = tuning;
+    }
+
+    /// Puts a kart at rest on the middle of the road, this far from the start line.
+    pub fn place(&mut self, id: KartId, distance: f32) {
+        if let Some(kart) = self.karts.get_mut(id.0) {
+            kart.place(distance, &self.track);
+        }
+    }
+
+    /// Gives a kart back the state it had earlier in this race.
+    pub fn put_back(&mut self, id: KartId, earlier: Kart) {
+        if let Some(kart) = self.karts.get_mut(id.0) {
+            *kart = earlier;
+        }
+    }
+
+    pub fn tuning(&self) -> &Tuning {
+        &self.tuning
+    }
+
+    pub fn grid(&self) -> GridSize {
+        GridSize(self.karts.len())
+    }
+
+    pub fn kart(&self, id: KartId) -> Option<&Kart> {
+        self.karts.get(id.0)
     }
 
     pub fn track(&self) -> &Track {
@@ -93,6 +167,15 @@ impl Race {
     /// Seconds a kart took to finish.
     pub fn time_of(&self, kart: &Kart) -> Option<f32> {
         kart.finished().map(|at| at.seconds_since(START))
+    }
+
+    pub fn fingerprint(&self) -> Fingerprint {
+        let mut digest = Digest::new();
+        digest.word(self.tick.0);
+        for kart in &self.karts {
+            kart.digest(&mut digest);
+        }
+        digest.finish()
     }
 
     pub fn karts(&self) -> impl Iterator<Item = (KartId, &Kart)> {
@@ -119,11 +202,11 @@ impl Race {
 }
 
 /// Karts are balls of equal weight.
-fn collide(karts: &mut [Kart]) {
+fn collide(karts: &mut [Kart], bounce: f32, events: &mut Vec<Event>) {
     for second in 1..karts.len() {
         let (before, rest) = karts.split_at_mut(second);
         let b = &mut rest[0];
-        for a in before.iter_mut().filter(|a| a.is_solid()) {
+        for (first, a) in before.iter_mut().enumerate().filter(|(_, a)| a.is_solid()) {
             let between = b.body.position - a.body.position;
             let overlap = 2.0 * KART_RADIUS - between.length();
             if overlap <= 0.0 || !b.is_solid() {
@@ -133,9 +216,14 @@ fn collide(karts: &mut [Kart]) {
             a.body.position -= normal * overlap / 2.0;
             b.body.position += normal * overlap / 2.0;
             let closing = (a.body.velocity - b.body.velocity).dot(normal).max(0.0);
-            let push = normal * closing * (1.0 + BOUNCE) / 2.0;
+            let push = normal * closing * (1.0 + bounce) / 2.0;
             a.body.velocity -= push;
             b.body.velocity += push;
+            events.push(Event::Contact {
+                karts: [KartId(first), KartId(second)],
+                normal,
+                speed: closing,
+            });
         }
     }
 }
@@ -159,7 +247,7 @@ mod tests {
         karts[1].body.velocity = Vec3::X * -3.0;
         karts[0].motion = motions[0];
         karts[1].motion = motions[1];
-        collide(&mut karts);
+        collide(&mut karts, 0.5, &mut Vec::new());
         karts
     }
 

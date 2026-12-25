@@ -71,7 +71,7 @@ pub struct Driving {
 
 impl Driving {
     fn new(track: Arc<Track>, grid: GridSize) -> Self {
-        let current = Race::new(track, grid);
+        let current = Race::new(track, grid, sim::Tuning::default());
         Self {
             previous: current.clone(),
             current,

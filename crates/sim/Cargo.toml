@@ -12,4 +12,5 @@ workspace = true
 [dependencies]
 glam.workspace = true
 input.workspace = true
+thiserror.workspace = true
 track.workspace = true

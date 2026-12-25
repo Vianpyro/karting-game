@@ -5928,6 +5928,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "input",
+ "thiserror 2.0.24",
  "track",
 ]
 

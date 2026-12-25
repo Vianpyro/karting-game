@@ -2,8 +2,44 @@ use glam::Vec3;
 use input::{Button, DriveInput, Pedal};
 use track::{Sample, Track};
 
+use crate::event::{BoostCause, KartEvent};
+use crate::fingerprint::Digest;
 use crate::time::{STEP, Tick, ticks};
-use crate::tuning::*;
+use crate::tuning::{ROAD_THICKNESS, Tuning};
+
+/// What a kart needs to know of the race during a tick.
+#[derive(Clone, Copy)]
+pub(crate) struct Moment<'a> {
+    pub(crate) track: &'a Track,
+    pub(crate) tuning: &'a Tuning,
+    pub(crate) start: Tick,
+    pub(crate) now: Tick,
+}
+
+/// What moves a kart on the road during a tick, in metres per second squared. The road then holds
+/// the kart up, and contacts come on top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Forces {
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    /// Along `forward`. Negative when slowing.
+    pub push: f32,
+    /// Against the slide, along `right`.
+    pub grip: f32,
+    /// Along `up`.
+    pub gravity: f32,
+    /// The speed that `push` leads to.
+    pub target: f32,
+}
+
+impl Forces {
+    fn applied_to(&self, velocity: Vec3) -> Vec3 {
+        self.forward * (velocity.dot(self.forward) + self.push * STEP)
+            + self.right * (velocity.dot(self.right) + self.grip * STEP)
+            + self.up * (velocity.dot(self.up) + self.gravity * STEP)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
@@ -61,14 +97,18 @@ pub struct Charge(u32);
 
 impl Charge {
     /// What releasing the drift now would give.
-    pub fn boost(self) -> Option<Boost> {
-        if self.0 >= ticks(LARGE_CHARGE) {
+    pub fn boost(self, tuning: &Tuning) -> Option<Boost> {
+        if self.0 >= ticks(tuning.large_charge) {
             Some(Boost::Large)
-        } else if self.0 >= ticks(SMALL_CHARGE) {
+        } else if self.0 >= ticks(tuning.small_charge) {
             Some(Boost::Small)
         } else {
             None
         }
+    }
+
+    pub fn seconds(self) -> f32 {
+        self.0 as f32 * STEP
     }
 }
 
@@ -154,11 +194,47 @@ impl Kart {
         now < self.boost_until
     }
 
+    /// Seconds of boost left, 0 without one.
+    pub fn boost_left(&self, now: Tick) -> f32 {
+        self.boost_until.seconds_since(now).max(0.0)
+    }
+
+    /// What will move this kart during the next tick, if it is on the road.
+    pub(crate) fn forces(mut self, input: DriveInput, moment: Moment) -> Option<Forces> {
+        match self.motion {
+            Motion::Rolling | Motion::Drifting { .. } => {
+                self.change_drift(input, moment, &mut |_| {});
+                Some(self.pull(input, moment))
+            }
+            _ => None,
+        }
+    }
+
+    /// At rest on the middle of the road.
+    pub(crate) fn place(&mut self, distance: f32, track: &Track) {
+        self.body = Body::at_rest(&track.at(distance));
+        self.progress = Progress {
+            laps: self.progress.laps.max(0),
+            distance: distance.rem_euclid(track.length()),
+        };
+        if !matches!(self.motion, Motion::OnGrid { .. }) {
+            self.motion = Motion::Rolling;
+        }
+    }
+
     pub(crate) fn is_solid(&self) -> bool {
         !matches!(self.motion, Motion::Respawning { .. })
     }
 
-    pub(crate) fn step(&mut self, input: DriveInput, track: &Track, start: Tick, now: Tick) {
+    pub(crate) fn step(
+        &mut self,
+        input: DriveInput,
+        moment: Moment,
+        report: &mut impl FnMut(KartEvent),
+    ) {
+        let Moment {
+            tuning, start, now, ..
+        } = moment;
         match self.motion {
             Motion::OnGrid { pressed } if now < start => {
                 self.motion = Motion::OnGrid {
@@ -169,22 +245,26 @@ impl Kart {
                 };
             }
             Motion::OnGrid { pressed } => {
-                if pressed.is_some_and(|at| at.after(START_WINDOW) >= start) {
-                    self.boost(START_BOOST, now);
+                if pressed.is_some_and(|at| at.after(tuning.start_window) >= start) {
+                    self.boost(tuning.start_boost, now);
+                    report(KartEvent::Boosted(BoostCause::Start));
                 }
                 self.motion = Motion::Rolling;
             }
             Motion::Respawning { until } if now < until => {}
-            Motion::Respawning { .. } => self.motion = Motion::Rolling,
+            Motion::Respawning { .. } => {
+                self.motion = Motion::Rolling;
+                report(KartEvent::Returned);
+            }
             Motion::Airborne { left } => {
-                self.fly(input);
-                self.advance(track, Some(left), now);
+                self.fly(input, tuning);
+                self.advance(Some(left), moment, report);
             }
             Motion::Rolling | Motion::Drifting { .. } => {
-                let road = track.at(self.progress.distance);
-                self.change_drift(input, now);
-                self.roll(input, &road, track, now);
-                self.advance(track, None, now);
+                self.change_drift(input, moment, report);
+                let forces = self.pull(input, moment);
+                self.body.velocity = forces.applied_to(self.body.velocity);
+                self.advance(None, moment, report);
             }
         }
     }
@@ -193,28 +273,46 @@ impl Kart {
         self.boost_until = self.boost_until.max(now.after(seconds));
     }
 
-    fn change_drift(&mut self, input: DriveInput, now: Tick) {
+    fn change_drift(
+        &mut self,
+        input: DriveInput,
+        Moment { tuning, now, .. }: Moment,
+        report: &mut impl FnMut(KartEvent),
+    ) {
         let (speed, steer) = (self.body.speed(), input.steer.get());
         self.motion = match (self.motion, input.drift) {
-            (Motion::Drifting { side, charge }, Button::Down) if speed > DRIFT_KEEP_SPEED => {
+            (Motion::Drifting { side, charge }, Button::Down)
+                if speed > tuning.drift_keep_speed =>
+            {
                 Motion::Drifting {
                     side,
                     charge: Charge(charge.0 + 1),
                 }
             }
             (Motion::Drifting { charge, .. }, Button::Up) => {
-                match charge.boost() {
-                    Some(Boost::Small) => self.boost(SMALL_BOOST, now),
-                    Some(Boost::Large) => self.boost(LARGE_BOOST, now),
-                    None => {}
+                let earned = charge.boost(tuning);
+                report(KartEvent::DriftEnded(earned));
+                if let Some(boost) = earned {
+                    let seconds = match boost {
+                        Boost::Small => tuning.small_boost,
+                        Boost::Large => tuning.large_boost,
+                    };
+                    self.boost(seconds, now);
+                    report(KartEvent::Boosted(BoostCause::Drift(boost)));
                 }
                 Motion::Rolling
             }
+            (Motion::Drifting { .. }, Button::Down) => {
+                report(KartEvent::DriftEnded(None));
+                Motion::Rolling
+            }
             (Motion::Rolling, Button::Down)
-                if speed > DRIFT_START_SPEED && steer.abs() > DRIFT_START_STEER =>
+                if speed > tuning.drift_start_speed && steer.abs() > tuning.drift_start_steer =>
             {
+                let side = if steer < 0.0 { Side::Left } else { Side::Right };
+                report(KartEvent::DriftStarted(side));
                 Motion::Drifting {
-                    side: if steer < 0.0 { Side::Left } else { Side::Right },
+                    side,
                     charge: Charge::default(),
                 }
             }
@@ -222,59 +320,76 @@ impl Kart {
         };
     }
 
-    fn roll(&mut self, input: DriveInput, road: &Sample, track: &Track, now: Tick) {
+    /// Turns the kart, then weighs what pulls it.
+    fn pull(&mut self, input: DriveInput, moment: Moment) -> Forces {
+        let Moment {
+            track, tuning, now, ..
+        } = moment;
+        let road = track.at(self.progress.distance);
         let up = road.up();
         let steer = input.steer.get();
         let (turn, grip) = match self.motion {
-            Motion::Drifting { side, .. } => {
-                (side.sign() * DRIFT_TURN + steer * DRIFT_RANGE, DRIFT_GRIP)
-            }
+            Motion::Drifting { side, .. } => (
+                side.sign() * tuning.drift_turn + steer * tuning.drift_range,
+                tuning.drift_grip,
+            ),
             _ => {
-                let bite = (self.body.speed() / FULL_TURN_SPEED).clamp(-1.0, 1.0);
-                (steer * TURN * bite, GRIP)
+                let bite = (self.body.speed() / tuning.full_turn_speed).clamp(-1.0, 1.0);
+                (steer * tuning.turn * bite, tuning.grip)
             }
         };
-        self.turn_towards(turn);
+        self.turn_towards(turn, tuning);
 
         let forward = self.body.facing().reject_from(up).normalize();
         let right = forward.cross(up);
         let velocity = self.body.velocity;
-        let (along, across, off) = (velocity.dot(forward), velocity.dot(right), velocity.dot(up));
 
         let on_verge = track
             .place(self.body.position, self.progress.distance)
             .offset
             .abs()
             > road.half_width;
+        let brake = tuning.brake;
         let (target, slowing, force) = match input.pedal {
-            Pedal::Brake => (-REVERSE_SPEED, BRAKE, BRAKE),
-            _ if self.is_boosted(now) => (BOOST_SPEED, BRAKE, BOOST_ENGINE),
-            Pedal::Accelerate if on_verge => (VERGE_SPEED, BRAKE, ENGINE),
-            Pedal::Accelerate => (TOP_SPEED, BRAKE, ENGINE),
-            Pedal::Coast => (0.0, ROLLING_DRAG, ROLLING_DRAG),
+            Pedal::Brake => (-tuning.reverse_speed, brake, brake),
+            _ if self.is_boosted(now) => (tuning.boost_speed, brake, tuning.boost_engine),
+            Pedal::Accelerate if on_verge => (tuning.verge_speed, brake, tuning.engine),
+            Pedal::Accelerate => (tuning.top_speed, brake, tuning.engine),
+            Pedal::Coast => (0.0, tuning.rolling_drag, tuning.rolling_drag),
         };
-        let push = ((target - along) * SETTLE).clamp(-slowing, force);
-
-        self.body.velocity = forward * (along + push * STEP)
-            + right * (across - across * grip * STEP)
-            + up * (off - GRAVITY * STEP);
+        Forces {
+            forward,
+            right,
+            up,
+            push: ((target - velocity.dot(forward)) * tuning.settle).clamp(-slowing, force),
+            grip: -velocity.dot(right) * grip,
+            gravity: -tuning.gravity,
+            target,
+        }
     }
 
-    fn fly(&mut self, input: DriveInput) {
-        self.turn_towards(input.steer.get() * AIR_TURN);
-        self.body.velocity.y -= GRAVITY * STEP;
+    fn fly(&mut self, input: DriveInput, tuning: &Tuning) {
+        self.turn_towards(input.steer.get() * tuning.air_turn, tuning);
+        self.body.velocity.y -= tuning.gravity * STEP;
     }
 
-    fn turn_towards(&mut self, turn: f32) {
-        self.body.turn += (turn - self.body.turn) * TURN_RESPONSE * STEP;
+    fn turn_towards(&mut self, turn: f32, tuning: &Tuning) {
+        self.body.turn += (turn - self.body.turn) * tuning.turn_response * STEP;
         self.body.heading += self.body.turn * STEP;
     }
 
     /// Moves the kart and settles its contact with the road.
-    fn advance(&mut self, track: &Track, left: Option<f32>, now: Tick) {
-        let from = self.progress.distance;
+    fn advance(&mut self, left: Option<f32>, moment: Moment, report: &mut impl FnMut(KartEvent)) {
+        let Moment {
+            track, tuning, now, ..
+        } = moment;
+        let on_pad = |position: Vec3| {
+            let reached = |pad: &Vec3| pad.distance(position) < tuning.pad_reach;
+            track.boost_pads().iter().any(reached)
+        };
+        let (from, before) = (self.progress, self.body.position);
         self.body.position += self.body.velocity * STEP;
-        let place = track.place(self.body.position, from);
+        let place = track.place(self.body.position, from.distance);
         self.progress.move_to(place.distance, track.length());
 
         let road = track.at(place.distance);
@@ -286,21 +401,81 @@ impl Kart {
             self.body.velocity -= up * self.body.velocity.dot(up).min(0.0);
             if left.is_some() {
                 self.motion = Motion::Rolling;
+                report(KartEvent::Landed);
             }
-            let padded = |pad: &Vec3| pad.distance(self.body.position) < PAD_REACH;
-            if track.boost_pads().iter().any(padded) {
-                self.boost(PAD_BOOST, now);
+            if on_pad(self.body.position) {
+                self.boost(tuning.pad_boost, now);
+                if !on_pad(before) {
+                    report(KartEvent::Boosted(BoostCause::Pad));
+                }
             }
-        } else if place.height < -FALL {
-            let spot = track.at(left.unwrap_or(from));
-            self.body = Body::at_rest(&spot);
-            self.progress.move_to(left.unwrap_or(from), track.length());
+        } else if place.height < -tuning.fall {
+            let left = left.unwrap_or(from.distance);
+            self.body = Body::at_rest(&track.at(left));
+            self.progress.move_to(left, track.length());
             self.motion = Motion::Respawning {
-                until: now.after(RESPAWN),
+                until: now.after(tuning.respawn),
             };
-        } else if left.is_none() && (!supported || place.height > SUSPENSION) {
-            self.motion = Motion::Airborne { left: from };
+            report(KartEvent::Fell);
+        } else if left.is_none() && (!supported || place.height > tuning.suspension) {
+            self.motion = Motion::Airborne {
+                left: from.distance,
+            };
+            report(KartEvent::LeftGround);
         }
+        if self.progress.laps > from.laps {
+            report(KartEvent::Lap(self.progress.laps));
+        }
+    }
+}
+
+impl Kart {
+    /// Takes every field apart, so that a new one cannot be forgotten.
+    pub(crate) fn digest(&self, digest: &mut Digest) {
+        let Self {
+            body,
+            motion,
+            progress,
+            boost_until,
+            finished,
+        } = *self;
+        let Body {
+            position,
+            velocity,
+            heading,
+            turn,
+        } = body;
+        digest.vector(position);
+        digest.vector(velocity);
+        digest.float(heading);
+        digest.float(turn);
+        match motion {
+            Motion::OnGrid { pressed: None } => digest.word(0),
+            Motion::OnGrid { pressed: Some(at) } => {
+                digest.word(1);
+                digest.word(at.0);
+            }
+            Motion::Rolling => digest.word(2),
+            Motion::Drifting { side, charge } => {
+                digest.word(3);
+                digest.float(side.sign());
+                digest.word(charge.0);
+            }
+            Motion::Airborne { left } => {
+                digest.word(4);
+                digest.float(left);
+            }
+            Motion::Respawning { until } => {
+                digest.word(5);
+                digest.word(until.0);
+            }
+        }
+        let Progress { laps, distance } = progress;
+        digest.word(laps.cast_unsigned());
+        digest.float(distance);
+        digest.word(boost_until.0);
+        // A race never finishes at tick 0.
+        digest.word(finished.map_or(0, |at| at.0));
     }
 }
 

@@ -8,25 +8,13 @@ use std::sync::Arc;
 
 use common::*;
 use input::{Button, DriveInput, Pedal, Steer};
-use sim::{Boost, Kart, Motion, Race, Side, TICKS_PER_SECOND};
+use sim::{Boost, Kart, Motion, Race, Side, TICKS_PER_SECOND, Tuning};
 use track::Track;
 
 /// Wide enough to be almost straight.
 const WIDE: f32 = 400.0;
 /// The turn of a drift steered out of its side, at full speed.
 const BEND: f32 = 62.0;
-
-fn ring(radius: f32, width: f32, extra: &str, height: impl Fn(usize) -> f32) -> Arc<Track> {
-    let points: String = (0..48)
-        .map(|i| {
-            let angle = i as f32 / 48.0 * std::f32::consts::TAU;
-            let (x, z) = (radius * angle.cos(), radius * angle.sin());
-            format!("{{ at = [{x}, {}, {z}], width = {width} }},", height(i))
-        })
-        .collect();
-    let source = format!("theme = \"test\"\n{extra}\npoints = [{points}]");
-    Arc::new(Track::parse(&source).unwrap())
-}
 
 fn flat() -> Arc<Track> {
     ring(WIDE, 30.0, "", |_| 0.0)
@@ -241,7 +229,7 @@ fn release_after(seconds: f32) -> (Kart, f32) {
 #[test]
 fn a_long_drift_gives_a_long_boost() {
     let boost = |kart: Kart| match kart.motion() {
-        Motion::Drifting { charge, .. } => charge.boost(),
+        Motion::Drifting { charge, .. } => charge.boost(&Tuning::default()),
         other => panic!("{other:?}"),
     };
     for (held, expected, duration) in [

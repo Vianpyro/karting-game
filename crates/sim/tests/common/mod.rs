@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use input::{DriveInput, Pedal, Steer};
-use sim::{GridSize, Kart, KartId, Race};
+use sim::{GridSize, Kart, KartId, Race, Tuning};
 use track::Track;
 
 pub(crate) fn house() -> Arc<Track> {
@@ -11,8 +11,29 @@ pub(crate) fn house() -> Arc<Track> {
     Arc::new(Track::parse(source).unwrap())
 }
 
+pub(crate) fn ring(
+    radius: f32,
+    width: f32,
+    extra: &str,
+    height: impl Fn(usize) -> f32,
+) -> Arc<Track> {
+    let points: String = (0..48)
+        .map(|i| {
+            let angle = i as f32 / 48.0 * std::f32::consts::TAU;
+            let (x, z) = (radius * angle.cos(), radius * angle.sin());
+            format!("{{ at = [{x}, {}, {z}], width = {width} }},", height(i))
+        })
+        .collect();
+    let source = format!("theme = \"test\"\n{extra}\npoints = [{points}]");
+    Arc::new(Track::parse(&source).unwrap())
+}
+
 pub(crate) fn race(track: &Arc<Track>, karts: usize) -> Race {
-    Race::new(track.clone(), GridSize::new(karts).unwrap())
+    Race::new(
+        track.clone(),
+        GridSize::new(karts).unwrap(),
+        Tuning::default(),
+    )
 }
 
 pub(crate) fn first(race: &Race) -> &Kart {
