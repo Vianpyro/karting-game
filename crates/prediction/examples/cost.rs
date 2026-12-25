@@ -52,18 +52,45 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     show("one tick of ten karts", costs);
 
+    let mut race = Race::new(track.clone(), grid, Tuning::default());
+    let mut costs = Vec::with_capacity(ticks);
+    for _ in 0..ticks {
+        let start = Instant::now();
+        let inputs = black_box(bots::complete(&race, &[]));
+        costs.push(start.elapsed());
+        race.step(|kart| inputs[kart.index()]);
+    }
+    show("ten bots", costs);
+
+    show(
+        "a state received, 29 ticks replayed",
+        replays(KARTS, &track, grid)?,
+    );
+    show("the same with nine bots", replays(1, &track, grid)?);
+    Ok(())
+}
+
+/// Plays a race where this many players share a station, and bots drive the other karts.
+fn replays(
+    players: u8,
+    track: &Arc<Track>,
+    grid: GridSize,
+) -> Result<Vec<Duration>, Box<dyn Error>> {
+    let ticks = SECONDS * TICKS_PER_SECOND as usize;
     let mut room = Room::new(HOUSE)?;
     let station = room.enter(StationKey::new([0; 16]))?;
-    room.receive(station, StationMessage::Players(KARTS))?;
+    room.receive(station, StationMessage::Players(players))?;
     room.receive(station, StationMessage::Start)?;
     let Some(StageView::Race(view)) = room.view(station).map(|view| view.stage) else {
         return Err("the race is on".into());
     };
-    let race = Race::new(track, grid, Tuning::default());
-    let mut prediction = Prediction::new(view.id, race, 0..KARTS.into());
+    let race = Race::new(track.clone(), grid, Tuning::default());
+    let mut prediction = Prediction::new(view.id, race, 0..players.into());
     let mut costs = Vec::with_capacity(ticks);
     for tick in 0..ticks {
-        let players: Vec<_> = (0..KARTS.into()).map(|kart| asked(tick, kart)).collect();
+        let players: Vec<_> = (0..players.into())
+            .map(|kart| Some(asked(tick, kart)))
+            .collect();
         prediction.drive(&players);
         if tick + 1 < MAX_LEAD {
             continue;
@@ -77,6 +104,5 @@ fn main() -> Result<(), Box<dyn Error>> {
         prediction.receive(&state)?;
         costs.push(start.elapsed());
     }
-    show("a state received, 29 ticks replayed", costs);
-    Ok(())
+    Ok(costs)
 }

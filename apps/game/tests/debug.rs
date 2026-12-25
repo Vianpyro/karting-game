@@ -306,8 +306,8 @@ fn the_console_explains_what_it_refuses() {
     let inspected = station.app.world().resource::<Inspected>();
     let kart = inspected.among(station.driving().race());
     assert_eq!(kart.map(|k| k.index()), Some(1));
-    station.ask("inspecter 9");
-    assert_eq!(station.last_reply(), "Il n'y a pas de kart 9.");
+    station.ask("inspecter 11");
+    assert_eq!(station.last_reply(), "Il n'y a pas de kart 11.");
     let before = station.preferences().clone();
     station.ask("n'importe quoi");
     assert!(!station.last_reply().starts_with('>'));
@@ -525,6 +525,19 @@ mod workshop {
     }
 
     #[test]
+    fn bots_drive_on_once_a_race_is_changed() {
+        let mut station = at(900, "bots");
+        station.ask("regler grip 8");
+        let distance = |station: &Station| {
+            let (_, bot) = station.driving().race().karts().last().unwrap();
+            bot.progress().distance
+        };
+        let before = distance(&station);
+        station.frames(40);
+        assert!(distance(&station) > before + 5.0);
+    }
+
+    #[test]
     fn the_track_can_be_read_again() {
         let mut station = at(200, "track");
         station.ask("regler grip 4");
@@ -532,7 +545,7 @@ mod workshop {
         station.frames(3);
         assert!(station.tick() < 200);
         let race = station.driving().race();
-        assert_eq!((race.karts().count(), race.tuning().grip), (2, 4.0));
+        assert_eq!((race.karts().count(), race.tuning().grip), (10, 4.0));
     }
 
     #[test]
@@ -593,8 +606,8 @@ mod workshop {
         station.tell(Command::Act(Action::Pause));
         assert_eq!(station.last_reply(), "Aucune course n'est en cours.");
         station.race();
-        station.tell(Command::Act(Action::Hold(7)));
-        assert_eq!(station.last_reply(), "Il n'y a pas de kart 8.");
+        station.tell(Command::Act(Action::Hold(10)));
+        assert_eq!(station.last_reply(), "Il n'y a pas de kart 11.");
         station.tell(Command::Act(Action::Speed(100.0)));
         assert_eq!(station.last_reply(), "Vitesse × 4.");
         let missing = station.folder.join("absent.kart");

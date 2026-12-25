@@ -56,6 +56,8 @@ pub struct Session {
     /// In order of arrival.
     members: Vec<Member>,
     next: u32,
+    /// How many karts race at least. Bots drive those that no player has.
+    grid: GridSize,
     stage: Stage,
 }
 
@@ -93,8 +95,11 @@ impl Racing {
         events
     }
 
+    /// Nobody waits for the bots.
     pub fn is_over(&self) -> bool {
-        self.race.karts().all(|(_, kart)| kart.finished().is_some())
+        let players = self.seats.last().map_or(0, |s| s.karts.end);
+        let mut karts = self.race.karts().take(players);
+        karts.all(|(_, kart)| kart.finished().is_some())
             || self
                 .first_finish
                 .is_some_and(|at| self.race.tick().since(at) >= LAST_CHANCE)
@@ -107,6 +112,7 @@ impl Session {
             track,
             members: Vec::new(),
             next: 0,
+            grid: GridSize::FULL,
             stage: Stage::Lobby,
         }
     }
@@ -172,6 +178,19 @@ impl Session {
         }
     }
 
+    /// Chooses how many karts race, from the next race on.
+    pub fn resize(&mut self, by: StationId, grid: GridSize) -> Result<(), Refusal> {
+        self.check_host(by)?;
+        self.grid = grid;
+        Ok(())
+    }
+
+    /// The karts of the next race. There are never fewer than players.
+    pub fn grid(&self) -> GridSize {
+        let players = self.line_up().last().map_or(0, |(_, karts)| karts.end);
+        GridSize::new(players.max(self.grid.get())).unwrap_or(GridSize::FULL)
+    }
+
     /// Starts a race with everyone who is there, or another one once it is over.
     pub fn start(&mut self, by: StationId) -> Result<(), Refusal> {
         self.check_host(by)?;
@@ -183,10 +202,11 @@ impl Session {
             .line_up()
             .map(|(station, karts)| Seats { station, karts })
             .collect();
-        let karts = seats.last().map_or(0, |s| s.karts.end);
-        let grid = GridSize::new(karts).ok_or(Refusal::NoPlayer)?;
+        if seats.iter().all(|s| s.karts.is_empty()) {
+            return Err(Refusal::NoPlayer);
+        }
         self.stage = Stage::Race(Racing {
-            race: Race::new(self.track.clone(), grid, Tuning::default()),
+            race: Race::new(self.track.clone(), self.grid(), Tuning::default()),
             seats,
             first_finish: None,
         });

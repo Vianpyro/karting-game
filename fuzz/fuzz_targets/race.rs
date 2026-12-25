@@ -27,7 +27,8 @@ fuzz_target!(|bytes: &[u8]| {
                     state
                         .inputs
                         .get(kart.index())
-                        .map_or_else(DriveInput::default, |i| (*i).into())
+                        .and_then(|i| Option::<DriveInput>::from(*i))
+                        .unwrap_or_default()
                 });
             }
         }

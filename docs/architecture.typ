@@ -28,12 +28,12 @@ This document describes the structure. The reasons are in the decision records, 
   stroke: 0.5pt,
   [*Component*], [*Responsibility*], [*May depend on*],
   [`crates/input`], [What a driver can ask of a kart.], [none],
-  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005")).], [none],
+  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005"), #adr("0021")).], [none],
   [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`input`, `track`],
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
-  [`crates/bots`], [Chooses an input from what a player could see.], [`input`, `sim`, `track`],
-  [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`, `bots`],
-  [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`],
+  [`crates/bots`], [Chooses an input from what a player could see (#adr("0022")).], [`input`, `sim`, `track`],
+  [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`],
+  [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`, `bots`],
   [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
   [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
@@ -194,7 +194,7 @@ A connection has two data channels. `drive` is unordered, drops what is lost and
 
 A station sends a datagram 60 times per second. It holds, for each local player, the inputs of every tick the server has not acknowledged, up to 30. The server answers 60 times per second with the state of the race at one tick, what each kart was last asked for, and the first tick for which it has nothing from this station.
 
-An input takes three bytes, and the station drives with what those bytes say, so that both sides use the same steering. The state is sent exactly as it is. Ten karts take about 600 bytes, which leaves room in one datagram, and a station that starts again from an exact state finds the same race as the server. A state that no race could reach is refused.
+An input takes three bytes, which can also say that nobody drives, and the station drives with what those bytes say, so that both sides use the same steering. The state is sent exactly as it is. Ten karts take about 600 bytes, which leaves room in one datagram, and a station that starts again from an exact state finds the same race as the server. A state that no race could reach is refused.
 
 == Session messages
 

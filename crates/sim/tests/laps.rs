@@ -3,8 +3,9 @@
 mod common;
 
 use common::*;
-use input::DriveInput;
-use sim::{LAPS, Motion, Progress};
+use input::{DriveInput, Pedal};
+use sim::{LAPS, Motion, Progress, Race, Snapshot};
+use track::{Spot, Way};
 
 /// The state of every kart at every tick of a race of ten.
 fn recorded(seconds: f32) -> Vec<Vec<sim::Kart>> {
@@ -76,13 +77,13 @@ fn reversing_over_the_line_does_not_gain_a_lap() {
     }
     assert!(first(&race).progress().distance < 1.0);
     let brake = DriveInput {
-        pedal: input::Pedal::Brake,
+        pedal: Pedal::Brake,
         ..DriveInput::default()
     };
     while first(&race).progress().laps == 0 {
         race.step(|_| brake);
     }
-    let Progress { laps, distance } = first(&race).progress();
+    let Progress { laps, distance, .. } = first(&race).progress();
     assert!(laps == -1 && distance > track.length() - 1.0);
     assert_eq!(first(&race).motion(), Motion::Rolling);
 }
@@ -107,4 +108,105 @@ fn the_ranking_follows_the_road() {
         });
     }
     assert_eq!(order(&race), [2, 0, 1]);
+}
+
+const FORK: Way = Way::Fork(0);
+
+/// Drives one kart, which takes the fork when it comes to it.
+fn step_through_the_fork(race: &mut Race) {
+    let kart = *first(race);
+    let track = race.track();
+    // From where it leaves to a little before it joins the lap again.
+    let distance = kart.progress().distance;
+    let input = if (400.0..547.0).contains(&distance) {
+        let ahead = Spot {
+            distance: distance + 12.0,
+            way: FORK,
+        };
+        let pedal = if distance < 430.0 && kart.body().speed() > 16.0 {
+            Pedal::Brake
+        } else {
+            Pedal::Accelerate
+        };
+        DriveInput {
+            pedal,
+            ..towards(&kart, track.at(ahead).position)
+        }
+    } else {
+        pilot(&kart, track, 0.0)
+    };
+    race.step(|_| input);
+}
+
+#[test]
+fn a_shortcut_is_faster() {
+    let track = forked_house();
+    let lap = |drive: fn(&mut Race)| {
+        let mut race = race(&track, 1);
+        let mut ways = Vec::new();
+        let mut before = first(&race).progress();
+        while before.laps < 0 || before.distance < 600.0 {
+            drive(&mut race);
+            let now = first(&race).progress();
+            assert!(race.clock() < 60.0, "stuck at {now:?}");
+            // The same place is not worth quite the same on two roads.
+            let back = if now.way == before.way { 0.0 } else { 4.0 };
+            assert!(
+                now.laps > before.laps || now.distance >= before.distance - back,
+                "{before:?} then {now:?}"
+            );
+            let motion = first(&race).motion();
+            assert!(!matches!(motion, Motion::Respawning { .. }), "{now:?}");
+            ways.push(now.way);
+            before = now;
+        }
+        (race.clock(), ways.contains(&FORK))
+    };
+    let (long, lap_only) = lap(|race| {
+        let input = pilot(first(race), race.track(), 0.0);
+        race.step(|_| input);
+    });
+    let (short, forked) = lap(step_through_the_fork);
+    assert!(!lap_only && forked);
+    assert!(short < long, "{long} then {short}");
+}
+
+#[test]
+fn a_kart_that_falls_from_a_fork_returns_to_it() {
+    let mut race = race(&forked_house(), 1);
+    while first(&race).progress().way != FORK {
+        step_through_the_fork(&mut race);
+    }
+    for _ in 0..60 {
+        step_through_the_fork(&mut race);
+    }
+    let go = DriveInput {
+        pedal: Pedal::Accelerate,
+        ..DriveInput::default()
+    };
+    while !matches!(first(&race).motion(), Motion::Airborne { .. }) {
+        race.step(|_| go);
+    }
+    let Motion::Airborne { left } = first(&race).motion() else {
+        unreachable!();
+    };
+    assert_eq!(left.way, FORK);
+
+    // Another copy of the race goes on from there, on the same road.
+    let snapshot: Snapshot = race.snapshot();
+    let mut other = race.again();
+    other.restore(&snapshot).unwrap();
+    while !matches!(first(&race).motion(), Motion::Respawning { .. }) {
+        race.step(|_| go);
+        other.step(|_| go);
+    }
+    assert_eq!(first(&race).progress().spot(), left);
+    assert!(
+        first(&race)
+            .body()
+            .position
+            .distance(race.track().at(left).position)
+            < 1e-3
+    );
+    assert_eq!(race.fingerprint(), other.fingerprint());
 }

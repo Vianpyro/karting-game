@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use glam::Vec3;
 use input::{DriveInput, Pedal, Steer};
 use sim::{GridSize, Kart, KartId, Race, Tuning};
 use track::Track;
@@ -9,6 +10,23 @@ use track::Track;
 pub(crate) fn house() -> Arc<Track> {
     let source = include_str!("../../../../tracks/house.toml");
     Arc::new(Track::parse(source).unwrap())
+}
+
+/// The house with a shortcut inside its widest turn.
+pub(crate) fn forked_house() -> Arc<Track> {
+    let source = include_str!("../../../../tracks/house.toml");
+    let fork = r#"
+[[forks]]
+leaves = 408
+joins = 556
+points = [
+  { at = [149, 3.8, 27], width = 9, bank = 8 },
+  { at = [150, 3, 52], width = 7 },
+  { at = [142, 2, 80], width = 8, bank = 6 },
+]
+boost_pads = [{ distance = 45, offset = 0 }]
+"#;
+    Arc::new(Track::parse(&format!("{source}{fork}")).unwrap())
 }
 
 pub(crate) fn ring(
@@ -42,8 +60,14 @@ pub(crate) fn first(race: &Race) -> &Kart {
 
 /// Follows the road `offset` metres to the right of its centre.
 pub(crate) fn pilot(kart: &Kart, track: &Track, offset: f32) -> DriveInput {
-    let ahead = track.at(kart.progress().distance + 9.0).across(offset);
-    let aim = ahead - kart.body().position;
+    towards(
+        kart,
+        track.at(kart.progress().distance + 9.0).across(offset),
+    )
+}
+
+pub(crate) fn towards(kart: &Kart, point: Vec3) -> DriveInput {
+    let aim = point - kart.body().position;
     let facing = kart.body().facing();
     let error = (facing.x * aim.z - facing.z * aim.x).atan2(facing.x * aim.x + facing.z * aim.z);
     DriveInput {

@@ -123,6 +123,11 @@ fn alone(race: &Race, kart: usize) -> bool {
 impl World {
     /// Starts a race between stations with these numbers of players.
     fn new(players: &[u8], quality: Quality) -> Self {
+        Self::with_bots(players, 1, quality)
+    }
+
+    /// Bots fill the grid up to this size.
+    fn with_bots(players: &[u8], grid: usize, quality: Quality) -> Self {
         let mut room = Room::new(HOUSE).unwrap();
         let ids: Vec<_> = players
             .iter()
@@ -133,6 +138,8 @@ impl World {
                 id
             })
             .collect();
+        let grid = GridSize::new(grid).unwrap();
+        room.receive(ids[0], StationMessage::Grid(grid)).unwrap();
         room.receive(ids[0], StationMessage::Start).unwrap();
         let stations = ids.into_iter().enumerate().map(|(i, id)| Station {
             id,
@@ -189,11 +196,10 @@ fn prediction(room: &Room, station: StationId) -> Prediction {
         panic!("the race is on");
     };
     let track = Arc::new(Track::parse(&view.track).unwrap());
-    let grid = GridSize::new(view.grid.into()).unwrap();
     let first = usize::from(view.first);
     Prediction::new(
         view.id,
-        Race::new(track, grid, Tuning::default()),
+        Race::new(track, view.grid, Tuning::default()),
         first..first + usize::from(view.karts),
     )
 }
@@ -225,7 +231,7 @@ impl Station {
             let race = self.prediction.race();
             let inputs = self.own().into_iter().zip(self.prediction.karts());
             let inputs: Vec<_> = inputs
-                .map(|(kart, lane)| pilot(&kart, race.track(), lane))
+                .map(|(kart, lane)| Some(pilot(&kart, race.track(), lane)))
                 .collect();
             if self.prediction.drive(&inputs) == Progress::Waiting {
                 self.waited += 1;
@@ -302,7 +308,7 @@ fn a_cut_station_waits_and_finds_its_race_again() {
     assert!(gone.waited > 0);
     assert!(gone.prediction.is_waiting() && !world.stations[0].prediction.is_waiting());
     let speed = |world: &World, kart| world.server().karts().nth(kart).unwrap().1.body().speed();
-    assert!(speed(&world, 1) < speed(&world, 0), "nobody drives it");
+    assert!(speed(&world, 1) > 15.0, "a bot drives it");
 
     world.stations[1].up.quality = INTERNET;
     world.stations[1].down.quality = INTERNET;
@@ -339,16 +345,46 @@ fn the_picture_does_not_jump_when_a_state_arrives() {
 #[test]
 fn what_each_kart_is_asked_is_known() {
     let mut world = World::new(&[1, 1], CABLE);
-    let karts: Vec<_> = world.server().grid().karts().collect();
     let braking = DriveInput {
         pedal: Pedal::Brake,
         ..DriveInput::default()
     };
     let prediction = &mut world.stations[0].prediction;
-    assert!(matches!(prediction.drive(&[braking]), Progress::Ran(_)));
-    assert_eq!(prediction.asked(karts[0]), Some(braking));
-    assert_eq!(prediction.asked(karts[1]), Some(DriveInput::default()));
+    assert!(matches!(
+        prediction.drive(&[Some(braking)]),
+        Progress::Ran(_)
+    ));
+    assert_eq!(prediction.asked()[0], braking);
     world.run(2);
-    let other = world.stations[0].prediction.asked(karts[1]).unwrap();
+    let other = world.stations[0].prediction.asked()[1];
     assert_eq!(other.pedal, Pedal::Accelerate);
+}
+
+/// How far each state moves the karts of the bots, away from the others.
+#[test]
+fn a_station_drives_the_bots_as_the_server_does() {
+    let mut world = World::with_bots(&[1], 4, INTERNET);
+    world.run(3);
+    for _ in 0..8 * RATE {
+        let now = world.step;
+        let station = &mut world.stations[0];
+        let bodies = |station: &Station| -> Vec<_> {
+            let karts = station.prediction.race().karts();
+            karts.map(|(_, kart)| kart.body().position).collect()
+        };
+        let before = bodies(station);
+        for datagram in station.down.receive(now) {
+            let state = decode(&datagram).unwrap();
+            station.prediction.receive(&state).unwrap();
+        }
+        let after = bodies(station);
+        for (bot, (a, b)) in before.iter().zip(after).enumerate().skip(1) {
+            let moved = a.distance(b);
+            assert!(
+                moved < 0.05 || !alone(station.prediction.race(), bot),
+                "bot {bot} moved by {moved} m"
+            );
+        }
+        world.advance();
+    }
 }

@@ -127,7 +127,8 @@ fn advance(
     let events = driving.tinker(|timeline| match bench.source {
         Source::Players => {
             let changes = bench.changes(timeline.race().tuning());
-            timeline.drive(&inputs.0, &changes)
+            let asked = bots::complete(timeline.race(), &inputs.0);
+            timeline.drive(&asked, &changes)
         }
         Source::Recording => timeline.replay().unwrap_or_else(|| {
             time.pause();

@@ -15,13 +15,16 @@ pub const MAX_LEAD: usize = 30;
 const STEER_STEPS: f32 = i16::MAX as f32;
 const DRIFT_BIT: u8 = 0b100;
 const ITEM_BITS: u8 = 0b1_1000;
+/// Takes the place of the pedal, where no input has this value.
+const NOBODY: u8 = 0b11;
 
 /// Tells a race from the previous one in the same room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RaceId(pub u32);
 
-/// An input in three bytes. Ten players repeat 30 ticks of them in one datagram.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What a kart is asked, in three bytes, or that nobody drives it. Ten players repeat 30 ticks of
+/// them in one datagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "[u8; 3]", into = "[u8; 3]")]
 pub struct WireInput([u8; 3]);
 
@@ -29,8 +32,11 @@ pub struct WireInput([u8; 3]);
 #[error("these bytes are not an input")]
 pub struct WireInputError;
 
-impl From<DriveInput> for WireInput {
-    fn from(input: DriveInput) -> Self {
+impl From<Option<DriveInput>> for WireInput {
+    fn from(input: Option<DriveInput>) -> Self {
+        let Some(input) = input else {
+            return Self([0, 0, NOBODY]);
+        };
         let steer = (input.steer.get() * STEER_STEPS).round() as i16;
         let [low, high] = steer.to_le_bytes();
         let pedal = match input.pedal {
@@ -51,9 +57,12 @@ impl From<DriveInput> for WireInput {
     }
 }
 
-impl From<WireInput> for DriveInput {
+impl From<WireInput> for Option<DriveInput> {
     fn from(WireInput([low, high, controls]): WireInput) -> Self {
-        Self {
+        if controls & NOBODY == NOBODY {
+            return None;
+        }
+        Some(DriveInput {
             steer: Steer::new(f32::from(i16::from_le_bytes([low, high])) / STEER_STEPS),
             pedal: match controls & 0b11 {
                 1 => Pedal::Accelerate,
@@ -70,7 +79,7 @@ impl From<WireInput> for DriveInput {
                 0b1_0000 => Some(Throw::Backward),
                 _ => None,
             },
-        }
+        })
     }
 }
 
@@ -80,7 +89,7 @@ impl TryFrom<[u8; 3]> for WireInput {
     fn try_from(bytes: [u8; 3]) -> Result<Self, WireInputError> {
         let input = Self(bytes);
         // Only the bytes that writing an input gives are accepted.
-        if Self::from(DriveInput::from(input)) == input {
+        if Self::from(Option::<DriveInput>::from(input)) == input {
             Ok(input)
         } else {
             Err(WireInputError)
@@ -100,7 +109,8 @@ pub struct Inputs {
     pub race: RaceId,
     /// The tick of the first row.
     pub first: Tick,
-    /// One row per tick, with one input per player of the station.
+    /// One row per tick, with one input per player of the station. A bot replaces a player whose
+    /// device is silent.
     pub rows: Vec<Vec<WireInput>>,
 }
 
@@ -111,7 +121,7 @@ pub struct State {
     /// The first tick for which the server has nothing from this station.
     pub awaited: Tick,
     pub snapshot: Snapshot,
-    /// What each kart was last asked for.
+    /// What each kart was last asked for. A bot drives the others.
     pub inputs: Vec<WireInput>,
 }
 

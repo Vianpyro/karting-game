@@ -12,9 +12,9 @@ const PATIENCE: u32 = TICKS_PER_SECOND / 2;
 /// The inputs of one station, waiting for their tick.
 #[derive(Debug, Default)]
 pub(super) struct Line {
-    waiting: BTreeMap<Tick, Vec<DriveInput>>,
+    waiting: BTreeMap<Tick, Vec<Option<DriveInput>>>,
     awaited: Tick,
-    held: Vec<DriveInput>,
+    held: Vec<Option<DriveInput>>,
     silent: u32,
 }
 
@@ -30,7 +30,7 @@ impl Line {
                 break;
             }
             if tick >= now && tick >= self.awaited {
-                let row = row.iter().copied().map(DriveInput::from).collect();
+                let row = row.iter().copied().map(Into::into).collect();
                 self.waiting.insert(tick, row);
             }
             tick = tick.next();
@@ -39,14 +39,15 @@ impl Line {
         }
     }
 
-    /// The inputs of this tick, or the last ones when they have not come.
-    pub(super) fn take(&mut self, now: Tick) -> &[DriveInput] {
+    /// The inputs of this tick, or the last ones when they have not come. Nothing once the station
+    /// is silent.
+    pub(super) fn take(&mut self, now: Tick) -> &[Option<DriveInput>] {
         if let Some(row) = self.waiting.remove(&now) {
             self.held = row;
             self.silent = 0;
         } else {
             self.silent += 1;
-            for input in &mut self.held {
+            for input in self.held.iter_mut().flatten() {
                 input.item = None;
             }
             if self.silent >= PATIENCE {

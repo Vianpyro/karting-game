@@ -24,8 +24,10 @@ pub struct Prediction {
     race: Race,
     /// The karts of this station.
     karts: Range<usize>,
-    /// What every kart was last known to be asked.
-    inputs: Vec<DriveInput>,
+    /// What every kart was last known to be asked. A bot drives the others, here as on the server.
+    known: Vec<Option<DriveInput>>,
+    /// What every kart did during the last tick run.
+    asked: Vec<DriveInput>,
     /// The ticks run since the last state received, with the inputs of this station.
     pending: VecDeque<(Tick, Vec<WireInput>)>,
     confirmed: Tick,
@@ -58,7 +60,8 @@ impl Prediction {
         Self {
             id,
             karts,
-            inputs: vec![DriveInput::default(); bodies.len()],
+            known: vec![None; bodies.len()],
+            asked: vec![DriveInput::default(); bodies.len()],
             pending: VecDeque::with_capacity(MAX_LEAD),
             confirmed: race.tick(),
             awaited: race.tick(),
@@ -81,9 +84,9 @@ impl Prediction {
         self.karts.clone()
     }
 
-    /// What a kart was last known to be asked.
-    pub fn asked(&self, kart: KartId) -> Option<DriveInput> {
-        self.inputs.get(kart.index()).copied()
+    /// What each kart was asked during the last tick, by its player or by a bot.
+    pub fn asked(&self) -> &[DriveInput] {
+        &self.asked
     }
 
     /// Too far ahead of the last state to go on.
@@ -96,13 +99,14 @@ impl Prediction {
         self.pace.speed()
     }
 
-    /// Runs the next tick with one input per player of this station.
-    pub fn drive(&mut self, players: &[DriveInput]) -> Progress {
+    /// Runs the next tick with one input per player of this station, or none for those whose device
+    /// is silent.
+    pub fn drive(&mut self, players: &[Option<DriveInput>]) -> Progress {
         if self.is_waiting() {
             return Progress::Waiting;
         }
         let players = self.karts.clone().enumerate().map(|(place, _)| {
-            let input = players.get(place).copied().unwrap_or_default();
+            let input = players.get(place).copied().flatten();
             WireInput::from(input)
         });
         let row: Vec<_> = players.collect();
@@ -146,18 +150,18 @@ impl Prediction {
         if state.race != self.id || tick <= self.confirmed {
             return Ok(());
         }
-        if state.inputs.len() != self.inputs.len() {
+        if state.inputs.len() != self.known.len() {
             return Err(SnapshotError::Grid(state.inputs.len()));
         }
         self.race.restore(&state.snapshot)?;
         self.confirmed = tick;
         self.awaited = self.awaited.max(state.awaited);
         self.pace.hear(state.awaited.since(tick));
-        for (known, input) in self.inputs.iter_mut().zip(&state.inputs) {
-            *known = DriveInput {
-                item: None,
-                ..(*input).into()
-            };
+        for (known, input) in self.known.iter_mut().zip(&state.inputs) {
+            *known = (*input).into();
+            if let Some(known) = known {
+                known.item = None;
+            }
         }
         self.pending.retain(|(at, _)| *at >= tick);
         let pending = std::mem::take(&mut self.pending);
@@ -184,10 +188,11 @@ impl Prediction {
     }
 
     fn run(&mut self, players: &[WireInput]) -> Vec<Event> {
-        for (known, input) in self.inputs[self.karts.clone()].iter_mut().zip(players) {
+        for (known, input) in self.known[self.karts.clone()].iter_mut().zip(players) {
             *known = (*input).into();
         }
-        self.race.step(|kart| self.inputs[kart.index()])
+        self.asked = bots::complete(&self.race, &self.known);
+        self.race.step(|kart| self.asked[kart.index()])
     }
 }
 
@@ -236,7 +241,7 @@ mod tests {
     /// Drives the first of two karts, after `ticks` ticks.
     fn prediction(ticks: usize) -> Prediction {
         let mut prediction = Prediction::new(RaceId(7), race(), 0..1);
-        (0..ticks).for_each(|_| assert_ne!(prediction.drive(&[GO]), Progress::Waiting));
+        (0..ticks).for_each(|_| assert_ne!(prediction.drive(&[Some(GO)]), Progress::Waiting));
         prediction
     }
 
@@ -245,7 +250,7 @@ mod tests {
             race: RaceId(7),
             awaited: Tick::new(awaited),
             snapshot: race.snapshot(),
-            inputs: vec![GO.into(); 2],
+            inputs: vec![Some(GO).into(); 2],
         }
     }
 
@@ -276,10 +281,10 @@ mod tests {
     #[test]
     fn a_station_waits_for_a_silent_server() {
         let mut prediction = prediction(MAX_LEAD);
-        assert_eq!(prediction.drive(&[GO]), Progress::Waiting);
+        assert_eq!(prediction.drive(&[Some(GO)]), Progress::Waiting);
         prediction.receive(&state(&after(1), 0)).unwrap();
-        assert_ne!(prediction.drive(&[GO]), Progress::Waiting);
-        assert_eq!(prediction.drive(&[GO]), Progress::Waiting);
+        assert_ne!(prediction.drive(&[Some(GO)]), Progress::Waiting);
+        assert_eq!(prediction.drive(&[Some(GO)]), Progress::Waiting);
     }
 
     #[test]
@@ -314,10 +319,10 @@ mod tests {
             item: Some(Throw::Forward),
             ..GO
         };
-        state.inputs[1] = throwing.into();
+        state.inputs[1] = Some(throwing).into();
         let mut prediction = prediction(5);
         prediction.receive(&state).unwrap();
-        assert_eq!(prediction.inputs, [GO, GO]);
+        assert_eq!(prediction.known, [Some(GO); 2]);
     }
 
     /// Every kart was shown this far from where the server puts it.
@@ -347,10 +352,10 @@ mod tests {
         };
         assert!(error(&prediction).distance(-by) < 1e-4);
         for left in [0.8, 0.64, 0.512] {
-            prediction.drive(&[GO]);
+            prediction.drive(&[Some(GO)]);
             assert!(error(&prediction).distance(-by * left) < 1e-4);
         }
-        (0..12).for_each(|_| drop(prediction.drive(&[GO])));
+        (0..12).for_each(|_| drop(prediction.drive(&[Some(GO)])));
         assert!(error(&prediction).length() < 0.15);
         assert_eq!(prediction.between(1.0).count(), 2);
     }
@@ -358,7 +363,7 @@ mod tests {
     #[test]
     fn a_kart_that_was_far_away_is_shown_there_at_the_next_tick() {
         let (mut prediction, _) = corrected(Vec3::new(0.0, 0.0, 4.5));
-        prediction.drive(&[GO]);
+        prediction.drive(&[Some(GO)]);
         let (_, kart, body) = prediction.between(1.0).next().unwrap();
         assert_eq!(body, *kart.body());
     }
@@ -389,7 +394,7 @@ mod tests {
         }
         let mut prediction = prediction(3);
         prediction.errors[0].heading = 1.0;
-        prediction.drive(&[GO]);
+        prediction.drive(&[Some(GO)]);
         let (_, kart, body) = prediction.between(1.0).next().unwrap();
         assert!((body.heading - kart.body().heading - 0.8).abs() < 1e-5);
     }
