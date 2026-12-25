@@ -1,2 +1,7 @@
 [profile.default]
 slow-timeout = { period = "30s", terminate-after = 1 }
+
+# They compile every shader on a software renderer.
+[[profile.default.overrides]]
+filter = "package(game) & test(/^direct::tests::/)"
+slow-timeout = { period = "120s", terminate-after = 1 }

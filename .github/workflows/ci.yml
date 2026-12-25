@@ -136,10 +136,10 @@ jobs:
 
       - uses: ./.github/actions/game-libraries
 
-      - name: Screen and software renderer
+      - name: Screen
         run: >-
           sudo apt-get install --yes --no-install-recommends
-          mesa-vulkan-drivers xauth xdotool xvfb
+          xauth xdotool xvfb
           libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
 
       - name: Game
