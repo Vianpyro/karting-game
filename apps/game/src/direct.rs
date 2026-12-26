@@ -1,17 +1,21 @@
 //! Draws the race straight into what is shown, where Bevy draws beside it and copies.
 
+use bevy::camera::NormalizedRenderTarget;
 use bevy::core_pipeline::core_3d::{
     AlphaMask3d, Opaque3d, Transparent3d, main_opaque_pass_3d, main_transparent_pass_3d,
 };
 use bevy::core_pipeline::schedule::{Core2d, Core2dSystems, Core3d, Core3dSystems};
 use bevy::core_pipeline::upscaling::upscaling;
 use bevy::ecs::schedule::ScheduleCleanupPolicy::RemoveSystemsOnly;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::camera::{ExtractedCamera, NormalizedRenderTargetExt};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::render_asset::RenderAssets;
-use bevy::render::render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases};
+use bevy::render::render_phase::{
+    TrackedRenderPass, ViewBinnedRenderPhases, ViewSortedRenderPhases,
+};
 use bevy::render::render_resource::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDescriptor, StoreOp,
 };
@@ -22,8 +26,8 @@ use bevy::render::view::{ExtractedView, ExtractedWindow, ViewDepthStencilTexture
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui_render::{TransparentUi, UiCameraView, UiViewTarget, ui_pass};
 
-/// On a camera that is the first to draw on its target, and whose picture nothing else reads or
-/// changes: no effect, no prepass overlay, no wireframe.
+/// On a camera whose picture nothing else reads or changes: no effect, no prepass overlay, no
+/// wireframe. Those with the same target share the antialiasing, and come before any other camera.
 #[derive(Clone, Component, Copy, Default, ExtractComponent)]
 #[extract_app(RenderApp)]
 pub(crate) struct Direct;
@@ -60,7 +64,7 @@ pub(crate) fn plugin(app: &mut App) {
                     (main_opaque_pass_3d, main_transparent_pass_3d)
                         .chain()
                         .distributive_run_if(not(is_direct)),
-                    draw_view.run_if(is_direct),
+                    draw_views.run_if(is_direct),
                 )
                     .in_set(Core3dSystems::MainPass),
                 (
@@ -86,6 +90,32 @@ pub(crate) fn plugin(app: &mut App) {
 
 fn is_direct(view: Option<Res<CurrentView>>, direct: Query<(), With<Direct>>) -> bool {
     view.is_some_and(|view| direct.contains(view.0))
+}
+
+type Sharing<'w, 's, D> = Query<'w, 's, (Entity, &'static ExtractedCamera, D), With<Direct>>;
+
+/// The cameras of a target, from the bottom to the top. The last one draws for all of them, because
+/// the samples of the target are merged as a whole, and because Bevy places the objects of each view
+/// when its turn comes.
+fn on_target<'a, D>(
+    target: Option<&NormalizedRenderTarget>,
+    cameras: impl Iterator<Item = (Entity, &'a ExtractedCamera, D)>,
+) -> Vec<(Entity, &'a ExtractedCamera, D)> {
+    let mut cameras: Vec<_> = cameras
+        .filter(|(_, camera, _)| camera.target.as_ref() == target)
+        .collect();
+    cameras.sort_unstable_by_key(|(_, camera, _)| camera.sorted_camera_index_for_target);
+    cameras
+}
+
+/// Keeps what comes next in the part of the target that a camera has.
+fn enter(pass: &mut TrackedRenderPass, camera: &ExtractedCamera) {
+    if let Some(viewport) = &camera.viewport {
+        pass.set_camera_viewport(viewport);
+    } else if let Some(size) = camera.physical_target_size {
+        let size = size.as_vec2();
+        pass.set_viewport(0.0, 0.0, size.x, size.y, 0.0, 1.0);
+    }
 }
 
 /// Bevy draws in the format of a window only through a copy.
@@ -117,29 +147,29 @@ fn has_its_format(target: &ViewTarget) -> bool {
     target.out_texture_view_format() == Some(target.main_texture_format())
 }
 
-fn draw_view(
+/// What Bevy has listed for each view.
+#[derive(SystemParam)]
+struct Objects<'w> {
+    opaque: Res<'w, ViewBinnedRenderPhases<Opaque3d>>,
+    masked: Res<'w, ViewBinnedRenderPhases<AlphaMask3d>>,
+    transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
+}
+
+fn draw_views(
     world: &World,
-    view: ViewQuery<(
-        &ExtractedCamera,
-        &ExtractedView,
-        &ViewTarget,
-        &ViewDepthStencilTexture,
-    )>,
-    opaque: Res<ViewBinnedRenderPhases<Opaque3d>>,
-    masked: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
-    transparent: Res<ViewSortedRenderPhases<Transparent3d>>,
+    current: ViewQuery<(&ExtractedCamera, &ViewTarget, &ViewDepthStencilTexture)>,
+    sharing: Sharing<&'static ExtractedView>,
+    objects: Objects,
     clear: Res<ClearColor>,
     mut context: RenderContext,
 ) {
-    let entity = view.entity();
-    let (camera, extracted, target, depth) = view.into_inner();
-    let id = &extracted.retained_view_entity;
-    let (Some(opaque), Some(masked), Some(transparent)) =
-        (opaque.get(id), masked.get(id), transparent.get(id))
-    else {
-        return;
-    };
-    if !has_its_format(target) {
+    let current_view = current.entity();
+    let (camera, target, depth) = current.into_inner();
+    let mut views = on_target(camera.target.as_ref(), sharing.iter());
+    // A camera that only shows an interface has none.
+    views.retain(|(.., view)| objects.opaque.contains_key(&view.retained_view_entity));
+    let is_last = views.last().is_some_and(|(view, ..)| *view == current_view);
+    if !is_last || !has_its_format(target) {
         return;
     }
     let Some(shown) = target.out_texture_color_attachment(None) else {
@@ -165,7 +195,7 @@ fn draw_view(
     };
     let recorder = context.diagnostic_recorder();
     let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
-        label: Some("view"),
+        label: Some("views"),
         color_attachments: &[Some(color)],
         depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Discard)),
         timestamp_writes: None,
@@ -174,16 +204,24 @@ fn draw_view(
     });
     let span = recorder
         .as_deref()
-        .map(|recorder| recorder.pass_span(&mut pass, "view"));
-    if let Some(viewport) = &camera.viewport {
-        pass.set_camera_viewport(viewport);
-    }
-    let drawn = opaque
-        .render(&mut pass, world, entity)
-        .and_then(|()| masked.render(&mut pass, world, entity))
-        .and_then(|()| transparent.render(&mut pass, world, entity));
-    if let Err(error) = drawn {
-        error!("a view was not drawn: {error:?}");
+        .map(|recorder| recorder.pass_span(&mut pass, "views"));
+    for (entity, camera, view) in views {
+        let id = &view.retained_view_entity;
+        let (Some(opaque), Some(masked), Some(transparent)) = (
+            objects.opaque.get(id),
+            objects.masked.get(id),
+            objects.transparent.get(id),
+        ) else {
+            continue;
+        };
+        enter(&mut pass, camera);
+        let drawn = opaque
+            .render(&mut pass, world, entity)
+            .and_then(|()| masked.render(&mut pass, world, entity))
+            .and_then(|()| transparent.render(&mut pass, world, entity));
+        if let Err(error) = drawn {
+            error!("a view was not drawn: {error:?}");
+        }
     }
     if let Some(span) = span {
         span.end(&mut pass);
@@ -192,20 +230,26 @@ fn draw_view(
 
 fn draw_ui(
     world: &World,
-    view: ViewQuery<(&ExtractedCamera, &ViewTarget, &UiCameraView)>,
+    current: ViewQuery<(&ExtractedCamera, &ViewTarget)>,
+    sharing: Sharing<&'static UiCameraView>,
     interfaces: Query<&ExtractedView, With<UiViewTarget>>,
     phases: Res<ViewSortedRenderPhases<TransparentUi>>,
     clear: Res<ClearColor>,
     mut context: RenderContext,
 ) {
-    let (camera, target, &UiCameraView(entity)) = view.into_inner();
-    let phase = interfaces
-        .get(entity)
-        .ok()
-        .and_then(|view| phases.get(&view.retained_view_entity));
-    let Some(phase) = phase else { return };
-    let is_drawn = target.needs_present();
-    if !has_its_format(target) || (is_drawn && phase.items.is_empty()) {
+    let current_view = current.entity();
+    let (camera, target) = current.into_inner();
+    let shown = on_target(camera.target.as_ref(), sharing.iter());
+    let is_last = shown.last().is_some_and(|(view, ..)| *view == current_view);
+    let shown: Vec<_> = shown
+        .into_iter()
+        .filter_map(|(_, camera, &UiCameraView(entity))| {
+            let view = interfaces.get(entity).ok()?;
+            let phase = phases.get(&view.retained_view_entity)?;
+            (!phase.items.is_empty()).then_some((camera, entity, phase))
+        })
+        .collect();
+    if !is_last || !has_its_format(target) || (target.needs_present() && shown.is_empty()) {
         return;
     }
     let Some(color) = target.out_texture_color_attachment(Some(clear.0.to_linear())) else {
@@ -223,11 +267,11 @@ fn draw_ui(
     let span = recorder
         .as_deref()
         .map(|recorder| recorder.pass_span(&mut pass, "ui"));
-    if let Some(viewport) = &camera.viewport {
-        pass.set_camera_viewport(viewport);
-    }
-    if let Err(error) = phase.render(&mut pass, world, entity) {
-        error!("the interface was not drawn: {error:?}");
+    for (camera, entity, phase) in shown {
+        enter(&mut pass, camera);
+        if let Err(error) = phase.render(&mut pass, world, entity) {
+            error!("the interface was not drawn: {error:?}");
+        }
     }
     if let Some(span) = span {
         span.end(&mut pass);
@@ -238,7 +282,7 @@ fn draw_ui(
 pub(crate) mod tests {
     use std::collections::BTreeSet;
 
-    use bevy::camera::RenderTarget;
+    use bevy::camera::Viewport;
     use bevy::diagnostic::DiagnosticsStore;
     use bevy::gilrs::GilrsPlugin;
     use bevy::log::LogPlugin;
@@ -353,7 +397,8 @@ pub(crate) mod tests {
             ExtractResourcePlugin::<Shown>::default(),
         ))
         .insert_resource(ClearColor(CLEAR))
-        .init_resource::<Read>();
+        .init_resource::<Read>()
+        .add_systems(Update, turn);
         app.sub_app_mut(RenderApp)
             .add_systems(ExtractSchedule, open_window.before(extract_cameras))
             .add_systems(
@@ -397,7 +442,7 @@ pub(crate) mod tests {
             let path = format!("render/{pass}/elapsed_cpu");
             times.iter().any(|time| time.path().as_str() == path)
         };
-        let mut passes = vec!["main_opaque_pass_3d", "view", "ui", "upscaling"];
+        let mut passes = vec!["main_opaque_pass_3d", "views", "ui", "upscaling"];
         passes.retain(|pass| is_timed(pass));
         Shot {
             pixels: app.world().resource::<Read>().0.clone(),
@@ -423,6 +468,16 @@ pub(crate) mod tests {
         compare(&direct, &bevy);
     }
 
+    /// Turns a little in every frame.
+    #[derive(Component)]
+    struct Turning;
+
+    fn turn(mut turning: Query<&mut Transform, With<Turning>>) {
+        for mut at in &mut turning {
+            at.rotate_y(0.3);
+        }
+    }
+
     /// Looks at one object of each kind that a view draws.
     fn view(world: &mut World) -> Entity {
         let mesh = world
@@ -443,6 +498,7 @@ pub(crate) mod tests {
                 .resource_mut::<Assets<StandardMaterial>>()
                 .add(material);
             world.spawn((
+                Turning,
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material),
                 Transform::from_xyz(x, x * 0.3, x).with_rotation(Quat::from_rotation_y(0.6)),
@@ -471,7 +527,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_view_looks_as_bevy_draws_it() {
-        check(|world| _ = view(world), &["view"]);
+        check(|world| _ = view(world), &["views"]);
     }
 
     #[test]
@@ -480,41 +536,63 @@ pub(crate) mod tests {
             let camera = view(world);
             world.entity_mut(camera).insert(Msaa::Off);
         };
-        check(scene, &["view"]);
+        check(scene, &["views"]);
     }
 
     #[test]
     fn the_interface_is_drawn_over_a_view() {
-        check(labelled_view, &["view", "ui"]);
+        check(labelled_view, &["views", "ui"]);
+    }
+
+    fn beside(world: &mut World, camera: Entity, column: u32) {
+        let mut camera = world.entity_mut(camera);
+        camera.insert(Camera {
+            order: column as isize,
+            viewport: Some(Viewport {
+                physical_position: uvec2(column * SIDE / 2, 0),
+                physical_size: uvec2(SIDE / 2, SIDE),
+                ..default()
+            }),
+            ..default()
+        });
+    }
+
+    fn split(world: &mut World) {
+        let left = view(world);
+        beside(world, left, 0);
+        let at = Transform::from_xyz(1.5, 1.5, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
+        let right = world.spawn((lens(), Direct, at)).id();
+        beside(world, right, 1);
+        label(world, left);
+        label(world, right);
     }
 
     #[test]
-    fn the_pictures_of_the_views_are_drawn_on_the_screen() {
+    fn views_side_by_side_are_drawn_in_one_pass_as_they_are_now() {
+        check(split, &["views", "ui"]);
+    }
+
+    #[test]
+    fn a_camera_without_a_view_shows_its_interface_over_the_views() {
         let scene = |world: &mut World| {
-            let format = TextureFormat::Rgba8UnormSrgb;
-            let picture = Image::new_target_texture(SIDE, SIDE, format, None);
-            let picture = world.resource_mut::<Assets<Image>>().add(picture);
-            let camera = view(world);
-            world
-                .entity_mut(camera)
-                .insert(RenderTarget::Image(picture.clone().into()));
+            split(world);
             let order = Camera {
-                order: 1,
+                order: 2,
+                clear_color: ClearColorConfig::None,
                 ..default()
             };
-            let front = world.spawn((Camera2d, Msaa::Off, Direct, order)).id();
-            world.spawn((
-                UiTargetCamera(front),
-                ImageNode::new(picture),
-                Node {
-                    width: percent(70),
-                    height: percent(70),
-                    ..default()
-                },
-            ));
-            label(world, front);
+            let above = world.spawn((Camera2d, Msaa::Off, Direct, order)).id();
+            label(world, above);
         };
-        check(scene, &["view", "ui"]);
+        let shot = shoot(Way::Direct, scene);
+        let split = shoot(Way::Direct, split);
+        let changed = |x: u32, y: u32| {
+            let at = ((y * SIDE + x) * 4) as usize;
+            shot.pixels[at..at + 4] != split.pixels[at..at + 4]
+        };
+        assert_eq!(shot.passes, ["views", "ui"]);
+        assert!(changed(SIDE / 2 - 2, 2));
+        assert!((SIDE / 2..SIDE).all(|x| !changed(x, SIDE - 1)));
     }
 
     #[test]
