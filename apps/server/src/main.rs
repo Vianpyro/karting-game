@@ -6,6 +6,7 @@
 //! Races are played over UDP, on `KARTING_PLAY_LISTEN`. `KARTING_PLAY` is where stations reach it,
 //! such as `karts.example:53281`.
 
+use std::net::UdpSocket;
 use std::process::ExitCode;
 
 use net::server::{Config, Play, serve};
@@ -22,12 +23,15 @@ async fn main() -> ExitCode {
     let host = origin.split_once("://").map_or(&*origin, |(_, host)| host);
     let host = host.split(['/', ':']).next().unwrap_or(host);
     let listen = variable("KARTING_PLAY_LISTEN").unwrap_or("0.0.0.0:53281".into());
-    let Ok(listen) = listen.parse() else {
-        eprintln!("KARTING_PLAY_LISTEN is not an address and a port");
-        return ExitCode::FAILURE;
+    let socket = match UdpSocket::bind(&listen) {
+        Ok(socket) => socket,
+        Err(e) => {
+            eprintln!("KARTING_PLAY_LISTEN, {listen}: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let play = Play {
-        listen,
+        socket,
         public: variable("KARTING_PLAY").unwrap_or(format!("{host}:53281")),
         track: include_str!("../../../tracks/house.toml").into(),
     };

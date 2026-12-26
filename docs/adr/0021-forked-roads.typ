@@ -36,7 +36,7 @@ Parsing refuses a fork that never gets clear of the lap, goes back along it, or 
 - The same place is not worth quite the same on two roads. Changing road in a turn can move a kart by a few metres in the ranking, and never across the start line.
 - States sent over the network and recorded races hold one more byte per kart. A state that names a road the track does not have is refused.
 - Bots choose a road before the place where it leaves, and then follow it like the lap.
-- Nothing in the file says whether a fork is a secret. The scenery hides it, and the map will need to know once there is one.
+- A fork is on the map unless its file says `visibility = "hidden"`. The scenery then has to hide it too.
 
 #validation("V-0021")[
   Going along a fork in both directions, a kart changes road twice and finds no step above 10 cm. A driver who takes the test shortcut finishes the section before one who stays on the lap.

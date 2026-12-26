@@ -13,6 +13,8 @@ pub struct Terrain {
     pub grains: Grains,
     /// Thuds of the wheels for each metre, and how strong.
     pub bumps: (f32, f32),
+    /// How much the tyres squeal in a drift, from 0 to 1. Loose ground lets them slide.
+    pub squeal: f32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -34,6 +36,7 @@ pub static ROAD: Terrain = Terrain {
         level: 0.30,
     },
     bumps: (0.05, 0.25),
+    squeal: 1.0,
 };
 
 pub static GRAVEL: Terrain = Terrain {
@@ -45,6 +48,7 @@ pub static GRAVEL: Terrain = Terrain {
         level: 0.80,
     },
     bumps: (0.22, 0.9),
+    squeal: 0.3,
 };
 
 /// The top speed on the road, in metres per second.
@@ -104,6 +108,8 @@ impl Shower {
 const CUT: f32 = 1150.0;
 /// Sparks are brighter than any ground, and still not shrill.
 const SPARK_CUT: f32 = 4200.0;
+/// How much of them a full charge brings, next to the tyres.
+const ELECTRIC: f32 = 0.4;
 
 /// An electric arc, which catches and breaks, and buzzes while it holds.
 struct Sparks {
@@ -174,6 +180,77 @@ impl Sparks {
     }
 }
 
+/// Tyres that slide. The rubber grips and lets go hundreds of times each second, never evenly, or
+/// it would be a note.
+struct Skid {
+    dice: Dice,
+    tyres: [Tyre; 2],
+    /// How hard the rubber rubs now, from 0 to 1, and what it goes to.
+    rub: f32,
+    next_rub: f32,
+    /// Seconds before that changes.
+    left: f32,
+    body: Filter,
+    rubber: Filter,
+}
+
+#[derive(Clone, Copy)]
+struct Tyre {
+    /// Beside the other one.
+    pitch: f32,
+    phase: f32,
+    /// How long and how strong this grip is.
+    pace: f32,
+    strength: f32,
+}
+
+impl Skid {
+    fn new(seed: u32) -> Self {
+        Self {
+            dice: Dice::new(seed),
+            tyres: [0.91, 1.12].map(|pitch| Tyre {
+                pitch,
+                phase: 0.0,
+                pace: 1.0,
+                strength: 0.0,
+            }),
+            rub: 0.0,
+            next_rub: 0.0,
+            left: 0.0,
+            body: Filter::default(),
+            rubber: Filter::default(),
+        }
+    }
+
+    fn next(&mut self, charge: f32, squeal: f32) -> f32 {
+        self.left -= PERIOD;
+        if self.left < 0.0 {
+            self.left = 0.02 + 0.07 * self.dice.unit();
+            self.next_rub = self.dice.unit();
+        }
+        self.rub += (self.next_rub - self.rub) * (PERIOD / 0.018);
+
+        // The harder it rubs, the higher it squeals.
+        let hertz = (520.0 + 380.0 * charge) * (0.88 + 0.24 * self.rub);
+        let mut grips = 0.0;
+        for tyre in &mut self.tyres {
+            tyre.phase += hertz * tyre.pitch * tyre.pace * PERIOD;
+            if tyre.phase >= 1.0 {
+                tyre.phase -= 1.0;
+                tyre.pace = 1.0 + 0.13 * self.dice.noise();
+                tyre.strength = 0.5 + 0.5 * self.dice.unit();
+            }
+            grips += (1.0 - 2.0 * tyre.phase) * tyre.strength;
+        }
+        let (low, band) = self.body.split(grips);
+        let scrape = self.rubber.band(self.dice.noise());
+        let hard = 0.35 + 0.65 * self.rub;
+        ((0.30 + 0.14 * charge) * squeal * (0.4 * low + band) + (0.75 - 0.2 * charge) * scrape)
+            * hard
+            * (0.75 + 0.35 * charge)
+    }
+}
+
 pub(crate) struct Wheels {
     dice: Dice,
     bed: Filter,
@@ -186,6 +263,8 @@ pub(crate) struct Wheels {
     swell: f32,
     levels: [Wander; 3],
     grains: Shower,
+    skid: Skid,
+    squeal: f32,
     sparks: Sparks,
     bump: Grain,
 }
@@ -203,6 +282,8 @@ impl Wheels {
             swell: 0.0,
             levels: std::array::from_fn(|_| Wander::new(dice.seed())),
             grains: Shower::new(),
+            skid: Skid::new(dice.seed()),
+            squeal: ROAD.squeal,
             sparks: Sparks::new(dice.seed()),
             bump: Grain::silent(),
             dice,
@@ -228,6 +309,7 @@ impl Wheels {
         for (now, to) in self.ground.iter_mut().zip([on.bed.0, on.bed.1]) {
             *now += (to - *now) * step;
         }
+        self.squeal += (on.squeal - self.squeal) * step;
         let [bed, bed_level] = self.ground;
         let [louder, denser, higher] = self
             .levels
@@ -247,7 +329,12 @@ impl Wheels {
         let drift_level = taste[Layer::Drift] * self.slip;
 
         self.soft.tune(CUT * taste[Layer::Tone], 1.4);
+        let clear = taste[Layer::Tone] * (1.0 + 0.75 * self.charge);
+        self.skid.body.tune(1100.0 * clear, 1.0);
+        self.skid.rubber.tune(1500.0 * clear, 0.9);
         self.sparks.crisp.tune(SPARK_CUT * taste[Layer::Tone], 1.4);
+        // Only a hint of electricity, which tells the charge.
+        let electric = ELECTRIC * self.charge;
         let metres = speed * TOP_SPEED;
         let sliding = 1.0 + 1.5 * self.slip;
         let grains = metres * on.grains.per_metre * (1.0 + 0.6 * denser) * sliding;
@@ -274,7 +361,9 @@ impl Wheels {
             sound += 5.0 * taste[Layer::Rolling] * self.bump.next(noise);
             *sample = self.soft.low(sound);
             if self.slip > 0.001 {
-                *sample += drift_level * self.sparks.next(self.charge);
+                let skid = self.skid.next(self.charge, self.squeal);
+                let sparks = self.sparks.next(self.charge);
+                *sample += drift_level * (skid + electric * sparks);
             }
         }
     }
@@ -308,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drift_sparks_louder_and_higher_as_it_charges() {
+    fn a_drift_squeals_louder_and_higher_as_it_charges() {
         for on in [&ROAD, &GRAVEL] {
             let heard = [0.0, 0.5, 1.0].map(|charge| {
                 let mut wheels = Wheels::new(0);
@@ -325,16 +414,28 @@ mod tests {
                 let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
                 let steps: Vec<_> = sound.windows(2).map(|two| two[1] - two[0]).collect();
                 let level = power(&sound).sqrt();
-                let squares: Vec<_> = sound.iter().map(|x| x * x).collect();
-                // 3 for a hiss, more for grains that are heard apart.
-                let apart = power(&squares) / level.powi(4);
-
-                assert!(apart > 5.0, "a hiss at {charge}: {apart}");
-                (level, power(&steps).sqrt() / level)
+                // How alike the sound is a few grips later: 1 for a note, 0 for a hiss.
+                let alike = |later: usize| {
+                    let pairs = sound.iter().zip(&sound[later..]);
+                    pairs.map(|(a, b)| a * b).sum::<f32>() / sound.len() as f32 / level.powi(2)
+                };
+                let best = |lags: std::ops::Range<usize>| {
+                    let lags = lags.map(|lag| (alike(lag), lag));
+                    lags.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+                };
+                let ((soon, grip), (late, _)) = (best(40..150), best(1000..1200));
+                assert!(late < 0.2, "a note at {charge}: {late}");
+                assert!(on != &ROAD || soon > 0.15, "a hiss at {charge}: {soon}");
+                (
+                    level,
+                    power(&steps).sqrt() / level,
+                    crate::RATE as usize / grip,
+                )
             });
             for two in heard.windows(2) {
                 assert!(two[1].0 > 1.1 * two[0].0, "louder: {heard:?}");
-                assert!(two[1].1 > 1.1 * two[0].1, "higher: {heard:?}");
+                assert!(two[1].1 > 1.04 * two[0].1, "higher: {heard:?}");
+                assert!(on != &ROAD || two[1].2 > two[0].2 + 80, "higher: {heard:?}");
             }
         }
     }

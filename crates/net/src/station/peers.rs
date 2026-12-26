@@ -5,7 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use protocol::pairing::{PairReply, PhoneKey, Refusal, Seat};
+use protocol::pairing::{PairReply, PhoneKey, Refusal, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use str0m::change::SdpOffer;
 use str0m::channel::ChannelId;
@@ -22,6 +22,7 @@ use super::{MAX_PHONES, Phone, Reach, Shared};
 /// Labels chosen by the phone page.
 const DRIVE: &str = "drive";
 const SEAT: &str = "seat";
+const STANDINGS: &str = "standings";
 
 /// How often a phone is checked. str0m still waits 15 s after the last sign of one that vanished.
 const CHECK: Duration = Duration::from_secs(1);
@@ -41,6 +42,9 @@ struct Peer {
     proven: Option<SocketAddr>,
     seat_channel: Option<ChannelId>,
     shown: Option<Seat>,
+    /// Absent from an older page.
+    standings_channel: Option<ChannelId>,
+    told: Option<Arc<Standings>>,
 }
 
 struct Datagram {
@@ -239,6 +243,8 @@ impl Peer {
             proven: None,
             seat_channel: None,
             shown: None,
+            standings_channel: None,
+            told: None,
         };
         Ok((peer, answer))
     }
@@ -251,6 +257,7 @@ impl Peer {
         sockets: &Sockets,
     ) -> Result<Instant, PeerError> {
         self.show_seat(key, shared)?;
+        self.tell_standings(shared)?;
         loop {
             match self.rtc.poll_output()? {
                 Output::Timeout(at) => {
@@ -293,6 +300,10 @@ impl Peer {
                     self.seat_channel = Some(id);
                     self.show_seat(key, shared)?;
                 }
+                STANDINGS => {
+                    self.standings_channel = Some(id);
+                    self.tell_standings(shared)?;
+                }
                 _ => {}
             },
             Event::ChannelData(message) => {
@@ -305,6 +316,23 @@ impl Peer {
                 return Err(PeerError::Lost);
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn tell_standings(&mut self, shared: &Shared) -> Result<(), PeerError> {
+        let Some(id) = self.standings_channel else {
+            return Ok(());
+        };
+        let standings = shared.lock().standings.clone();
+        if self.told.as_ref() == Some(&standings) {
+            return Ok(());
+        }
+        if let Some(mut channel) = self.rtc.channel(id)
+            && let Ok(text) = serde_json::to_vec(&*standings)
+            && channel.write(false, &text)?
+        {
+            self.told = Some(standings);
         }
         Ok(())
     }

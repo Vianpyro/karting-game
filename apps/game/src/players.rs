@@ -1,11 +1,14 @@
 use std::ops::Range;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use input::Button;
 use protocol::pairing::{PhoneKey, Seat};
 use track::GRID_PLACES;
 
-use crate::devices::{Acceleration, Device};
+use crate::devices::{Acceleration, Device, Devices};
 use crate::paint::PLAYERS;
+use crate::phones::Phones;
 use crate::texts::Texts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +29,11 @@ impl LocalPlayer {
             Self::Phone(_) => texts.phone,
         }
     }
+}
+
+/// Of a kart, as phones are told.
+pub(crate) fn color(kart: usize) -> [u8; 3] {
+    PLAYERS[kart].to_srgba().to_u8_array_no_alpha()
 }
 
 /// At most one player per device or phone, and as many as a grid holds.
@@ -87,7 +95,7 @@ impl LocalPlayers {
         let place = place.and_then(|place| places.nth(place));
         place.map_or(Seat::Waiting, |place| Seat::Playing {
             number: place as u8 + 1,
-            color: PLAYERS[place].to_srgba().to_u8_array_no_alpha(),
+            color: color(place),
         })
     }
 
@@ -101,5 +109,26 @@ impl LocalPlayers {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+
+/// Who looks at the standings, whatever they hold.
+#[derive(SystemParam)]
+pub struct Looking<'w, 's> {
+    devices: Devices<'w, 's>,
+    phones: Option<Res<'w, Phones>>,
+    players: Res<'w, LocalPlayers>,
+}
+
+impl Looking<'_, '_> {
+    pub fn standings(&self, player: usize) -> Button {
+        match self.players.0.get(player) {
+            Some(LocalPlayer::Holding { device, .. }) => self.devices.standings(*device),
+            Some(LocalPlayer::Phone(key)) => {
+                let phones = self.phones.as_ref();
+                phones.map_or(Button::Up, |phones| phones.0.standings(*key))
+            }
+            None => Button::Up,
+        }
     }
 }

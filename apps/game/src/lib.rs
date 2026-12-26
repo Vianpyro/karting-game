@@ -1,5 +1,7 @@
 //! The station: local players, their devices and their views.
 
+pub mod board;
+mod chart;
 pub mod debug;
 pub mod devices;
 mod direct;
@@ -7,6 +9,7 @@ pub mod engine;
 mod files;
 pub mod hud;
 pub mod input_display;
+mod layout;
 pub mod lobby;
 pub mod menu;
 pub mod pace;
@@ -17,6 +20,7 @@ mod qr_code;
 pub mod race;
 mod scenery;
 pub mod settings;
+mod shapes;
 pub mod sound;
 mod sunlight;
 pub mod table;

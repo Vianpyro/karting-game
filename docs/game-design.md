@@ -46,6 +46,8 @@ The game and the phone page speak English and French. A phone follows its own la
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
+Each player can hold a button to see the standings in their view, E or right Ctrl on a keyboard, Y on a gamepad. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
+
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
 F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The menus also slow down after a minute without a key, a button or the mouse. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
@@ -56,13 +58,13 @@ Page Up and Page Down change the volume. On the page of the sound, each part of 
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.
 
-The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
+The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode, with a smaller button for the standings above them. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
 
 Holding drift through a turn charges a boost in two levels, released with the button. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
 
 On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
 
-The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. A drift buzzes like an electric arc, higher and stronger as it charges. They stay low and muffled, and vary all the time so that a long evening does not tire.
+The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points
 
@@ -130,7 +132,7 @@ Each step ends with a stop for review.
    - 3b. Phone: the controller page, and a first server on the home server that delivers it and pairs phones. *Done. Touch, tilt and the data channel work on a real iPhone.* iCloud Private Relay and the filmed delay remain to be checked (V-0003, V-0013). *Stop: does driving feel good on each device?*
    - 3c. Driving sounds and the volume (ADR-0024). *To be judged by ear.*
    - 3d. The screen of sound settings, on F1. *Done.*
-   - 3e. Echoes and muffled karts from the scenery (ADR-0025).
+   - 3e. Echoes and muffled karts from the scenery (ADR-0025). *Written, to be judged by ear and measured on the target PC.*
    - 3f. A display of sounds for deaf and hard-of-hearing players, on the same rays.
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*

@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::definition::{BoostPad, Definition, ItemRow, Point};
+use crate::definition::{BoostPad, Definition, ItemRow, Point, Visibility};
 use crate::fork::Fork;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, VERGE};
@@ -255,6 +255,12 @@ impl Track {
 
     pub fn has(&self, way: Way) -> bool {
         self.fork(way).is_some() || way == Way::Lap
+    }
+
+    /// A shortcut that nothing on the screen may give away.
+    pub fn is_hidden(&self, way: Way) -> bool {
+        self.fork(way)
+            .is_some_and(|fork| fork.visibility == Visibility::Hidden)
     }
 
     pub fn item_boxes(&self) -> &[Vec3] {

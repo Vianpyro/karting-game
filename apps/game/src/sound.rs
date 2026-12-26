@@ -7,15 +7,16 @@ mod preview;
 
 use bevy::prelude::*;
 use sim::Event;
-use sound::{Answer, SINGLE, Scene, Starter, TWIN};
+use sound::{Answer, Layer, SINGLE, Scene, Space, Starter, TWIN, Tracer};
 
 use crate::Screen;
 use crate::menu::{Desk, Page};
 use crate::pace::Attention;
 use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
+use crate::shapes;
 use crate::views::View;
-use follow::{Follower, Watcher, karts};
+use follow::{Follower, Watcher, karts, whereabouts};
 pub(crate) use output::Cards;
 pub use output::Output;
 use output::{Speaker, look_for_cards};
@@ -51,10 +52,15 @@ pub fn plugin(app: &mut App) {
         );
 }
 
+/// Ticks between two looks at the scenery, 30 each second.
+const RAYS_EVERY: u32 = 4;
+
 /// The race that is heard. It fades out when this goes.
 #[derive(Resource)]
 struct Playing {
     speaker: Speaker,
+    /// None if the system refuses a thread, and the race then sounds as in the open.
+    tracer: Option<Tracer>,
     follower: Follower,
     karts: usize,
 }
@@ -73,8 +79,17 @@ impl Playing {
                 },
             })
             .collect();
+        let space = Space::new(shapes::solids(driving.race().track()));
+        let (tracer, rays) = match Tracer::start(space) {
+            Ok((tracer, rays)) => (Some(tracer), Some(rays)),
+            Err(e) => {
+                warn!("there will be no echoes: {e}");
+                (None, None)
+            }
+        };
         Self {
-            speaker: output.play(&starters),
+            speaker: output.play(&starters, rays),
+            tracer,
             follower: Follower::new(driving.views()),
             karts,
         }
@@ -130,12 +145,19 @@ fn tell(
         Ok(camera) => Watcher::Alone(*camera),
         Err(_) => Watcher::Together,
     };
+    let taste = settings.levels.taste();
+    if let Some(tracer) = &playing.tracer
+        && race.tick().count().is_multiple_of(RAYS_EVERY)
+        && taste[Layer::Echoes] > 0.0
+    {
+        tracer.ask(whereabouts(&driving));
+    }
     playing.speaker.tell(Scene {
         views: driving.views().len(),
         karts: karts(&driving, watcher),
         cues,
         volume: settings.gain(attention.focus()),
-        taste: settings.levels.taste(),
+        taste,
     });
 }
 
@@ -173,7 +195,7 @@ fn listen(
             starter(&SINGLE, Answer::Loose),
         ];
         Preview {
-            speaker: output.play(&karts),
+            speaker: output.play(&karts, None),
             row,
             at: 0.0,
         }

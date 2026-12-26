@@ -28,6 +28,36 @@ test("a finger steers while another drifts", async ({ page, station }) => {
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Accelerate Up");
 });
 
+test("the standings are asked for while a button is held", async ({ page, station }) => {
+  await join(page, station.invitation);
+  await page.getByText("By hand").click();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
+  const ranks = await page.getByText("Ranks").boundingBox();
+  if (!ranks) throw new Error("the button of the standings shows");
+  const at = { clientX: ranks.x + ranks.width / 2, clientY: ranks.y + ranks.height / 2 };
+  await page.locator("#drive").dispatchEvent("pointerdown", { pointerId: 1, ...at });
+  await expect.poll(() => station.inputs.at(-1)).toBe("standings");
+  await page.locator("#drive").dispatchEvent("pointerup", { pointerId: 1, ...at });
+  await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
+});
+
+test("the standings replace the controls after the finish", async ({ page, station }) => {
+  await page.setViewportSize({ width: 340, height: 667 });
+  await join(page, station.invitation);
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.locator("#rank")).toHaveText("2nd");
+  await expect(page.locator("#standings")).toBeHidden();
+  const brake = await page.getByText("Brake").boundingBox();
+  if (!brake) throw new Error("the brake shows");
+  const at = { clientX: brake.x + brake.width / 2, clientY: brake.y + brake.height / 2 };
+  await page.locator("#drive").dispatchEvent("pointerdown", { pointerId: 1, ...at });
+  await expect(page.getByRole("listitem")).toHaveText(["1st21:20.01", "2nd11:23.45"]);
+  await expect(page.getByText("Brake")).toBeHidden();
+  await expect(page.locator("#rank")).toHaveText("");
+  await expect.poll(() => station.inputs.at(-1), "nothing stays held").toBe("0.00 Accelerate Up");
+});
+
 test("a kart whose player accelerates by hand waits for them", async ({ page, station }) => {
   await join(page, station.invitation);
   await page.getByText("By hand").click();

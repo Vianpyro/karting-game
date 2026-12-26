@@ -9,7 +9,7 @@ use std::time::Duration;
 use input::{DriveInput, Pedal};
 use net::station::StationError;
 use net::station::online::{Link, Online};
-use net::testing::{ORIGIN, connect, free_port, serve_for, start_server, until};
+use net::testing::{ORIGIN, connect, play_socket, serve_for, start_server, until};
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
@@ -132,8 +132,7 @@ async fn a_television_and_two_computers_race_together() {
 static ANSWER: AtomicU8 = AtomicU8::new(0);
 
 /// Carries datagrams between one station and the server, until it is cut.
-async fn relay(listen: SocketAddr, to: SocketAddr, open: Arc<AtomicBool>) {
-    let front = UdpSocket::bind(listen).await.unwrap();
+async fn relay(front: UdpSocket, to: SocketAddr, open: Arc<AtomicBool>) {
     let back = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut station = None;
     let (mut up, mut down) = ([0; 2048], [0; 2048]);
@@ -157,9 +156,11 @@ async fn relay(listen: SocketAddr, to: SocketAddr, open: Arc<AtomicBool>) {
 
 #[tokio::test]
 async fn a_station_finds_its_karts_again_after_a_cut() {
-    let (play, public) = (free_port(), free_port());
+    let (play, address) = play_socket();
+    let front = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let public = front.local_addr().unwrap();
     let open = Arc::new(AtomicBool::new(true));
-    tokio::spawn(relay(public, play, open.clone()));
+    tokio::spawn(relay(front, address, open.clone()));
     let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), play, public);
     let (online, _) = host(&server, 1).await;
     let retry = ANSWER.load(Ordering::Relaxed) >> 4;
@@ -268,8 +269,8 @@ async fn a_page_cannot_ask_for_a_room() {
 
 #[tokio::test]
 async fn a_flood_does_not_disturb_a_race() {
-    let play = free_port();
-    let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), play, play);
+    let (socket, play) = play_socket();
+    let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), socket, play);
     let (online, _) = host(&server, 1).await;
     online.start();
     let start = room(&online, "the race", |r| race_of(r).is_some()).await;

@@ -136,7 +136,7 @@ fn countdown(race: &Race, go: &str) -> String {
     }
 }
 
-fn minutes(seconds: f32, decimals: usize) -> String {
+pub(crate) fn minutes(seconds: f32, decimals: usize) -> String {
     let unit = 10_u32.pow(decimals as u32);
     let whole = (seconds * unit as f32) as u32;
     let (minutes, rest) = (whole / (60 * unit), whole % (60 * unit));

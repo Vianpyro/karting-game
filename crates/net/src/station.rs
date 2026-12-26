@@ -10,8 +10,8 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use input::DriveInput;
-use protocol::pairing::{PhoneKey, Seat};
+use input::{Button, DriveInput};
+use protocol::pairing::{PhoneKey, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use thiserror::Error;
 use tokio::net::TcpStream;
@@ -74,7 +74,7 @@ pub struct Phones {
 #[derive(Debug)]
 struct Shared {
     state: Mutex<State>,
-    /// A seat has changed, or the station closes.
+    /// A seat or the standings have changed, or the station closes.
     changed: Notify,
 }
 
@@ -83,6 +83,7 @@ struct State {
     invitation: Invitation,
     /// Only those whose channels are open.
     phones: BTreeMap<PhoneKey, Phone>,
+    standings: Arc<Standings>,
     closing: bool,
 }
 
@@ -118,6 +119,7 @@ impl Phones {
             state: Mutex::new(State {
                 invitation: Invitation::Unavailable,
                 phones: BTreeMap::new(),
+                standings: Arc::default(),
                 closing: false,
             }),
             changed: Notify::new(),
@@ -156,12 +158,29 @@ impl Phones {
         (phone.heard.elapsed() < SILENCE).then(|| phone.input.take())
     }
 
+    /// Whether this phone asks for the standings. A silent one does not.
+    pub fn standings(&self, phone: PhoneKey) -> Button {
+        let state = self.shared.lock();
+        let phone = state.phones.get(&phone);
+        let heard = phone.filter(|phone| phone.heard.elapsed() < SILENCE);
+        heard.map_or(Button::Up, |phone| phone.input.standings())
+    }
+
     /// Shows a phone its place.
     pub fn seat(&self, phone: PhoneKey, seat: Seat) {
         if let Some(phone) = self.shared.lock().phones.get_mut(&phone)
             && phone.seat != seat
         {
             phone.seat = seat;
+            self.shared.changed.notify_one();
+        }
+    }
+
+    /// Shows the race to every phone, those that come later included.
+    pub fn tell(&self, standings: Standings) {
+        let mut state = self.shared.lock();
+        if *state.standings != standings {
+            state.standings = Arc::new(standings);
             self.shared.changed.notify_one();
         }
     }

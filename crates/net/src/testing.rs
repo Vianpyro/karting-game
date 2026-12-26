@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use input::{Button, Pedal, Steer, Throw};
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, Seat, Token};
+use protocol::pairing::{PairReply, PairRequest, PhoneKey, Seat, Standings, Token};
 use protocol::phone::{DrivePacket, Sequence};
 use str0m::change::SdpAnswer;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
@@ -32,20 +32,21 @@ pub async fn start_server() -> String {
 
 /// A server with its own runtime, like the real program. It stops when the sender is dropped.
 pub fn serve_on(address: SocketAddr) -> (String, oneshot::Sender<()>) {
-    let play = free_port();
-    serve_for(address, play, play)
+    let (play, public) = play_socket();
+    serve_for(address, play, public)
 }
 
-/// A free UDP address of the loopback interface.
-pub fn free_port() -> SocketAddr {
-    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    free.local_addr().unwrap()
+/// A socket of the loopback interface and its address. It stays bound, so no other test takes it.
+pub fn play_socket() -> (std::net::UdpSocket, SocketAddr) {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    (socket, address)
 }
 
 /// Races are played on `play`, and stations are told `public`.
 pub fn serve_for(
     address: SocketAddr,
-    play: SocketAddr,
+    play: std::net::UdpSocket,
     public: SocketAddr,
 ) -> (String, oneshot::Sender<()>) {
     let listener = std::net::TcpListener::bind(address).unwrap();
@@ -55,7 +56,7 @@ pub fn serve_for(
         origin: ORIGIN.into(),
         page: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page").into(),
         play: Play {
-            listen: play,
+            socket: play,
             public: public.to_string(),
             track: include_str!("../../../tracks/house.toml").into(),
         },
@@ -151,9 +152,11 @@ pub struct FakePhone {
     rtc: Rtc,
     socket: UdpSocket,
     drive: ChannelId,
+    told: ChannelId,
     pub open: bool,
     pub hellos: usize,
     pub seats: Vec<Seat>,
+    pub standings: Vec<Standings>,
 }
 
 /// The message that starts the encryption, sent again after a second without an answer.
@@ -174,6 +177,7 @@ impl FakePhone {
             ..ChannelConfig::default()
         });
         change.add_channel("seat".into());
+        let told = change.add_channel("standings".into());
         let (offer, pending) = change.apply().unwrap();
         // The page hides the addresses of the phone in the same way.
         let offer: String = offer
@@ -196,9 +200,11 @@ impl FakePhone {
             rtc,
             socket,
             drive,
+            told,
             open: false,
             hellos: 0,
             seats: Vec::new(),
+            standings: Vec::new(),
         }
     }
 
@@ -216,6 +222,10 @@ impl FakePhone {
                         self.socket.send_to(&datagram.contents, to).await.unwrap();
                     }
                     Output::Event(Event::ChannelOpen(id, _)) => self.open |= id == self.drive,
+                    Output::Event(Event::ChannelData(message)) if message.id == self.told => {
+                        let standings = serde_json::from_slice(&message.data).unwrap();
+                        self.standings.push(standings);
+                    }
                     Output::Event(Event::ChannelData(message)) => {
                         self.seats
                             .push(serde_json::from_slice(&message.data).unwrap());
@@ -266,6 +276,7 @@ impl FakePhone {
             drift: Button::Down,
             item_uses,
             throw: Throw::Backward,
+            standings: Button::Down,
         };
         let mut channel = self.rtc.channel(self.drive).unwrap();
         assert!(channel.write(true, &packet.encode()).unwrap());

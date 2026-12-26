@@ -1,5 +1,5 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs]...
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings]...
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -26,7 +26,7 @@ use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{InputDisplay, Settings};
-use game::{Screen, debug, engine, hud, input_display, lobby, race, views};
+use game::{Screen, board, debug, engine, hud, input_display, lobby, race, views};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -77,24 +77,29 @@ fn main() {
     let (args, options) = args.split_at(args.len().min(4));
     let [players, size, seconds, directory] = args else {
         eprintln!(
-            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs]..."
+            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings]..."
         );
         std::process::exit(2);
     };
     let mut profile = None;
     let mut cuts = Vec::new();
     let mut passes = None;
+    let mut held = None;
     let mut settings = Settings::default();
     for option in options {
         match option.as_str() {
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
+            "standings" => held = Some(GamepadButton::North),
             "inputs" => settings.inputs = InputDisplay::Shown,
             name => {
                 profile = Profile::ALL.iter().find(|p| p.name() == name);
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
-                    eprintln!("no-msaa, passes, inputs, or a profile: {}", all.join(", "));
+                    eprintln!(
+                        "no-msaa, passes, inputs, standings, or a profile: {}",
+                        all.join(", ")
+                    );
                     std::process::exit(2);
                 }
             }
@@ -124,6 +129,7 @@ fn main() {
         race::plugin,
         views::plugin,
         hud::plugin,
+        board::plugin,
         input_display::plugin,
         debug::plugin,
     ))
@@ -170,7 +176,11 @@ fn main() {
     })
     .insert_resource(Cuts(cuts));
     for _ in 0..number(players) {
-        let stand_in = app.world_mut().spawn_empty().id();
+        let mut pad = Gamepad::default();
+        if let Some(button) = held {
+            pad.digital_mut().press(button);
+        }
+        let stand_in = app.world_mut().spawn(pad).id();
         app.world_mut()
             .resource_mut::<LocalPlayers>()
             .toggle(Device::Gamepad(stand_in));

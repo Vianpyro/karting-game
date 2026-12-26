@@ -4,6 +4,7 @@ export const PACKET_LENGTH = 8;
 const VERSION = 1;
 const STEER_STEPS = 32767;
 const DRIFT_BIT = 4;
+const STANDINGS_BIT = 8;
 
 const PEDALS = { coast: 0, accelerate: 1, brake: 2 } as const;
 const THROWS = { forward: 0, backward: 1 } as const;
@@ -16,6 +17,8 @@ export type Packet = {
   drift: "up" | "down";
   itemUses: number;
   throw: keyof typeof THROWS;
+  /** Asks the screen for the standings. */
+  standings: "up" | "down";
 };
 
 export function encode(packet: Packet): Uint8Array<ArrayBuffer> {
@@ -25,7 +28,9 @@ export function encode(packet: Packet): Uint8Array<ArrayBuffer> {
   bytes.setUint8(0, VERSION);
   bytes.setUint16(1, packet.sequence, true);
   bytes.setInt16(3, Math.sign(steps) * Math.round(Math.abs(steps)), true);
-  bytes.setUint8(5, PEDALS[packet.pedal] + (packet.drift === "down" ? DRIFT_BIT : 0));
+  const drift = packet.drift === "down" ? DRIFT_BIT : 0;
+  const standings = packet.standings === "down" ? STANDINGS_BIT : 0;
+  bytes.setUint8(5, PEDALS[packet.pedal] + drift + standings);
   bytes.setUint8(6, packet.itemUses);
   bytes.setUint8(7, THROWS[packet.throw]);
   return new Uint8Array(bytes.buffer);

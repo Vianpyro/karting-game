@@ -12,12 +12,11 @@ use track::{Track, VERGE};
 use crate::Screen;
 use crate::paint::PLAYERS;
 use crate::race::Driving;
+use crate::shapes::{Block, FLOOR, SLAB, blocks};
 use crate::sunlight::{Shadows, Toy};
 
-const FLOOR: f32 = -7.0;
 const KERB: f32 = 0.5;
 const LANES: usize = 8;
-const SLAB: f32 = 0.6;
 
 #[derive(Component)]
 pub(crate) struct Model(KartId);
@@ -65,7 +64,7 @@ pub(crate) fn build(
     ));
 
     // The blocks come first because they hide the road.
-    let casters = join(blocks(track).chain([road(track)]));
+    let casters = join(blocks(track).map(|block| toy(&block)).chain([road(track)]));
     let shadows = Shadows::new(
         &sun,
         [casters, kart(PLAYERS[0])],
@@ -253,34 +252,11 @@ fn kart(paint: Color) -> Mesh {
     )
 }
 
-/// Large toys on the floor, which give the eye something to measure speed against.
-fn blocks(track: &Track) -> impl Iterator<Item = Mesh> {
-    const GAP: f32 = 24.0;
-    const PAINTS: [Color; 4] = [
-        Color::srgb(0.8, 0.55, 0.45),
-        Color::srgb(0.5, 0.65, 0.75),
-        Color::srgb(0.85, 0.75, 0.5),
-        Color::srgb(0.55, 0.7, 0.55),
-    ];
-    (0..(track.length() / GAP) as usize).filter_map(|i| {
-        let road = track.at(i as f32 * GAP);
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let half = 2.0 + (i * 7 % 5) as f32 * 0.6;
-        let height = 9.0 + (i * 5 % 7) as f32 * 1.6;
-        let at = road.across(side * (road.half_width + VERGE + 4.0 + half));
-        let room = track
-            .samples()
-            .iter()
-            .chain(track.forks().flatten())
-            .all(|s| s.position.xz().distance(at.xz()) > s.half_width + VERGE + half * 1.5);
-        room.then(|| {
-            let block = Cuboid::new(2.0 * half, height, 2.0 * half);
-            painted(block.into(), PAINTS[i % PAINTS.len()], 0.5).transformed_by(
-                Transform::from_xyz(at.x, FLOOR + height / 2.0, at.z)
-                    .with_rotation(Quat::from_rotation_y(i as f32)),
-            )
-        })
-    })
+fn toy(block: &Block) -> Mesh {
+    let solid = &block.solid;
+    let shape = Cuboid::from_size(2.0 * solid.half);
+    let at = Transform::from_translation(solid.centre).with_rotation(solid.turn);
+    painted(shape.into(), block.paint, 0.5).transformed_by(at)
 }
 
 /// The colour of a vertex as [`Toy`] reads it.
@@ -542,7 +518,10 @@ mod tests {
     fn joined_shapes_keep_every_vertex() {
         let vertices = |mesh: &Mesh| mesh.count_vertices();
         let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
-        let parts: Vec<_> = blocks(&track).chain([road(&track)]).collect();
+        let parts: Vec<_> = blocks(&track)
+            .map(|block| toy(&block))
+            .chain([road(&track)])
+            .collect();
         let expected: usize = parts.iter().map(vertices).sum();
         let whole = join(parts);
         assert_eq!(positions(&whole).len(), expected);

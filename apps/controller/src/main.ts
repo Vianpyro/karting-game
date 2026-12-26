@@ -1,13 +1,16 @@
 import { type Circle, pressed, Slider } from "./fingers";
+import type { Seat } from "./generated/Seat";
+import type { Standings } from "./generated/Standings";
 import { Link, type LinkState } from "./link";
 import { encode, type Packet } from "./packet";
 import { type Mount, mountOf, pageTurn, sky, tiltSteer, toControls, type Vector } from "./posture";
 import { loadSettings, parseSettings, phoneKey, type Settings, saveSettings } from "./settings";
+import { clock, shownOf } from "./standings";
 import { label, languageOf, textsIn } from "./texts";
 
 const PACKETS_PER_SECOND = 60;
 
-type ButtonName = "drift" | "brake" | "accelerate";
+type ButtonName = "drift" | "brake" | "accelerate" | "standings";
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -25,6 +28,8 @@ const wheel = element("wheel");
 const knob = element("knob");
 const number = element("number");
 const notice = element("notice");
+const rank = element("rank");
+const table = element("standings");
 const buttons = [...drive.querySelectorAll<HTMLElement>("[data-button]")];
 
 const language = languageOf(navigator.languages);
@@ -42,9 +47,14 @@ const fingers = new Map<number, Vector>();
 let held = new Set<ButtonName>();
 let steer = 0;
 let sequence = 0;
+let seat: Seat = { type: "waiting" };
+let standings: Standings = { lines: [] };
 
 const token = location.hash.slice(1);
-const link = new Link(token, phoneKey(), showLink);
+const link = new Link(token, phoneKey(), showLink, (told) => {
+  standings = told;
+  showStandings();
+});
 
 function showLink(state: LinkState): void {
   const open = state.type === "open";
@@ -61,6 +71,8 @@ function showLink(state: LinkState): void {
     notice.textContent = texts.interrupted;
     return;
   }
+  seat = state.seat;
+  showStandings();
   if (state.seat.type === "waiting") {
     status.textContent = texts.waitingConnected;
     notice.textContent = texts.waiting;
@@ -72,6 +84,32 @@ function showLink(state: LinkState): void {
   notice.textContent = "";
   number.textContent = String(state.seat.number);
   document.body.style.setProperty("--kart", `rgb(${state.seat.color.join(" ")})`);
+}
+
+function showStandings(): void {
+  const shown = shownOf(standings, seat);
+  rank.textContent = shown.type === "rank" ? texts.rank(shown.rank) : "";
+  const watches = shown.type === "table";
+  if (watches !== drive.hasAttribute("data-watching")) {
+    drive.toggleAttribute("data-watching", watches);
+    release();
+  }
+  table.replaceChildren(
+    ...(shown.type === "table" ? shown.lines : []).map(({ number, color, time }, place) => {
+      const row = document.createElement("li");
+      const cell = (name: string, text: string) => {
+        const cell = row.appendChild(document.createElement("span"));
+        cell.className = name;
+        cell.textContent = text;
+        return cell;
+      };
+      cell("place", texts.rank(place + 1));
+      cell("kart", String(number)).style.background = `rgb(${color.join(" ")})`;
+      cell("time", time === null ? "" : clock(time));
+      row.toggleAttribute("data-own", shown.type === "table" && shown.own === number);
+      return row;
+    }),
+  );
 }
 
 const screenAngle = () => screen.orientation?.angle ?? 0;
@@ -156,7 +194,8 @@ function send(): void {
   const pedal: Packet["pedal"] = held.has("brake") ? "brake" : accelerates ? "accelerate" : "coast";
   sequence = (sequence + 1) % 65536;
   const drift = held.has("drift") ? "down" : "up";
-  link.send(encode({ sequence, steer, pedal, drift, itemUses: 0, throw: "forward" }));
+  const standings = held.has("standings") ? "down" : "up";
+  link.send(encode({ sequence, steer, pedal, drift, itemUses: 0, throw: "forward", standings }));
 }
 
 drive.addEventListener("pointerdown", (event) => {

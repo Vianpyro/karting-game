@@ -204,6 +204,60 @@ fieldset input:focus-visible + span {
   font-size: 1.1rem;
 }
 
+#rank {
+  top: calc(5% + 4.25rem);
+  left: 50%;
+  translate: -50%;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+#notice:not(:empty) + #rank {
+  display: none;
+}
+
+#standings {
+  display: none;
+}
+
+#drive[data-watching] #standings {
+  inset: calc(5% + 4.75rem) 3.5rem 1.5rem;
+  padding: 0.5rem;
+  display: grid;
+  grid-template: repeat(5, 1fr) / 1fr 1fr;
+  grid-auto-flow: column;
+  column-gap: 0.5rem;
+  list-style: none;
+  border-radius: 1.25rem;
+  color: var(--paper);
+  background: var(--ink);
+}
+
+#standings li {
+  padding: 0 0.75rem;
+  display: grid;
+  grid-template-columns: 3rem 3rem 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 1rem;
+  font-size: 1.15rem;
+}
+
+#standings li[data-own] {
+  background: #faf5e633;
+}
+
+.kart {
+  text-align: center;
+  border-radius: 1rem;
+  color: var(--ink);
+}
+
+.time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 #leave {
   top: 5%;
   left: 3.5rem;
@@ -227,6 +281,14 @@ fieldset input:focus-visible + span {
 .pedal[data-held] {
   color: var(--ink);
   background: var(--paper);
+}
+
+/* Smaller and away from the others, since it does not drive. */
+[data-button="standings"] {
+  --size: 4rem;
+  top: 5%;
+  right: 10.5rem;
+  font-size: 1rem;
 }
 
 [data-button="drift"] {
@@ -280,6 +342,21 @@ fieldset input:focus-visible + span {
   --size: 9rem;
   right: 3.5rem;
   bottom: 2rem;
+}
+
+/* The controls do nothing any more, and nobody has to look at the road. */
+#drive[data-watching] #wheel,
+#drive[data-watching] .pedal {
+  display: none;
+}
+
+#drive[data-watching] #notice {
+  top: 7%;
+  width: 50%;
+}
+
+#drive[data-watching]:has(#notice:not(:empty)) #number {
+  display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

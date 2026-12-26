@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use bevy::ecs::system::RunSystemOnce;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::prelude::*;
@@ -12,12 +13,11 @@ use bevy::time::TimeUpdateStrategy;
 use game::devices::{Acceleration, Device, Half};
 use game::lobby::CodeField;
 use game::phones::{self, Phones};
-use game::players::{LocalPlayer, LocalPlayers};
+use game::players::{LocalPlayer, LocalPlayers, Looking};
 use game::race::{Driving, Inputs};
 use game::settings::{self, Settings};
 use game::table::{Server, Standing, Table};
 use game::texts::Language;
-use game::views::{cell, cells};
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
 use net::testing::{FakePhone, open_station, serve_on, start_server};
@@ -129,6 +129,12 @@ impl Station {
     fn inputs(&self) -> Vec<input::DriveInput> {
         let inputs = &self.0.world().resource::<Inputs>().0;
         inputs.iter().copied().flatten().collect()
+    }
+
+    /// Whether each of the first players asks for the standings.
+    fn looking<const N: usize>(&mut self) -> [Button; N] {
+        let ask = |looking: Looking| std::array::from_fn(|i| looking.standings(i));
+        self.0.world_mut().run_system_once(ask).unwrap()
     }
 
     fn finish_time(&self) -> Option<f32> {
@@ -354,26 +360,6 @@ fn the_picture_turns_between_two_ticks() {
 }
 
 #[test]
-fn views_cover_the_screen_without_overlapping() {
-    for screen in [UVec2::new(3840, 2160), UVec2::new(1366, 769)] {
-        for players in 1..=10 {
-            let grid = cells(players);
-            assert!((grid.x * grid.y) as usize >= players);
-            let area = |index| {
-                let size = cell(index, players, screen).size();
-                size.x * size.y
-            };
-            let whole: u32 = (0..(grid.x * grid.y) as usize).map(area).sum();
-            assert_eq!(whole, screen.x * screen.y, "{players} on {screen}");
-        }
-    }
-    assert_eq!(
-        cell(1, 2, UVec2::new(2560, 1440)),
-        URect::new(1280, 0, 2560, 1440)
-    );
-}
-
-#[test]
 fn a_gamepad_alone_opens_and_leaves_a_race() {
     let mut station = Station::new();
     let pad = station.gamepad();
@@ -387,6 +373,30 @@ fn a_gamepad_alone_opens_and_leaves_a_race() {
     assert_eq!(station.inputs()[0].pedal, Pedal::Accelerate);
     station.click(pad, GamepadButton::Select);
     assert_eq!(station.screen(), Screen::Lobby);
+}
+
+#[test]
+fn each_player_asks_for_the_standings_on_their_own_device() {
+    use Button::{Down, Up};
+    let mut station = Station::new();
+    let pad = station.gamepad();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.click(pad, GamepadButton::LeftTrigger);
+    station.tap(KeyCode::Enter).wait(0.1);
+    // Lets go of the drift.
+    station.click(pad, GamepadButton::West).wait(0.1);
+    assert_eq!(station.looking(), [Up; 4]);
+    let before = station.inputs();
+    station.press(KeyCode::KeyE);
+    assert_eq!(station.looking(), [Down, Up, Up, Up]);
+    station.release(KeyCode::KeyE).press(KeyCode::ControlRight);
+    assert_eq!(station.looking(), [Up, Down, Up, Up]);
+    station.release(KeyCode::ControlRight);
+    station.click(pad, GamepadButton::North);
+    assert_eq!(station.looking(), [Up, Up, Down, Up]);
+    assert_eq!(station.inputs(), before, "nothing is asked of the karts");
+    station.0.world_mut().despawn(pad);
+    assert_eq!(station.looking(), [Up; 4]);
 }
 
 #[test]
@@ -485,6 +495,7 @@ async fn a_phone_drives_its_kart() {
     station.wait(0.1);
     let steers: Vec<_> = station.inputs().iter().map(|i| i.steer.get()).collect();
     assert_eq!(steers, [1.0, 0.0]);
+    assert_eq!(station.looking(), [Button::Down, Button::Up]);
     assert!(matches!(
         phone.seats.last(),
         Some(Seat::Playing { number: 1, .. })
@@ -502,9 +513,21 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
     phone.run(MOMENT).await;
     assert_eq!(station.inputs().len(), 1);
     assert_eq!(phone.seats, [Seat::Waiting]);
+    let race = phone.standings.last().unwrap();
+    let mut numbers: Vec<_> = race.lines.iter().map(|line| line.number).collect();
+    assert_eq!(numbers[0], 1);
+    assert_eq!(
+        race.lines[0].color,
+        [253, 221, 4],
+        "the yellow of the first kart"
+    );
+    numbers.sort_unstable();
+    assert_eq!(numbers, Vec::from_iter(1..=10));
+    assert!(race.lines.iter().all(|line| line.time.is_none()));
 
-    station.tap(KeyCode::Escape).wait(0.1);
+    station.tap(KeyCode::Escape).wait(0.2);
     phone.run(MOMENT).await;
+    assert_eq!(phone.standings.last().unwrap().lines, []);
     assert!(matches!(
         phone.seats.last(),
         Some(Seat::Playing { number: 2, .. })
