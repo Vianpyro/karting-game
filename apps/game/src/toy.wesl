@@ -9,7 +9,7 @@ import bevy_pbr::render::{
 };
 import bevy_render::maths::PI;
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<storage, read> sun: Sun;
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sun: Sun;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var scenery_map: texture_depth_2d;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var kart_map: texture_depth_2d;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var closer: sampler_comparison;
@@ -63,14 +63,14 @@ fn sunlit(position: vec3<f32>, normal: vec3<f32>, to_sun: vec3<f32>) -> f32 {
     var light = lit(scenery_map, on_map.xyz);
 
     let seen = (sun.from_world * vec4(raised + normal * sun.kart_offset, 1.0)).xyz;
-    let karts = arrayLength(&sun.karts);
+    let karts = sun.count;
     let cell = min(vec2<u32>(saturate(on_map.xy) * f32(CELLS)), vec2(CELLS - 1u));
     let index = cell.y * CELLS + cell.x;
     for (var near = sun.cells[index / 4u][index % 4u]; near != 0u; near &= near - 1u) {
         let kart = countTrailingZeros(near);
         let at = (seen - sun.karts[kart][3].xyz) / sun.kart_reach;
         if all(abs(at.xy) < vec2(0.98)) && at.z < 1.0 {
-            let across = (at.x * 0.5 + 0.5 + f32(kart)) / f32(karts);
+            let across = (at.x * 0.5 + 0.5 + f32(kart)) / karts;
             light *= lit(kart_map, vec3(across, 0.5 - at.y * 0.5, 0.5 - at.z * 0.5));
         }
     }

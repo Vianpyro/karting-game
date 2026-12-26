@@ -26,7 +26,7 @@ use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{InputDisplay, Settings};
-use game::{Screen, board, debug, hud, input_display, lobby, race, views};
+use game::{Screen, board, debug, engine, hud, input_display, lobby, race, views};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -111,7 +111,7 @@ fn main() {
 
     let mut app = App::new();
     app.add_plugins(
-        DefaultPlugins
+        engine::plugins()
             .set(WindowPlugin {
                 primary_window: None,
                 exit_condition: ExitCondition::DontExit,

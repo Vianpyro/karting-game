@@ -2,7 +2,8 @@
 
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::schedule::camera_driver;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::system::lifetimeless::SRes;
+use bevy::ecs::system::{SystemParam, SystemParamItem};
 use bevy::image::{ImageCompareFunction, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::math::USizeVec2;
 use bevy::mesh::{MeshVertexBufferLayoutRef, VertexAttributeValues};
@@ -12,13 +13,17 @@ use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::mesh::allocator::MeshAllocator;
 use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
-use bevy::render::render_resource::binding_types::storage_buffer_read_only_sized;
+use bevy::render::render_resource::binding_types::{
+    sampler, texture_depth_2d, uniform_buffer_sized,
+};
 use bevy::render::render_resource::*;
-use bevy::render::renderer::{RenderContext, RenderGraph, RenderGraphSystems};
+use bevy::render::renderer::{RenderContext, RenderDevice, RenderGraph, RenderGraphSystems};
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::render::texture::GpuImage;
 use bevy::render::{Extract, ExtractSchedule, GpuResourceAppExt, RenderApp, RenderStartup};
 use bevy::shader::{ShaderRef, load_shader_library};
+
+use track::GRID_PLACES;
 
 use crate::Screen;
 
@@ -36,9 +41,9 @@ const NORMAL_OFFSET: f32 = 1.8;
 const MARGIN: f32 = 0.2;
 /// As in sun.wesl.
 const CELLS: usize = 64;
-/// Words before the cells in the `Sun` of sun.wesl.
-const HEAD: usize = 36;
 const MATRIX: usize = 16;
+/// Words before the karts in the `Sun` of sun.wesl.
+const HEAD: usize = 2 * MATRIX + 4;
 
 pub(crate) fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
@@ -62,15 +67,76 @@ pub(crate) fn plugin(app: &mut App) {
 }
 
 /// Lit by the sun. The colour of a vertex holds the roughness in place of the opacity.
-#[derive(Asset, AsBindGroup, Clone, TypePath)]
+#[derive(Asset, Clone, TypePath)]
 pub(crate) struct Toy {
-    #[storage(0, read_only)]
     sun: Handle<ShaderBuffer>,
-    #[texture(1, sample_type = "depth")]
     scenery_map: Handle<Image>,
-    #[texture(2, sample_type = "depth")]
-    #[sampler(3, sampler_type = "comparison")]
     kart_map: Handle<Image>,
+}
+
+/// Written by hand because the derive only knows a [`ShaderBuffer`] as storage, much slower to read
+/// for each pixel than a uniform on NVIDIA cards.
+impl AsBindGroup for Toy {
+    type Data = ();
+    type Param = (
+        SRes<RenderAssets<GpuShaderBuffer>>,
+        SRes<RenderAssets<GpuImage>>,
+    );
+
+    fn label() -> &'static str {
+        "toy"
+    }
+
+    fn bind_group_data(&self) {}
+
+    fn build_bind_group(
+        &self,
+        _: &BindGroupLayout,
+        _: &RenderDevice,
+        (buffers, images): &mut SystemParamItem<'_, '_, Self::Param>,
+        _: bool,
+        output: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
+        let (Some(_), Some(scenery), Some(kart)) = (
+            buffers.get(&self.sun),
+            images.get(&self.scenery_map),
+            images.get(&self.kart_map),
+        ) else {
+            return Err(AsBindGroupError::RetryNextUpdate);
+        };
+        let map = |image: &GpuImage| {
+            UnpreparedBindingResource::TextureView(
+                TextureViewDimension::D2,
+                image.texture_view.clone(),
+            )
+        };
+        output.extend([
+            (0, UnpreparedBindingResource::ShaderBuffer(self.sun.clone())),
+            (1, map(scenery)),
+            (2, map(kart)),
+            (
+                3,
+                UnpreparedBindingResource::Sampler(
+                    SamplerBindingType::Comparison,
+                    kart.sampler.clone(),
+                ),
+            ),
+        ]);
+        Ok(())
+    }
+
+    fn bind_group_layout_entries(_: &RenderDevice, _: bool) -> Vec<BindGroupLayoutEntry> {
+        BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                uniform_buffer_sized(false, None),
+                texture_depth_2d(),
+                texture_depth_2d(),
+                sampler(SamplerBindingType::Comparison),
+            ),
+        )
+        .to_vec()
+    }
 }
 
 impl Material for Toy {
@@ -126,18 +192,20 @@ impl Shadows {
             NORMAL_OFFSET / fineness,
             NORMAL_OFFSET * 2.0 * KART_REACH / KART_PIXELS as f32,
             KART_REACH,
-            0.0,
+            karts as f32,
         ];
-        let mut data = Vec::with_capacity(HEAD + CELLS * CELLS + MATRIX * karts);
+        let mut data = Vec::with_capacity(HEAD + MATRIX * GRID_PLACES + CELLS * CELLS);
         data.extend(words(sun_from_world));
         data.extend(words(map_from_sun * sun_from_world));
         data.extend(offsets.map(f32::to_bits));
-        data.resize(HEAD + CELLS * CELLS + MATRIX * karts, 0);
+        data.resize(data.capacity(), 0);
+        let mut sun = ShaderBuffer::from(data);
+        sun.buffer_usage = BufferUsages::UNIFORM | BufferUsages::COPY_DST;
 
         let karts = karts as u32;
         Self {
             toy: Toy {
-                sun: buffers.add(ShaderBuffer::from(data)),
+                sun: buffers.add(sun),
                 scenery_map: images.add(map(pixels)),
                 kart_map: images.add(map(UVec2::new(KART_PIXELS * karts, KART_PIXELS))),
             },
@@ -169,7 +237,7 @@ impl Shadows {
         let Some(data) = buffer.cast_slice_mut::<u32>() else {
             return;
         };
-        let (cells, places) = data[HEAD..].split_at_mut(CELLS * CELLS);
+        let (places, cells) = data[HEAD..].split_at_mut(MATRIX * GRID_PLACES);
         cells.fill(0);
         let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
         for (index, (place, kart)) in places.zip(karts).enumerate() {
@@ -263,7 +331,7 @@ fn prepare(mut commands: Commands, assets: Res<AssetServer>) {
             "sun",
             &BindGroupLayoutEntries::single(
                 ShaderStages::VERTEX,
-                storage_buffer_read_only_sized(false, None),
+                uniform_buffer_sized(false, None),
             ),
         ),
         shader: load_embedded_asset!(assets.as_ref(), "casters.wesl"),
@@ -393,7 +461,65 @@ fn cast(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
+    use crate::direct::Direct;
+    use crate::direct::tests::{SIDE, Way, shoot};
+    use crate::views::lens;
+
+    /// Seen from above, with only the shadows of the karts.
+    fn ground_under_two_karts(world: &mut World) {
+        let build = |mut commands: Commands,
+                     mut meshes: ResMut<Assets<Mesh>>,
+                     mut toys: ResMut<Assets<Toy>>,
+                     mut images: ResMut<Assets<Image>>,
+                     mut buffers: ResMut<Assets<ShaderBuffer>>| {
+            let sun = Transform::from_xyz(0.0, 10.0, 0.0).looking_at(Vec3::ZERO, Vec3::X);
+            let mut ground = Mesh::from(Plane3d::default().mesh().size(20.0, 20.0));
+            let white = vec![[0.8, 0.8, 0.8, 0.5]; ground.count_vertices()];
+            ground.insert_attribute(Mesh::ATTRIBUTE_COLOR, white);
+            let kart = Cuboid::from_length(1.0).into();
+            let shadows = Shadows::new(
+                &sun,
+                [ground, kart],
+                2,
+                &mut meshes,
+                &mut images,
+                &mut buffers,
+            );
+            let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
+            shadows.place(karts.iter(), &mut buffers);
+            commands.spawn((DirectionalLight::default(), sun));
+            commands.spawn((
+                Mesh3d(shadows.scenery()),
+                MeshMaterial3d(toys.add(shadows.toy())),
+            ));
+            commands.spawn((
+                lens(),
+                Direct,
+                Transform::from_xyz(0.0, 8.0, 0.0).looking_at(Vec3::ZERO, Vec3::NEG_Z),
+            ));
+            commands.insert_resource(shadows);
+        };
+        world.run_system_once(build).unwrap();
+    }
+
+    #[test]
+    fn each_kart_darkens_the_ground_below_it() {
+        let shot = shoot(Way::Direct, ground_under_two_karts);
+        let green = |x: f32, z: f32| {
+            let metres = 8.0 * (1.05_f32 / 2.0).tan();
+            let pixel = |at: f32| ((at / metres + 1.0) * SIDE as f32 / 2.0) as usize;
+            shot.pixels[(pixel(z) * SIDE as usize + pixel(x)) * 4 + 1]
+        };
+        let lit = green(2.0, -2.0);
+        assert!(lit > 100, "{lit}");
+        assert_eq!(green(-2.0, 1.0), lit);
+        for shadow in [green(2.0, 1.0), green(-2.0, -2.0)] {
+            assert!(shadow < lit / 2, "{shadow} beside {lit}");
+        }
+    }
 
     #[test]
     fn a_kart_touches_the_cells_around_it() {

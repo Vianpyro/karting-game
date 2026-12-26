@@ -5,6 +5,7 @@ mod chart;
 pub mod debug;
 pub mod devices;
 mod direct;
+pub mod engine;
 mod files;
 pub mod hud;
 pub mod input_display;

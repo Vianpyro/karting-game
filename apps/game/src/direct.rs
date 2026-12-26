@@ -235,7 +235,7 @@ fn draw_ui(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
 
     use bevy::camera::RenderTarget;
@@ -256,10 +256,11 @@ mod tests {
     use bevy::winit::WinitPlugin;
 
     use super::*;
+    use crate::sunlight;
     use crate::views::lens;
 
     /// Rows of this many pixels are read back without padding.
-    const SIDE: u32 = 64;
+    pub(crate) const SIDE: u32 = 64;
     const CLEAR: Color = Color::srgb(0.2, 0.4, 0.7);
     /// Enough to draw everything, then to read it back.
     const FRAMES: usize = 6;
@@ -267,7 +268,7 @@ mod tests {
     const ROUNDING: u8 = 1;
 
     #[derive(Clone, Copy, Debug)]
-    enum Way {
+    pub(crate) enum Way {
         Bevy,
         /// With the plugin, on cameras that do not ask for it.
         Unmarked,
@@ -282,8 +283,8 @@ mod tests {
     #[derive(Default, Resource)]
     struct Read(Vec<u8>);
 
-    struct Shot {
-        pixels: Vec<u8>,
+    pub(crate) struct Shot {
+        pub(crate) pixels: Vec<u8>,
         /// Among those that tell who drew.
         passes: Vec<&'static str>,
     }
@@ -325,7 +326,7 @@ mod tests {
         }
     }
 
-    fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
+    pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
@@ -348,6 +349,7 @@ mod tests {
         )
         .add_plugins((
             RenderDiagnosticsPlugin,
+            sunlight::plugin,
             ExtractResourcePlugin::<Shown>::default(),
         ))
         .insert_resource(ClearColor(CLEAR))

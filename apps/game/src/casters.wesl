@@ -1,6 +1,6 @@
 import package::sun::Sun;
 
-@group(0) @binding(0) var<storage, read> sun: Sun;
+@group(0) @binding(0) var<uniform> sun: Sun;
 
 @vertex
 fn scenery(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
@@ -15,7 +15,7 @@ fn kart(
     @builtin(instance_index) kart: u32,
 ) -> @builtin(position) vec4<f32> {
     let at = (sun.karts[kart] * vec4(position, 0.0)).xyz / sun.kart_reach;
-    let karts = f32(arrayLength(&sun.karts));
+    let karts = sun.count;
     let across = (at.x * 0.5 + 0.5 + f32(kart)) / karts;
     return vec4(across * 2.0 - 1.0, at.y, 0.5 - at.z * 0.5, 1.0);
 }

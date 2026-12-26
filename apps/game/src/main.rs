@@ -10,12 +10,14 @@ use game::phones::{self, Phones};
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
-use game::{SERVER, Screen, board, debug, hud, input_display, lobby, menu, pace, race, views};
+use game::{
+    SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, race, views,
+};
 
 fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(
-        DefaultPlugins
+        engine::plugins()
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "Grand Petit Prix".into(),
