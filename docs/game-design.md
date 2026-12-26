@@ -10,7 +10,7 @@ This document says what the game does. [`architecture.typ`](architecture.typ) de
 - Two players on one PC, in split screen or in two copies of the game with different controls.
 - Phones as controllers with nothing to install, next to keyboards and gamepads.
 - A full cup of four tracks, with items, points and bots.
-- 360 frames per second at 2560 × 1440 with one view, without any visible loss of quality, on a PC with 4 cores, 8 GB of memory and a GeForce GTX 1050 Ti Mobile. Drops and the most detailed tracks stay at 240 or more in 99 % of frames. With two views, the same PC draws 240 or more in 95 % of frames, and 165 or more in 99.9 %. In 4K, the same PC draws at least 60 in 99.9 % of frames with one to ten views (ADR-0019). The refresh rate of the television otherwise.
+- 360 frames per second at 2560 × 1440 with one view, without any visible loss of quality, on a PC with 4 cores, 8 GB of memory and a GeForce GTX 1050 Ti Mobile. Drops and the most detailed tracks stay at 240 or more in 99 % of frames. With two views, the same PC draws 240 or more in 95 % of frames, and 165 or more in 99.9 %. In 4K, the same PC draws at least 60 in 99.9 % of frames with one to ten views (ADR-0019). The refresh rate of the television otherwise. These rates are those of plain colours. Real materials and the night aim at 240 with one view and 165 with two (ADR-0027).
 - At most 80 ms from touch to picture on the television.
 - Original models, characters and tracks, detailed enough to be looked at up close.
 
@@ -45,6 +45,8 @@ The first player of the room chooses the size of the grid, from the number of pl
 The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F9 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
+
+The races follow the theme. In the light one, the toys are made of wood, felt and ceramic under a low sun. In the dark one, the same house is lit by strings of bulbs, a few lamps and the headlights of the karts. A setting shows plain colours in both themes, for slower PCs. Another one says whether the headlights light up everything, the road only or nothing, or lets the game choose from the frame rate (ADR-0027).
 
 Each player can hold a button to see the standings in their view, E or right Ctrl on a keyboard, Y on a gamepad. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
 
@@ -133,7 +135,8 @@ Each step ends with a stop for review.
    - 3c. Driving sounds and the volume (ADR-0024). *To be judged by ear.*
    - 3d. The screen of sound settings, on F1. *Done.*
    - 3e. Echoes and muffled karts from the scenery (ADR-0025). *Written, to be judged by ear and measured on the target PC.*
-   - 3f. A display of sounds for deaf and hard-of-hearing players, on the same rays.
+   - 3f. Materials and light in three looks, on the grey track (ADR-0027). *Written and measured on the target PC, to be judged by eye.*
+   - 3g. A display of sounds for deaf and hard-of-hearing players, on the same rays.
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*
    - 4b. QUIC, rooms and their codes on the home server. *Done, to be deployed.*

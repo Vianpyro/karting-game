@@ -161,6 +161,39 @@ mod tests {
         assert!((0.5..0.85).contains(&open(1.8)), "{}", open(1.8));
     }
 
+    /// A ceiling at some height, then how open the floor below it is.
+    fn open_below(height: f32) -> f32 {
+        let ceiling = Solid {
+            centre: Vec3::Y * (height + 1.0),
+            half: Vec3::new(100.0, 1.0, 100.0),
+            turn: Quat::IDENTITY,
+        };
+        let place = Surroundings::new(Space::new(vec![ceiling]), []);
+        place.at(Vec3::ZERO, Vec3::Y).open
+    }
+
+    #[test]
+    fn a_ceiling_closes_what_it_should() {
+        assert!(open_below(LIFT + 0.01) < 0.02);
+        // The integral of (1 - 0.5 / y)² over the ways that reach it, for a ceiling at half of FAR.
+        let half = open_below(LIFT + FAR / 2.0);
+        assert!((half - 0.9034).abs() < 0.01, "{half}");
+    }
+
+    #[test]
+    fn the_rays_go_up_and_all_around() {
+        let mean = dome().sum::<Vec3>() / RAYS as f32;
+        assert!(dome().all(|way| way.is_normalized() && way.y > 0.0));
+        assert!(
+            (mean.y - 2.0 / 3.0).abs() < 0.01 && mean.xz().length() < 0.05,
+            "{mean}"
+        );
+        for quarter in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+            let there = dome().filter(|way| way.xz().normalize().dot(quarter) > 0.7);
+            assert!((6..=10).contains(&there.count()), "{quarter}");
+        }
+    }
+
     #[test]
     fn a_lamp_fades_and_stays_behind_the_wall() {
         let lamp = Lamp {
@@ -170,9 +203,9 @@ mod tests {
         let place = Surroundings::new(wall(), [lamp]);
         let lamps = |x: f32, normal| place.at(Vec3::new(x, 0.0, 0.0), normal).lamps;
         let below = lamps(0.0, Vec3::Y);
-        assert!((0.8..1.3).contains(&below), "{below}");
-        assert!(lamps(-4.0, Vec3::Y) < below / 3.0);
-        assert!(lamps(-4.0, Vec3::Y) > 0.0);
+        assert!((below - 0.8596).abs() < 1e-3, "{below}");
+        let beside = lamps(-4.0, Vec3::Y);
+        assert!((beside - 0.0388).abs() < 1e-3, "{beside}");
         assert_eq!(lamps(-15.0, Vec3::Y), 0.0);
         assert_eq!(lamps(5.0, Vec3::Y), 0.0);
         assert_eq!(lamps(0.0, Vec3::NEG_Y), 0.0);

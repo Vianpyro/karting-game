@@ -24,3 +24,11 @@ Sounds with echoes and the grounds that no track has yet (ADR-0025), written int
 ```sh
 CARGO_TARGET_DIR=target/spike-sound cargo run --release --manifest-path spikes/sound/Cargo.toml --bin sound-spike -- target/sounds4
 ```
+
+The kitchen of the mock-ups drawn by the game (ADR-0027), as pictures in `target/look` and with the time of the graphics card. `night` works in place of `workshop`:
+
+```sh
+mkdir -p target/kitchen target/look
+blender -b --python spikes/art/scene.py -- workshop target/kitchen export
+cargo run --release -p game --example kitchen -- workshop target/kitchen target/look 2560x1440
+```

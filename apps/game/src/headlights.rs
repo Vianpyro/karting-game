@@ -111,6 +111,7 @@ pub(crate) fn reach(settings: &Settings, dimmer: &Dimmer) -> Reach {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Theme;
 
     const PERIOD: Duration = Duration::from_millis(10);
 
@@ -159,5 +160,45 @@ mod tests {
         };
         assert_eq!(watch(16), Reach::Everything);
         assert_eq!(watch(25), Reach::Road);
+    }
+
+    fn settings(theme: Theme, headlights: Headlights) -> Settings {
+        let mut settings = Settings::default().in_theme(theme);
+        settings.headlights = headlights;
+        settings
+    }
+
+    #[test]
+    fn the_settings_decide_before_the_dimmer() {
+        let dimmer = Dimmer {
+            reach: Reach::Road,
+            ..default()
+        };
+        for (headlights, expected) in [
+            (Headlights::Everywhere, Reach::Everything),
+            (Headlights::Road, Reach::Road),
+            (Headlights::Off, Reach::Nothing),
+            (Headlights::Auto, Reach::Road),
+        ] {
+            assert_eq!(reach(&settings(Theme::Dark, headlights), &dimmer), expected);
+            let by_day = reach(&settings(Theme::Light, headlights), &dimmer);
+            assert_eq!(by_day, Reach::Nothing);
+        }
+    }
+
+    #[test]
+    fn the_dimmer_only_watches_when_asked() {
+        let watched = |theme, headlights| {
+            let mut app = App::new();
+            app.init_resource::<Time<Real>>()
+                .init_resource::<Dimmer>()
+                .insert_resource(settings(theme, headlights))
+                .add_systems(Update, dim);
+            app.update();
+            app.world().resource::<Dimmer>().frames == 1
+        };
+        assert!(watched(Theme::Dark, Headlights::Auto));
+        assert!(!watched(Theme::Dark, Headlights::Everywhere));
+        assert!(!watched(Theme::Light, Headlights::Auto));
     }
 }

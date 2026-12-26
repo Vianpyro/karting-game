@@ -161,39 +161,43 @@ impl Matter {
         grain
     }
 
-    /// The pixels of its layer, then of each smaller copy.
     fn layer(self, side: usize) -> Vec<u8> {
-        let grains = square(side, |x, y| {
-            self.grain(Vec2::new(x as f32, y as f32) / side as f32)
-        });
-        let height = |x: usize, y: usize| grains[y % side * side + x % side].height;
-        let pace = 2.0 * self.metres() / side as f32;
-        let mut texels = square(side, |x, y| {
-            let grain = &grains[y * side + x];
-            let across = height(x + 1, y) - height(x + side - 1, y);
-            let along = height(x, y + 1) - height(x, y + side - 1);
-            let slope = Vec2::new(across, along) / pace;
-            Texel {
-                slope: slope.clamp(Vec2::splat(-STEEPEST), Vec2::splat(STEEPEST)),
-                steepness: slope.length_squared(),
-                roughness: grain.roughness,
-                tone: grain.tone,
-            }
-        });
-        let mut pixels = Vec::with_capacity(side * side * 4 * 4 / 3 + 4);
-        let mut side = side;
-        loop {
-            pixels.extend(square(side, |x, y| texels[y * side + x].pixel()).as_flattened());
-            if side == 1 {
-                return pixels;
-            }
-            let wide = side;
-            side /= 2;
-            texels = square(side, |x, y| {
-                let first = 2 * (y * wide + x);
-                Texel::mean([first, first + 1, first + wide, first + wide + 1].map(|n| texels[n]))
-            });
+        bake(side, self.metres(), |at| self.grain(at))
+    }
+}
+
+/// The pixels of a layer, then of each smaller copy.
+fn bake(side: usize, metres: f32, grain: impl Fn(Vec2) -> Grain + Sync) -> Vec<u8> {
+    let grains = square(side, |x, y| {
+        grain(Vec2::new(x as f32, y as f32) / side as f32)
+    });
+    let height = |x: usize, y: usize| grains[y % side * side + x % side].height;
+    let pace = 2.0 * metres / side as f32;
+    let mut texels = square(side, |x, y| {
+        let grain = &grains[y * side + x];
+        let across = height(x + 1, y) - height(x + side - 1, y);
+        let along = height(x, y + 1) - height(x, y + side - 1);
+        let slope = Vec2::new(across, along) / pace;
+        Texel {
+            slope: slope.clamp(Vec2::splat(-STEEPEST), Vec2::splat(STEEPEST)),
+            steepness: slope.length_squared(),
+            roughness: grain.roughness,
+            tone: grain.tone,
         }
+    });
+    let mut pixels = Vec::with_capacity(side * side * 4 * 4 / 3 + 4);
+    let mut side = side;
+    loop {
+        pixels.extend(square(side, |x, y| texels[y * side + x].pixel()).as_flattened());
+        if side == 1 {
+            return pixels;
+        }
+        let wide = side;
+        side /= 2;
+        texels = square(side, |x, y| {
+            let first = 2 * (y * wide + x);
+            Texel::mean([first, first + 1, first + wide, first + wide + 1].map(|n| texels[n]))
+        });
     }
 }
 
@@ -255,18 +259,18 @@ impl Texel {
     }
 }
 
-fn grains() -> Image {
-    let layers = Matter::GRAINED.map(|matter| matter.layer(SIDE));
+fn grains(side: usize) -> Image {
+    let layers = Matter::GRAINED.map(|matter| matter.layer(side));
     Image {
         data: Some(layers.concat()),
         texture_descriptor: TextureDescriptor {
             label: Some("grains"),
             size: Extent3d {
-                width: SIDE as u32,
-                height: SIDE as u32,
+                width: side as u32,
+                height: side as u32,
                 depth_or_array_layers: Matter::GRAINED.len() as u32,
             },
-            mip_level_count: SIDE.ilog2() + 1,
+            mip_level_count: side.ilog2() + 1,
             sample_count: 1,
             dimension: TextureDimension::D2,
             format: TextureFormat::Rgba8Unorm,
@@ -300,7 +304,9 @@ pub enum Grains {
 
 impl Default for Grains {
     fn default() -> Self {
-        let work = thread::Builder::new().name("grains".into()).spawn(grains);
+        let work = thread::Builder::new()
+            .name("grains".into())
+            .spawn(|| grains(SIDE));
         Self::Coming(work.inspect_err(|e| warn!("the textures wait: {e}")).ok())
     }
 }
@@ -310,7 +316,7 @@ impl Grains {
     pub fn get(&mut self, images: &mut Assets<Image>) -> Handle<Image> {
         if let Self::Coming(work) = self {
             let done = work.take().and_then(|work| work.join().ok());
-            *self = Self::Ready(images.add(done.unwrap_or_else(grains)));
+            *self = Self::Ready(images.add(done.unwrap_or_else(|| grains(SIDE))));
         }
         match self {
             Self::Ready(image) => image.clone(),
@@ -321,6 +327,8 @@ impl Grains {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use super::*;
 
     #[test]
@@ -331,6 +339,56 @@ mod tests {
             assert_eq!(layer.len(), (256 + 64 + 16 + 4 + 1) * 4);
         }
         assert_eq!(Matter::Bulb as usize, Matter::GRAINED.len());
+    }
+
+    #[test]
+    fn every_layer_has_all_its_copies() {
+        let image = grains(16);
+        let size = image.texture_descriptor.size;
+        assert_eq!((size.width, size.height), (16, 16));
+        assert_eq!(size.depth_or_array_layers, 12);
+        assert_eq!(image.texture_descriptor.mip_level_count, 5);
+        assert_eq!(image.data.map(|data| data.len()), Some(12 * 341 * 4));
+    }
+
+    #[test]
+    fn slopes_follow_the_relief_in_each_copy() {
+        const METRES: f32 = 2.0;
+        let relief = |at: Vec2| Grain {
+            height: 0.1 * (TAU * at.x).sin() + 0.04 * (TAU * 2.0 * at.y).sin(),
+            tone: 0.5 + at.x,
+            roughness: 0.4 + 0.4 * at.y,
+        };
+        let layer = bake(256, METRES, relief);
+        let mut rest = layer.as_chunks::<4>().0;
+        for side in [256, 128, 64] {
+            let (copy, smaller) = rest.split_at(side * side);
+            rest = smaller;
+            for (n, pixel) in copy.iter().enumerate() {
+                let step = Vec2::new((n % side) as f32, (n / side) as f32);
+                // A smaller copy stands for the middle of its pixels.
+                let at = step / side as f32 + 0.5 / side as f32 - 0.5 / 256.0;
+                let across = 0.1 * TAU / METRES * (TAU * at.x).cos();
+                let along = 0.04 * TAU * 2.0 / METRES * (TAU * 2.0 * at.y).cos();
+                let grain = relief(at);
+                let expected = [
+                    across * 0.5 + 0.5,
+                    along * 0.5 + 0.5,
+                    grain.roughness,
+                    grain.tone / 2.0,
+                ];
+                for (found, expected) in pixel.iter().zip(expected) {
+                    let gap = f32::from(*found) - expected * 255.0;
+                    assert!(gap.abs() < 2.0, "{pixel:?} {expected} at {at} of {side}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn values_move_from_one_range_to_another() {
+        let moved = [0.0, 1.0, 1.5, 2.0, 9.0].map(|value| remap(value, 1.0, 2.0, 5.0, 3.0));
+        assert_eq!(moved, [5.0, 5.0, 4.0, 3.0, 3.0]);
     }
 
     #[test]
