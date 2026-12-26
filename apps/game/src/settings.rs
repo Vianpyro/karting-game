@@ -3,6 +3,7 @@
 mod card;
 mod frames;
 mod levels;
+mod picture;
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ use sound::Layer;
 pub use card::Card;
 pub use frames::{Focus, Frames, Moment, Rate};
 pub use levels::{Levels, Preset, Volume};
+pub use picture::{Detail, Headlights, Look};
 
 use crate::files;
 use crate::texts::{Language, Texts};
@@ -95,6 +97,8 @@ pub struct Settings {
     theme: Option<Theme>,
     #[serde(skip)]
     system: System,
+    pub detail: Detail,
+    pub headlights: Headlights,
     pub inputs: InputDisplay,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
@@ -109,6 +113,8 @@ pub struct Settings {
 pub enum Row {
     Language,
     Theme,
+    Detail,
+    Headlights,
     Inputs,
     Frames(Moment),
     BackgroundSound,
@@ -124,6 +130,8 @@ impl Settings {
         match row {
             Row::Language => self.language = Some(self.language().next()),
             Row::Theme => self.theme = Some(self.theme().other()),
+            Row::Detail => self.detail = self.detail.other(),
+            Row::Headlights => self.headlights = self.headlights.turn(by),
             Row::Inputs => self.inputs = self.inputs.other(),
             Row::Frames(moment) => self.frames.turn(moment, by),
             Row::BackgroundSound => self.background_sound = self.background_sound.other(),
@@ -167,12 +175,23 @@ impl Settings {
         }
     }
 
+    pub fn in_theme(self, theme: Theme) -> Self {
+        Self {
+            theme: Some(theme),
+            ..self
+        }
+    }
+
     pub fn language(&self) -> Language {
         self.language.unwrap_or(self.system.language)
     }
 
     pub fn theme(&self) -> Theme {
         self.theme.unwrap_or(self.system.theme)
+    }
+
+    pub fn look(&self) -> Look {
+        Look::of(self.theme(), self.detail)
     }
 
     pub fn texts(&self) -> &'static Texts {
@@ -417,6 +436,8 @@ mod tests {
         let rows = [
             Row::Language,
             Row::Theme,
+            Row::Detail,
+            Row::Headlights,
             Row::Inputs,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),

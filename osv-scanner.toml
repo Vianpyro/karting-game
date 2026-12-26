@@ -1,0 +1,4 @@
+# Scorecard reads this file. deny.toml already accepts unmaintained crates that are not direct dependencies.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser is unmaintained, not vulnerable. Bevy brings it through winit 0.30 to draw Wayland title bars. Remove once ttf-parser leaves Cargo.lock."
