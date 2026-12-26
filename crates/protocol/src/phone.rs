@@ -8,6 +8,7 @@ pub const PACKET_LEN: usize = 8;
 
 const STEER_STEPS: i16 = i16::MAX;
 const DRIFT_BIT: u8 = 0b100;
+const STANDINGS_BIT: u8 = 0b1000;
 
 /// Each packet is complete, so that a lost one is made up for by the next.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,6 +20,8 @@ pub struct DrivePacket {
     /// Counts the uses of an item and wraps around. A single press could be lost with its packet.
     pub item_uses: u8,
     pub throw: Throw,
+    /// Asks the screen for the standings, and nothing of the kart.
+    pub standings: Button,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +59,11 @@ impl DrivePacket {
             Pedal::Accelerate => 1,
             Pedal::Brake => 2,
         };
-        let drift = match self.drift {
+        let bit = |button, bit| match button {
             Button::Up => 0,
-            Button::Down => DRIFT_BIT,
+            Button::Down => bit,
         };
+        let buttons = bit(self.drift, DRIFT_BIT) + bit(self.standings, STANDINGS_BIT);
         let throw = match self.throw {
             Throw::Forward => 0,
             Throw::Backward => 1,
@@ -70,7 +74,7 @@ impl DrivePacket {
             seq_high,
             steer_low,
             steer_high,
-            pedal + drift,
+            pedal + buttons,
             self.item_uses,
             throw,
         ]
@@ -97,27 +101,31 @@ impl DrivePacket {
         if steer < -STEER_STEPS {
             return Err(PacketError::Steer);
         }
-        let pedal = match controls & !DRIFT_BIT {
+        let pedal = match controls & !DRIFT_BIT & !STANDINGS_BIT {
             0 => Pedal::Coast,
             1 => Pedal::Accelerate,
             2 => Pedal::Brake,
             _ => return Err(PacketError::Controls(controls)),
         };
+        let button = |bit| {
+            if controls & bit == 0 {
+                Button::Up
+            } else {
+                Button::Down
+            }
+        };
         Ok(Self {
             sequence: Sequence(u16::from_le_bytes([seq_low, seq_high])),
             steer: Steer::new(f32::from(steer) / f32::from(STEER_STEPS)),
             pedal,
-            drift: if controls & DRIFT_BIT == 0 {
-                Button::Up
-            } else {
-                Button::Down
-            },
+            drift: button(DRIFT_BIT),
             item_uses,
             throw: match throw {
                 0 => Throw::Forward,
                 1 => Throw::Backward,
                 other => return Err(PacketError::Throw(other)),
             },
+            standings: button(STANDINGS_BIT),
         })
     }
 }
@@ -154,6 +162,13 @@ impl PhoneInput {
                     *newest = packet;
                 }
             }
+        }
+    }
+
+    pub fn standings(&self) -> Button {
+        match &self.link {
+            Link::Silent => Button::Up,
+            Link::Driving { newest, .. } => newest.standings,
         }
     }
 

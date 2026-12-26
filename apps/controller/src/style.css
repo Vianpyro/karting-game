@@ -229,6 +229,14 @@ fieldset input:focus-visible + span {
   background: var(--paper);
 }
 
+/* Smaller and away from the others, since it does not drive. */
+[data-button="standings"] {
+  --size: 4rem;
+  top: 5%;
+  right: 10.5rem;
+  font-size: 1rem;
+}
+
 [data-button="drift"] {
   --size: 9rem;
   right: 3.5rem;

@@ -28,6 +28,20 @@ test("a finger steers while another drifts", async ({ page, station }) => {
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Accelerate Up");
 });
 
+test("the standings are asked for while a button is held", async ({ page, station }) => {
+  await join(page, station.invitation);
+  await page.getByText("By hand").click();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
+  const ranks = await page.getByText("Ranks").boundingBox();
+  if (!ranks) throw new Error("the button of the standings shows");
+  const at = { clientX: ranks.x + ranks.width / 2, clientY: ranks.y + ranks.height / 2 };
+  await page.locator("#drive").dispatchEvent("pointerdown", { pointerId: 1, ...at });
+  await expect.poll(() => station.inputs.at(-1)).toBe("standings");
+  await page.locator("#drive").dispatchEvent("pointerup", { pointerId: 1, ...at });
+  await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
+});
+
 test("a kart whose player accelerates by hand waits for them", async ({ page, station }) => {
   await join(page, station.invitation);
   await page.getByText("By hand").click();

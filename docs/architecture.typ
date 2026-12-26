@@ -174,7 +174,7 @@ A phone sends this packet to its station 60 times per second, on the unordered d
   [0], [version], [Refused when it differs from the station's.],
   [1 to 2], [sequence], [Wraps around; a packet older than the last one is dropped.],
   [3 to 4], [steer], [Signed 16-bit integer from -32767 to 32767, little endian like the sequence.],
-  [5], [pedal and drift], [Two bits for the pedal, one for drift; other bits must be zero.],
+  [5], [pedal and buttons], [Two bits for the pedal, one for drift, one for the standings; other bits must be zero.],
   [6], [item uses], [Counter that wraps around. A change means one use.],
   [7], [throw direction], [0 forward, 1 backward.],
 )
@@ -230,13 +230,21 @@ A station draws one view per local player. Two views may also be stacked, at the
   [*Local players*], [*Grid*], [*View in 4K*], [*Free cells*],
   [1], [1 × 1], [3840 × 2160], [none],
   [2], [2 × 1], [1920 × 2160], [none],
-  [3 to 4], [2 × 2], [1920 × 1080], [one at 3 players],
-  [5 to 6], [3 × 2], [1280 × 1080], [one at 5 players],
-  [7 to 9], [3 × 3], [1280 × 720], [two at 7, one at 8],
-  [10], [4 × 3], [960 × 720], [two],
+  [3 to 4], [2 × 2], [1920 × 1080], [bottom right at 3 players],
+  [5 to 6], [3 × 2], [1280 × 1080], [bottom centre at 5 players],
+  [7 to 9], [3 × 3], [1280 × 720], [centre at 7 and 8, bottom centre at 7],
+  [10], [4 × 3], [960 × 720], [the two in the centre],
 )
 
-Free cells show the map and the standings. A station with one view has room for both inside it. Every view shows its player's name, number and colour, their rank, lap and item. The phone shows the same colour and number. Numbers are always present because ten colours cannot all be told apart by everyone.
+Views go around the free cells, which show the map and the standings to everyone. No view is made smaller to free a cell. Up to four players, each view has its own map in a corner. With six or nine there is no free cell, and the map comes with the standings when a player asks for them.
+
+A button of each device shows the standings in the view of its player for as long as it is held. It does not reach `sim`, and a phone sends it in the driving packet so that a lost one is made up for.
+
+A view sees at least 75° from left to right. A wide one sees 60° from bottom to top, and a narrow one sees higher to keep the 75°, so that two views side by side show the turns.
+
+The map has north at the top for everyone. Karts on it have their number and colour, and those ahead cover the others. A fork whose file says `visibility = "hidden"` is left out, and a kart on it shows beside it on the lap.
+
+Every view shows its player's name, number and colour, their rank, lap and item. The phone shows the same colour and number. Numbers are always present because ten colours cannot all be told apart by everyone.
 
 A player keeps the same cell for the whole cup.
 

@@ -32,12 +32,14 @@ async fn a_phone_drives_until_it_falls_silent() {
     let input = phones.take(KEY).unwrap();
     assert_eq!((input.steer.get(), input.pedal), (1.0, Pedal::Accelerate));
     assert_eq!((input.drift, input.item), (Button::Down, None));
+    assert_eq!(phones.standings(KEY), Button::Down);
     phone.send(2, 1);
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phones.take(KEY).unwrap().item, Some(Throw::Backward));
 
     phone.run(Duration::from_millis(500)).await;
     assert_eq!(phones.take(KEY), None, "silent for too long");
+    assert_eq!(phones.standings(KEY), Button::Up);
     assert_eq!(phones.connected(), [KEY], "but still there");
 }
 

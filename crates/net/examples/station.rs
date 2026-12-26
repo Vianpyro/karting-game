@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use input::Button;
 use net::station::{Invitation, Phones, StationError};
 use protocol::pairing::Seat;
 
@@ -25,11 +26,14 @@ fn main() -> Result<(), StationError> {
                 color: [255, 184, 26],
             };
             phones.seat(*phone, seat);
-            let now = phones.take(*phone);
+            let now = (phones.take(*phone), phones.standings(*phone));
             if input != Some(now) {
                 match now {
-                    Some(now) => println!("{:.2} {:?} {:?}", now.steer.get(), now.pedal, now.drift),
-                    None => println!("silent"),
+                    (Some(_), Button::Down) => println!("standings"),
+                    (Some(now), Button::Up) => {
+                        println!("{:.2} {:?} {:?}", now.steer.get(), now.pedal, now.drift);
+                    }
+                    (None, _) => println!("silent"),
                 }
                 input = Some(now);
             }

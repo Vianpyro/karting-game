@@ -550,6 +550,22 @@ fn a_track_may_have_several_forks() {
 }
 
 #[test]
+fn only_a_fork_that_says_so_is_hidden() {
+    let hidden = |rest: &str| {
+        let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, rest)));
+        track.map(|track| [Way::Lap, Way::Fork(0), Way::Fork(1)].map(|way| track.is_hidden(way)))
+    };
+    assert_eq!(hidden(""), Ok([false; 3]));
+    assert_eq!(hidden("visibility = \"shown\"\n"), Ok([false; 3]));
+    let rest = "visibility = \"hidden\"\n";
+    assert_eq!(hidden(rest), Ok([false, true, false]));
+    assert!(matches!(
+        hidden("visibility = \"secret\"\n"),
+        Err(TrackError::Syntax(_))
+    ));
+}
+
+#[test]
 fn both_ends_of_a_fork_are_alike() {
     let odd = [[66.0, 3.0, 60.0], [70.0, 3.0, 90.0], [66.0, 3.0, 120.0]];
     for points in [&BYPASS[..], &odd] {

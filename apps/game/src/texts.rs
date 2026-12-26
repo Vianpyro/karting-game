@@ -100,9 +100,9 @@ pub enum Wait {
 }
 
 static ENGLISH: Texts = Texts {
-    help: "Keyboard, left half: WASD or ZQSD, drift with Space, acceleration with E
-Keyboard, right half: arrows, drift with right Shift, acceleration with right Ctrl
-Gamepad: stick, A and B, drift with R1, acceleration with Y
+    help: "Keyboard, left half: WASD or ZQSD, drift with Space, acceleration or standings with E
+Keyboard, right half: arrows, drift with right Shift, acceleration or standings with right Ctrl
+Gamepad: stick, A and B, drift with R1, acceleration or standings with Y
 
 Enter or Start to go, Escape to come back here, F11 for the full screen
 F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses
@@ -228,9 +228,9 @@ Page Up and Page Down for the volume, F1 for all the settings",
 };
 
 static FRENCH: Texts = Texts {
-    help: "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération E
-Clavier, moitié droite : flèches, dérapage Maj droite, accélération Ctrl droit
-Manette : stick, A et B, dérapage R1, accélération Y
+    help: "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération ou classement E
+Clavier, moitié droite : flèches, dérapage Maj droite, accélération ou classement Ctrl droit
+Manette : stick, A et B, dérapage R1, accélération ou classement Y
 
 Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
 F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse

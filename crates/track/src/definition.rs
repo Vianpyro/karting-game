@@ -21,11 +21,22 @@ pub(crate) struct Definition {
 pub(crate) struct Fork {
     pub(crate) leaves: f32,
     pub(crate) joins: f32,
+    #[serde(default)]
+    pub(crate) visibility: Visibility,
     pub(crate) points: Vec<Point>,
     #[serde(default)]
     pub(crate) item_rows: Vec<ItemRow>,
     #[serde(default)]
     pub(crate) boost_pads: Vec<BoostPad>,
+}
+
+/// Whether the map tells players about a road.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Visibility {
+    #[default]
+    Shown,
+    Hidden,
 }
 
 /// The road passes through every point in order, then returns to the first.

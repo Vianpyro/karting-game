@@ -46,6 +46,8 @@ The game and the phone page speak English and French. A phone follows its own la
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
+Each player can hold a button to see the standings in their view, E or right Ctrl on a keyboard, Y on a gamepad. The phone has one of its own.
+
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
 F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The menus also slow down after a minute without a key, a button or the mouse. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
@@ -56,7 +58,7 @@ Page Up and Page Down change the volume. On the page of the sound, each part of 
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.
 
-The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
+The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode, with a smaller button for the standings above them. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
 
 Holding drift through a turn charges a boost in two levels, released with the button. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
 
