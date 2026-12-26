@@ -1,5 +1,7 @@
 //! What everything lit by the sun is made of, and the shadows, drawn once for all the views.
 
+use std::ops::RangeInclusive;
+
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::schedule::camera_driver;
 use bevy::ecs::system::lifetimeless::SRes;
@@ -45,13 +47,18 @@ const MARGIN: f32 = 0.2;
 /// As in sun.wesl.
 const CELLS: usize = 64;
 const MATRIX: usize = 16;
-/// Words before the karts in the `Sun` of sun.wesl.
+/// Words before what moves in the `Sun` of sun.wesl.
 const HEAD: usize = 2 * MATRIX + 4 + 6 * 4;
 /// Which of them says what the headlights light up.
 const HEADLIGHTS: usize = 2 * MATRIX + 4 + 3;
-/// The middle of what the headlights of a kart light up, and how far that goes. As in toy.wesl.
-const BEAM_MIDDLE: Vec3 = Vec3::new(0.0, 0.0, -10.5);
-const BEAM_REACH: f32 = 13.0;
+/// Where the headlights of a kart are, in its model.
+const BEAM_FROM: Vec3 = Vec3::new(0.0, 0.5, -1.2);
+/// How much they go down for each metre.
+const BEAM_DROP: f32 = 0.05;
+/// How far they reach, and how much they widen for each metre. As in toy.wesl.
+const BEAM_REACH: f32 = 18.0;
+const BEAM_START: f32 = 0.25;
+const BEAM_SPREAD: f32 = 0.5;
 
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
@@ -87,11 +94,18 @@ pub struct Light {
     pub beams: Vec3,
 }
 
+/// What a drawing of the toys leaves on the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Writes {
+    Depth,
+    Colors(Look),
+}
+
 /// Lit by the sun and by what [`Ambience`] tells. The colour of a vertex holds the number of its
 /// material in place of the opacity.
 #[derive(Asset, Clone, TypePath)]
 pub struct Toy {
-    look: Look,
+    writes: Writes,
     sun: Handle<ShaderBuffer>,
     scenery_map: Handle<Image>,
     kart_map: Handle<Image>,
@@ -101,7 +115,7 @@ pub struct Toy {
 /// Written by hand because the derive only knows a [`ShaderBuffer`] as storage, much slower to read
 /// for each pixel than a uniform on NVIDIA cards.
 impl AsBindGroup for Toy {
-    type Data = Look;
+    type Data = Writes;
     type Param = (
         SRes<RenderAssets<GpuShaderBuffer>>,
         SRes<RenderAssets<GpuImage>>,
@@ -111,8 +125,8 @@ impl AsBindGroup for Toy {
         "toy"
     }
 
-    fn bind_group_data(&self) -> Look {
-        self.look
+    fn bind_group_data(&self) -> Writes {
+        self.writes
     }
 
     fn build_bind_group(
@@ -170,19 +184,33 @@ impl Material for Toy {
         "embedded://game/toy.wesl".into()
     }
 
+    /// The masked objects are drawn before the opaque ones.
+    fn alpha_mode(&self) -> AlphaMode {
+        match self.writes {
+            Writes::Depth => AlphaMode::Mask(0.5),
+            Writes::Colors(_) => AlphaMode::Opaque,
+        }
+    }
+
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let look = match key.bind_group_data {
-            Look::Workshop => None,
-            Look::Night => Some("NIGHT"),
-            Look::Flat => Some("FLAT"),
+        let writes = match key.bind_group_data {
+            Writes::Depth => Some("DEPTH"),
+            Writes::Colors(Look::Workshop) => None,
+            Writes::Colors(Look::Night) => Some("NIGHT"),
+            Writes::Colors(Look::Flat) => Some("FLAT"),
         };
         if let Some(fragment) = &mut descriptor.fragment {
-            fragment.shader_defs.extend(look.map(Into::into));
+            fragment.shader_defs.extend(writes.map(Into::into));
+            if key.bind_group_data == Writes::Depth {
+                for target in fragment.targets.iter_mut().flatten() {
+                    target.write_mask = ColorWrites::empty();
+                }
+            }
         }
         // The road is seen from below too.
         descriptor.primitive.cull_mode = None;
@@ -193,10 +221,13 @@ impl Material for Toy {
 /// What casts the shadows of the race on screen.
 #[derive(Clone, Resource)]
 pub struct Shadows {
+    look: Look,
     toy: Toy,
     sun_from_world: Mat4,
     map_from_sun: Mat4,
     scenery: Handle<Mesh>,
+    /// The scenery without anything but its shape.
+    relief: Handle<Mesh>,
     kart: Handle<Mesh>,
     karts: u32,
 }
@@ -233,7 +264,7 @@ impl Shadows {
             KART_REACH,
             karts as f32,
         ];
-        let mut data = Vec::with_capacity(HEAD + MATRIX * GRID_PLACES + CELLS * CELLS);
+        let mut data = Vec::with_capacity(HEAD + 2 * MATRIX * GRID_PLACES + CELLS * CELLS);
         data.extend(words(sun_from_world));
         data.extend(words(map_from_sun * sun_from_world));
         data.extend(offsets.map(f32::to_bits));
@@ -253,8 +284,9 @@ impl Shadows {
 
         let karts = karts as u32;
         Self {
+            look,
             toy: Toy {
-                look,
+                writes: Writes::Colors(look),
                 grains,
                 sun: buffers.add(sun),
                 scenery_map: images.add(map(pixels)),
@@ -262,6 +294,7 @@ impl Shadows {
             },
             sun_from_world,
             map_from_sun,
+            relief: meshes.add(relief(&scenery)),
             scenery: meshes.add(scenery),
             kart: meshes.add(kart),
             karts,
@@ -269,15 +302,24 @@ impl Shadows {
     }
 
     pub fn look(&self) -> Look {
-        self.toy.look
+        self.look
     }
 
     pub fn toy(&self) -> Toy {
         self.toy.clone()
     }
 
-    pub fn scenery(&self) -> Handle<Mesh> {
-        self.scenery.clone()
+    /// The scenery, whose depth is drawn first so that no hidden surface is lit.
+    pub fn scenery(&self, toys: &mut Assets<Toy>) -> impl Bundle {
+        let depth = Toy {
+            writes: Writes::Depth,
+            ..self.toy()
+        };
+        (
+            Mesh3d(self.scenery.clone()),
+            MeshMaterial3d(toys.add(self.toy())),
+            children![(Mesh3d(self.relief.clone()), MeshMaterial3d(toys.add(depth)))],
+        )
     }
 
     /// Tells where the karts are in this frame, and what reaches them there.
@@ -294,27 +336,32 @@ impl Shadows {
             return;
         };
         data[HEADLIGHTS] = (headlights as u8 as f32).to_bits();
-        let (places, cells) = data[HEAD..].split_at_mut(MATRIX * GRID_PLACES);
+        let (places, rest) = data[HEAD..].split_at_mut(MATRIX * GRID_PLACES);
+        let (beams, cells) = rest.split_at_mut(MATRIX * GRID_PLACES);
         cells.fill(0);
         let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
-        for (index, (place, (kart, ambience))) in places.zip(karts).enumerate() {
+        let beams = beams.as_chunks_mut::<MATRIX>().0.iter_mut();
+        for (index, ((place, beam), (kart, ambience))) in places.zip(beams).zip(karts).enumerate() {
             let sun_from_kart = self.sun_from_world * kart.to_matrix();
             *place = words(sun_from_kart);
             // The last row of a place is of no use otherwise.
             place[3] = ambience.open.to_bits();
             place[7] = ambience.lamps.to_bits();
-            let mut touch = |middle: Vec3, reach, bit: usize| {
-                let [low, high] = touched(self.map_from_sun, middle, reach);
-                for y in low.y..=high.y {
-                    for x in low.x..=high.x {
-                        cells[y * CELLS + x] |= 1 << bit;
-                    }
+            let mut touch = |row: usize, columns: RangeInclusive<usize>, bit: usize| {
+                for cell in &mut cells[row * CELLS..][columns] {
+                    *cell |= 1 << bit;
                 }
             };
-            touch(sun_from_kart.w_axis.truncate(), KART_REACH + MARGIN, index);
+            let middle = sun_from_kart.w_axis.truncate();
+            let [low, high] = touched(self.map_from_sun, middle, KART_REACH + MARGIN);
+            for row in low.y..=high.y {
+                touch(row, low.x..=high.x, index);
+            }
             if headlights != Reach::Nothing {
-                let middle = sun_from_kart.transform_point3(BEAM_MIDDLE);
-                touch(middle, BEAM_REACH, GRID_PLACES + index);
+                *beam = words(beam_from_world(kart));
+                for (row, columns) in lit_rows(self.map_from_sun * sun_from_kart) {
+                    touch(row, columns, GRID_PLACES + index);
+                }
             }
         }
     }
@@ -333,6 +380,62 @@ fn touched(map_from_sun: Mat4, middle: Vec3, reach: f32) -> [USizeVec2; 2] {
     })
 }
 
+/// Its rows tell how far a point is to the side of the beam, above its middle and ahead of the
+/// headlights. The last one is where they are.
+fn beam_from_world(kart: &Transform) -> Mat4 {
+    let from = kart.transform_point(BEAM_FROM);
+    let row = |way: Vec3| way.extend(-way.dot(from));
+    let ahead = *kart.forward();
+    Mat4::from_cols(
+        row(*kart.right()),
+        row(*kart.up() + ahead * BEAM_DROP),
+        row(ahead),
+        from.extend(1.0),
+    )
+}
+
+/// The rows of cells that the headlights of a kart may light up, with the columns in each. What is
+/// off the map counts in the cells at its edge.
+fn lit_rows(map_from_kart: Mat4) -> impl Iterator<Item = (usize, RangeInclusive<usize>)> {
+    // Where the sides of the beam would meet, then its far corners.
+    let along = [-BEAM_START / BEAM_SPREAD, BEAM_REACH];
+    let [tip, end] = along.map(|along| BEAM_FROM + along * Vec3::new(0.0, -BEAM_DROP, -1.0));
+    let half = Vec3::splat(BEAM_START + BEAM_SPREAD * BEAM_REACH);
+    let far = Transform::from_translation(end).with_scale(half);
+    let [a, b, c, d] = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        .map(|(x, y)| far.transform_point(Vec3::new(x, y, 0.0)));
+    let points =
+        [tip, a, b, c, d].map(|at| map_from_kart.transform_point3(at).truncate() * CELLS as f32);
+    let last = CELLS as f32 - 1.0;
+    let cell = move |at: f32| at.clamp(0.0, last) as usize;
+    let rows = points.iter().map(|at| at.y);
+    let first = cell(rows.clone().fold(f32::INFINITY, f32::min));
+    let end = cell(rows.fold(f32::NEG_INFINITY, f32::max));
+    (first..=end).filter_map(move |row| {
+        let [top, bottom] = [row, row + 1].map(|edge| match edge {
+            0 => f32::NEG_INFINITY,
+            CELLS => f32::INFINITY,
+            _ => edge as f32,
+        });
+        let sides = (0..points.len()).flat_map(|i| (0..i).map(move |j| (i, j)));
+        let (low, high) = sides
+            .flat_map(|(i, j)| {
+                let (from, to) = (points[i], points[j]);
+                [top, bottom].map(|edge| {
+                    let at = edge.clamp(from.y.min(to.y), from.y.max(to.y));
+                    let part = (at - from.y) / (to.y - from.y);
+                    // Other sides pass by both ends of a level one.
+                    from + (to - from) * if part.is_finite() { part } else { 0.0 }
+                })
+            })
+            .filter(|at| (top - 1e-3..=bottom + 1e-3).contains(&at.y))
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), at| {
+                (low.min(at.x), high.max(at.x))
+            });
+        (low <= high).then(|| (row, cell(low)..=cell(high)))
+    })
+}
+
 fn words(matrix: Mat4) -> [u32; MATRIX] {
     matrix.to_cols_array().map(f32::to_bits)
 }
@@ -341,6 +444,20 @@ pub(crate) fn positions(mesh: &Mesh) -> &[[f32; 3]] {
     mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         .and_then(VertexAttributeValues::as_float3)
         .unwrap_or_default()
+}
+
+/// Only the places of the vertices, each once, which makes the depth quick to draw.
+fn relief(mesh: &Mesh) -> Mesh {
+    let mut relief = Mesh::new(mesh.primitive_topology(), RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions(mesh).to_vec());
+    if let Some(indices) = mesh.indices() {
+        relief.insert_indices(indices.clone());
+        relief.duplicate_vertices();
+    }
+    if let Err(error) = relief.merge_duplicate_vertices() {
+        warn!("the shape of the scenery keeps its double vertices: {error}");
+    }
+    relief
 }
 
 fn bounds(mesh: &Mesh, seen: Mat4) -> (Vec3, Vec3) {
@@ -528,6 +645,8 @@ fn cast(
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
@@ -535,6 +654,15 @@ mod tests {
     use crate::direct::tests::{SIDE, Shot, Way, shoot};
     use crate::matter::Matter;
     use crate::views::lens;
+
+    const LIGHT: Light = Light {
+        from: Vec3::Y,
+        sun: Vec3::ONE,
+        sky: Vec3::ONE,
+        ground: Vec3::ONE,
+        lamps: Vec3::ZERO,
+        beams: Vec3::ONE,
+    };
 
     /// Two karts on white ground, seen from above. Both face the top of the picture.
     fn ground_under_two_karts(world: &mut World, look: Look, headlights: Reach) {
@@ -567,10 +695,7 @@ mod tests {
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
             let karts = karts.iter().map(|kart| (kart, Ambience::OPEN));
             shadows.place(karts, headlights, &mut buffers);
-            commands.spawn((
-                Mesh3d(shadows.scenery()),
-                MeshMaterial3d(toys.add(shadows.toy())),
-            ));
+            commands.spawn(shadows.scenery(&mut toys));
             commands.spawn((
                 lens(),
                 Direct,
@@ -643,16 +768,8 @@ mod tests {
     #[test]
     fn each_kart_marks_its_own_cells() {
         let mut buffers = Assets::<ShaderBuffer>::default();
-        let light = Light {
-            from: Vec3::Y,
-            sun: Vec3::ONE,
-            sky: Vec3::ONE,
-            ground: Vec3::ONE,
-            lamps: Vec3::ZERO,
-            beams: Vec3::ONE,
-        };
         let shadows = Shadows::new(
-            (Look::Night, &light, Handle::default()),
+            (Look::Night, &LIGHT, Handle::default()),
             [
                 Plane3d::default().mesh().size(30.0, 30.0).into(),
                 Cuboid::from_length(1.0).into(),
@@ -668,21 +785,21 @@ mod tests {
 
         let mut buffer = buffers.get_mut(&shadows.toy.sun).unwrap();
         let data = buffer.cast_slice_mut::<u32>().unwrap();
-        let cells = &data[HEAD + MATRIX * GRID_PLACES..];
+        let cells = &data[HEAD + 2 * MATRIX * GRID_PLACES..];
         for (index, kart) in karts.iter().enumerate() {
-            for (bit, middle, reach) in [
-                (index, Vec3::ZERO, KART_REACH + MARGIN),
-                (GRID_PLACES + index, BEAM_MIDDLE, BEAM_REACH),
-            ] {
-                let middle = shadows
-                    .sun_from_world
-                    .transform_point3(kart.transform_point(middle));
-                let [low, high] = touched(shadows.map_from_sun, middle, reach);
-                for (n, cell) in cells.iter().enumerate() {
-                    let at = USizeVec2::new(n % CELLS, n / CELLS);
-                    let is_near = at.cmpge(low).all() && at.cmple(high).all();
-                    assert_eq!(cell >> bit & 1 == 1, is_near, "{bit} at {at}");
-                }
+            let sun_from_kart = shadows.sun_from_world * kart.to_matrix();
+            let middle = sun_from_kart.w_axis.truncate();
+            let [low, high] = touched(shadows.map_from_sun, middle, KART_REACH + MARGIN);
+            let lit: Vec<_> = lit_rows(shadows.map_from_sun * sun_from_kart).collect();
+            for (n, cell) in cells.iter().enumerate() {
+                let at = USizeVec2::new(n % CELLS, n / CELLS);
+                let is_near = at.cmpge(low).all() && at.cmple(high).all();
+                assert_eq!(cell >> index & 1 == 1, is_near, "kart {index} at {at}");
+                let is_lit = lit
+                    .iter()
+                    .any(|(row, columns)| *row == at.y && columns.contains(&at.x));
+                let bit = GRID_PLACES + index;
+                assert_eq!(cell >> bit & 1 == 1, is_lit, "headlights {index} at {at}");
             }
         }
     }
@@ -702,5 +819,111 @@ mod tests {
         let last = USizeVec2::splat(CELLS - 1);
         let far = touched(map, Vec3::new(1000.0, -1000.0, 0.0), 1.0);
         assert_eq!(far, [last, last]);
+    }
+
+    #[test]
+    fn the_headlights_reach_only_marked_cells() {
+        // Half a metre for each cell, seen from a low sun.
+        let size = CELLS as f32 / 2.0;
+        let sun = Transform::default().looking_to(Vec3::new(-1.0, -0.8, 0.4), Vec3::Y);
+        let map = Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0))
+            * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0) / size)
+            * Mat4::from_quat(sun.rotation.inverse());
+        // The last places are at the edges of the map, with a part of the beam outside.
+        let places = [
+            (3.0, -2.0),
+            (20.0, 20.0),
+            (-20.0, -20.0),
+            (20.0, -20.0),
+            (-20.0, 20.0),
+        ];
+        for (turn, (x, z)) in (0..12).flat_map(|turn| places.map(|place| (turn, place))) {
+            let kart = Transform::from_xyz(x, 0.5, z).with_rotation(Quat::from_euler(
+                EulerRot::YXZ,
+                turn as f32 * 0.55,
+                0.2,
+                0.1,
+            ));
+            let map_from_kart = map * kart.to_matrix();
+            let mut cells = [[false; CELLS]; CELLS];
+            for (row, columns) in lit_rows(map_from_kart) {
+                cells[row][columns].fill(true);
+            }
+            let beam = beam_from_world(&kart);
+            let lamps = kart
+                .to_matrix()
+                .inverse()
+                .transform_point3(beam.w_axis.truncate());
+            assert!(
+                lamps.z < -1.0,
+                "the headlights are at the front, not at {lamps}"
+            );
+            for step in 0..5_000 {
+                let part = |k: f32| (step as f32 * k).fract();
+                let along = part(0.618_034) * BEAM_REACH;
+                let (y, x) = (part(0.754_877_7) * TAU).sin_cos();
+                let aside = Vec2::new(x, y) * part(0.569_84).sqrt() * 0.999;
+                let aside = aside * (BEAM_START + BEAM_SPREAD * along);
+                let at = BEAM_FROM + Vec3::new(aside.x, aside.y - BEAM_DROP * along, -along);
+
+                let seen = beam.transpose() * kart.transform_point(at).extend(1.0);
+                assert!(
+                    (seen.truncate() - aside.extend(along)).length() < 1e-3,
+                    "{seen}"
+                );
+                let cell = map_from_kart.transform_point3(at).truncate() * CELLS as f32;
+                let cell = cell
+                    .clamp(Vec2::ZERO, Vec2::splat(CELLS as f32 - 1.0))
+                    .as_usizevec2();
+                assert!(cells[cell.y][cell.x], "{at} in {cell}, turn {turn}");
+            }
+            let marked = cells
+                .as_flattened()
+                .iter()
+                .filter(|is_marked| **is_marked)
+                .count();
+            assert!(marked < CELLS * CELLS / 2, "{marked}");
+        }
+    }
+
+    #[test]
+    fn the_depth_of_the_scenery_is_drawn_first() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Toy>>();
+        let shadows = Shadows::new(
+            (Look::Flat, &LIGHT, Handle::default()),
+            [(); 2].map(|()| Cuboid::from_length(1.0).into()),
+            1,
+            &mut Assets::default(),
+            &mut Assets::default(),
+            &mut Assets::default(),
+        );
+        let scenery = shadows.scenery(&mut world.resource_mut::<Assets<Toy>>());
+        let scenery = world.spawn(scenery).id();
+        let depth = world.get::<Children>(scenery).unwrap()[0];
+        let way = |entity| {
+            let toy = world.get::<MeshMaterial3d<Toy>>(entity).unwrap();
+            let toy = world.resource::<Assets<Toy>>().get(toy).unwrap();
+            (toy.writes, toy.alpha_mode())
+        };
+        assert_eq!(
+            way(scenery),
+            (Writes::Colors(Look::Flat), AlphaMode::Opaque)
+        );
+        assert_eq!(way(depth), (Writes::Depth, AlphaMode::Mask(0.5)));
+    }
+
+    #[test]
+    fn the_relief_keeps_the_shape_with_each_place_once() {
+        let mesh = Mesh::from(Cuboid::from_length(1.0));
+        let relief = relief(&mesh);
+        assert_eq!((mesh.count_vertices(), relief.count_vertices()), (24, 8));
+        let corners = |mesh: &Mesh| {
+            let places = positions(mesh);
+            let indices = mesh.indices().unwrap().iter();
+            indices.map(|index| places[index]).collect::<Vec<_>>()
+        };
+        assert_eq!(corners(&mesh), corners(&relief));
+        assert_eq!(relief.attributes().count(), 1);
     }
 }

@@ -1,6 +1,7 @@
 //! The track and its karts, built from plain shapes until the models replace them.
 
 use std::f32::consts::PI;
+use std::iter;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -175,12 +176,14 @@ pub(crate) fn build(
         &mut images,
         &mut buffers,
     );
+    commands.spawn((
+        Built,
+        DespawnOnExit(Screen::Race),
+        shadows.scenery(&mut toys),
+    ));
     let toy = toys.add(shadows.toy());
     let shining = (!bulbs.is_empty()).then(|| meshes.add(string(&bulbs)));
-    for mesh in [shadows.scenery(), meshes.add(ground)]
-        .into_iter()
-        .chain(shining)
-    {
+    for mesh in iter::once(meshes.add(ground)).chain(shining) {
         commands.spawn((
             Built,
             DespawnOnExit(Screen::Race),
