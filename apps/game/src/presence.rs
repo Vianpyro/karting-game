@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use discord_rich_presence::activity::{Activity, Assets, Timestamps};
 use discord_rich_presence::error::Error;
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
+use serde_json::Value;
 use sim::Race;
 
 use crate::race::{Driving, Follow, lap_of};
@@ -206,10 +207,14 @@ fn show(
     discord.set_activity(activity)?;
     // Unread answers would pile up until Discord blocks.
     let (_, answer) = discord.recv()?;
-    if answer["evt"] == "ERROR" {
-        debug!("Discord refuses the status: {}", answer["data"]);
+    if let Some(reason) = refusal(&answer) {
+        debug!("Discord refuses the status: {reason}");
     }
     Ok(())
+}
+
+fn refusal(answer: &Value) -> Option<&Value> {
+    (answer["evt"] == "ERROR").then(|| &answer["data"])
 }
 
 #[cfg(test)]
@@ -217,7 +222,7 @@ fn show(
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use serde_json::Value;
+    use serde_json::json;
     use sim::{GridSize, Tuning};
     use track::Track;
 
@@ -376,6 +381,21 @@ mod tests {
         let heard = hear(late, QUICK, &[Some(LOBBY)], 4);
         let lobby = || shown("In the lobby");
         assert_eq!(heard, [Heard::Opened, lobby(), Heard::Opened, lobby()]);
+    }
+
+    #[test]
+    fn the_game_has_a_line_to_discord() {
+        let mut app = App::new();
+        // Without an update, nothing reaches the Discord of this computer.
+        plugin(&mut app);
+        assert!(app.world().contains_resource::<Line>());
+    }
+
+    #[test]
+    fn a_refusal_has_a_reason() {
+        let refused = json!({"evt": "ERROR", "data": {"code": 4000}});
+        assert_eq!(refusal(&refused), Some(&json!({"code": 4000})));
+        assert_eq!(refusal(&json!({"evt": null, "data": {}})), None);
     }
 
     #[test]
