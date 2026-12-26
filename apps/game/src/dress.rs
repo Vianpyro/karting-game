@@ -22,6 +22,8 @@ pub struct Dress {
     pub side: Coat,
     pub planks: [Coat; 4],
     pub toys: [Coat; 4],
+    pub tunnel: Coat,
+    pub wall: Coat,
     pub boost: Coat,
 }
 
@@ -39,7 +41,7 @@ pub const BULB: Color = shining(5.0, 2.1, 0.5);
 pub const HEADLIGHT: Color = shining(7.0, 5.6, 3.6);
 
 pub fn dress(look: Look) -> Dress {
-    use Matter::{Bulb, Card, Ceramic, Felt, Lacquer, Sugar, Wood};
+    use Matter::{Bulb, Card, Ceramic, Felt, Lacquer, Plaster, Sugar, Wood};
     match look {
         Look::Workshop => Dress {
             light: Light {
@@ -63,6 +65,8 @@ pub fn dress(look: Look) -> Dress {
                 (code(0xe0a33c), Card),
                 (code(0xd2a06a), Wood),
             ],
+            tunnel: (code(0xc99a62), Card),
+            wall: (code(0xe3d6bc), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
         },
         Look::Night => Dress {
@@ -87,6 +91,8 @@ pub fn dress(look: Look) -> Dress {
                 (code(0xd99a35), Card),
                 (code(0xa9744a), Wood),
             ],
+            tunnel: (code(0xa87c50), Card),
+            wall: (code(0x8f8aa3), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
         },
         Look::Flat => Dress {
@@ -111,6 +117,8 @@ pub fn dress(look: Look) -> Dress {
                 (code(0xffd75e), Card),
                 (code(0x8fb8ff), Wood),
             ],
+            tunnel: (code(0xc9b8ff), Card),
+            wall: (code(0xfff0c4), Plaster),
             boost: (code(0xffc033), Bulb),
         },
     }

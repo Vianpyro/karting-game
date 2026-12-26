@@ -14,10 +14,18 @@ const HEADROOM: f32 = 6.0;
 /// Samples of a road that one solid covers. They are half a metre apart.
 const PIECE: usize = 8;
 
+/// What a solid stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// With its number, from the start line on.
+    Toy(usize),
+    Tunnel,
+    Wall,
+}
+
 pub(crate) struct Block {
     pub(crate) solid: Solid,
-    /// Its number, from the start line on.
-    pub(crate) toy: usize,
+    pub(crate) kind: Kind,
 }
 
 /// Large toys on the floor, which give the eye something to measure speed against.
@@ -40,7 +48,7 @@ fn toys(track: &Track) -> impl Iterator<Item = Block> {
                 half: Vec3::new(half, height / 2.0, half),
                 turn: Quat::from_rotation_y(i as f32),
             },
-            toy: i,
+            kind: Kind::Toy(i),
         })
     })
 }
@@ -65,7 +73,6 @@ fn are_close(a: &Solid, b: &Solid) -> bool {
 }
 
 fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
-    const PAINT: Color = Color::srgb(0.62, 0.6, 0.66);
     track.tunnels().iter().flat_map(|tunnel| {
         let road: Vec<_> = track.stretch(tunnel.from, tunnel.to).copied().collect();
         let edge = |s: &Sample| s.half_width + VERGE;
@@ -87,13 +94,12 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
         }
         solids.into_iter().map(|solid| Block {
             solid,
-            paint: PAINT,
+            kind: Kind::Tunnel,
         })
     })
 }
 
 fn walls(track: &Track) -> impl Iterator<Item = Block> {
-    const PAINT: Color = Color::srgb(0.7, 0.52, 0.44);
     track.walls().iter().flat_map(|wall| {
         let road: Vec<_> = track.stretch(wall.from, wall.to).copied().collect();
         let middle = |s: &Sample| s.across(wall.offset);
@@ -101,7 +107,7 @@ fn walls(track: &Track) -> impl Iterator<Item = Block> {
         let solids: Vec<_> = upright(&road, wall.thickness, middle, top).collect();
         solids.into_iter().map(|solid| Block {
             solid,
-            paint: PAINT,
+            kind: Kind::Wall,
         })
     })
 }

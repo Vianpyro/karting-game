@@ -19,7 +19,7 @@ use crate::matter::{Grains, Matter};
 use crate::paint::PLAYERS;
 use crate::race::Driving;
 use crate::settings::{Look, Settings};
-use crate::shapes::{Block, FLOOR, SLAB, blocks, solids};
+use crate::shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 use crate::sunlight::{Shadows, Toy};
 
 const KERB: f32 = 0.5;
@@ -384,7 +384,11 @@ fn kart(paint: Color, number: usize, look: Look) -> Mesh {
 /// A block, cut in patches small enough for the light worked out at their corners.
 fn solid(block: &Block, dress: &Dress) -> Mesh {
     let solid = &block.solid;
-    let coat = dress.toys[block.toy % dress.toys.len()];
+    let coat = match block.kind {
+        Kind::Toy(n) => dress.toys[n % dress.toys.len()],
+        Kind::Tunnel => dress.tunnel,
+        Kind::Wall => dress.wall,
+    };
     let mut quads = Quads::default();
     for axis in 0..3 {
         for side in [-1.0, 1.0] {
