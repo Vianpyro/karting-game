@@ -20,7 +20,8 @@ use crate::players::{LocalPlayer, LocalPlayers};
 use crate::table::Table;
 
 /// A slower computer slows the race down instead of falling further behind.
-const TICKS_PER_FRAME: u32 = 8;
+/// Ten frames per second, as in the background, need twelve.
+const TICKS_PER_FRAME: u32 = 15;
 
 pub fn plugin(app: &mut App) {
     match Table::new() {

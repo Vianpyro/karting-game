@@ -400,6 +400,21 @@ fn each_player_asks_for_the_standings_on_their_own_device() {
 }
 
 #[test]
+fn ten_frames_per_second_keep_the_race_in_real_time() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::Enter);
+    station
+        .0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    station.0.update();
+    let before = station.driving().race().tick().count();
+    (0..10).for_each(|_| station.0.update());
+    assert_eq!(station.driving().race().tick().count() - before, 120);
+}
+
+#[test]
 fn a_long_frame_slows_the_race_instead_of_skipping_it() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(0.5);
@@ -409,7 +424,7 @@ fn a_long_frame_slows_the_race_instead_of_skipping_it() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
     station.0.update();
     let ticks = (station.driving().race().clock() - before) * 120.0;
-    assert!((7.0..=9.0).contains(&ticks.round()), "{ticks}");
+    assert!((14.0..=16.0).contains(&ticks.round()), "{ticks}");
 }
 
 #[test]

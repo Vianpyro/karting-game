@@ -2,6 +2,7 @@
 //! of the kart, is what tells an engine from a siren.
 
 use crate::signal::{Around, Dice, Filter, Traits, Wander, fade, pace};
+use crate::taste::{Layer, Taste};
 use crate::{BLOCK, BLOCK_PERIOD, PERIOD, RATE};
 
 /// How a kind of engine sounds. Each kart draws its own values within the margins, so a new vehicle
@@ -18,7 +19,8 @@ pub struct Engine {
     pub bodies: [(Around, f32); 3],
     /// How bright it is without a push, and what the push adds, in hertz.
     pub brightness: [Around; 2],
-    /// The speed at which each gear is at full revs, 1 being the top speed on the road.
+    /// The speed at which each gear is at full revs, 1 being the top speed on the road. Karts race
+    /// near it, so the last change has to come just below, or it is only heard at the start.
     pub gears: &'static [Around],
     /// Seconds without a push when the gear changes.
     pub change: Around,
@@ -35,13 +37,14 @@ pub static SINGLE: Engine = Engine {
     pipe: Around::new(118.0, 0.14),
     bodies: BODIES,
     brightness: BRIGHTNESS,
-    // Few gears, so it spends the race higher than its neighbours.
+    // Few gears, so each change is a wide one.
     gears: &[
-        Around::new(0.33, 0.25),
-        Around::new(0.64, 0.15),
-        Around::new(1.36, 0.10),
+        Around::new(0.30, 0.20),
+        Around::new(0.56, 0.12),
+        Around::new(0.88, 0.05),
+        Around::new(1.28, 0.05),
     ],
-    change: Around::new(0.12, 0.35),
+    change: Around::new(0.16, 0.25),
     launch: Around::new(0.55, 0.3),
     level: 1.0,
 };
@@ -54,12 +57,13 @@ pub static TWIN: Engine = Engine {
     bodies: BODIES,
     brightness: BRIGHTNESS,
     gears: &[
-        Around::new(0.28, 0.25),
-        Around::new(0.52, 0.15),
-        Around::new(0.80, 0.10),
-        Around::new(1.26, 0.12),
+        Around::new(0.26, 0.20),
+        Around::new(0.45, 0.12),
+        Around::new(0.67, 0.08),
+        Around::new(0.91, 0.04),
+        Around::new(1.22, 0.05),
     ],
-    change: Around::new(0.12, 0.35),
+    change: Around::new(0.16, 0.25),
     launch: Around::new(0.52, 0.3),
     level: 1.0,
 };
@@ -119,7 +123,7 @@ pub(crate) struct Motor {
     revs: f32,
     load: f32,
     unrest: f32,
-    /// How much there is to tell. An engine that holds its revs steps back.
+    /// How much there is to tell. An engine that holds its revs steps back, less for a player alone.
     news: f32,
     level: Wander,
     colour: Wander,
@@ -191,12 +195,19 @@ impl Motor {
         self.revs * self.cycles
     }
 
-    pub(crate) fn play(&mut self, work: Work, out: &mut [f32; BLOCK]) {
+    pub(crate) fn play(&mut self, work: Work, taste: &Taste, out: &mut [f32; BLOCK]) {
         self.drive(work);
-        let wander = 10.0_f32.powf(0.15 * self.level.step());
-        let level = self.model.level * wander * (0.55 + 0.45 * self.news);
+        let life = taste[Layer::Life];
+        let wander = 10.0_f32.powf(0.15 * life * self.level.step());
+        let held = match self.habits {
+            None => 0.85,
+            Some(_) => 0.55,
+        };
+        let level = self.model.level * wander * (held + (1.0 - held) * self.news);
         let [dull, bright] = self.brightness;
-        let colour = 1.0 + 0.4 * self.colour.step();
+        // The ear follows how clear the revs are better than how low they are.
+        let colour =
+            taste[Layer::Tone] * (0.4 + 0.9 * self.revs) * (1.0 + 0.4 * life * self.colour.step());
         self.tone.tune((dull + bright * self.load) * colour, 1.2);
         for sample in out {
             *sample = self.explode() * level;
@@ -224,7 +235,7 @@ impl Motor {
         if self.gear + 1 < self.gears.len() && speed > self.gears[self.gear] * 0.97 {
             self.gear += 1;
             self.changing = self.change;
-        } else if self.gear > 0 && speed < self.gears[self.gear - 1] * 0.72 {
+        } else if self.gear > 0 && speed < self.gears[self.gear - 1] * 0.82 {
             self.gear -= 1;
             self.changing = 0.6 * self.change;
         }
@@ -295,7 +306,7 @@ impl Motor {
     fn fire(&mut self) {
         let is_weak = self.load < 0.3 && self.dice.unit() < 0.25;
         let strength = if is_weak { 0.35 } else { 1.0 };
-        let share = 0.45 + 0.55 * self.load;
+        let share = 0.3 + 0.7 * self.load;
         self.thump = share * strength * (1.0 + 0.3 * self.dice.noise());
         self.blast = self.thump * (0.5 + 0.5 * self.load) * (1.0 + 0.4 * self.dice.noise());
         if self.pops > 0.05 && self.dice.unit() < 0.35 {
@@ -329,7 +340,7 @@ mod tests {
         let blocks = 0..(seconds / BLOCK_PERIOD) as usize;
         let pitch = blocks.map(|block| {
             let speed = (block as f32 * BLOCK_PERIOD / 2.0).min(1.0);
-            motor.play(Work { speed, ..FAST }, &mut out);
+            motor.play(Work { speed, ..FAST }, &Taste::NEUTRAL, &mut out);
             assert!(out.iter().all(|x| x.abs() < 3.0));
             motor.pitch()
         });
@@ -356,9 +367,46 @@ mod tests {
             assert!(drops >= model.gears.len() - 1, "{drops} drops: {some:?}");
             assert_eq!(motor.gear, model.gears.len() - 1);
             for _ in 0..1000 {
-                motor.play(Work { speed: 0.0, ..FAST }, &mut [0.0; BLOCK]);
+                motor.play(
+                    Work { speed: 0.0, ..FAST },
+                    &Taste::NEUTRAL,
+                    &mut [0.0; BLOCK],
+                );
             }
             assert_eq!(motor.gear, 0);
+        }
+    }
+
+    #[test]
+    fn a_corner_changes_gear_and_the_change_is_heard() {
+        for (model, kart) in [&SINGLE, &TWIN]
+            .into_iter()
+            .flat_map(|m| (0..10).map(move |k| (m, k)))
+        {
+            let mut motor = Motor::new(model, Answer::Exact, kart);
+            let mut run = |speed: f32, seconds: f32| {
+                let blocks = 0..(seconds / BLOCK_PERIOD) as usize;
+                let played = blocks.map(|_| {
+                    let mut out = [0.0; BLOCK];
+                    let work = Work { speed, ..FAST };
+                    motor.play(work, &Taste::NEUTRAL, &mut out);
+                    let power = out.iter().map(|x| x * x).sum::<f32>();
+                    (motor.gear, motor.changing > 0.0, power)
+                });
+                played.collect::<Vec<_>>()
+            };
+            let top = model.gears.len() - 1;
+            run(0.97, 3.0);
+            assert!(run(0.97, 3.0).iter().all(|(gear, ..)| *gear == top));
+            assert_eq!(run(0.65, 1.0).last().unwrap().0, top - 1);
+            let out_of_it = run(0.97, 1.0);
+            assert_eq!(out_of_it.last().unwrap().0, top);
+            let mean = |is_changing: bool| {
+                let part = out_of_it.iter().filter(|(_, c, _)| *c == is_changing);
+                let (sum, count) = part.fold((0.0, 0), |(s, n), (.., p)| (s + p, n + 1));
+                sum / count as f32
+            };
+            assert!(mean(true) < 0.6 * mean(false), "kart {kart} of {model:?}");
         }
     }
 
@@ -376,7 +424,7 @@ mod tests {
                         slip: 0.0,
                     };
                     let mut out = [0.0; BLOCK];
-                    motor.play(work, &mut out);
+                    motor.play(work, &Taste::NEUTRAL, &mut out);
                     sum += out.iter().map(|x| x * x).sum::<f32>();
                 }
                 (sum / (blocks * BLOCK) as f32).sqrt()
@@ -413,6 +461,7 @@ mod tests {
                     speed: 0.85,
                     ..FAST
                 },
+                &Taste::NEUTRAL,
                 &mut out,
             );
         }
