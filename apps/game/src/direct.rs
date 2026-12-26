@@ -300,6 +300,7 @@ pub(crate) mod tests {
     use bevy::winit::WinitPlugin;
 
     use super::*;
+    use crate::engine;
     use crate::sunlight;
     use crate::views::lens;
 
@@ -372,8 +373,12 @@ pub(crate) mod tests {
 
     pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
         let mut app = App::new();
+        let plugins = match way {
+            Way::Bevy => DefaultPlugins.build(),
+            Way::Unmarked | Way::Direct => engine::plugins(),
+        };
         app.add_plugins(
-            DefaultPlugins
+            plugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         resolution: (SIDE, SIDE).into(),
