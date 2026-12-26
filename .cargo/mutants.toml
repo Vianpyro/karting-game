@@ -25,7 +25,7 @@ exclude_re = [
   # The eight ways around a wall are the same in a mirror.
   'replace \+ with - in getting_through',
   # Where the toys stand is judged by eye.
-  "in blocks|replace blocks",
+  "in (toys|are_close)|replace toys",
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Truncating at the end removes nothing.

@@ -41,3 +41,23 @@ points = [
   { at = [142, 2, 80], width = 8, bank = 6 },
 ]
 boost_pads = [{ distance = 45, offset = 0 }]
+
+[[tunnels]]
+from = 684
+to = 734
+
+# Between the lap and the fork.
+[[walls]]
+from = 454
+to = 500
+offset = 11.6
+thickness = 3
+height = 8
+
+# Inside the tight turn.
+[[walls]]
+from = 584
+to = 628
+offset = -9.8
+thickness = 3
+height = 8

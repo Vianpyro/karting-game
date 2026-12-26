@@ -784,3 +784,99 @@ proptest! {
         }
     }
 }
+
+fn built(rest: &str) -> Result<Track, TrackError> {
+    Track::parse(&format!("{}{rest}", ring(50.0, "")))
+}
+
+#[test]
+fn a_tunnel_covers_a_part_of_the_lap() {
+    let track = built("[[tunnels]]\nfrom = 20\nto = 60\n").unwrap();
+    let tunnel = track.tunnels()[0];
+    assert_eq!((tunnel.from, tunnel.to), (20.0, 60.0));
+    for (from, to) in [
+        ("60", "20"),
+        ("20", "20"),
+        ("-1", "20"),
+        ("20", "400"),
+        ("nan", "20"),
+    ] {
+        let wrong = built(&format!("[[tunnels]]\nfrom = {from}\nto = {to}\n"));
+        assert!(
+            matches!(wrong, Err(TrackError::Tunnel(_))),
+            "{from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn a_wall_stands_beside_the_road_and_has_a_size() {
+    let wall = |offset: &str, thickness: &str, height: &str| {
+        built(&format!(
+            "[[walls]]\nfrom = 20\nto = 60\noffset = {offset}\nthickness = {thickness}\nheight = {height}\n"
+        ))
+    };
+    // The road and its verge end 7 m from the centre.
+    for offset in ["9", "-9"] {
+        assert_eq!(wall(offset, "3", "8").unwrap().walls().len(), 1);
+    }
+    for (offset, thickness, height) in [
+        ("0", "3", "8"),
+        ("8", "3", "8"),
+        ("-8", "3", "8"),
+        ("12", "9.5", "8"),
+        ("9", "0", "8"),
+        ("9", "3", "0"),
+        ("9", "3", "31"),
+        ("inf", "3", "8"),
+        ("nan", "3", "8"),
+        ("51", "3", "8"),
+    ] {
+        let wrong = wall(offset, thickness, height);
+        assert!(
+            matches!(wrong, Err(TrackError::Wall(_))),
+            "{offset} {thickness} {height}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_built_on_a_fork() {
+    let house = include_str!("../../../tracks/house.toml");
+    let bare = house.split("[[tunnels]]").next().unwrap();
+    let tunnel = Track::parse(&format!("{bare}\n[[tunnels]]\nfrom = 400\nto = 440\n"));
+    assert_eq!(tunnel.unwrap_err(), TrackError::Tunnel(400.0));
+    let size = "thickness = 3\nheight = 8\n";
+    let wall = Track::parse(&format!(
+        "{bare}\n[[walls]]\nfrom = 454\nto = 500\noffset = 20\n{size}"
+    ));
+    assert_eq!(wall.unwrap_err(), TrackError::Wall(454.0));
+}
+
+#[test]
+fn a_tunnel_keeps_clear_of_the_road_on_either_side() {
+    // The fork runs beside the lap, `apart` metres closer to the centre or further from it.
+    let beside = |apart: f32| {
+        let points: String = (3..=7)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * 0.3).sin_cos();
+                let radius = 100.0 - apart;
+                let (x, z) = (radius * cos, radius * sin);
+                format!("{{ at = [{x:.3}, 0, {z:.3}], width = 10 }}, ")
+            })
+            .collect();
+        let lap = file(&circle(100.0, 24), 10.0, 0.0, "");
+        Track::parse(&format!(
+            "{lap}[[tunnels]]\nfrom = 130\nto = 170\n[[forks]]\nleaves = 40\njoins = 260\npoints = [{points}]\n"
+        ))
+    };
+    // The sides end 8 m from the centre of the lap, and the ground of the fork starts 7 m from its own.
+    for side in [-1.0, 1.0] {
+        assert_eq!(beside(side * 16.0).unwrap().tunnels().len(), 1, "{side}");
+        assert_eq!(
+            beside(side * 14.6).unwrap_err(),
+            TrackError::Tunnel(130.0),
+            "{side}"
+        );
+    }
+}
