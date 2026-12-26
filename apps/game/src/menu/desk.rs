@@ -36,9 +36,11 @@ pub(crate) enum Page {
     Sound,
 }
 
-const GAME: [Row; 6] = [
+const GAME: [Row; 8] = [
     Row::Language,
     Row::Theme,
+    Row::Detail,
+    Row::Headlights,
     Row::Inputs,
     Row::Frames(Moment::Menus),
     Row::Frames(Moment::Race),
@@ -70,7 +72,12 @@ impl Page {
 
     pub(crate) fn of(row: Row) -> Self {
         match row {
-            Row::Language | Row::Theme | Row::Inputs | Row::Frames(_) => Self::Game,
+            Row::Language
+            | Row::Theme
+            | Row::Detail
+            | Row::Headlights
+            | Row::Inputs
+            | Row::Frames(_) => Self::Game,
             Row::Card | Row::BackgroundSound | Row::Preset | Row::Volume | Row::Layer(_) => {
                 Self::Sound
             }

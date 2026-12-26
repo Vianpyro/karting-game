@@ -24,6 +24,13 @@ exclude_re = [
   'shapes\.rs:.*replace / with % in pieces',
   # The eight ways around a wall are the same in a mirror.
   'replace \+ with - in getting_through',
+  # What the materials look like is judged by eye.
+  "in Matter::(grain|metres)|replace Matter::(grain|metres)",
+  "replace \\| .* in grains",
+  # Sorting the lamps by square only saves time, and larger squares find the same ones.
+  'ambience\.rs:.*(replace / with \* in square|replace square)',
+  # Any large angle between two rays spreads them.
+  "replace \\* with \\+ in dome",
   # Where the toys stand is judged by eye.
   "in blocks|replace blocks",
   # They depend on the computer. The browser tests connect through them.
@@ -44,7 +51,8 @@ exclude_globs = [
   "crates/net/src/testing.rs",
   # Checked by the browser tests of the phone page.
   "apps/server/**",
-  "apps/game/src/{board,hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/{board,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/matter/noise.rs",
   "apps/game/src/sound.rs",
   "apps/game/src/menu.rs",
   "apps/game/src/menu/panel.rs",

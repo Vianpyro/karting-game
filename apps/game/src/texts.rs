@@ -7,7 +7,9 @@ use sound::Layer;
 
 use crate::devices::{Acceleration, Device, Half};
 use crate::menu::Page;
-use crate::settings::{BackgroundSound, InputDisplay, Moment, Preset, Rate, Row, Theme};
+use crate::settings::{
+    BackgroundSound, Detail, Headlights, InputDisplay, Moment, Preset, Rate, Row, Theme,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
 pub enum Language {
@@ -85,6 +87,8 @@ pub struct MenuTexts {
     /// The name of this language.
     pub language: &'static str,
     pub theme: fn(Theme) -> &'static str,
+    pub(crate) detail: fn(Detail) -> &'static str,
+    pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
@@ -178,6 +182,8 @@ Page Up and Page Down for the volume, F1 for all the settings",
         row: |row| match row {
             Row::Language => "Language",
             Row::Theme => "Theme",
+            Row::Detail => "Picture",
+            Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
@@ -211,6 +217,16 @@ Page Up and Page Down for the volume, F1 for all the settings",
         theme: |theme| match theme {
             Theme::Light => "Light",
             Theme::Dark => "Dark",
+        },
+        detail: |detail| match detail {
+            Detail::Full => "Real materials",
+            Detail::Plain => "Plain colours, faster",
+        },
+        headlights: |headlights| match headlights {
+            Headlights::Everywhere => "On everything",
+            Headlights::Road => "On the road only",
+            Headlights::Off => "Off",
+            Headlights::Auto => "Auto, to keep the frame rate",
         },
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Hidden",
@@ -302,6 +318,8 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
         row: |row| match row {
             Row::Language => "Langue",
             Row::Theme => "Thème",
+            Row::Detail => "Image",
+            Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
@@ -335,6 +353,16 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
         theme: |theme| match theme {
             Theme::Light => "Clair",
             Theme::Dark => "Sombre",
+        },
+        detail: |detail| match detail {
+            Detail::Full => "Vraies matières",
+            Detail::Plain => "Couleurs unies, plus rapide",
+        },
+        headlights: |headlights| match headlights {
+            Headlights::Everywhere => "Sur tout",
+            Headlights::Road => "Sur la route seulement",
+            Headlights::Off => "Éteints",
+            Headlights::Auto => "Auto, selon la fluidité",
         },
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Cachées",

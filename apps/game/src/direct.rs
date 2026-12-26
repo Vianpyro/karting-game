@@ -30,9 +30,9 @@ use bevy::ui_render::{TransparentUi, UiCameraView, UiViewTarget, ui_pass};
 /// wireframe. Those with the same target share the antialiasing, and come before any other camera.
 #[derive(Clone, Component, Copy, Default, ExtractComponent)]
 #[extract_app(RenderApp)]
-pub(crate) struct Direct;
+pub struct Direct;
 
-pub(crate) fn plugin(app: &mut App) {
+pub fn plugin(app: &mut App) {
     app.add_plugins(ExtractComponentPlugin::<Direct>::default());
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
