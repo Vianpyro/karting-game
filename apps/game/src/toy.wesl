@@ -1,22 +1,33 @@
-import package::sun::{CELLS, Sun};
+import package::sun::{CELLS, GRID_PLACES, Sun};
 import bevy_pbr::render::{
     forward_io::VertexOutput,
-    mesh_view_bindings::{lights, view},
+    mesh_view_bindings::view,
     pbr_lighting::{
-        D_GGX, EnvBRDFApprox, F_AB, F_Schlick, V_SmithGGXCorrelated, fresnel,
+        D_GGX, EnvBRDFApprox, F_AB, V_SmithGGXCorrelated, fresnel,
         perceptualRoughnessToRoughness, specular_multiscatter,
     },
 };
-import bevy_render::maths::PI;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sun: Sun;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var scenery_map: texture_depth_2d;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var kart_map: texture_depth_2d;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var closer: sampler_comparison;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var grains: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var repeated: sampler;
 
-/// What Bevy gives a surface that is neither metallic nor told otherwise.
-const F0: vec3<f32> = vec3(0.04);
 const DEPTH_OFFSET: f32 = 0.02;
+
+/// Numbers of the materials, as in matter.rs.
+const FELT: u32 = 1;
+const METAL: u32 = 8;
+const BULB: u32 = 12;
+
+/// Where the headlights of a kart are, in its model, and how far they reach. As in sunlight.rs.
+const BEAM_FROM: vec3<f32> = vec3(0.0, 0.5, -1.2);
+const BEAM_REACH: f32 = 18.0;
+/// How much they widen and go down for each metre.
+const BEAM_SPREAD: f32 = 0.5;
+const BEAM_DROP: f32 = 0.05;
 
 /// The filter of Bevy: https://web.archive.org/web/20230210095515/http://the-witness.net/news/2013/09/shadow-mapping-summary-part-1
 fn lit(map: texture_depth_2d, at: vec3<f32>) -> f32 {
@@ -57,16 +68,22 @@ fn lit(map: texture_depth_2d, at: vec3<f32>) -> f32 {
     return sum / 144.0;
 }
 
-fn sunlit(position: vec3<f32>, normal: vec3<f32>, to_sun: vec3<f32>) -> f32 {
-    let raised = position + to_sun * DEPTH_OFFSET;
+/// The bits of the cell where a point is on the map of the scenery.
+fn neighbours(on_map: vec2<f32>) -> u32 {
+    let cell = min(vec2<u32>(saturate(on_map) * f32(CELLS)), vec2(CELLS - 1u));
+    let index = cell.y * CELLS + cell.x;
+    return sun.cells[index / 4u][index % 4u];
+}
+
+fn sunlit(position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let raised = position + sun.way * DEPTH_OFFSET;
     let on_map = sun.scenery_from_world * vec4(raised + normal * sun.scenery_offset, 1.0);
     var light = lit(scenery_map, on_map.xyz);
 
     let seen = (sun.from_world * vec4(raised + normal * sun.kart_offset, 1.0)).xyz;
     let karts = sun.count;
-    let cell = min(vec2<u32>(saturate(on_map.xy) * f32(CELLS)), vec2(CELLS - 1u));
-    let index = cell.y * CELLS + cell.x;
-    for (var near = sun.cells[index / 4u][index % 4u]; near != 0u; near &= near - 1u) {
+    let shaded = neighbours(on_map.xy) & ((1u << GRID_PLACES) - 1u);
+    for (var near = shaded; near != 0u; near &= near - 1u) {
         let kart = countTrailingZeros(near);
         let at = (seen - sun.karts[kart][3].xyz) / sun.kart_reach;
         if all(abs(at.xy) < vec2(0.98)) && at.z < 1.0 {
@@ -77,38 +94,151 @@ fn sunlit(position: vec3<f32>, normal: vec3<f32>, to_sun: vec3<f32>) -> f32 {
     return light;
 }
 
-/// The lighting of Bevy's standard material, for one sun and nothing else.
+@if(!NIGHT)
+fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32) -> f32 {
+    return 0.0;
+}
+
+/// Without shadows. The body of a kart is behind its own lamps.
+@if(NIGHT)
+fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32) -> f32 {
+    if sun.headlights == 0.0 || (sun.headlights == 1.0 && matter != FELT) {
+        return 0.0;
+    }
+    let on_map = sun.scenery_from_world * vec4(position, 1.0);
+    let seen = (sun.from_world * vec4(position, 1.0)).xyz;
+    let facing = (sun.from_world * vec4(normal, 0.0)).xyz;
+    var light = 0.0;
+    for (var near = neighbours(on_map.xy) >> GRID_PLACES; near != 0u; near &= near - 1u) {
+        let kart = sun.karts[countTrailingZeros(near)];
+        let turn = mat3x3(kart[0].xyz, kart[1].xyz, kart[2].xyz);
+        let place = (seen - kart[3].xyz) * turn - BEAM_FROM;
+        let along = -place.z;
+        if along <= 0.0 || along >= BEAM_REACH {
+            continue;
+        }
+        let aside = vec2(place.x, place.y + BEAM_DROP * along) / (0.25 + BEAM_SPREAD * along);
+        let inside = saturate(1.0 - dot(aside, aside));
+        let away = 1.0 - along / BEAM_REACH;
+        // Rough ground answers light that grazes it more than its slope alone would.
+        let facing_it = saturate(dot(facing * turn, -normalize(place)) * 0.75 + 0.25);
+        light += inside * inside * away * away * facing_it / (1.0 + 0.03 * along * along);
+    }
+    return light;
+}
+
+/// AgX with some contrast, after https://iolite-engine.com/blog_posts/minimal_agx_implementation
+fn shown(light: vec3<f32>) -> vec3<f32> {
+    let into = mat3x3(
+        0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+        0.0784335999999992, 0.878468636469772, 0.0784336,
+        0.0792237451477643, 0.0791661274605434, 0.879142973793104,
+    );
+    let out = mat3x3(
+        1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+        -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+        -0.0990297440797205, -0.0989611768448433, 1.15107367264116,
+    );
+    let x = saturate((log2(max(into * light, vec3(1e-10))) + 12.47393) / 16.5);
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let curve = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2
+        + 0.1191 * x - 0.00232;
+    let firm = pow(max(curve, vec3(0.0)), vec3(1.25));
+    let grey = dot(firm, vec3(0.2126, 0.7152, 0.0722));
+    let vivid = out * (grey + (firm - grey) * 1.12);
+    return pow(max(vivid, vec3(0.0)), vec3(2.2));
+}
+
+/// Plain colours: the light of the sky, then that of the sun.
+@if(FLAT)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let color = in.color.rgb;
-    let perceptual_roughness = in.color.a;
-    let roughness = perceptualRoughnessToRoughness(perceptual_roughness);
+    if u32(round(in.color.a)) == BULB {
+        return vec4(color, 1.0);
+    }
     let N = normalize(select(-in.world_normal, in.world_normal, front));
-    let V = normalize(view.world_position - in.world_position.xyz);
-    let L = lights.directional_lights[0].direction_to_light;
+    var light = mix(sun.ground.rgb, sun.sky.rgb, N.y * 0.5 + 0.5);
+    let facing = dot(N, sun.way);
+    if facing > 0.0 {
+        light += sun.color.rgb * facing * sunlit(in.world_position.xyz, N);
+    }
+    return vec4(color * light, 1.0);
+}
+
+@if(!FLAT)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // Without the rounding, NVIDIA cards read the layer from the sum before it is cut.
+    let matter = u32(round(in.color.a));
+    let grain = textureSample(grains, repeated, in.uv, matter);
+    let position = in.world_position.xyz;
+    let across = dpdx(position);
+    let down = dpdy(position);
+    let uv_across = dpdx(in.uv);
+    let uv_down = dpdy(in.uv);
+    if matter == BULB {
+        return vec4(shown(in.color.rgb), 1.0);
+    }
+
+    // The slopes of the grain turn the normal, after http://www.thetenthplanet.de/archives/1180
+    let flat_normal = normalize(select(-in.world_normal, in.world_normal, front));
+    let right = cross(down, flat_normal);
+    let up = cross(flat_normal, across);
+    let T = right * uv_across.x + up * uv_down.x;
+    let B = right * uv_across.y + up * uv_down.y;
+    let slope = grain.xy * 2.0 - 1.0;
+    let size = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+    let N = normalize(flat_normal - (T * slope.x + B * slope.y) * size);
+
+    let color = in.color.rgb * grain.a * 2.0;
+    let is_metal = matter == METAL;
+    let base = select(color, vec3(0.0), is_metal);
+    let F0 = select(vec3(0.04), color, is_metal);
+
+    var open = in.uv_b.x;
+    var lamps = in.uv_b.y;
+    // A kart moves, and carries its number instead.
+    if lamps < 0.0 {
+        let kart = sun.karts[u32(-lamps - 0.5)];
+        open *= kart[0].w;
+        lamps = kart[1].w;
+    }
+
+    let V = normalize(view.world_position - position);
     let NdotV = max(dot(N, V), 0.0001);
-    let NdotL = saturate(dot(N, L));
+    let perceptual_roughness = grain.b;
     let f_ab = F_AB(perceptual_roughness, NdotV);
+    let R = reflect(-V, N);
+    let blur = 0.08 + perceptual_roughness;
+    let around = mix(sun.ground.rgb, sun.sky.rgb, N.y * 0.5 + 0.5);
+    let mirrored = mix(sun.ground.rgb, sun.sky.rgb, smoothstep(-blur, blur, R.y))
+        + sun.lamps.rgb * lamps * 0.5;
+    var light = base * (around * open + sun.lamps.rgb * lamps)
+        + mirrored * EnvBRDFApprox(F0, f_ab) * mix(open, 1.0, 0.2);
+    if matter == FELT {
+        // Its fibres catch the light that comes from behind.
+        let edge = 1.0 - NdotV;
+        light += around * open * edge * edge * edge * 0.3;
+    }
+    light += (base + F0) * sun.beams.rgb * headlights(position, N, matter);
 
-    let ambient = EnvBRDFApprox(color, F_AB(1.0, NdotV))
-        + EnvBRDFApprox(F0, f_ab) * saturate(dot(F0, vec3(50.0 * 0.33)));
-    var light = ambient * lights.ambient_color.rgb;
-
+    let L = sun.way;
+    let NdotL = dot(N, L);
     if NdotL > 0.0 {
         let H = normalize(L + V);
-        let LdotH = saturate(dot(L, H));
-        let f90 = 0.5 + 2.0 * roughness * LdotH * LdotH;
-        let diffuse = color * F_Schlick(1.0, f90, NdotL) * F_Schlick(1.0, f90, NdotV) / PI;
+        let roughness = perceptualRoughnessToRoughness(perceptual_roughness);
         let specular = specular_multiscatter(
             D_GGX(roughness, saturate(dot(N, H))),
             V_SmithGGXCorrelated(roughness, NdotV, NdotL),
-            fresnel(F0, LdotH),
+            fresnel(F0, saturate(dot(L, H))),
             F0,
             f_ab,
             1.0,
         );
-        light += (diffuse + specular) * NdotL * lights.directional_lights[0].color.rgb
-            * sunlit(in.world_position.xyz, N, L);
+        // The colour of the sun already has the pi of the diffuse light.
+        light += (base + specular * 3.1416) * NdotL * sun.color.rgb * sunlit(position, flat_normal);
     }
-    return vec4(light * view.exposure, 1.0);
+    return vec4(shown(light), 1.0);
 }

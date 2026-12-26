@@ -14,7 +14,7 @@ use bevy::render::mesh::allocator::MeshAllocator;
 use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
-    sampler, texture_depth_2d, uniform_buffer_sized,
+    sampler, texture_2d_array, texture_depth_2d, uniform_buffer_sized,
 };
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderGraph, RenderGraphSystems};
@@ -26,6 +26,9 @@ use bevy::shader::{ShaderRef, load_shader_library};
 use track::GRID_PLACES;
 
 use crate::Screen;
+use crate::ambience::Ambience;
+use crate::headlights::Reach;
+use crate::settings::Look;
 
 const MAP: TextureFormat = TextureFormat::Depth16Unorm;
 /// Every graphics card can do this much.
@@ -43,9 +46,14 @@ const MARGIN: f32 = 0.2;
 const CELLS: usize = 64;
 const MATRIX: usize = 16;
 /// Words before the karts in the `Sun` of sun.wesl.
-const HEAD: usize = 2 * MATRIX + 4;
+const HEAD: usize = 2 * MATRIX + 4 + 6 * 4;
+/// Which of them says what the headlights light up.
+const HEADLIGHTS: usize = 2 * MATRIX + 4 + 3;
+/// The middle of what the headlights of a kart light up, and how far that goes. As in toy.wesl.
+const BEAM_MIDDLE: Vec3 = Vec3::new(0.0, 0.0, -10.5);
+const BEAM_REACH: f32 = 13.0;
 
-pub(crate) fn plugin(app: &mut App) {
+pub fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
     embedded_asset!(app, "casters.wesl");
     embedded_asset!(app, "toy.wesl");
@@ -66,18 +74,34 @@ pub(crate) fn plugin(app: &mut App) {
     }
 }
 
-/// Lit by the sun. The colour of a vertex holds the roughness in place of the opacity.
+/// The light of a race, before the picture is developed.
+#[derive(Clone, Copy, Debug)]
+pub struct Light {
+    /// Where the sun is, or the moon.
+    pub from: Vec3,
+    pub sun: Vec3,
+    pub sky: Vec3,
+    /// What the floor sends back.
+    pub ground: Vec3,
+    pub lamps: Vec3,
+    pub beams: Vec3,
+}
+
+/// Lit by the sun and by what [`Ambience`] tells. The colour of a vertex holds the number of its
+/// material in place of the opacity.
 #[derive(Asset, Clone, TypePath)]
-pub(crate) struct Toy {
+pub struct Toy {
+    look: Look,
     sun: Handle<ShaderBuffer>,
     scenery_map: Handle<Image>,
     kart_map: Handle<Image>,
+    grains: Handle<Image>,
 }
 
 /// Written by hand because the derive only knows a [`ShaderBuffer`] as storage, much slower to read
 /// for each pixel than a uniform on NVIDIA cards.
 impl AsBindGroup for Toy {
-    type Data = ();
+    type Data = Look;
     type Param = (
         SRes<RenderAssets<GpuShaderBuffer>>,
         SRes<RenderAssets<GpuImage>>,
@@ -87,7 +111,9 @@ impl AsBindGroup for Toy {
         "toy"
     }
 
-    fn bind_group_data(&self) {}
+    fn bind_group_data(&self) -> Look {
+        self.look
+    }
 
     fn build_bind_group(
         &self,
@@ -97,30 +123,28 @@ impl AsBindGroup for Toy {
         _: bool,
         output: &mut BindGroupBuilder,
     ) -> Result<(), AsBindGroupError> {
-        let (Some(_), Some(scenery), Some(kart)) = (
+        let (Some(_), Some(scenery), Some(kart), Some(grains)) = (
             buffers.get(&self.sun),
             images.get(&self.scenery_map),
             images.get(&self.kart_map),
+            images.get(&self.grains),
         ) else {
             return Err(AsBindGroupError::RetryNextUpdate);
         };
-        let map = |image: &GpuImage| {
-            UnpreparedBindingResource::TextureView(
-                TextureViewDimension::D2,
-                image.texture_view.clone(),
-            )
+        let picture = |shape, image: &GpuImage| {
+            UnpreparedBindingResource::TextureView(shape, image.texture_view.clone())
+        };
+        let map = |image| picture(TextureViewDimension::D2, image);
+        let sampler = |kind, image: &GpuImage| {
+            UnpreparedBindingResource::Sampler(kind, image.sampler.clone())
         };
         output.extend([
             (0, UnpreparedBindingResource::ShaderBuffer(self.sun.clone())),
             (1, map(scenery)),
             (2, map(kart)),
-            (
-                3,
-                UnpreparedBindingResource::Sampler(
-                    SamplerBindingType::Comparison,
-                    kart.sampler.clone(),
-                ),
-            ),
+            (3, sampler(SamplerBindingType::Comparison, kart)),
+            (4, picture(TextureViewDimension::D2Array, grains)),
+            (5, sampler(SamplerBindingType::Filtering, grains)),
         ]);
         Ok(())
     }
@@ -133,6 +157,8 @@ impl AsBindGroup for Toy {
                 texture_depth_2d(),
                 texture_depth_2d(),
                 sampler(SamplerBindingType::Comparison),
+                texture_2d_array(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
             ),
         )
         .to_vec()
@@ -148,8 +174,16 @@ impl Material for Toy {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        let look = match key.bind_group_data {
+            Look::Workshop => None,
+            Look::Night => Some("NIGHT"),
+            Look::Flat => Some("FLAT"),
+        };
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.extend(look.map(Into::into));
+        }
         // The road is seen from below too.
         descriptor.primitive.cull_mode = None;
         Ok(())
@@ -158,7 +192,7 @@ impl Material for Toy {
 
 /// What casts the shadows of the race on screen.
 #[derive(Clone, Resource)]
-pub(crate) struct Shadows {
+pub struct Shadows {
     toy: Toy,
     sun_from_world: Mat4,
     map_from_sun: Mat4,
@@ -169,15 +203,20 @@ pub(crate) struct Shadows {
 
 impl Shadows {
     /// `scenery` is placed in the world, and every kart has the shape of `kart`.
-    pub(crate) fn new(
-        sun: &Transform,
+    pub fn new(
+        (look, light, grains): (Look, &Light, Handle<Image>),
         [scenery, kart]: [Mesh; 2],
         karts: usize,
         meshes: &mut Assets<Mesh>,
         images: &mut Assets<Image>,
         buffers: &mut Assets<ShaderBuffer>,
     ) -> Self {
-        let sun_from_world = Mat4::from_quat(sun.rotation.inverse());
+        let sun_from_world = Mat4::from_quat(
+            Transform::default()
+                .looking_to(-light.from, Vec3::Y)
+                .rotation
+                .inverse(),
+        );
         let (low, high) = bounds(&scenery, sun_from_world);
         let size = high - low;
         let fineness = (LARGEST / size.max_element()).min(FINEST);
@@ -198,6 +237,16 @@ impl Shadows {
         data.extend(words(sun_from_world));
         data.extend(words(map_from_sun * sun_from_world));
         data.extend(offsets.map(f32::to_bits));
+        let row = |color: Vec3, last: f32| color.extend(last).to_array();
+        let lights = [
+            row(light.from.normalize_or(Vec3::Y), 0.0),
+            row(light.sun, 0.0),
+            row(light.sky, 0.0),
+            row(light.ground, 0.0),
+            row(light.lamps, 0.0),
+            row(light.beams, 0.0),
+        ];
+        data.extend(lights.as_flattened().iter().map(|part| part.to_bits()));
         data.resize(data.capacity(), 0);
         let mut sun = ShaderBuffer::from(data);
         sun.buffer_usage = BufferUsages::UNIFORM | BufferUsages::COPY_DST;
@@ -205,6 +254,8 @@ impl Shadows {
         let karts = karts as u32;
         Self {
             toy: Toy {
+                look,
+                grains,
                 sun: buffers.add(sun),
                 scenery_map: images.add(map(pixels)),
                 kart_map: images.add(map(UVec2::new(KART_PIXELS * karts, KART_PIXELS))),
@@ -217,18 +268,23 @@ impl Shadows {
         }
     }
 
-    pub(crate) fn toy(&self) -> Toy {
+    pub fn look(&self) -> Look {
+        self.toy.look
+    }
+
+    pub fn toy(&self) -> Toy {
         self.toy.clone()
     }
 
-    pub(crate) fn scenery(&self) -> Handle<Mesh> {
+    pub fn scenery(&self) -> Handle<Mesh> {
         self.scenery.clone()
     }
 
-    /// Tells where the karts are in this frame.
-    pub(crate) fn place<'a>(
+    /// Tells where the karts are in this frame, and what reaches them there.
+    pub fn place<'a>(
         &self,
-        karts: impl Iterator<Item = &'a Transform>,
+        karts: impl Iterator<Item = (&'a Transform, Ambience)>,
+        headlights: Reach,
         buffers: &mut Assets<ShaderBuffer>,
     ) {
         let Some(mut buffer) = buffers.get_mut(&self.toy.sun) else {
@@ -237,28 +293,39 @@ impl Shadows {
         let Some(data) = buffer.cast_slice_mut::<u32>() else {
             return;
         };
+        data[HEADLIGHTS] = (headlights as u8 as f32).to_bits();
         let (places, cells) = data[HEAD..].split_at_mut(MATRIX * GRID_PLACES);
         cells.fill(0);
         let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
-        for (index, (place, kart)) in places.zip(karts).enumerate() {
+        for (index, (place, (kart, ambience))) in places.zip(karts).enumerate() {
             let sun_from_kart = self.sun_from_world * kart.to_matrix();
             *place = words(sun_from_kart);
-            let [low, high] = touched(self.map_from_sun, sun_from_kart.w_axis.truncate());
-            for y in low.y..=high.y {
-                for x in low.x..=high.x {
-                    cells[y * CELLS + x] |= 1 << index;
+            // The last row of a place is of no use otherwise.
+            place[3] = ambience.open.to_bits();
+            place[7] = ambience.lamps.to_bits();
+            let mut touch = |middle: Vec3, reach, bit: usize| {
+                let [low, high] = touched(self.map_from_sun, middle, reach);
+                for y in low.y..=high.y {
+                    for x in low.x..=high.x {
+                        cells[y * CELLS + x] |= 1 << bit;
+                    }
                 }
+            };
+            touch(sun_from_kart.w_axis.truncate(), KART_REACH + MARGIN, index);
+            if headlights != Reach::Nothing {
+                let middle = sun_from_kart.transform_point3(BEAM_MIDDLE);
+                touch(middle, BEAM_REACH, GRID_PLACES + index);
             }
         }
     }
 }
 
-/// The first and the last cell that the box of a kart touches. What is off the map counts in the
+/// The first and the last cell that a box touches. What is off the map counts in the
 /// cells at its edge.
-fn touched(map_from_sun: Mat4, kart: Vec3) -> [USizeVec2; 2] {
+fn touched(map_from_sun: Mat4, middle: Vec3, reach: f32) -> [USizeVec2; 2] {
     [-1.0, 1.0].map(|side| {
         // The rows of the map go down.
-        let corner = kart + Vec3::new(side, -side, 0.0) * (KART_REACH + MARGIN);
+        let corner = middle + Vec3::new(side, -side, 0.0) * reach;
         let at = map_from_sun.transform_point3(corner).truncate();
         (at * CELLS as f32)
             .clamp(Vec2::ZERO, Vec2::splat(CELLS as f32 - 1.0))
@@ -465,32 +532,41 @@ mod tests {
 
     use super::*;
     use crate::direct::Direct;
-    use crate::direct::tests::{SIDE, Way, shoot};
+    use crate::direct::tests::{SIDE, Shot, Way, shoot};
+    use crate::matter::Matter;
     use crate::views::lens;
 
-    /// Seen from above, with only the shadows of the karts.
-    fn ground_under_two_karts(world: &mut World) {
-        let build = |mut commands: Commands,
-                     mut meshes: ResMut<Assets<Mesh>>,
-                     mut toys: ResMut<Assets<Toy>>,
-                     mut images: ResMut<Assets<Image>>,
-                     mut buffers: ResMut<Assets<ShaderBuffer>>| {
-            let sun = Transform::from_xyz(0.0, 10.0, 0.0).looking_at(Vec3::ZERO, Vec3::X);
+    /// Two karts on white ground, seen from above. Both face the top of the picture.
+    fn ground_under_two_karts(world: &mut World, look: Look, headlights: Reach) {
+        let build = move |mut commands: Commands,
+                          mut meshes: ResMut<Assets<Mesh>>,
+                          mut toys: ResMut<Assets<Toy>>,
+                          mut images: ResMut<Assets<Image>>,
+                          mut buffers: ResMut<Assets<ShaderBuffer>>| {
             let mut ground = Mesh::from(Plane3d::default().mesh().size(20.0, 20.0));
-            let white = vec![[0.8, 0.8, 0.8, 0.5]; ground.count_vertices()];
-            ground.insert_attribute(Mesh::ATTRIBUTE_COLOR, white);
-            let kart = Cuboid::from_length(1.0).into();
+            let count = ground.count_vertices();
+            let felt = f32::from(Matter::Felt as u8);
+            ground.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.6, 0.6, 0.6, felt]; count]);
+            ground.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[1.0_f32, 0.0]; count]);
+            let light = Light {
+                from: Vec3::Y,
+                sun: Vec3::splat(0.6),
+                sky: Vec3::splat(0.1),
+                ground: Vec3::splat(0.1),
+                lamps: Vec3::ZERO,
+                beams: Vec3::splat(20.0),
+            };
             let shadows = Shadows::new(
-                &sun,
-                [ground, kart],
+                (look, &light, images.add(smooth())),
+                [ground, Cuboid::from_length(1.0).into()],
                 2,
                 &mut meshes,
                 &mut images,
                 &mut buffers,
             );
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
-            shadows.place(karts.iter(), &mut buffers);
-            commands.spawn((DirectionalLight::default(), sun));
+            let karts = karts.iter().map(|kart| (kart, Ambience::OPEN));
+            shadows.place(karts, headlights, &mut buffers);
             commands.spawn((
                 Mesh3d(shadows.scenery()),
                 MeshMaterial3d(toys.add(shadows.toy())),
@@ -505,20 +581,63 @@ mod tests {
         world.run_system_once(build).unwrap();
     }
 
+    /// Materials without any grain.
+    fn smooth() -> Image {
+        Image {
+            texture_view_descriptor: Some(TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..default()
+            }),
+            ..Image::new(
+                Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 2,
+                },
+                TextureDimension::D2,
+                [128; 8].into(),
+                TextureFormat::Rgba8Unorm,
+                RenderAssetUsages::default(),
+            )
+        }
+    }
+
+    /// The green at a point of the ground.
+    fn green(shot: &Shot, x: f32, z: f32) -> u8 {
+        let metres = 8.0 * (1.05_f32 / 2.0).tan();
+        let pixel = |at: f32| ((at / metres + 1.0) * SIDE as f32 / 2.0) as usize;
+        shot.pixels[(pixel(z) * SIDE as usize + pixel(x)) * 4 + 1]
+    }
+
+    #[track_caller]
+    fn check_shadows(scene: fn(&mut World)) {
+        let shot = shoot(Way::Direct, scene);
+        let lit = green(&shot, 2.0, -2.0);
+        assert!(lit > 100, "{lit}");
+        assert!(green(&shot, -2.0, 1.0).abs_diff(lit) < 4);
+        for shadow in [green(&shot, 2.0, 1.0), green(&shot, -2.0, -2.0)] {
+            assert!(shadow < lit / 3 * 2, "{shadow} beside {lit}");
+        }
+    }
+
     #[test]
     fn each_kart_darkens_the_ground_below_it() {
-        let shot = shoot(Way::Direct, ground_under_two_karts);
-        let green = |x: f32, z: f32| {
-            let metres = 8.0 * (1.05_f32 / 2.0).tan();
-            let pixel = |at: f32| ((at / metres + 1.0) * SIDE as f32 / 2.0) as usize;
-            shot.pixels[(pixel(z) * SIDE as usize + pixel(x)) * 4 + 1]
-        };
-        let lit = green(2.0, -2.0);
-        assert!(lit > 100, "{lit}");
-        assert_eq!(green(-2.0, 1.0), lit);
-        for shadow in [green(2.0, 1.0), green(-2.0, -2.0)] {
-            assert!(shadow < lit / 2, "{shadow} beside {lit}");
-        }
+        check_shadows(|world| ground_under_two_karts(world, Look::Workshop, Reach::Nothing));
+    }
+
+    #[test]
+    fn plain_colours_keep_the_shadows() {
+        check_shadows(|world| ground_under_two_karts(world, Look::Flat, Reach::Nothing));
+    }
+
+    #[test]
+    fn headlights_light_the_road_ahead_at_night() {
+        let scene = |world: &mut World| ground_under_two_karts(world, Look::Night, Reach::Road);
+        let dark = |world: &mut World| ground_under_two_karts(world, Look::Night, Reach::Nothing);
+        let (lit, dark) = (shoot(Way::Direct, scene), shoot(Way::Direct, dark));
+        let gain = |x, z| green(&lit, x, z).saturating_sub(green(&dark, x, z));
+        assert!(gain(2.0, -2.5) > 20, "{}", gain(2.0, -2.5));
+        assert_eq!(gain(2.0, 3.0), 0, "nothing shines behind a kart");
     }
 
     #[test]
@@ -527,14 +646,14 @@ mod tests {
         let size = CELLS as f32 / 2.0;
         let map = Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0) / size)
             * Mat4::from_translation(Vec3::new(0.0, -size, 0.0));
-        let [low, high] = touched(map, Vec3::new(10.0, size - 20.0, 0.0));
+        let [low, high] = touched(map, Vec3::new(10.0, size - 20.0, 0.0), KART_REACH + MARGIN);
         assert_eq!(
             (low, high),
             (USizeVec2::new(15, 35), USizeVec2::new(24, 44))
         );
 
         let last = USizeVec2::splat(CELLS - 1);
-        let far = touched(map, Vec3::new(1000.0, -1000.0, 0.0));
+        let far = touched(map, Vec3::new(1000.0, -1000.0, 0.0), 1.0);
         assert_eq!(far, [last, last]);
     }
 }

@@ -1,0 +1,361 @@
+//! What things are made of. Each material has a small texture that repeats, computed when the game
+//! starts.
+
+mod noise;
+
+use std::thread::{self, JoinHandle};
+
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{
+    Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    TextureViewDescriptor, TextureViewDimension,
+};
+
+use noise::{cells, fbm};
+
+/// In pixels.
+const SIDE: usize = 1024;
+/// Slopes are stored from minus this to this.
+const STEEPEST: f32 = 1.0;
+
+/// The number of each is its layer in the texture. [`Matter::Bulb`] shines and has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Matter {
+    Wood,
+    Felt,
+    Lacquer,
+    Ceramic,
+    Sugar,
+    Card,
+    Bread,
+    Peel,
+    Metal,
+    Rubber,
+    Plaster,
+    Plastic,
+    Bulb,
+}
+
+/// A point of a surface.
+struct Grain {
+    /// In metres.
+    height: f32,
+    /// What the colour is multiplied by, from 0 to 2.
+    tone: f32,
+    roughness: f32,
+}
+
+impl Matter {
+    const GRAINED: [Self; 12] = [
+        Self::Wood,
+        Self::Felt,
+        Self::Lacquer,
+        Self::Ceramic,
+        Self::Sugar,
+        Self::Card,
+        Self::Bread,
+        Self::Peel,
+        Self::Metal,
+        Self::Rubber,
+        Self::Plaster,
+        Self::Plastic,
+    ];
+
+    /// The side of its texture, in metres.
+    pub fn metres(self) -> f32 {
+        match self {
+            Self::Wood | Self::Ceramic | Self::Bread | Self::Plaster => 4.0,
+            Self::Felt => 3.0,
+            _ => 2.0,
+        }
+    }
+
+    /// The materials of `spikes/art/scene.py`, in two dimensions. The fibres follow the second one.
+    fn grain(self, at: Vec2) -> Grain {
+        let mut grain = Grain {
+            height: 0.0,
+            tone: 1.0,
+            roughness: 0.5,
+        };
+        match self {
+            Self::Wood => {
+                let bent = at + Vec2::X * 0.06 * (fbm(at, (3, 2), 2, 11) - 0.5);
+                let rings = fbm(bent, (10, 1), 5, 1);
+                let pores = fbm(at, (150, 6), 2, 2);
+                grain.tone =
+                    remap(rings, 0.3, 0.7, 0.72, 1.18) * remap(pores, 0.35, 0.65, 0.86, 1.06);
+                grain.height = 0.006 * pores;
+                grain.roughness = remap(pores, 0.3, 0.7, 0.62, 0.42);
+            }
+            Self::Felt => {
+                let tufts = fbm(at, (165, 165), 2, 3);
+                let fibres = fbm(at, (90, 24), 2, 4) + fbm(at, (24, 90), 2, 5);
+                let patches = fbm(at, (3, 3), 3, 6);
+                grain.tone =
+                    remap(patches, 0.3, 0.7, 0.93, 1.07) * remap(tufts, 0.3, 0.7, 0.8, 1.2);
+                grain.height = 0.008 * tufts + 0.006 * fibres;
+                grain.roughness = 0.95;
+            }
+            Self::Lacquer => {
+                let brushed = fbm(at, (44, 6), 3, 7);
+                grain.tone = remap(brushed, 0.3, 0.7, 0.94, 1.05);
+                grain.height = 0.003 * brushed;
+                grain.roughness = remap(fbm(at, (6, 6), 4, 8), 0.35, 0.65, 0.28, 0.46);
+            }
+            Self::Ceramic => {
+                let bent = at + Vec2::splat(0.1 * (fbm(at, (3, 3), 2, 9) - 0.5));
+                let [near, next] = cells(at, 13, 10);
+                let crackle = remap(next - near, 0.0, 0.02, 0.9, 1.0);
+                grain.tone = remap(fbm(bent, (2, 2), 3, 12), 0.3, 0.7, 0.9, 1.06) * crackle;
+                grain.height = 0.04 * fbm(at, (4, 4), 2, 13);
+                grain.roughness = 0.16;
+            }
+            Self::Sugar => {
+                let [near, _] = cells(at, 52, 14);
+                grain.tone = remap(near, 0.0, 0.8, 1.05, 0.84);
+                grain.height = -0.016 * near;
+                grain.roughness = 0.55;
+            }
+            Self::Card => {
+                let flutes = fbm(at, (52, 2), 3, 15);
+                grain.tone = remap(flutes, 0.3, 0.7, 0.95, 1.04);
+                grain.height = 0.005 * flutes;
+                grain.roughness = 0.85;
+            }
+            Self::Bread => {
+                let [near, _] = cells(at, 18, 16);
+                grain.tone = remap(near, 0.0, 0.35, 0.66, 1.05);
+                grain.height = remap(near, 0.0, 0.3, 0.0, 0.05);
+                grain.roughness = 0.9;
+            }
+            Self::Peel => {
+                let [near, _] = cells(at, 14, 17);
+                grain.height = remap(near, 0.0, 0.3, 0.0, 0.03);
+                grain.roughness = 0.4;
+            }
+            Self::Metal => {
+                let brushed = fbm(at, (4, 120), 3, 18);
+                grain.height = 0.0008 * brushed;
+                grain.roughness = remap(brushed, 0.3, 0.7, 0.24, 0.42);
+            }
+            Self::Rubber => {
+                grain.tone = remap(fbm(at, (12, 12), 5, 19), 0.3, 0.7, 0.7, 1.5);
+                grain.height = 0.006 * fbm(at, (60, 60), 3, 20);
+                grain.roughness = 0.8;
+            }
+            Self::Plaster => {
+                let ridges = (2.0 * fbm(at, (20, 20), 5, 21) - 1.0).abs();
+                grain.tone = remap(ridges, 0.0, 0.5, 1.03, 0.94);
+                grain.height = -0.03 * ridges;
+                grain.roughness = 0.9;
+            }
+            Self::Plastic => {
+                grain.height = 0.003 * fbm(at, (70, 70), 1, 22);
+                grain.roughness = 0.45;
+            }
+            Self::Bulb => {}
+        }
+        grain
+    }
+
+    /// The pixels of its layer, then of each smaller copy.
+    fn layer(self, side: usize) -> Vec<u8> {
+        let grains = square(side, |x, y| {
+            self.grain(Vec2::new(x as f32, y as f32) / side as f32)
+        });
+        let height = |x: usize, y: usize| grains[y % side * side + x % side].height;
+        let pace = 2.0 * self.metres() / side as f32;
+        let mut texels = square(side, |x, y| {
+            let grain = &grains[y * side + x];
+            let across = height(x + 1, y) - height(x + side - 1, y);
+            let along = height(x, y + 1) - height(x, y + side - 1);
+            let slope = Vec2::new(across, along) / pace;
+            Texel {
+                slope: slope.clamp(Vec2::splat(-STEEPEST), Vec2::splat(STEEPEST)),
+                steepness: slope.length_squared(),
+                roughness: grain.roughness,
+                tone: grain.tone,
+            }
+        });
+        let mut pixels = Vec::with_capacity(side * side * 4 * 4 / 3 + 4);
+        let mut side = side;
+        loop {
+            pixels.extend(square(side, |x, y| texels[y * side + x].pixel()).as_flattened());
+            if side == 1 {
+                return pixels;
+            }
+            let wide = side;
+            side /= 2;
+            texels = square(side, |x, y| {
+                let first = 2 * (y * wide + x);
+                Texel::mean([first, first + 1, first + wide, first + wide + 1].map(|n| texels[n]))
+            });
+        }
+    }
+}
+
+/// Every place of a square, row after row, shared between the cores.
+fn square<T: Send>(side: usize, place: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    /// A thread costs more than it saves below this.
+    const FEWEST: usize = 64;
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let share = side.div_ceil(threads).max(FEWEST);
+    let place = &place;
+    let rows = |from: usize| {
+        let rows = from..(from + share).min(side);
+        rows.flat_map(|y| (0..side).map(move |x| place(x, y)))
+            .collect::<Vec<_>>()
+    };
+    if side <= share {
+        return rows(0);
+    }
+    thread::scope(|scope| {
+        let work: Vec<_> = (0..side)
+            .step_by(share)
+            .map(|from| scope.spawn(move || rows(from)))
+            .collect();
+        let done = work.into_iter().filter_map(|work| work.join().ok());
+        done.flatten().collect()
+    })
+}
+
+fn remap(value: f32, low: f32, high: f32, to_low: f32, to_high: f32) -> f32 {
+    to_low + ((value - low) / (high - low)).clamp(0.0, 1.0) * (to_high - to_low)
+}
+
+#[derive(Clone, Copy)]
+struct Texel {
+    slope: Vec2,
+    /// The mean of the squares of the slopes it stands for.
+    steepness: f32,
+    roughness: f32,
+    tone: f32,
+}
+
+impl Texel {
+    fn mean(of: [Self; 4]) -> Self {
+        let mean = |part: fn(&Self) -> f32| of.iter().map(part).sum::<f32>() / 4.0;
+        Self {
+            slope: Vec2::new(mean(|t| t.slope.x), mean(|t| t.slope.y)),
+            steepness: mean(|t| t.steepness),
+            roughness: mean(|t| t.roughness),
+            tone: mean(|t| t.tone),
+        }
+    }
+
+    /// Slopes too small to be seen from afar make the surface rougher instead.
+    fn pixel(&self) -> [u8; 4] {
+        let hidden = (self.steepness - self.slope.length_squared()).clamp(0.0, 0.5);
+        let roughness = (self.roughness.powi(4) + hidden).min(1.0).sqrt().sqrt();
+        let slope = self.slope / STEEPEST * 0.5 + 0.5;
+        [slope.x, slope.y, roughness, self.tone / 2.0].map(|part| (part * 255.0).round() as u8)
+    }
+}
+
+fn grains() -> Image {
+    let layers = Matter::GRAINED.map(|matter| matter.layer(SIDE));
+    Image {
+        data: Some(layers.concat()),
+        texture_descriptor: TextureDescriptor {
+            label: Some("grains"),
+            size: Extent3d {
+                width: SIDE as u32,
+                height: SIDE as u32,
+                depth_or_array_layers: Matter::GRAINED.len() as u32,
+            },
+            mip_level_count: SIDE.ilog2() + 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        texture_view_descriptor: Some(TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..default()
+        }),
+        sampler: ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            mag_filter: ImageFilterMode::Linear,
+            min_filter: ImageFilterMode::Linear,
+            mipmap_filter: ImageFilterMode::Linear,
+            anisotropy_clamp: 4,
+            ..default()
+        }),
+        asset_usage: RenderAssetUsages::RENDER_WORLD,
+        ..default()
+    }
+}
+
+/// The textures, computed beside the first screens.
+#[derive(Resource)]
+pub enum Grains {
+    Coming(Option<JoinHandle<Image>>),
+    Ready(Handle<Image>),
+}
+
+impl Default for Grains {
+    fn default() -> Self {
+        let work = thread::Builder::new().name("grains".into()).spawn(grains);
+        Self::Coming(work.inspect_err(|e| warn!("the textures wait: {e}")).ok())
+    }
+}
+
+impl Grains {
+    /// Waits for them if they are still coming.
+    pub fn get(&mut self, images: &mut Assets<Image>) -> Handle<Image> {
+        if let Self::Coming(work) = self {
+            let done = work.take().and_then(|work| work.join().ok());
+            *self = Self::Ready(images.add(done.unwrap_or_else(grains)));
+        }
+        match self {
+            Self::Ready(image) => image.clone(),
+            Self::Coming(_) => Handle::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_material_has_its_own_layer_and_its_smaller_copies() {
+        for (n, matter) in Matter::GRAINED.into_iter().enumerate() {
+            assert_eq!(matter as usize, n);
+            let layer = matter.layer(16);
+            assert_eq!(layer.len(), (256 + 64 + 16 + 4 + 1) * 4);
+        }
+        assert_eq!(Matter::Bulb as usize, Matter::GRAINED.len());
+    }
+
+    #[test]
+    fn colours_keep_their_brightness() {
+        for matter in Matter::GRAINED {
+            let layer = matter.layer(128);
+            let tone = f32::from(layer[layer.len() - 1]) / 127.5;
+            assert!((0.85..1.15).contains(&tone), "{matter:?} {tone}");
+        }
+    }
+
+    #[test]
+    fn slopes_that_are_too_small_to_see_become_roughness() {
+        let bump = |x: f32| Texel {
+            slope: Vec2::new(x, 0.0),
+            steepness: x * x,
+            roughness: 0.2,
+            tone: 1.0,
+        };
+        let [near, .., tone] = bump(0.5).pixel();
+        assert_eq!((near, tone), (191, 128));
+        let flat = Texel::mean([bump(0.0); 4]).pixel();
+        let bumpy = Texel::mean([bump(0.5), bump(-0.5), bump(0.5), bump(-0.5)]).pixel();
+        assert_eq!(flat[..2], bumpy[..2]);
+        assert_eq!(flat[2], 51);
+        assert!(bumpy[2] > 150, "{}", bumpy[2]);
+    }
+}

@@ -261,6 +261,8 @@ fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
     match row {
         Row::Language => menu.language.into(),
         Row::Theme => (menu.theme)(settings.theme()).into(),
+        Row::Detail => (menu.detail)(settings.detail).into(),
+        Row::Headlights => (menu.headlights)(settings.headlights).into(),
         Row::Inputs => (menu.inputs)(settings.inputs).into(),
         Row::Frames(moment) => (menu.rate)(settings.frames.rate(moment)),
         Row::BackgroundSound => (menu.background_sound)(settings.background_sound).into(),

@@ -1,16 +1,20 @@
 //! The station: local players, their devices and their views.
 
+pub mod ambience;
 pub mod board;
 mod chart;
 pub mod debug;
 pub mod devices;
-mod direct;
+pub mod direct;
+pub mod dress;
 pub mod engine;
 mod files;
+pub mod headlights;
 pub mod hud;
 pub mod input_display;
 mod layout;
 pub mod lobby;
+pub mod matter;
 pub mod menu;
 pub mod pace;
 mod paint;
@@ -22,7 +26,7 @@ mod scenery;
 pub mod settings;
 mod shapes;
 pub mod sound;
-mod sunlight;
+pub mod sunlight;
 pub mod table;
 pub mod texts;
 pub mod views;

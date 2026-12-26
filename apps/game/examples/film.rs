@@ -1,5 +1,5 @@
 //! Drives karts along the road without a window, saves pictures and measures frame times.
-//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings]...
+//! Usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings | night | flat | road-lights | no-lights]...
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -25,7 +25,7 @@ use game::debug::tool::Profile;
 use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
-use game::settings::{InputDisplay, Settings};
+use game::settings::{Detail, Headlights, InputDisplay, Settings, Theme};
 use game::{Screen, board, debug, engine, hud, input_display, lobby, race, views};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
@@ -77,7 +77,7 @@ fn main() {
     let (args, options) = args.split_at(args.len().min(4));
     let [players, size, seconds, directory] = args else {
         eprintln!(
-            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings]..."
+            "usage: film PLAYERS WIDTHxHEIGHT SECONDS DIRECTORY [DEBUG PROFILE | no-msaa | passes | inputs | standings | night | flat | road-lights | no-lights]..."
         );
         std::process::exit(2);
     };
@@ -91,13 +91,17 @@ fn main() {
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
             "standings" => held = Some(GamepadButton::North),
+            "night" => settings = settings.in_theme(Theme::Dark),
+            "flat" => settings.detail = Detail::Plain,
+            "road-lights" => settings.headlights = Headlights::Road,
+            "no-lights" => settings.headlights = Headlights::Off,
             "inputs" => settings.inputs = InputDisplay::Shown,
             name => {
                 profile = Profile::ALL.iter().find(|p| p.name() == name);
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
                     eprintln!(
-                        "no-msaa, passes, inputs, standings, or a profile: {}",
+                        "no-msaa, passes, inputs, standings, night, flat, road-lights, no-lights, or a profile: {}",
                         all.join(", ")
                     );
                     std::process::exit(2);

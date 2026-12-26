@@ -11,9 +11,12 @@ use sim::KartId;
 
 use crate::Screen;
 use crate::direct::{self, Direct};
+use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
 use crate::layout::field;
+use crate::matter::Grains;
 use crate::race::{Driving, Show};
+use crate::settings::Settings;
 use crate::{scenery, sunlight};
 
 const BACK: f32 = 5.4;
@@ -26,12 +29,17 @@ const MOVING: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((sunlight::plugin, direct::plugin))
+        .init_resource::<Settings>()
+        .init_resource::<Grains>()
+        .init_resource::<Dimmer>()
         .add_systems(Startup, keep_lights_unsorted)
         .add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
         .add_systems(
             Update,
             (
                 lay_out,
+                scenery::rebuild,
+                headlights::dim,
                 (scenery::move_karts, scenery::move_shadows).chain(),
                 follow,
             )
@@ -75,7 +83,7 @@ pub(crate) struct Front;
 struct Tile(Entity);
 
 /// How a camera shows the race, whoever holds it.
-pub(crate) fn lens() -> impl Bundle {
+pub fn lens() -> impl Bundle {
     (
         Camera3d::default(),
         // Listing what to draw on the graphics card pays off with thousands of objects.
