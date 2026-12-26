@@ -48,7 +48,9 @@ The menus are light or dark, as the system asks until F8 changes it. The phone p
 
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
-Page Up and Page Down change the volume. F1 opens a screen where each part of the sound has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
+F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 30 times per second and is silent, unless the player asks otherwise. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
+
+Page Up and Page Down change the volume. On the page of the sound, each part of it has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
 
 ## Driving
 

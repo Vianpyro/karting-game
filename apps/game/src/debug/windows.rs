@@ -27,6 +27,7 @@ use super::preferences::{Mode, Preferences, Shown, Views};
 use super::report::CONTENTS;
 use super::telemetry::{Sample, Telemetry, gained};
 use super::tool::{Accuracy, Category, Kind, Profile, Tool};
+use crate::pace::Pace;
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Inputs, input_of};
 use crate::texts::Language;
@@ -684,6 +685,12 @@ fn long_list<T>(ui: &mut Ui, lines: &[T], mut show: impl FnMut(&mut Ui, &T)) {
 const REFRESH: f32 = 0.1;
 
 #[derive(SystemParam)]
+struct Timing<'w> {
+    metrics: Res<'w, Metrics>,
+    pace: Res<'w, Pace>,
+}
+
+#[derive(SystemParam)]
 struct Memory<'w> {
     entities: &'w Entities,
     meshes: Res<'w, Assets<Mesh>>,
@@ -693,7 +700,7 @@ struct Memory<'w> {
 
 fn performance(
     mut panel: Panel,
-    metrics: Res<Metrics>,
+    Timing { metrics, pace }: Timing,
     driving: Option<Res<Driving>>,
     time: Res<Time<Real>>,
     memory: Memory,
@@ -710,7 +717,7 @@ fn performance(
             ui.label("Mesures prises pendant une course seulement.");
             return;
         };
-        let goal = budget(driving.views().len());
+        let goal = budget(driving.views().len(), &pace);
         let frames = metrics.frames().enumerate();
         let recent = metrics.frames().len().saturating_sub(720);
         let times: Vec<_> = frames

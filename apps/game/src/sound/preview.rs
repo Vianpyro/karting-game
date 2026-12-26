@@ -48,11 +48,6 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
         ..driving
     };
     let own = match row {
-        Row::Preset | Row::Volume if t > 4.0 => Kart {
-            hum: Hum::Charged,
-            ..driving
-        },
-        Row::Preset | Row::Volume => accelerating,
         Row::Layer(layer) => match layer {
             Layer::OwnEngine | Layer::Tone | Layer::Life => accelerating,
             Layer::OtherEngines | Layer::Countdown => own,
@@ -65,13 +60,15 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
             }
             Layer::Drift => drifting,
         },
+        _ if t > 4.0 => Kart {
+            hum: Hum::Charged,
+            ..driving
+        },
+        _ => accelerating,
     };
     let mut karts = [None; KARTS];
     karts[0] = Some(own);
-    if matches!(
-        row,
-        Row::Preset | Row::Volume | Row::Layer(Layer::OtherEngines)
-    ) {
+    if matches!(row, Row::Layer(Layer::OtherEngines)) || !matches!(row, Row::Layer(_)) {
         karts[1] = Some(passing);
     }
     let since = from % TURN;
@@ -99,7 +96,6 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
 /// When things happen to the kart.
 fn script(row: Row) -> &'static [(f32, Effect)] {
     match row {
-        Row::Preset | Row::Volume => &[(2.5, Effect::Hit(0.5)), (5.5, Effect::Boost(0.7))],
         Row::Layer(Layer::Boosts) => &[(0.5, Effect::Boost(0.6)), (3.0, Effect::Boost(1.4))],
         Row::Layer(Layer::Impacts) => &[
             (0.5, Effect::Hit(0.4)),
@@ -120,13 +116,14 @@ fn script(row: Row) -> &'static [(f32, Effect)] {
             (3.0, Effect::Finish(Finish::First)),
         ],
         Row::Layer(_) => &[],
+        _ => &[(2.5, Effect::Hit(0.5)), (5.5, Effect::Boost(0.7))],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sound::desk::ROWS;
+    use crate::menu::Page;
 
     fn effects(row: Row, turns: f32) -> Vec<Effect> {
         let frames = (turns * TURN * 60.0) as usize;
@@ -139,7 +136,7 @@ mod tests {
 
     #[test]
     fn each_turn_plays_the_script_once() {
-        for row in ROWS {
+        for &row in Page::Sound.rows() {
             let script: Vec<_> = script(row).iter().map(|(_, effect)| *effect).collect();
             assert_eq!(effects(row, 3.0), script.repeat(3), "{row:?}");
         }

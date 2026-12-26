@@ -1,5 +1,7 @@
 //! What was chosen on this computer, kept between two runs.
 
+mod card;
+mod frames;
 mod levels;
 
 use std::path::{Path, PathBuf};
@@ -10,6 +12,8 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use sound::Layer;
 
+pub use card::Card;
+pub use frames::{Focus, Frames, Moment, Rate};
 pub use levels::{Levels, Preset, Volume};
 
 use crate::files;
@@ -21,6 +25,33 @@ pub enum InputDisplay {
     #[default]
     Hidden,
     Shown,
+}
+
+impl InputDisplay {
+    fn other(self) -> Self {
+        match self {
+            Self::Hidden => Self::Shown,
+            Self::Shown => Self::Hidden,
+        }
+    }
+}
+
+/// The sound while another window has the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackgroundSound {
+    #[default]
+    Muted,
+    Heard,
+}
+
+impl BackgroundSound {
+    fn other(self) -> Self {
+        match self {
+            Self::Muted => Self::Heard,
+            Self::Heard => Self::Muted,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,34 +96,67 @@ pub struct Settings {
     #[serde(skip)]
     system: System,
     pub inputs: InputDisplay,
+    pub frames: Frames,
+    pub background_sound: BackgroundSound,
+    /// None for the one the system chooses.
+    pub card: Option<Card>,
     pub volume: Volume,
     pub levels: Levels,
 }
 
-/// A line of the screen of the sound.
+/// A line of the screen of the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
+    Language,
+    Theme,
+    Inputs,
+    Frames(Moment),
+    BackgroundSound,
+    Card,
     Preset,
     Volume,
     Layer(Layer),
 }
 
 impl Settings {
-    /// One step up or down.
-    pub fn turn(&mut self, row: Row, by: i8) {
+    /// One step up or down. The cards are those plugged in now.
+    pub fn turn(&mut self, row: Row, by: i8, cards: &[Card]) {
         match row {
+            Row::Language => self.language = Some(self.language().next()),
+            Row::Theme => self.theme = Some(self.theme().other()),
+            Row::Inputs => self.inputs = self.inputs.other(),
+            Row::Frames(moment) => self.frames.turn(moment, by),
+            Row::BackgroundSound => self.background_sound = self.background_sound.other(),
+            Row::Card => self.card = card::turn(self.card.as_ref(), cards, by),
             Row::Preset => self.levels = Preset::turn(&self.levels, by).levels(),
             Row::Volume => self.volume = self.volume.turn(by),
             Row::Layer(layer) => self.levels.turn(layer, by),
         }
     }
 
-    /// Somewhere from 0 to 1 on its slider.
+    /// Somewhere from 0 to 1 on its slider. Nothing for a line without one.
     pub fn put(&mut self, row: Row, share: f32) {
         match row {
-            Row::Preset => {}
             Row::Volume => self.volume = Volume::at(share),
             Row::Layer(layer) => self.levels.put(layer, share),
+            _ => {}
+        }
+    }
+
+    /// Where its slider is, from 0 to 1. None for a line without one.
+    pub fn share(&self, row: Row) -> Option<f32> {
+        match row {
+            Row::Volume => Some(self.volume.share()),
+            Row::Layer(layer) => Some(self.levels.share(layer)),
+            _ => None,
+        }
+    }
+
+    /// What samples are multiplied by.
+    pub fn gain(&self, focus: Focus) -> f32 {
+        match (focus, self.background_sound) {
+            (Focus::Elsewhere, BackgroundSound::Muted) => 0.0,
+            _ => self.volume.gain(),
         }
     }
 
@@ -184,16 +248,13 @@ fn follow_system(
 
 fn change(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<Settings>) {
     if keys.just_pressed(KeyCode::F9) {
-        settings.language = Some(settings.language().next());
+        settings.turn(Row::Language, 1, &[]);
     }
     if keys.just_pressed(KeyCode::F8) {
-        settings.theme = Some(settings.theme().other());
+        settings.turn(Row::Theme, 1, &[]);
     }
     if keys.just_pressed(KeyCode::F10) {
-        settings.inputs = match settings.inputs {
-            InputDisplay::Hidden => InputDisplay::Shown,
-            InputDisplay::Shown => InputDisplay::Hidden,
-        };
+        settings.turn(Row::Inputs, 1, &[]);
     }
     if keys.just_pressed(KeyCode::PageUp) {
         settings.volume = settings.volume.turn(1);
@@ -325,8 +386,52 @@ mod tests {
         assert_eq!(settings.levels.percent(Layer::Drift), 30);
         assert_eq!(settings.levels.share(Layer::Drift), 0.2);
         assert_eq!(settings.levels.percent(Layer::Boosts), 100);
-        settings.turn(Row::Preset, 1);
+        settings.turn(Row::Preset, 1, &[]);
         assert_eq!(Preset::of(&settings.levels), Some(Preset::Tuned));
+        assert_eq!(settings.share(Row::Volume), Some(0.3));
+        assert_eq!(settings.share(Row::Layer(Layer::Drift)), Some(1.0 / 1.5));
+        assert_eq!(settings.share(Row::Preset), None);
+    }
+
+    #[test]
+    fn the_background_is_silent_unless_asked() {
+        let mut settings = Settings::default();
+        let heard = settings.volume.gain();
+        assert_eq!(settings.gain(Focus::Here), heard);
+        assert_eq!(settings.gain(Focus::Elsewhere), 0.0);
+        settings.turn(Row::BackgroundSound, 1, &[]);
+        assert_eq!(settings.gain(Focus::Elsewhere), heard);
+        settings.turn(Row::BackgroundSound, 1, &[]);
+        assert_eq!(settings.gain(Focus::Elsewhere), 0.0);
+    }
+
+    #[test]
+    fn every_choice_is_found_again_in_the_file() {
+        let temporary = Temporary::new("every-choice");
+        let path = temporary.0.join("settings.toml");
+        let cards = [Card {
+            id: "alsa:headset".into(),
+            name: "Headset".into(),
+        }];
+        let mut settings = Settings::default();
+        let rows = [
+            Row::Language,
+            Row::Theme,
+            Row::Inputs,
+            Row::Frames(Moment::Menus),
+            Row::Frames(Moment::Race),
+            Row::Frames(Moment::Background),
+            Row::BackgroundSound,
+            Row::Card,
+        ];
+        for row in rows {
+            let before = settings.clone();
+            settings.turn(row, 1, &cards);
+            assert_ne!(settings, before, "{row:?}");
+        }
+        assert_eq!(settings.card.as_ref(), cards.first());
+        assert!(settings.write(&path).is_ok());
+        assert_eq!(Settings::read(&path), settings);
     }
 
     #[test]

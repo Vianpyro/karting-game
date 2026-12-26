@@ -25,6 +25,7 @@ use super::report::{self, Machine};
 use super::telemetry::Telemetry;
 use super::tool::Tool;
 use crate::Screen;
+use crate::pace::{Pace, Wait};
 use crate::race::{Advance, Driving, Happened, Show};
 
 /// Reads the shortcuts, before a text field takes the keys.
@@ -55,6 +56,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Metrics>()
         .init_resource::<Stopwatch>()
         .init_resource::<Cost>()
+        .init_resource::<Pace>()
         .add_message::<Command>()
         .add_systems(PreStartup, load)
         .add_systems(First, start_frame.after(TimeSystems))
@@ -73,7 +75,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(FixedUpdate, (note, follow).in_set(Follow))
         .add_systems(Update, obey.in_set(Obey))
         .add_systems(PostUpdate, end(Phase::Game).before(FirstLayout))
-        .add_systems(Last, (save, end(Phase::After)).chain())
+        .add_systems(Last, (save, end(Phase::After)).chain().before(Wait))
         .add_systems(OnEnter(Screen::Race), forget_race.in_set(Show));
     // Uses a thread of its own once per second.
     if !app.is_plugin_added::<Sysinfo>() {
@@ -214,9 +216,12 @@ fn read_keys(
 }
 
 /// The time a frame may take, from ADR-0014: 360 frames per second up to two views, and the rate
-/// of a television beyond.
-pub fn budget(views: usize) -> f32 {
-    if views <= 2 { 1e3 / 360.0 } else { 1e3 / 60.0 }
+/// of a television beyond. A slower rate that the player chose is no delay.
+pub fn budget(views: usize, pace: &Pace) -> f32 {
+    /// A wait ends a little late.
+    const MARGIN: f32 = 1.1;
+    let aim: f32 = if views <= 2 { 1e3 / 360.0 } else { 1e3 / 60.0 };
+    aim.max(MARGIN * 1e3 * pace.period().as_secs_f32())
 }
 
 fn start_frame(
@@ -226,12 +231,17 @@ fn start_frame(
     real: Res<Time<Real>>,
     time: Res<Time<Virtual>>,
     driving: Option<Res<Driving>>,
+    pace: Res<Pace>,
 ) {
     let Some(frame) = watch.start(Instant::now(), cost.take()) else {
         return;
     };
     let Some(driving) = driving else { return };
-    metrics.add(real.elapsed_secs(), frame, budget(driving.views().len()));
+    metrics.add(
+        real.elapsed_secs(),
+        frame,
+        budget(driving.views().len(), &pace),
+    );
     if !time.is_paused() {
         let lost = real.delta().saturating_sub(time.max_delta());
         metrics.dropped += lost.as_secs_f32();
@@ -402,9 +412,10 @@ mod tests {
 
     #[test]
     fn a_frame_may_take_longer_from_three_views() {
-        assert!((budget(1) - 2.78).abs() < 0.01);
-        assert_eq!(budget(2), budget(1));
-        assert!((budget(3) - 16.67).abs() < 0.01);
+        let free = Pace::default();
+        assert!((budget(1, &free) - 2.78).abs() < 0.01);
+        assert_eq!(budget(2, &free), budget(1, &free));
+        assert!((budget(3, &free) - 16.67).abs() < 0.01);
     }
 
     #[test]
