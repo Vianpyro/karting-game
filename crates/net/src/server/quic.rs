@@ -1,5 +1,5 @@
 use std::io;
-use std::net::SocketAddr;
+use std::net::UdpSocket;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,7 +7,10 @@ use protocol::invitation::EntryRefusal;
 use protocol::race::decode;
 use protocol::room::{Hello, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicServerConfig;
-use quinn::{Connection, Endpoint, Incoming, RecvStream, ServerConfig, TransportConfig, VarInt};
+use quinn::{
+    Connection, Endpoint, EndpointConfig, Incoming, RecvStream, ServerConfig, TokioRuntime,
+    TransportConfig, VarInt,
+};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout};
@@ -28,7 +31,7 @@ const DATAGRAMS: u32 = 200;
 /// Per second. More than a player who presses every key would send.
 const MESSAGES: u32 = 50;
 
-pub(super) fn listen(address: SocketAddr) -> io::Result<(Endpoint, Vec<u8>)> {
+pub(super) fn listen(socket: UdpSocket) -> io::Result<(Endpoint, Vec<u8>)> {
     let made = rcgen::generate_simple_self_signed([NAME.to_owned()]).map_err(io::Error::other)?;
     let certificate = made.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
@@ -52,7 +55,9 @@ pub(super) fn listen(address: SocketAddr) -> io::Result<(Endpoint, Vec<u8>)> {
         .datagram_receive_buffer_size(Some(32_768));
     let mut config = ServerConfig::with_crypto(Arc::new(crypto));
     config.transport_config(Arc::new(transport));
-    Ok((Endpoint::server(config, address)?, certificate.to_vec()))
+    let runtime = Arc::new(TokioRuntime);
+    let endpoint = Endpoint::new(EndpointConfig::default(), Some(config), socket, runtime)?;
+    Ok((endpoint, certificate.to_vec()))
 }
 
 pub(super) async fn accept(endpoint: Endpoint, rooms: Rooms) {

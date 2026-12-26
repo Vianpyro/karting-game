@@ -6,7 +6,7 @@ mod room;
 mod rooms;
 mod stations;
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,7 +40,7 @@ const PHONE_PATIENCE: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(20);
 const STATION_SILENCE: Duration = Duration::from_secs(50);
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Config {
     /// What the address bar of a phone shows, such as `https://karts.example`.
     pub origin: String,
@@ -50,10 +50,10 @@ pub struct Config {
 }
 
 /// Where races are played.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Play {
-    /// The UDP address to listen on.
-    pub listen: SocketAddr,
+    /// Already bound, like the listener of the page.
+    pub socket: UdpSocket,
     /// Where stations reach it, such as `karts.example:53281`.
     pub public: String,
     /// The track file.

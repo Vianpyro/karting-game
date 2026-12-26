@@ -32,20 +32,21 @@ pub async fn start_server() -> String {
 
 /// A server with its own runtime, like the real program. It stops when the sender is dropped.
 pub fn serve_on(address: SocketAddr) -> (String, oneshot::Sender<()>) {
-    let play = free_port();
-    serve_for(address, play, play)
+    let (play, public) = play_socket();
+    serve_for(address, play, public)
 }
 
-/// A free UDP address of the loopback interface.
-pub fn free_port() -> SocketAddr {
-    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    free.local_addr().unwrap()
+/// A socket of the loopback interface and its address. It stays bound, so no other test takes it.
+pub fn play_socket() -> (std::net::UdpSocket, SocketAddr) {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    (socket, address)
 }
 
 /// Races are played on `play`, and stations are told `public`.
 pub fn serve_for(
     address: SocketAddr,
-    play: SocketAddr,
+    play: std::net::UdpSocket,
     public: SocketAddr,
 ) -> (String, oneshot::Sender<()>) {
     let listener = std::net::TcpListener::bind(address).unwrap();
@@ -55,7 +56,7 @@ pub fn serve_for(
         origin: ORIGIN.into(),
         page: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page").into(),
         play: Play {
-            listen: play,
+            socket: play,
             public: public.to_string(),
             track: include_str!("../../../tracks/house.toml").into(),
         },

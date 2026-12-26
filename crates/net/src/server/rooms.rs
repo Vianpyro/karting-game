@@ -43,7 +43,7 @@ impl Rooms {
     /// Listens for stations until the runtime ends.
     pub(super) fn open(play: Play) -> io::Result<Self> {
         Room::new(&play.track).map_err(io::Error::other)?;
-        let (endpoint, certificate) = quic::listen(play.listen)?;
+        let (endpoint, certificate) = quic::listen(play.socket)?;
         let rooms = Self {
             state: Arc::new(Mutex::new(State {
                 rooms: HashMap::new(),
@@ -149,7 +149,7 @@ mod tests {
 
     fn rooms() -> Rooms {
         let play = Play {
-            listen: ([127, 0, 0, 1], 0).into(),
+            socket: std::net::UdpSocket::bind("127.0.0.1:0").unwrap(),
             public: "karts.example:53281".into(),
             track: include_str!("../../../../tracks/house.toml").into(),
         };
