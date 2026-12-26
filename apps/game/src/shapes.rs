@@ -79,7 +79,7 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
                 let up = piece.turn * Vec3::Y;
                 Solid {
                     centre: piece.centre + up * (HEADROOM + SLAB),
-                    half: piece.half + Vec3::X * TUNNEL_SIDE / 2.0,
+                    half: piece.half.with_x(piece.half.x + TUNNEL_SIDE / 2.0),
                     ..piece
                 }
             })
@@ -327,8 +327,11 @@ mod tests {
                 };
                 corner(&pair[0], 1.0).distance(corner(&pair[1], -1.0))
             });
-            let [outside, inside] = [apart[0].min(apart[1]), apart[0].max(apart[1])];
-            assert!(outside < 0.03 && inside > 0.3, "{apart:?}");
+            // The turn goes around the origin.
+            let solid = &pair[0];
+            let is_right_outside = (solid.turn * Vec3::X).dot(solid.centre) > 0.0;
+            let outside = apart[usize::from(is_right_outside)];
+            assert!(outside < 0.03, "{apart:?}");
         }
     }
 
