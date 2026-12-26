@@ -54,10 +54,26 @@ fn tell_standings(phones: Res<Phones>, driving: Option<Res<Driving>>) {
             time: race
                 .kart(id)
                 .and_then(|kart| race.time_of(kart))
-                .map(|seconds| (seconds * 100.0) as u32),
+                .map(hundredths),
         })
     });
     phones.0.tell(Standings {
         lines: lines.collect(),
     });
+}
+
+/// Cut as on the screen, so that a player never reads two times.
+fn hundredths(seconds: f32) -> u32 {
+    (seconds * 100.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phones_are_told_the_time_of_the_screen() {
+        assert_eq!(hundredths(83.456), 8_345);
+        assert_eq!(hundredths(5.0), 500);
+    }
 }

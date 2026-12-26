@@ -501,6 +501,11 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
     let race = phone.standings.last().unwrap();
     let mut numbers: Vec<_> = race.lines.iter().map(|line| line.number).collect();
     assert_eq!(numbers[0], 1);
+    assert_eq!(
+        race.lines[0].color,
+        [253, 221, 4],
+        "the yellow of the first kart"
+    );
     numbers.sort_unstable();
     assert_eq!(numbers, Vec::from_iter(1..=10));
     assert!(race.lines.iter().all(|line| line.time.is_none()));
