@@ -1,14 +1,29 @@
-//! Runs the systems of each schedule one after the other. Most of them take less time than handing
-//! them to another thread. The drawing still has its own thread, beside the game.
+//! Bevy as the game uses it.
 
+use bevy::animation::AnimationPlugin;
+use bevy::anti_alias::AntiAliasPlugin;
+use bevy::app::PluginGroupBuilder;
 use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+use bevy::post_process::PostProcessPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 
-/// The whole list of schedules is only known once every plugin is added.
-pub struct OneByOne;
+/// The plugins of Bevy without those that work in every frame for nothing here.
+pub fn plugins() -> PluginGroupBuilder {
+    DefaultPlugins
+        .build()
+        .disable::<AnimationPlugin>()
+        .disable::<AntiAliasPlugin>()
+        .disable::<PostProcessPlugin>()
+        .add(OneByOne)
+}
+
+/// Runs the systems of each schedule one after the other. Most of them take less time than handing
+/// them to another thread. The drawing still has its own thread, beside the game.
+struct OneByOne;
 
 impl Plugin for OneByOne {
+    // Some schedules are missing until every plugin is added.
     fn build(&self, _: &mut App) {}
 
     fn finish(&self, app: &mut App) {

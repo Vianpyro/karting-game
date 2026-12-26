@@ -3,6 +3,7 @@
 pub mod debug;
 pub mod devices;
 mod direct;
+pub mod engine;
 mod files;
 pub mod hud;
 pub mod input_display;
@@ -20,7 +21,6 @@ pub mod sound;
 mod sunlight;
 pub mod table;
 pub mod texts;
-pub mod threads;
 pub mod views;
 
 use bevy::prelude::*;

@@ -10,13 +10,12 @@ use game::phones::{self, Phones};
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
-use game::threads::OneByOne;
-use game::{SERVER, Screen, debug, hud, input_display, lobby, menu, pace, race, views};
+use game::{SERVER, Screen, debug, engine, hud, input_display, lobby, menu, pace, race, views};
 
 fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(
-        DefaultPlugins
+        engine::plugins()
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "Grand Petit Prix".into(),
@@ -47,7 +46,6 @@ fn main() -> AppExit {
         input_display::plugin,
         sound::plugin,
         debug::plugin,
-        OneByOne,
     ))
     .add_systems(Update, toggle_fullscreen);
     let card = app.world().resource::<Settings>().card.clone();
