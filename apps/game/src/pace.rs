@@ -4,19 +4,32 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::gamepad::GamepadEvent;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
-use bevy::window::{Monitor, OnMonitor, PrimaryWindow};
+use bevy::window::{CursorMoved, Monitor, OnMonitor, PrimaryWindow};
 use bevy::winit::WinitSettings;
 
 use crate::Screen;
+use crate::players::LocalPlayers;
 use crate::settings::{Focus, Moment, Settings};
+
+/// How long the menus wait for the player before they slow down.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 pub fn plugin(app: &mut App) {
     // Bevy would hold its own rate in the background, and wake up early at each event.
     app.insert_resource(WinitSettings::continuous())
         .init_resource::<Settings>()
+        .init_resource::<LocalPlayers>()
         .init_resource::<Pace>()
-        .add_systems(Last, wait.in_set(Wait));
+        .init_resource::<LastSign>()
+        .add_message::<KeyboardInput>()
+        .add_message::<MouseButtonInput>()
+        .add_message::<CursorMoved>()
+        .add_message::<GamepadEvent>()
+        .add_systems(Last, (watch, wait).chain().in_set(Wait));
 }
 
 /// The wait at the end of a frame.
@@ -35,6 +48,44 @@ impl Attention<'_, '_> {
             Ok(window) if !window.focused => Focus::Elsewhere,
             _ => Focus::Here,
         }
+    }
+}
+
+/// Anything a player can do in the menus. Phones only join and leave there.
+#[derive(SystemParam)]
+struct Signs<'w, 's> {
+    keys: MessageReader<'w, 's, KeyboardInput>,
+    buttons: MessageReader<'w, 's, MouseButtonInput>,
+    mouse: MessageReader<'w, 's, CursorMoved>,
+    pads: MessageReader<'w, 's, GamepadEvent>,
+    players: Res<'w, LocalPlayers>,
+}
+
+impl Signs<'_, '_> {
+    fn any(&mut self) -> bool {
+        // Each reader has to read, or old messages would count later.
+        let read = [
+            self.keys.read().count(),
+            self.buttons.read().count(),
+            self.mouse.read().count(),
+            self.pads.read().count(),
+        ];
+        self.players.is_changed() || read.iter().any(|count| *count > 0)
+    }
+}
+
+/// When a player last did something, on the real clock.
+#[derive(Default, Resource)]
+struct LastSign(Duration);
+
+fn watch(
+    mut signs: Signs,
+    screen: Res<State<Screen>>,
+    time: Res<Time<Real>>,
+    mut last: ResMut<LastSign>,
+) {
+    if signs.any() || *screen.get() == Screen::Race {
+        last.0 = time.elapsed();
     }
 }
 
@@ -62,6 +113,7 @@ impl Pace {
 fn wait(
     settings: Res<Settings>,
     screen: Res<State<Screen>>,
+    (last, time): (Res<LastSign>, Res<Time<Real>>),
     attention: Attention,
     monitors: Query<&Monitor>,
     window: Query<&OnMonitor, With<PrimaryWindow>>,
@@ -73,13 +125,21 @@ fn wait(
     };
     let monitor = window.single().ok().and_then(|on| monitors.get(on.0).ok());
     let refresh = monitor.and_then(|monitor| monitor.refresh_rate_millihertz);
-    let period = settings.frames.period(moment, attention.focus(), refresh);
+    let focus = if time.elapsed().saturating_sub(last.0) < PATIENCE {
+        attention.focus()
+    } else {
+        Focus::Elsewhere
+    };
+    let period = settings.frames.period(moment, focus, refresh);
     thread::sleep(pace.wait(period, Instant::now()));
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::input::ButtonState;
+    use bevy::input::mouse::MouseButton;
     use bevy::state::app::StatesPlugin;
+    use bevy::time::{TimePlugin, TimeUpdateStrategy};
 
     use super::*;
 
@@ -103,7 +163,7 @@ mod tests {
 
     fn game(focused: bool) -> App {
         let mut app = App::new();
-        app.add_plugins((StatesPlugin, plugin))
+        app.add_plugins((TimePlugin, StatesPlugin, plugin))
             .init_state::<Screen>();
         let monitor = Monitor {
             name: None,
@@ -141,6 +201,33 @@ mod tests {
         for mut window in windows.iter_mut(app.world_mut()) {
             window.focused = false;
         }
-        assert_eq!(period(&mut app), Duration::from_secs(1) / 30);
+        assert_eq!(period(&mut app), Duration::from_millis(100));
+    }
+
+    #[test]
+    fn menus_left_alone_slow_down_until_a_player_comes_back() {
+        const MENUS: Duration = Duration::from_nanos(16_666_666);
+        const SLOW: Duration = Duration::from_millis(100);
+        let mut app = game(true);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(PATIENCE / 2));
+        period(&mut app);
+        assert_eq!(period(&mut app), MENUS);
+        assert_eq!(period(&mut app), SLOW);
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window: Entity::PLACEHOLDER,
+        });
+        assert_eq!(period(&mut app), MENUS);
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Race);
+        for _ in 0..4 {
+            assert_eq!(period(&mut app), Duration::from_millis(4));
+        }
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Lobby);
+        assert_eq!(period(&mut app), MENUS);
     }
 }

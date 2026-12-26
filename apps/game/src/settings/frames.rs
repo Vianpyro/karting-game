@@ -69,10 +69,12 @@ impl From<Rate> for Written {
 }
 
 impl Rate {
-    const STEPS: [Self; 10] = [
+    const STEPS: [Self; 12] = [
+        Self::limited(10),
         Self::limited(30),
         Self::limited(60),
-        Self::limited(90),
+        Self::limited(75),
+        Self::limited(100),
         Self::limited(120),
         Self::limited(144),
         Self::limited(165),
@@ -120,7 +122,7 @@ impl Rate {
 pub enum Moment {
     Menus,
     Race,
-    /// While another window has the keyboard.
+    /// While the player is elsewhere.
     Background,
 }
 
@@ -143,7 +145,7 @@ impl Default for Frames {
         Self {
             menus: Rate::limited(60),
             race: Rate::Screen,
-            background: Rate::limited(30),
+            background: Rate::limited(10),
         }
     }
 }
@@ -190,8 +192,8 @@ mod tests {
         let of = |moment, focus| hertz(frames.period(moment, focus, Some(239_760))).round();
         assert_eq!(of(Moment::Menus, Focus::Here), 60.0);
         assert_eq!(of(Moment::Race, Focus::Here), 240.0);
-        assert_eq!(of(Moment::Menus, Focus::Elsewhere), 30.0);
-        assert_eq!(of(Moment::Race, Focus::Elsewhere), 30.0);
+        assert_eq!(of(Moment::Menus, Focus::Elsewhere), 10.0);
+        assert_eq!(of(Moment::Race, Focus::Elsewhere), 10.0);
     }
 
     #[test]
@@ -218,16 +220,16 @@ mod tests {
     #[test]
     fn rates_follow_each_other_in_a_circle() {
         let mut rate = Rate::STEPS[0];
-        for expected in Rate::STEPS.iter().cycle().skip(1).take(12) {
+        for expected in Rate::STEPS.iter().cycle().skip(1).take(14) {
             let before = rate;
             rate = rate.turn(1);
             assert_eq!(rate, *expected);
             assert_eq!(rate.turn(-1), before);
         }
-        let between = Rate::limited(75);
-        assert_eq!(between.turn(1), Rate::limited(90));
-        assert_eq!(between.turn(-1), Rate::limited(60));
-        assert_eq!(Rate::limited(20).turn(-1), Rate::Unlimited);
+        let between = Rate::limited(80);
+        assert_eq!(between.turn(1), Rate::limited(100));
+        assert_eq!(between.turn(-1), Rate::limited(75));
+        assert_eq!(Rate::limited(20).turn(-1), Rate::limited(10));
         assert_eq!(Rate::limited(500).turn(1), Rate::Screen);
     }
 
@@ -237,7 +239,7 @@ mod tests {
         let frames = read("menus = 0\nrace = \"unlimited\"").unwrap_or_default();
         assert_eq!(frames.menus, Rate::limited(10));
         assert_eq!(frames.race, Rate::Unlimited);
-        assert_eq!(frames.background, Rate::limited(30));
+        assert_eq!(frames.background, Rate::limited(10));
         assert_eq!(
             read("race = 9999").unwrap_or_default().race,
             Rate::limited(1000)
