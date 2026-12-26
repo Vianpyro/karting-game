@@ -31,7 +31,7 @@ use crate::pace::Pace;
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Inputs, input_of};
 use crate::texts::Language;
-use crate::views::{Place, View};
+use crate::views::View;
 
 pub(super) fn plugin(app: &mut App) {
     // Bevy gives the flat cameras of a window one depth buffer, so their samples cannot differ.
@@ -435,7 +435,7 @@ fn pick(
     buttons: Res<ButtonInput<MouseButton>>,
     wants: Res<EguiWantsInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&Place>), With<Camera3d>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     driving: Option<Res<Driving>>,
     mut inspected: ResMut<Inspected>,
 ) {
@@ -452,17 +452,12 @@ fn pick(
     ) else {
         return;
     };
-    // A free camera has the whole screen.
-    let views = cameras.iter().filter_map(|(camera, at, place)| {
-        let area = match place {
-            Some(place) => place.area.as_rect(),
-            None => Rect::from_corners(Vec2::ZERO, camera.physical_target_size()?.as_vec2()),
-        };
+    let views = cameras.iter().filter_map(|(camera, at)| {
+        let area = camera.physical_viewport_rect()?.as_rect();
         if !camera.is_active || !area.contains(cursor) {
             return None;
         }
-        let inside = (cursor - area.min) / camera.target_scaling_factor()?;
-        Some((camera, at, inside))
+        Some((camera, at, cursor / camera.target_scaling_factor()?))
     });
     // The topmost one.
     let Some((camera, at, cursor)) = views.max_by_key(|(camera, ..)| camera.order) else {

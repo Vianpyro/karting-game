@@ -6,6 +6,7 @@ use sim::KartId;
 
 use crate::Screen;
 use crate::chart::{self, Chart};
+use crate::direct::Direct;
 use crate::hud::minutes;
 use crate::layout::{MapPlace, boards, cells};
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
@@ -13,7 +14,7 @@ use crate::players::Looking;
 use crate::race::{Driving, Show};
 use crate::settings::Settings;
 use crate::texts::Texts;
-use crate::views::{self, Front, View};
+use crate::views::{self, View};
 
 /// Behind what a player looks at over the road.
 const BACK: Color = Color::srgba(0.13, 0.12, 0.2, 0.9);
@@ -184,7 +185,6 @@ fn spawn(
     driving: Res<Driving>,
     mut images: ResMut<Assets<Image>>,
     views: Query<(Entity, &View), Added<View>>,
-    front: Single<Entity, With<Front>>,
 ) {
     let race = driving.race();
     let players = views.iter().count();
@@ -199,7 +199,16 @@ fn spawn(
         unit: 1.0 / cells(players).y as f32,
         own: None,
     };
+    let mut screen = None;
     for (at, board) in boards(players) {
+        let screen = *screen.get_or_insert_with(|| {
+            let above = Camera {
+                order: players as isize,
+                ..default()
+            };
+            let camera = (Camera2d, Msaa::Off, Direct, above);
+            commands.spawn((DespawnOnExit(Screen::Race), camera)).id()
+        });
         let share = |at: u32, count: u32| percent(100.0 * at as f32 / count as f32);
         let grid = cells(players);
         let cell = Node {
@@ -217,7 +226,7 @@ fn spawn(
         commands
             .spawn((
                 DespawnOnExit(Screen::Race),
-                UiTargetCamera(*front),
+                UiTargetCamera(screen),
                 cell,
                 BackgroundColor(INK),
             ))

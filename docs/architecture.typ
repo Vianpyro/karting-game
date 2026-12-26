@@ -250,6 +250,8 @@ Every view shows its player's name, number and colour, their rank, lap and item.
 
 A player keeps the same cell for the whole cup.
 
+All the views of a screen are drawn in a single pass over the picture of the window, each in its own rectangle, and their interfaces in a second one. The camera of the last view draws both, because the positions of the objects are sent to the graphics card just before it starts. A camera that drew earlier would show them where they were one frame ago. A pass for each view costs more on the target PC of #adr("0019"), since the card has to load and store the whole picture every time.
+
 = Security
 
 The server is reachable from the Internet, and stations accept packets from the local network. Every input from outside is treated as hostile.
