@@ -17,8 +17,6 @@ use noise::{cells, fbm};
 
 /// In pixels.
 const SIDE: usize = 1024;
-/// Slopes are stored from minus this to this.
-const STEEPEST: f32 = 1.0;
 
 /// The number of each is its layer in the texture. [`Matter::Bulb`] shines and has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,7 +177,7 @@ fn bake(side: usize, metres: f32, grain: impl Fn(Vec2) -> Grain + Sync) -> Vec<u
         let along = height(x, y + 1) - height(x, y + side - 1);
         let slope = Vec2::new(across, along) / pace;
         Texel {
-            slope: slope.clamp(Vec2::splat(-STEEPEST), Vec2::splat(STEEPEST)),
+            slope: slope.clamp(Vec2::NEG_ONE, Vec2::ONE),
             steepness: slope.length_squared(),
             roughness: grain.roughness,
             tone: grain.tone,
@@ -254,7 +252,7 @@ impl Texel {
     fn pixel(&self) -> [u8; 4] {
         let hidden = (self.steepness - self.slope.length_squared()).clamp(0.0, 0.5);
         let roughness = (self.roughness.powi(4) + hidden).min(1.0).sqrt().sqrt();
-        let slope = self.slope / STEEPEST * 0.5 + 0.5;
+        let slope = self.slope * 0.5 + 0.5;
         [slope.x, slope.y, roughness, self.tone / 2.0].map(|part| (part * 255.0).round() as u8)
     }
 }
@@ -349,6 +347,29 @@ mod tests {
         assert_eq!(size.depth_or_array_layers, 12);
         assert_eq!(image.texture_descriptor.mip_level_count, 5);
         assert_eq!(image.data.map(|data| data.len()), Some(12 * 341 * 4));
+        assert_eq!(image.asset_usage, RenderAssetUsages::RENDER_WORLD);
+        let view = image
+            .texture_view_descriptor
+            .and_then(|view| view.dimension);
+        assert_eq!(view, Some(TextureViewDimension::D2Array));
+    }
+
+    #[test]
+    fn textures_repeat_and_stay_smooth_from_afar() {
+        let ImageSampler::Descriptor(sampler) = grains(1).sampler else {
+            panic!("the sampler of the engine does not repeat");
+        };
+        for mode in [sampler.address_mode_u, sampler.address_mode_v] {
+            assert!(matches!(mode, ImageAddressMode::Repeat));
+        }
+        for filter in [
+            sampler.mag_filter,
+            sampler.min_filter,
+            sampler.mipmap_filter,
+        ] {
+            assert!(matches!(filter, ImageFilterMode::Linear));
+        }
+        assert!(sampler.anisotropy_clamp > 1);
     }
 
     #[test]
@@ -383,6 +404,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_smaller_copy_is_the_mean_of_four_pixels() {
+        // Sixteen tones that tell which pixels were read.
+        let tones = |at: Vec2| Grain {
+            height: 0.0,
+            tone: (at.x * 4.0 + at.y * 64.0) / 60.0 * 2.0,
+            roughness: 0.5,
+        };
+        let layer = bake(4, 1.0, tones);
+        let found: Vec<_> = layer.as_chunks::<4>().0[16..20]
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect();
+        let means = [8.5, 10.5, 40.5, 42.5].map(|mean| (mean * 255.0 / 60.0_f32).round() as u8);
+        assert_eq!(found, means);
     }
 
     #[test]

@@ -641,6 +641,53 @@ mod tests {
     }
 
     #[test]
+    fn each_kart_marks_its_own_cells() {
+        let mut buffers = Assets::<ShaderBuffer>::default();
+        let light = Light {
+            from: Vec3::Y,
+            sun: Vec3::ONE,
+            sky: Vec3::ONE,
+            ground: Vec3::ONE,
+            lamps: Vec3::ZERO,
+            beams: Vec3::ONE,
+        };
+        let shadows = Shadows::new(
+            (Look::Night, &light, Handle::default()),
+            [
+                Plane3d::default().mesh().size(30.0, 30.0).into(),
+                Cuboid::from_length(1.0).into(),
+            ],
+            2,
+            &mut Assets::default(),
+            &mut Assets::default(),
+            &mut buffers,
+        );
+        let karts = [(6.0, 5.0), (-4.0, 1.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
+        let placed = karts.iter().map(|kart| (kart, Ambience::OPEN));
+        shadows.place(placed, Reach::Road, &mut buffers);
+
+        let mut buffer = buffers.get_mut(&shadows.toy.sun).unwrap();
+        let data = buffer.cast_slice_mut::<u32>().unwrap();
+        let cells = &data[HEAD + MATRIX * GRID_PLACES..];
+        for (index, kart) in karts.iter().enumerate() {
+            for (bit, middle, reach) in [
+                (index, Vec3::ZERO, KART_REACH + MARGIN),
+                (GRID_PLACES + index, BEAM_MIDDLE, BEAM_REACH),
+            ] {
+                let middle = shadows
+                    .sun_from_world
+                    .transform_point3(kart.transform_point(middle));
+                let [low, high] = touched(shadows.map_from_sun, middle, reach);
+                for (n, cell) in cells.iter().enumerate() {
+                    let at = USizeVec2::new(n % CELLS, n / CELLS);
+                    let is_near = at.cmpge(low).all() && at.cmple(high).all();
+                    assert_eq!(cell >> bit & 1 == 1, is_near, "{bit} at {at}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_kart_touches_the_cells_around_it() {
         // Half a metre for each cell.
         let size = CELLS as f32 / 2.0;

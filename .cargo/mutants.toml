@@ -26,7 +26,11 @@ exclude_re = [
   'replace \+ with - in getting_through',
   # What the materials look like is judged by eye.
   "in Matter::(grain|metres)|replace Matter::(grain|metres)",
-  "delete field .* in grains",
+  "replace \\| .* in grains",
+  # Sorting the lamps by square only saves time, and larger squares find the same ones.
+  'ambience\.rs:.*(replace / with \* in square|replace square)',
+  # Any large angle between two rays spreads them.
+  "replace \\* with \\+ in dome",
   # Where the toys stand is judged by eye.
   "in blocks|replace blocks",
   # They depend on the computer. The browser tests connect through them.

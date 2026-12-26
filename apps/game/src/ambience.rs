@@ -207,6 +207,10 @@ mod tests {
         let beside = lamps(-4.0, Vec3::Y);
         assert!((beside - 0.0388).abs() < 1e-3, "{beside}");
         assert_eq!(lamps(-15.0, Vec3::Y), 0.0);
+
+        let far = Vec3::new(100.0, 2.0, 100.0);
+        let there = Surroundings::new(wall(), [Lamp { at: far, ..lamp }]);
+        assert!(there.at(far.with_y(0.0), Vec3::Y).lamps > 0.5);
         assert_eq!(lamps(5.0, Vec3::Y), 0.0);
         assert_eq!(lamps(0.0, Vec3::NEG_Y), 0.0);
     }
