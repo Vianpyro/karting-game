@@ -6,23 +6,25 @@ use std::time::Duration;
 use protocol::invitation::EntryRefusal;
 use protocol::race::decode;
 use protocol::room::{Hello, ServerMessage, StationMessage};
-use quinn::crypto::rustls::QuicServerConfig;
+use quinn::crypto::rustls::{HandshakeData, QuicServerConfig};
 use quinn::{
-    Connection, Endpoint, EndpointConfig, Incoming, RecvStream, ServerConfig, TokioRuntime,
-    TransportConfig, VarInt,
+    AsyncUdpSocket, Connection, Endpoint, EndpointConfig, RecvStream, Runtime, ServerConfig,
+    TokioRuntime, TransportConfig, VarInt,
 };
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout};
 use tracing::warn;
 
+use super::port::{Port, Stray};
+use super::relay::Relay;
 use super::room::Notice;
 use super::rooms::Rooms;
-use crate::wire::{self, ALPN, NAME};
+use crate::wire::{self, ALPN, NAME, RELAY_ALPN};
 
-/// Enough for full rooms, whose number is limited too.
-const MAX_CONNECTIONS: usize = 320;
-const HELLO_PATIENCE: Duration = Duration::from_secs(5);
+/// Enough for full rooms and for the relay, whose stations are limited too.
+const MAX_CONNECTIONS: usize = 384;
+pub(super) const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 /// A station sends something every second.
 const SILENCE: Duration = Duration::from_secs(5);
 const SECOND: Duration = Duration::from_secs(1);
@@ -31,7 +33,18 @@ const DATAGRAMS: u32 = 200;
 /// Per second. More than a player who presses every key would send.
 const MESSAGES: u32 = 50;
 
-pub(super) fn listen(socket: UdpSocket) -> io::Result<(Endpoint, Vec<u8>)> {
+/// Packets of WebRTC that wait to be forwarded.
+const STRAYS: usize = 1_024;
+
+pub(super) struct Listening {
+    pub(super) endpoint: Endpoint,
+    pub(super) certificate: Vec<u8>,
+    pub(super) socket: Arc<dyn AsyncUdpSocket>,
+    /// What came from the phones.
+    pub(super) strays: mpsc::Receiver<Stray>,
+}
+
+pub(super) fn listen(socket: UdpSocket) -> io::Result<Listening> {
     let made = rcgen::generate_simple_self_signed([NAME.to_owned()]).map_err(io::Error::other)?;
     let certificate = made.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
@@ -43,7 +56,7 @@ pub(super) fn listen(socket: UdpSocket) -> io::Result<(Endpoint, Vec<u8>)> {
                 .with_single_cert(vec![certificate.clone()], key.into())
         })
         .map_err(io::Error::other)?;
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = vec![ALPN.to_vec(), RELAY_ALPN.to_vec()];
     let crypto = QuicServerConfig::try_from(tls).map_err(io::Error::other)?;
     let mut transport = TransportConfig::default();
     transport
@@ -56,11 +69,27 @@ pub(super) fn listen(socket: UdpSocket) -> io::Result<(Endpoint, Vec<u8>)> {
     let mut config = ServerConfig::with_crypto(Arc::new(crypto));
     config.transport_config(Arc::new(transport));
     let runtime = Arc::new(TokioRuntime);
-    let endpoint = Endpoint::new(EndpointConfig::default(), Some(config), socket, runtime)?;
-    Ok((endpoint, certificate.to_vec()))
+    let mut settings = EndpointConfig::default();
+    // The bit that tells its packets from those of WebRTC has to stay.
+    settings.grease_quic_bit(false);
+    let (sender, strays) = mpsc::channel(STRAYS);
+    let socket = runtime.wrap_udp_socket(socket)?;
+    let port = Arc::new(Port::new(socket.clone(), sender));
+    let endpoint = Endpoint::new_with_abstract_socket(settings, Some(config), port, runtime)?;
+    Ok(Listening {
+        endpoint,
+        certificate: certificate.to_vec(),
+        socket,
+        strays,
+    })
 }
 
-pub(super) async fn accept(endpoint: Endpoint, rooms: Rooms) {
+pub(super) async fn accept(
+    endpoint: Endpoint,
+    socket: Arc<dyn AsyncUdpSocket>,
+    rooms: Rooms,
+    relay: Relay,
+) {
     while let Some(incoming) = endpoint.accept().await {
         if !incoming.remote_address_validated() {
             // Whoever forges its address never sees the answer, and costs nothing more.
@@ -69,19 +98,27 @@ pub(super) async fn accept(endpoint: Endpoint, rooms: Rooms) {
             warn!("too many stations");
             incoming.refuse();
         } else {
-            tokio::spawn(serve(incoming, rooms.clone()));
+            let (socket, rooms, relay) = (socket.clone(), rooms.clone(), relay.clone());
+            tokio::spawn(async move {
+                let connection = timeout(HELLO_PATIENCE, incoming).await.ok()?.ok()?;
+                let data = connection.handshake_data()?.downcast::<HandshakeData>();
+                if data.ok()?.protocol.as_deref() == Some(RELAY_ALPN) {
+                    relay.serve(connection, &*socket).await
+                } else {
+                    serve(connection, rooms).await
+                }
+            });
         }
     }
 }
 
-async fn serve(incoming: Incoming, rooms: Rooms) -> Option<()> {
+async fn serve(connection: Connection, rooms: Rooms) -> Option<()> {
     let entry = async {
-        let connection = incoming.await.ok()?;
         let (sender, mut receiver) = connection.accept_bi().await.ok()?;
         let hello: Hello = wire::receive(&mut receiver).await?;
-        Some((connection, sender, receiver, hello))
+        Some((sender, receiver, hello))
     };
-    let (connection, mut sender, receiver, hello) = timeout(HELLO_PATIENCE, entry).await.ok()??;
+    let (mut sender, receiver, hello) = timeout(HELLO_PATIENCE, entry).await.ok()??;
     let (messages, mut outgoing) = mpsc::channel(16);
     let room = rooms.redeem(hello.pass, Instant::now());
     let entered = match &room {
@@ -165,14 +202,15 @@ async fn take_datagrams(
     }
 }
 
-struct Rate {
+#[derive(Debug)]
+pub(super) struct Rate {
     most: u32,
     since: Instant,
     count: u32,
 }
 
 impl Rate {
-    fn new(most: u32) -> Self {
+    pub(super) fn new(most: u32) -> Self {
         Self {
             most,
             since: Instant::now(),
@@ -180,7 +218,7 @@ impl Rate {
         }
     }
 
-    fn admit(&mut self, now: Instant) -> bool {
+    pub(super) fn admit(&mut self, now: Instant) -> bool {
         if now.duration_since(self.since) >= SECOND {
             (self.since, self.count) = (now, 0);
         }

@@ -4,4 +4,9 @@ import type { Refusal } from "./Refusal";
 /**
  * What the phone gets back, before the server closes the connection.
  */
-export type PairReply = { "type": "answer", sdp: string, } | { "type": "refused", reason: Refusal, };
+export type PairReply = { "type": "answer", sdp: string, 
+/**
+ * The relay as seen from the Internet. The description holds the address the station uses,
+ * which may only work on its network.
+ */
+relay: string | null, } | { "type": "refused", reason: Refusal, };

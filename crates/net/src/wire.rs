@@ -6,8 +6,10 @@ use quinn::{RecvStream, SendStream};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Names the protocol during the handshake.
+/// Names the protocol of the rooms during the handshake.
 pub(crate) const ALPN: &[u8] = b"karting";
+/// The same for the packets of the phones.
+pub(crate) const RELAY_ALPN: &[u8] = b"karting-relay";
 /// The only name on the certificate of the server.
 pub(crate) const NAME: &str = "karting";
 

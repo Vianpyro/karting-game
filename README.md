@@ -28,11 +28,11 @@ KARTING_SERVER=https://karts.example nix develop -c cargo run --release -p game 
 
 A published game uses `https://gpp.thevhome.com` unless `KARTING_SERVER` gives another address. A development build has no server by default.
 
-The lobby then shows a QR code. Phones reach the game directly over the local network, so the firewall of the PC has to accept UDP on ports 53282 to 53285. Guest networks usually keep devices apart, and phones cannot play from there.
+The lobby then shows a QR code. Phones reach the game directly over the local network when the firewall of the PC accepts UDP on ports 53282 to 53285. Otherwise, or from a guest network or mobile data, they go through the server, on UDP port 53281. The lobby says which phones do, since their input takes longer.
 
 ### Races over the network
 
-The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`.
+The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`. The server looks that name up for the phones, so it needs a DNS that gives its public address.
 
 With `KARTING_SERVER` set, F2 in the lobby opens a room and shows its code. F4 joins the room of a friend, whose code is then typed. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
 

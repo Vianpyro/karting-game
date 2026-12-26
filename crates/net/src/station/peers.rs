@@ -1,4 +1,4 @@
-//! One WebRTC connection per phone, over sockets that all of them share.
+//! One WebRTC connection per phone, over sockets and a relay that all of them share.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
@@ -9,15 +9,16 @@ use protocol::pairing::{PairReply, PhoneKey, Refusal, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use str0m::change::SdpOffer;
 use str0m::channel::ChannelId;
-use str0m::net::{Protocol, Receive};
+use str0m::net::{Protocol, Receive, Transmit};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig, RtcError};
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::sleep_until;
 use tracing::{info, warn};
 
+use super::relay::Relay;
 use super::signalling::Offer;
-use super::{MAX_PHONES, Phone, Reach, Shared};
+use super::{MAX_PHONES, Phone, Reach, Road, Shared};
 
 /// Labels chosen by the phone page.
 const DRIVE: &str = "drive";
@@ -39,7 +40,9 @@ struct Peer {
     rtc: Rtc,
     stage: Stage,
     /// Where the last message carrying the secret of this connection came from.
-    proven: Option<SocketAddr>,
+    proven: Option<Path>,
+    /// That of the last encrypted message. Checks try them all.
+    road: Road,
     seat_channel: Option<ChannelId>,
     shown: Option<Seat>,
     /// Absent from an older page.
@@ -47,20 +50,62 @@ struct Peer {
     told: Option<Arc<Standings>>,
 }
 
-struct Datagram {
+pub(super) struct Datagram {
+    pub(super) from: SocketAddr,
+    pub(super) to: SocketAddr,
+    pub(super) contents: Vec<u8>,
+}
+
+/// Both ends, since a phone may write from one address to this computer and to the relay.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Path {
     from: SocketAddr,
     to: SocketAddr,
-    contents: Vec<u8>,
 }
 
 /// One socket per address of this computer, since an answer must leave from the address it came to.
-struct Sockets {
+pub(super) struct Roads {
     reach: Reach,
     open: BTreeMap<IpAddr, (SocketAddr, Arc<UdpSocket>)>,
     received: mpsc::Sender<Datagram>,
+    relay: watch::Receiver<Option<Relay>>,
 }
 
-impl Sockets {
+impl Roads {
+    pub(super) fn new(
+        reach: Reach,
+        relay: watch::Receiver<Option<Relay>>,
+        received: mpsc::Sender<Datagram>,
+    ) -> Self {
+        Self {
+            reach,
+            open: BTreeMap::new(),
+            received,
+            relay,
+        }
+    }
+
+    fn relay(&self) -> Option<Relay> {
+        self.relay.borrow().clone()
+    }
+
+    /// The road of what comes to this address.
+    fn of(&self, to: SocketAddr) -> Road {
+        match &*self.relay.borrow() {
+            Some(relay) if relay.address == to => Road::Relayed,
+            _ => Road::Direct,
+        }
+    }
+
+    fn send(&self, datagram: Transmit) {
+        let relay = self.relay.borrow();
+        if let Some(relay) = relay.as_ref().filter(|r| r.address == datagram.source) {
+            relay.send(datagram.destination, datagram.contents.into());
+        } else if let Some((_, socket)) = self.open.get(&datagram.source.ip()) {
+            let _ = socket.try_send_to(&datagram.contents, datagram.destination);
+        }
+    }
+
     /// Opens those that are missing, as the network may have changed since the last phone.
     async fn refresh(&mut self) {
         let addresses = (self.reach.addresses)();
@@ -102,17 +147,16 @@ async fn listen(
     }
 }
 
-pub(super) async fn run(shared: &Shared, mut offers: mpsc::Receiver<Offer>, reach: Reach) {
-    let (received, mut datagrams) = mpsc::channel(256);
-    let mut sockets = Sockets {
-        reach,
-        open: BTreeMap::new(),
-        received,
-    };
+pub(super) async fn run(
+    shared: &Shared,
+    mut offers: mpsc::Receiver<Offer>,
+    mut datagrams: mpsc::Receiver<Datagram>,
+    mut roads: Roads,
+) {
     let mut peers = BTreeMap::<PhoneKey, Peer>::new();
     loop {
         let mut wake = None::<Instant>;
-        peers.retain(|key, peer| match peer.settle(*key, shared, &sockets) {
+        peers.retain(|key, peer| match peer.settle(*key, shared, &roads) {
             Ok(next) => {
                 wake = Some(wake.map_or(next, |wake| wake.min(next)));
                 true
@@ -125,17 +169,21 @@ pub(super) async fn run(shared: &Shared, mut offers: mpsc::Receiver<Offer>, reac
         });
         tokio::select! {
             Some(offer) = offers.recv() => {
-                sockets.refresh().await;
+                roads.refresh().await;
                 let full = peers.len() >= MAX_PHONES && !peers.contains_key(&offer.phone);
                 let reply = if full {
                     PairReply::Refused { reason: Refusal::StationFull }
                 } else {
-                    match Peer::answer(&offer.sdp, &sockets) {
+                    let relay = roads.relay();
+                    match Peer::answer(&offer.sdp, &roads, relay.as_ref()) {
                         Ok((peer, sdp)) => {
                             // The same phone again, after a cut.
                             shared.lock().phones.remove(&offer.phone);
                             peers.insert(offer.phone, peer);
-                            PairReply::Answer { sdp }
+                            PairReply::Answer {
+                                sdp,
+                                relay: relay.and_then(|relay| relay.public),
+                            }
                         }
                         Err(e) => {
                             warn!("a phone cannot join: {e}");
@@ -150,7 +198,7 @@ pub(super) async fn run(shared: &Shared, mut offers: mpsc::Receiver<Offer>, reac
                 let _ = offer.reply.send(reply);
             }
             Some(datagram) = datagrams.recv() => {
-                deliver(&mut peers, &datagram);
+                deliver(&mut peers, &datagram, roads.of(datagram.to));
             }
             () = shared.changed.notified() => {
                 if shared.lock().closing {
@@ -174,7 +222,7 @@ async fn until(wake: Option<Instant>) {
     }
 }
 
-fn deliver(peers: &mut BTreeMap<PhoneKey, Peer>, datagram: &Datagram) {
+fn deliver(peers: &mut BTreeMap<PhoneKey, Peer>, datagram: &Datagram, road: Road) {
     let Ok(contents) = datagram.contents.as_slice().try_into() else {
         return;
     };
@@ -187,7 +235,10 @@ fn deliver(peers: &mut BTreeMap<PhoneKey, Peer>, datagram: &Datagram) {
             contents,
         },
     );
-    let from = Some(datagram.from);
+    let path = Some(Path {
+        from: datagram.from,
+        to: datagram.to,
+    });
     let accepting = peers
         .iter()
         .find_map(|(key, peer)| peer.rtc.accepts(&input).then_some(*key));
@@ -196,20 +247,28 @@ fn deliver(peers: &mut BTreeMap<PhoneKey, Peer>, datagram: &Datagram) {
     let recipient = accepting.or_else(|| {
         peers
             .iter()
-            .find_map(|(key, peer)| (peer.proven == from).then_some(*key))
+            .find_map(|(key, peer)| (peer.proven == path).then_some(*key))
     });
     if let Some(peer) = recipient.and_then(|key| peers.get_mut(&key)) {
-        peer.proven = from;
+        peer.proven = path;
+        if is_encrypted(&datagram.contents) {
+            peer.road = road;
+        }
         // A datagram that makes no sense is not a reason to lose the phone.
         let _ = peer.rtc.handle_input(input);
     }
+}
+
+/// Where DTLS stands among what shares its port, as RFC 9443 says.
+fn is_encrypted(datagram: &[u8]) -> bool {
+    matches!(datagram.first(), Some(20..=63))
 }
 
 #[derive(Debug, thiserror::Error)]
 enum PeerError {
     #[error("the description cannot be read")]
     Description,
-    #[error("this computer has no address a phone could reach")]
+    #[error("a phone could reach neither this computer nor the relay")]
     NoAddress,
     #[error("the channel did not open in time")]
     NeverOpened,
@@ -220,8 +279,12 @@ enum PeerError {
 }
 
 impl Peer {
-    fn answer(sdp: &str, sockets: &Sockets) -> Result<(Self, String), PeerError> {
-        if sockets.open.is_empty() {
+    fn answer(
+        sdp: &str,
+        roads: &Roads,
+        relay: Option<&Relay>,
+    ) -> Result<(Self, String), PeerError> {
+        if roads.open.is_empty() && relay.is_none() {
             return Err(PeerError::NoAddress);
         }
         let offer = SdpOffer::from_sdp_string(sdp).map_err(|_| PeerError::Description)?;
@@ -229,18 +292,24 @@ impl Peer {
         let mut config = RtcConfig::new();
         config.set_max_stun_rto(CHECK);
         let mut rtc = config.build(now);
-        for (at, _) in sockets.open.values() {
+        for (at, _) in roads.open.values() {
             if let Ok(candidate) = Candidate::host(*at, "udp") {
                 rtc.add_local_candidate(candidate);
             }
+        }
+        if let Some(at) = relay.map(|relay| relay.address)
+            && let Ok(candidate) = Candidate::relayed(at, at, "udp")
+        {
+            rtc.add_local_candidate(candidate);
         }
         let answer = rtc.sdp_api().accept_offer(offer)?.to_sdp_string();
         let peer = Self {
             rtc,
             stage: Stage::Opening {
-                until: now + sockets.reach.patience,
+                until: now + roads.reach.patience,
             },
             proven: None,
+            road: Road::Direct,
             seat_channel: None,
             shown: None,
             standings_channel: None,
@@ -254,7 +323,7 @@ impl Peer {
         &mut self,
         key: PhoneKey,
         shared: &Shared,
-        sockets: &Sockets,
+        roads: &Roads,
     ) -> Result<Instant, PeerError> {
         self.show_seat(key, shared)?;
         self.tell_standings(shared)?;
@@ -272,11 +341,7 @@ impl Peer {
                         Stage::Open => Ok(at),
                     };
                 }
-                Output::Transmit(datagram) => {
-                    if let Some((_, socket)) = sockets.open.get(&datagram.source.ip()) {
-                        let _ = socket.try_send_to(&datagram.contents, datagram.destination);
-                    }
-                }
+                Output::Transmit(datagram) => roads.send(datagram),
                 Output::Event(event) => self.react(event, key, shared)?,
             }
         }
@@ -293,6 +358,7 @@ impl Peer {
                         input: PhoneInput::default(),
                         heard: now,
                         seat: Seat::Waiting,
+                        road: self.road,
                     };
                     shared.lock().phones.insert(key, phone);
                 }
@@ -308,7 +374,7 @@ impl Peer {
             },
             Event::ChannelData(message) => {
                 if let Ok(packet) = DrivePacket::decode(&message.data) {
-                    shared.receive(key, packet, now);
+                    shared.receive(key, packet, self.road, now);
                 }
             }
             Event::ChannelClose(_)
@@ -350,5 +416,21 @@ impl Peer {
             self.shown = Some(seat);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_does_not_tell_the_road() {
+        for first in [20, 22, 63] {
+            assert!(is_encrypted(&[first, 0]));
+        }
+        for first in [0, 1, 19, 64] {
+            assert!(!is_encrypted(&[first, 0]));
+        }
+        assert!(!is_encrypted(&[]));
     }
 }

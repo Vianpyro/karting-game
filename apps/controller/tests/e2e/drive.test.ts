@@ -65,6 +65,32 @@ test("a kart whose player accelerates by hand waits for them", async ({ page, st
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
 });
 
+test.describe("a phone that cannot reach the screen", () => {
+  test.use({ road: "relayed" });
+
+  test("drives through the server", async ({ page, station }) => {
+    await join(page, station.invitation);
+    await page.getByRole("button", { name: "Play" }).click();
+    await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Accelerate Up");
+  });
+
+  test("can use the address that the server gives of itself", async ({ page, station }) => {
+    await page.addInitScript(() => {
+      const describe: (
+        this: RTCPeerConnection,
+        answer: RTCSessionDescriptionInit,
+      ) => Promise<void> = RTCPeerConnection.prototype.setRemoteDescription;
+      RTCPeerConnection.prototype.setRemoteDescription = function (
+        answer: RTCSessionDescriptionInit,
+      ) {
+        const sdp = answer.sdp?.replace(/^a=candidate.*\r\n/gm, "") ?? "";
+        return describe.call(this, { type: answer.type, sdp });
+      };
+    });
+    await join(page, station.invitation);
+  });
+});
+
 test("a code of a closed game asks for the new one", async ({ page, station }) => {
   await join(page, station.invitation);
   station.stop();

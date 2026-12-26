@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::pairing::{PairReply, PhoneKey, Refusal, ServerToStation, StationReply, VERSION};
-use tokio::sync::{mpsc, oneshot};
+use protocol::relay::RelayTicket;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info};
@@ -22,10 +23,16 @@ pub(super) struct Offer {
     pub(super) reply: oneshot::Sender<PairReply>,
 }
 
-pub(super) async fn run(server: &str, shared: &Shared, offers: mpsc::Sender<Offer>) {
+pub(super) async fn run(
+    server: &str,
+    shared: &Shared,
+    offers: mpsc::Sender<Offer>,
+    tickets: watch::Sender<Option<RelayTicket>>,
+) {
     let mut retry = FIRST_RETRY;
     loop {
-        let result = talk(server, shared, &offers).await;
+        let result = talk(server, shared, &offers, &tickets).await;
+        tickets.send_replace(None);
         let last = std::mem::replace(&mut shared.lock().invitation, Invitation::Unavailable);
         if let Err(e) = result {
             debug!("the server is out of reach: {e}");
@@ -47,6 +54,7 @@ async fn talk(
     server: &str,
     shared: &Shared,
     offers: &mpsc::Sender<Offer>,
+    tickets: &watch::Sender<Option<RelayTicket>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/station/{VERSION}");
     let mut socket = timeout(SILENCE, web_socket(server, &path)).await??;
@@ -66,7 +74,8 @@ async fn talk(
             continue;
         };
         match serde_json::from_str(&text)? {
-            ServerToStation::Welcome { token } => {
+            ServerToStation::Welcome { token, relay } => {
+                tickets.send_replace(Some(relay));
                 info!("phones can join");
                 shared.lock().invitation = Invitation::Open(format!("{server}/#{token}"));
             }

@@ -3,12 +3,14 @@
 use std::time::{Duration, Instant};
 
 use input::{Button, DriveInput, Pedal, Throw};
-use net::station::{Invitation, Phones, Reach};
+use net::station::{Invitation, Phones, Reach, Road};
 use net::testing::{
-    FakePhone, ORIGIN, ask, connect, invitation, loopback, open_station, reach, serve_on,
-    start_server, until,
+    FakePhone, ORIGIN, ask, connect, invitation, loopback, open_far_station, open_station,
+    play_socket, reach, serve_for, serve_on, start_server, until,
 };
-use protocol::pairing::{Line, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings};
+use protocol::pairing::{
+    Line, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, VERSION,
+};
 
 const KEY: PhoneKey = PhoneKey::new([7; 16]);
 
@@ -41,6 +43,46 @@ async fn a_phone_drives_until_it_falls_silent() {
     assert_eq!(phones.take(KEY), None, "silent for too long");
     assert_eq!(phones.standings(KEY), Button::Up);
     assert_eq!(phones.connected(), [KEY], "but still there");
+}
+
+#[tokio::test]
+async fn a_phone_that_cannot_reach_the_station_drives_through_the_server() {
+    let server = start_server().await;
+    let (phones, token) = open_far_station(&server).await;
+    let mut phone = FakePhone::join(&server, token, KEY).await;
+    phone.open().await;
+    phone.send(1, 0);
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phones.take(KEY).unwrap().pedal, Pedal::Accelerate);
+    assert_eq!(phones.road(KEY), Some(Road::Relayed));
+    phones.tell(Standings {
+        lines: vec![
+            Line {
+                number: 10,
+                color: [255; 3],
+                time: Some(u32::MAX),
+            };
+            10
+        ],
+    });
+    phone.run(Duration::from_millis(200)).await;
+    assert_eq!(phone.standings.last().unwrap().lines.len(), 10);
+    assert_eq!(phone.seats, [Seat::Waiting]);
+}
+
+#[tokio::test]
+async fn a_phone_beside_the_station_does_not_go_through_the_server() {
+    let server = start_server().await;
+    let (phones, token) = open_station(&server).await;
+    // Long enough for the relay to open.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut phone = FakePhone::join(&server, token, KEY).await;
+    phone.open().await;
+    phone.run(Duration::from_secs(1)).await;
+    phone.send(1, 0);
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phones.road(KEY), Some(Road::Direct));
+    assert_eq!(phones.road(PhoneKey::new([1; 16])), None);
 }
 
 #[tokio::test]
@@ -239,7 +281,10 @@ async fn senseless_requests_get_a_reason() {
 
 #[tokio::test]
 async fn a_station_without_a_network_says_so() {
-    let server = start_server().await;
+    let (play, _) = play_socket();
+    let (closed, nowhere) = play_socket();
+    drop(closed);
+    let (server, _stop) = serve_for("127.0.0.1:0".parse().unwrap(), play, nowhere);
     let phones = Phones::open_on(&server, reach(Vec::new)).unwrap();
     let request = PairRequest {
         token: invitation(&phones, &server).await,
@@ -258,9 +303,10 @@ async fn only_the_page_is_a_phone_and_no_page_is_a_station() {
     let server = start_server().await;
     let status = async |path, headers: &[_]| connect(&server, path, headers).await.err();
     assert_eq!(status("/phone", &[]).await, Some(403));
+    let station = format!("/station/{VERSION}");
     let elsewhere = [("origin", "https://elsewhere.example")];
     assert_eq!(status("/phone", &elsewhere).await, Some(403));
-    assert_eq!(status("/station/1", &[("origin", ORIGIN)]).await, Some(403));
+    assert_eq!(status(&station, &[("origin", ORIGIN)]).await, Some(403));
     assert_eq!(status("/station/0", &[]).await, Some(404));
 }
 

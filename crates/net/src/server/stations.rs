@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -6,12 +7,17 @@ use protocol::pairing::{PairReply, PairRequest, Refusal, ServerToStation, Token}
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
+use super::relay::Relay;
+
 const MAX_STATIONS: usize = 64;
 const ANSWER_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The stations connected now, found by the token of their QR code.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Stations(Arc<Mutex<HashMap<Token, Entry>>>);
+pub(super) struct Stations {
+    open: Arc<Mutex<HashMap<Token, Entry>>>,
+    relay: Relay,
+}
 
 #[derive(Debug)]
 struct Entry {
@@ -29,8 +35,15 @@ pub(super) struct OpenStation {
 }
 
 impl Stations {
+    pub(super) fn new(relay: Relay) -> Self {
+        Self {
+            open: Arc::default(),
+            relay,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<Token, Entry>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(super) fn count(&self) -> usize {
@@ -38,7 +51,12 @@ impl Stations {
     }
 
     /// Gives the station its token. None when the server is full or cannot draw one.
-    pub(super) fn open(&self, notices: mpsc::Sender<ServerToStation>) -> Option<OpenStation> {
+    /// `public` is where its phones find the relay.
+    pub(super) fn open(
+        &self,
+        notices: mpsc::Sender<ServerToStation>,
+        public: Option<SocketAddr>,
+    ) -> Option<OpenStation> {
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).ok()?;
         let token = Token::new(bytes);
@@ -46,7 +64,12 @@ impl Stations {
         if stations.len() >= MAX_STATIONS {
             return None;
         }
-        notices.try_send(ServerToStation::Welcome { token }).ok()?;
+        let relay = self.relay.open(token, public)?;
+        let welcome = ServerToStation::Welcome { token, relay };
+        if notices.try_send(welcome).is_err() {
+            self.relay.close(token);
+            return None;
+        }
         stations.insert(
             token,
             Entry {
@@ -96,6 +119,9 @@ impl Stations {
 impl OpenStation {
     /// An answer that comes too late has nobody to go to.
     pub(super) fn answer(&self, exchange: u32, reply: PairReply) {
+        if let PairReply::Answer { sdp, .. } = &reply {
+            self.stations.relay.expect(self.token, sdp);
+        }
         let mut stations = self.stations.lock();
         let waiting = stations.get_mut(&self.token).map(|s| &mut s.waiting);
         if let Some(phone) = waiting.and_then(|w| w.remove(&exchange)) {
@@ -107,6 +133,7 @@ impl OpenStation {
 impl Drop for OpenStation {
     fn drop(&mut self) {
         self.stations.lock().remove(&self.token);
+        self.stations.relay.close(self.token);
     }
 }
 
@@ -126,8 +153,8 @@ mod tests {
 
     fn open(stations: &Stations) -> (OpenStation, mpsc::Receiver<ServerToStation>, Token) {
         let (sender, mut notices) = mpsc::channel(4);
-        let station = stations.open(sender).unwrap();
-        let Ok(ServerToStation::Welcome { token }) = notices.try_recv() else {
+        let station = stations.open(sender, None).unwrap();
+        let Ok(ServerToStation::Welcome { token, .. }) = notices.try_recv() else {
             panic!("a station is welcomed first");
         };
         (station, notices, token)
@@ -137,7 +164,10 @@ mod tests {
     async fn each_phone_gets_its_own_answer() {
         let stations = Stations::default();
         let (station, mut notices, token) = open(&stations);
-        let answer = |text: &str| PairReply::Answer { sdp: text.into() };
+        let answer = |text: &str| PairReply::Answer {
+            sdp: text.into(),
+            relay: None,
+        };
         let station = async {
             let mut exchanges = Vec::new();
             for _ in 0..2 {
@@ -183,8 +213,8 @@ mod tests {
         let stations = Stations::default();
         let mut opened: Vec<_> = (0..MAX_STATIONS).map(|_| open(&stations)).collect();
         assert_eq!(stations.count(), MAX_STATIONS);
-        assert!(stations.open(mpsc::channel(4).0).is_none());
+        assert!(stations.open(mpsc::channel(4).0, None).is_none());
         opened.pop();
-        assert!(stations.open(mpsc::channel(4).0).is_some());
+        assert!(stations.open(mpsc::channel(4).0, None).is_some());
     }
 }

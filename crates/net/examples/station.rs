@@ -1,17 +1,22 @@
 //! A station without a game, for the tests of the phone page.
 //!
-//! `station <server>` prints the invitation, then the input of the first phone when it changes.
+//! `station <server> [relayed]` prints the invitation, then the input of the first phone when it changes.
+//! With `relayed`, phones cannot reach it directly.
 //! That phone is second in a race of two karts, which it finishes when it brakes.
 
 use std::time::Duration;
 
 use input::{Button, Pedal};
-use net::station::{Invitation, Phones, StationError};
+use net::station::{Invitation, Phones, Reach, StationError};
 use protocol::pairing::{Line, Seat, Standings};
 
 fn main() -> Result<(), StationError> {
     let server = std::env::args().nth(1).unwrap_or_default();
-    let phones = Phones::open(&server)?;
+    let mut reach = Reach::default();
+    if std::env::args().nth(2).as_deref() == Some("relayed") {
+        reach.addresses = Vec::new;
+    }
+    let phones = Phones::open_on(&server, reach)?;
     let (mut invitation, mut input) = (Invitation::Unavailable, None);
     let mut time = None;
     loop {

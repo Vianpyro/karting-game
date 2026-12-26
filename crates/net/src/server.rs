@@ -1,7 +1,10 @@
-//! Delivers the phone page and relays one offer and one answer between a phone and a station.
+//! Delivers the phone page, pairs phones with stations, and forwards the packets of those that
+//! cannot reach each other.
 
 mod limits;
+mod port;
 mod quic;
+mod relay;
 mod room;
 mod rooms;
 mod stations;
@@ -31,6 +34,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{info, warn};
 
 use limits::Limits;
+use relay::Relay;
 use rooms::Rooms;
 use stations::Stations;
 
@@ -64,6 +68,7 @@ struct Shared {
     origin: String,
     stations: Stations,
     rooms: Rooms,
+    relay: Relay,
     limits: Limits,
 }
 
@@ -73,19 +78,34 @@ pub async fn serve(
     config: Config,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let rooms = Rooms::open(config.play)?;
-    let app = router(config.origin, config.page, rooms)
+    let Play {
+        socket,
+        public,
+        track,
+    } = config.play;
+    let listening = quic::listen(socket)?;
+    let rooms = Rooms::new(&public, track, &listening.certificate)?;
+    let relay = Relay::new(&public, &listening.certificate);
+    tokio::spawn(relay.clone().forward(listening.strays));
+    tokio::spawn(quic::accept(
+        listening.endpoint,
+        listening.socket,
+        rooms.clone(),
+        relay.clone(),
+    ));
+    let app = router(config.origin, config.page, rooms, relay)
         .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(stop)
         .await
 }
 
-fn router(origin: String, page: PathBuf, rooms: Rooms) -> Router {
+fn router(origin: String, page: PathBuf, rooms: Rooms, relay: Relay) -> Router {
     let shared = Arc::new(Shared {
         origin,
         rooms,
-        stations: Stations::default(),
+        stations: Stations::new(relay.clone()),
+        relay,
         limits: Limits::default(),
     });
     let header = |name: HeaderName, value: &'static str| {
@@ -220,7 +240,8 @@ async fn receive_request<T: DeserializeOwned>(socket: &mut WebSocket) -> Option<
 
 async fn run_station(mut socket: WebSocket, shared: &Shared) {
     let (sender, mut notices) = mpsc::channel(16);
-    let Some(station) = shared.stations.open(sender) else {
+    let public = shared.relay.address().await;
+    let Some(station) = shared.stations.open(sender, public) else {
         warn!("too many stations");
         return;
     };

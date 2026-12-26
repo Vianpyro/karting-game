@@ -2,6 +2,7 @@
 
 pub mod online;
 mod peers;
+mod relay;
 mod signalling;
 
 use std::collections::BTreeMap;
@@ -15,7 +16,7 @@ use protocol::pairing::{PhoneKey, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use thiserror::Error;
 use tokio::net::TcpStream;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc, watch};
 use tokio_tungstenite::tungstenite::{self, protocol::WebSocketConfig};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -92,6 +93,15 @@ struct Phone {
     input: PhoneInput,
     heard: Instant,
     seat: Seat,
+    road: Road,
+}
+
+/// How the input of a phone comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Road {
+    Direct,
+    /// Through the server, which takes longer.
+    Relayed,
 }
 
 impl Shared {
@@ -99,10 +109,11 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn receive(&self, key: PhoneKey, packet: DrivePacket, now: Instant) {
+    fn receive(&self, key: PhoneKey, packet: DrivePacket, road: Road, now: Instant) {
         if let Some(phone) = self.lock().phones.get_mut(&key) {
             phone.input.receive(packet);
             phone.heard = now;
+            phone.road = road;
         }
     }
 }
@@ -132,10 +143,15 @@ impl Phones {
             .name("phones".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    let (offers, incoming) = tokio::sync::mpsc::channel(MAX_PHONES);
+                    let (offers, incoming) = mpsc::channel(MAX_PHONES);
+                    let (received, datagrams) = mpsc::channel(256);
+                    let (tickets, given) = watch::channel(None);
+                    let (opened, relay) = watch::channel(None);
+                    let roads = peers::Roads::new(reach, relay, received.clone());
                     tokio::select! {
-                        () = signalling::run(&server, &theirs, offers) => {}
-                        () = peers::run(&theirs, incoming, reach) => {}
+                        () = signalling::run(&server, &theirs, offers, tickets) => {}
+                        () = relay::run(given, opened, received) => {}
+                        () = peers::run(&theirs, incoming, datagrams, roads) => {}
                     }
                 });
             })?;
@@ -149,6 +165,15 @@ impl Phones {
     /// The phones connected now, in a stable order.
     pub fn connected(&self) -> Vec<PhoneKey> {
         self.shared.lock().phones.keys().copied().collect()
+    }
+
+    /// None when the phone is not there.
+    pub fn road(&self, phone: PhoneKey) -> Option<Road> {
+        self.shared
+            .lock()
+            .phones
+            .get(&phone)
+            .map(|phone| phone.road)
     }
 
     /// The input of the next tick, if the phone is there and not silent.

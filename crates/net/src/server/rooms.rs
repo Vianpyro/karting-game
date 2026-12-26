@@ -10,8 +10,6 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::info;
 
-use super::Play;
-use super::quic;
 use super::room::{self, Notice};
 
 const MAX_ROOMS: usize = 32;
@@ -40,23 +38,20 @@ struct State {
 }
 
 impl Rooms {
-    /// Listens for stations until the runtime ends.
-    pub(super) fn open(play: Play) -> io::Result<Self> {
-        Room::new(&play.track).map_err(io::Error::other)?;
-        let (endpoint, certificate) = quic::listen(play.socket)?;
-        let rooms = Self {
+    /// Stations reach them at `public`, where `certificate` is shown.
+    pub(super) fn new(public: &str, track: String, certificate: &[u8]) -> io::Result<Self> {
+        Room::new(&track).map_err(io::Error::other)?;
+        Ok(Self {
             state: Arc::new(Mutex::new(State {
                 rooms: HashMap::new(),
                 passes: HashMap::new(),
                 wrong_since: Instant::now(),
                 wrong: 0,
             })),
-            public: play.public.into(),
+            public: public.into(),
             certificate: certificate.into(),
-            track: play.track.into(),
-        };
-        tokio::spawn(quic::accept(endpoint, rooms.clone()));
-        Ok(rooms)
+            track: track.into(),
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -148,12 +143,8 @@ mod tests {
     use super::*;
 
     fn rooms() -> Rooms {
-        let play = Play {
-            socket: std::net::UdpSocket::bind("127.0.0.1:0").unwrap(),
-            public: "karts.example:53281".into(),
-            track: include_str!("../../../../tracks/house.toml").into(),
-        };
-        Rooms::open(play).unwrap()
+        let track = include_str!("../../../../tracks/house.toml");
+        Rooms::new("karts.example:53281", track.into(), &[]).unwrap()
     }
 
     fn ticket(reply: RoomReply) -> Ticket {

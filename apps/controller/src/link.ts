@@ -88,6 +88,7 @@ export class Link {
     const reply = await askServer({ token: this.token, phone: this.phone, offer });
     if (reply.type === "refused") throw new Failure(reply.reason);
     await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    if (reply.relay) await peer.addIceCandidate(candidateOf(reply.relay));
     await opened(drive);
     if (attempt !== this.#attempt) {
       peer.close();
@@ -115,6 +116,15 @@ export class Link {
       if (peer.connectionState === "failed") lost();
     };
   }
+}
+
+/** The server only gives addresses of IPv4. */
+function candidateOf(relay: string): RTCIceCandidateInit {
+  const at = relay.replace(":", " ");
+  return {
+    candidate: `candidate:relay 1 udp 1 ${at} typ relay raddr 0.0.0.0 rport 0`,
+    sdpMLineIndex: 0,
+  };
 }
 
 function opened(channel: RTCDataChannel): Promise<void> {

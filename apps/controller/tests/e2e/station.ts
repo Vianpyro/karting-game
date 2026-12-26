@@ -6,9 +6,11 @@ const PROGRAMS = new URL("../../../../target/debug/", import.meta.url).pathname;
 const PORT = 18_080;
 
 type Station = { invitation: string; inputs: string[]; stop: () => void };
+type Road = "direct" | "relayed";
 
 /** The real server and a station without a game, one of each per worker. */
-export const test = base.extend<{ station: Station }, { server: string }>({
+export const test = base.extend<{ road: Road; station: Station }, { server: string }>({
+  road: ["direct", { option: true }],
   server: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the parameters.
     async ({}, use, { parallelIndex }) => {
@@ -19,7 +21,8 @@ export const test = base.extend<{ station: Station }, { server: string }>({
           KARTING_ORIGIN: origin,
           KARTING_PAGE: "dist",
           KARTING_LISTEN: `127.0.0.1:${port}`,
-          KARTING_PLAY_LISTEN: "127.0.0.1:0",
+          KARTING_PLAY: `localhost:${port}`,
+          KARTING_PLAY_LISTEN: `127.0.0.1:${port}`,
         },
         stdio: "inherit",
       });
@@ -36,8 +39,8 @@ export const test = base.extend<{ station: Station }, { server: string }>({
     },
     { scope: "worker" },
   ],
-  station: async ({ server }, use) => {
-    const program: ChildProcess = spawn(`${PROGRAMS}examples/station`, [server], {
+  station: async ({ road, server }, use) => {
+    const program: ChildProcess = spawn(`${PROGRAMS}examples/station`, [server, road], {
       stdio: ["ignore", "pipe", "inherit"],
     });
     const lines: string[] = [];

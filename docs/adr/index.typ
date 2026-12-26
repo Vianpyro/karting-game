@@ -21,7 +21,7 @@
   [#adr("0010", body: "0010")], [One server and stations of local players], [Accepted, to validate],
   [#adr("0011", body: "0011")], [Prediction and correction], [Proposed],
   [#adr("0012", body: "0012")], [QUIC and invitations], [Proposed, to validate],
-  [#adr("0013", body: "0013")], [The phone page comes from the server], [Accepted, to validate],
+  [#adr("0013", body: "0013")], [The phone page comes from the server], [Accepted, amended by #adr("0026", body: "0026")],
   [#adr("0014", body: "0014")], [360 frames per second without lowering quality], [Accepted, to validate],
   [#adr("0015", body: "0015")], [Windows, Linux and macOS builds], [Accepted, to validate],
   [#adr("0016", body: "0016")], [Quality gates], [Accepted],
@@ -34,6 +34,7 @@
   [#adr("0023", body: "0023")], [A fork of wgpu with one commit], [Accepted, to validate],
   [#adr("0024", body: "0024")], [Sounds are computed while playing], [Accepted, to validate],
   [#adr("0025", body: "0025")], [Rays find what the scenery does to sound], [Accepted, to validate],
+  [#adr("0026", body: "0026")], [The server relays phones that cannot reach the station], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -61,3 +62,4 @@
 #include "0023-wgpu-fork.typ"
 #include "0024-computed-sounds.typ"
 #include "0025-ray-traced-sound.typ"
+#include "0026-phone-relay.typ"

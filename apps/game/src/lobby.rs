@@ -1,6 +1,6 @@
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
-use net::station::Invitation;
+use net::station::{Invitation, Road};
 use protocol::invitation::RoomRequest;
 use protocol::room::{RoomView, StageView};
 
@@ -332,12 +332,17 @@ fn invite(
 struct Listed(Vec<(Option<usize>, String)>);
 
 /// Everyone in the room, in the order of the numbers.
-fn everyone(players: &LocalPlayers, table: &Table, texts: &Texts) -> Vec<(Option<usize>, String)> {
+fn everyone(
+    players: &LocalPlayers,
+    phones: Option<&Phones>,
+    table: &Table,
+    texts: &Texts,
+) -> Vec<(Option<usize>, String)> {
     let mut places = table.places();
     let first = places.start;
     let local: Vec<_> = players
         .iter()
-        .map(|player| (places.next(), told(player, texts)))
+        .map(|player| (places.next(), told(player, phones, texts)))
         .collect();
     let Some(view) = table.view() else {
         return local;
@@ -353,12 +358,15 @@ fn everyone(players: &LocalPlayers, table: &Table, texts: &Texts) -> Vec<(Option
     all
 }
 
-fn told(player: &LocalPlayer, texts: &Texts) -> String {
+fn told(player: &LocalPlayer, phones: Option<&Phones>, texts: &Texts) -> String {
     match player {
         LocalPlayer::Holding { acceleration, .. } => {
             (texts.accelerating)(player.controller(texts), *acceleration)
         }
-        LocalPlayer::Phone(_) => player.controller(texts).into(),
+        LocalPlayer::Phone(key) => match phones.and_then(|phones| phones.0.road(*key)) {
+            Some(Road::Relayed) => texts.relayed_phone.into(),
+            Some(Road::Direct) | None => player.controller(texts).into(),
+        },
     }
 }
 
@@ -366,6 +374,7 @@ fn list_players(
     mut commands: Commands,
     font: Res<GameFont>,
     players: Res<LocalPlayers>,
+    phones: Option<Res<Phones>>,
     table: Res<Table>,
     settings: Res<Settings>,
     list: Single<(Entity, &mut Node, &mut Listed)>,
@@ -373,7 +382,7 @@ fn list_players(
     let (list, mut node, mut listed) = list.into_inner();
     let texts = settings.texts();
     let palette = settings.theme().palette();
-    if !listed.set_if_neq(Listed(everyone(&players, &table, texts))) {
+    if !listed.set_if_neq(Listed(everyone(&players, phones.as_deref(), &table, texts))) {
         return;
     }
     // An empty list would still keep its gap.

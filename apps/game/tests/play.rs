@@ -20,7 +20,7 @@ use game::table::{Server, Standing, Table};
 use game::texts::Language;
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
-use net::testing::{FakePhone, open_station, serve_on, start_server};
+use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_server};
 use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{PhoneKey, Seat, Token};
 use protocol::room::StageView;
@@ -480,6 +480,20 @@ async fn with_phones() -> (Station, String, Token) {
 }
 
 const MOMENT: Duration = Duration::from_millis(100);
+
+#[tokio::test]
+async fn the_lobby_tells_which_phones_go_through_the_server() {
+    let server = start_server().await;
+    let (phones, token) = open_far_station(&server).await;
+    let mut station = Station::new();
+    station.0.insert_resource(Phones(phones));
+    let mut phone = FakePhone::join(&server, token, ANNE).await;
+    phone.open().await;
+    phone.send(1, 0);
+    phone.run(MOMENT).await;
+    station.wait(0.1);
+    assert!(station.shows("1   téléphone, par le serveur"));
+}
 
 #[tokio::test]
 async fn a_phone_drives_its_kart() {

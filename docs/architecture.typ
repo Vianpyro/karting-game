@@ -36,7 +36,7 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/sound`], [Computes what a race sounds like, without a sound card (#adr("0024"), #adr("0025")).], [none],
   [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`, `bots`],
   [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
-  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
+  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013"), #adr("0026")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
   [`apps/server`], [The settings of the server, as a container for the home server.], [`net`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
@@ -189,6 +189,8 @@ The key is a random number that the page keeps in the phone. A phone that comes 
 
 The page removes the addresses of the phone from its offer. The station answers with its own, and learns that of the phone from the first datagram. It listens on the first free UDP port from 53282 to 53285, so that a firewall can be opened for it.
 
+The answer also holds the address of the relay (#adr("0026")). The browser uses it when the direct road fails. The phone then writes to the UDP port of the races, and the server passes its packets on to the station, still encrypted, over a QUIC connection that the station keeps open. A sender that has named no known session is ignored.
+
 A connection has three data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. An older page does not open it, and an older game ignores it.
 
 == Inputs and states
@@ -253,6 +255,7 @@ A player keeps the same cell for the whole cup.
 The server is reachable from the Internet, and stations accept packets from the local network. Every input from outside is treated as hostile.
 
 - A room is entered with an invitation, exchanged over HTTPS for a ticket that works once (#adr("0012")). A phone is paired with the token of the QR code (#adr("0013")).
+- The relay forwards only between a station and the senders that named one of its sessions, at a limited rate. It cannot read what it forwards (#adr("0026")).
 - The server alone decides positions, hits and results. A modified station can only send inputs, which have the same limits as everyone's.
 - WebSocket requests whose `Origin` is not the configured name are refused.
 - Connections, rooms, attempts and messages are limited per address and in total. A message has a maximum size, checked before it is decoded. A connection that exceeds a limit is closed.

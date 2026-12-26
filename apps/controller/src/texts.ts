@@ -34,12 +34,12 @@ const ENGLISH = {
     unknownStation: "This code is no longer valid. Scan the one on the screen.",
     stationFull: "Ten phones are already connected to this screen.",
     unreachable:
-      "The computer running the game is not on any local network. Plug it in or connect it to the Wi-Fi.",
+      "The computer running the game has no network. Plug it in or connect it to the Wi-Fi.",
     silent: "The game does not answer. Check that it is open.",
     malformed: "This page does not match the version of the game. Update the game.",
     server: "The server cannot be reached. Check your connection.",
     network:
-      "The phone cannot find the computer. Put both on the same Wi-Fi, which must not be a guest network, and check the firewall of the computer.",
+      "The phone cannot reach the computer, even through the server. Put both on the same Wi-Fi, or try another network.",
   } satisfies Record<Trouble, string>,
   waiting: "You will play in the next race.",
   waitingConnected: "Connected. You will play in the next race.",
@@ -71,13 +71,12 @@ const FRENCH: Texts = {
   troubles: {
     unknownStation: "Ce code n’est plus valable. Scannez celui qui est à l’écran.",
     stationFull: "Dix téléphones sont déjà connectés à cet écran.",
-    unreachable:
-      "L’ordinateur du jeu n’est relié à aucun réseau local. Branchez-le ou connectez-le au Wi-Fi.",
+    unreachable: "L’ordinateur du jeu n’a pas de réseau. Branchez-le ou connectez-le au Wi-Fi.",
     silent: "Le jeu ne répond pas. Vérifiez qu’il est ouvert.",
     malformed: "Cette page ne correspond pas à la version du jeu. Mettez le jeu à jour.",
     server: "Le serveur est injoignable. Vérifiez votre connexion.",
     network:
-      "Le téléphone ne trouve pas l’ordinateur. Mettez-les sur le même Wi-Fi, qui ne doit pas être un réseau invité, et vérifiez le pare-feu de l’ordinateur.",
+      "Le téléphone ne peut pas joindre l’ordinateur, même par le serveur. Mettez-les sur le même Wi-Fi, ou essayez un autre réseau.",
   },
   waiting: "Vous jouerez à la prochaine course.",
   waitingConnected: "Connecté. Vous jouerez à la prochaine course.",

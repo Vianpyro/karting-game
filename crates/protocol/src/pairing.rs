@@ -1,13 +1,16 @@
 //! The few messages that connect a phone to a station through the server.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::relay::RelayTicket;
+
 /// Part of the path a station connects to, so that a server refuses a game it no longer speaks to.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// The largest message either side accepts. A session description is about 1 kB.
 pub const MAX_MESSAGE: usize = 16_384;
@@ -112,8 +115,15 @@ pub struct PairRequest {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PairReply {
-    Answer { sdp: String },
-    Refused { reason: Refusal },
+    Answer {
+        sdp: String,
+        /// The relay as seen from the Internet. The description holds the address the station uses,
+        /// which may only work on its network.
+        relay: Option<SocketAddr>,
+    },
+    Refused {
+        reason: Refusal,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +133,7 @@ pub enum Refusal {
     /// The game was closed, or shows a new code.
     UnknownStation,
     StationFull,
-    /// The station has no address that a phone could reach.
+    /// The station has no address that a phone could reach, and no relay.
     Unreachable,
     /// The station is connected but did not answer in time.
     Silent,
@@ -135,6 +145,7 @@ pub enum Refusal {
 pub enum ServerToStation {
     Welcome {
         token: Token,
+        relay: RelayTicket,
     },
     Offer {
         exchange: u32,

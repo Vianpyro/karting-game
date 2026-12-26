@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use input::{Button, Pedal, Steer, Throw};
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, Seat, Standings, Token};
+use protocol::pairing::{PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, Token};
 use protocol::phone::{DrivePacket, Sequence};
 use str0m::change::SdpAnswer;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
@@ -105,6 +105,25 @@ pub async fn open_station(server: &str) -> (Phones, Token) {
     (phones, token)
 }
 
+/// Its phones have only the relay, which is open when this returns.
+pub async fn open_far_station(server: &str) -> (Phones, Token) {
+    let phones = Phones::open_on(server, reach(Vec::new)).unwrap();
+    let token = invitation(&phones, server).await;
+    let request = PairRequest {
+        token,
+        phone: PhoneKey::new([0; 16]),
+        offer: String::new(),
+    };
+    let text = serde_json::to_string(&request).unwrap();
+    let closed = PairReply::Refused {
+        reason: Refusal::Unreachable,
+    };
+    while ask(server, text.clone()).await == closed {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    (phones, token)
+}
+
 pub async fn invitation(phones: &Phones, server: &str) -> Token {
     let open = until("the invitation", || match phones.invitation() {
         Invitation::Open(address) => Some(address),
@@ -190,7 +209,8 @@ impl FakePhone {
             phone: key,
             offer,
         };
-        let PairReply::Answer { sdp } = ask(server, serde_json::to_string(&request).unwrap()).await
+        let PairReply::Answer { sdp, .. } =
+            ask(server, serde_json::to_string(&request).unwrap()).await
         else {
             panic!("the station answers");
         };

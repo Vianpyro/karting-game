@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use futures_util::future::select_ok;
 use futures_util::{SinkExt, StreamExt};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket, VERSION};
 use protocol::pairing::StationKey;
@@ -21,11 +22,11 @@ use tracing::{debug, info};
 use super::{StationError, web_socket};
 use crate::wire::{self, ALPN, NAME};
 
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(super) const PATIENCE: Duration = Duration::from_secs(5);
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(1);
 
-type Failure = Box<dyn std::error::Error + Send + Sync>;
+pub(super) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -192,7 +193,11 @@ async fn visit(
     };
     // The same room is found again after a cut, even by the station that created it.
     *entry = RoomRequest::Join { code: ticket.code };
-    let (_endpoint, connection) = timeout(PATIENCE, connect(&ticket)).await??;
+    let (_endpoint, connection) = timeout(
+        PATIENCE,
+        connect(&ticket.address, &ticket.certificate, ALPN),
+    )
+    .await??;
     let result = play(&connection, &ticket, key, shared, asked).await;
     connection.close(VarInt::from_u32(0), &[]);
     if matches!(result, Ok(End::Left)) {
@@ -221,15 +226,20 @@ async fn ask(server: &str, entry: RoomRequest) -> Result<RoomReply, Failure> {
     Err("the server gave no ticket".into())
 }
 
-async fn connect(ticket: &Ticket) -> Result<(Endpoint, Connection), Failure> {
+/// `certificate` is the only one accepted there.
+pub(super) async fn connect(
+    address: &str,
+    certificate: &[u8],
+    protocol: &[u8],
+) -> Result<(Endpoint, Connection), Failure> {
     let mut roots = rustls::RootCertStore::empty();
-    roots.add(ticket.certificate.clone().into())?;
+    roots.add(certificate.to_vec().into())?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = vec![protocol.to_vec()];
     let mut transport = TransportConfig::default();
     transport
         .keep_alive_interval(Some(KEEP_ALIVE))
@@ -237,19 +247,28 @@ async fn connect(ticket: &Ticket) -> Result<(Endpoint, Connection), Failure> {
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     config.transport_config(Arc::new(transport));
 
-    let mut last: Failure = "the address of the server has no host".into();
-    for address in tokio::net::lookup_host(&ticket.address).await? {
-        let any: SocketAddr = match address {
-            SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
-            SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
-        };
-        let endpoint = Endpoint::client(any)?;
-        match endpoint.connect_with(config.clone(), address, NAME)?.await {
-            Ok(connection) => return Ok((endpoint, connection)),
-            Err(e) => last = e.into(),
-        }
+    // Together, since one that stays silent would use up the patience for all.
+    let attempts: Vec<_> = tokio::net::lookup_host(address)
+        .await?
+        .map(|address| Box::pin(connect_to(address, config.clone())))
+        .collect();
+    if attempts.is_empty() {
+        return Err("the address of the server has no host".into());
     }
-    Err(last)
+    Ok(select_ok(attempts).await?.0)
+}
+
+async fn connect_to(
+    address: SocketAddr,
+    config: ClientConfig,
+) -> Result<(Endpoint, Connection), Failure> {
+    let any: SocketAddr = match address {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
+    };
+    let endpoint = Endpoint::client(any)?;
+    let connection = endpoint.connect_with(config, address, NAME)?.await?;
+    Ok((endpoint, connection))
 }
 
 async fn play(
