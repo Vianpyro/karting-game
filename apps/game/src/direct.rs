@@ -215,9 +215,10 @@ fn draw_views(
             continue;
         };
         enter(&mut pass, camera);
-        let drawn = opaque
+        // The depth of the scenery is among the masked objects, and saves lighting what it hides.
+        let drawn = masked
             .render(&mut pass, world, entity)
-            .and_then(|()| masked.render(&mut pass, world, entity))
+            .and_then(|()| opaque.render(&mut pass, world, entity))
             .and_then(|()| transparent.render(&mut pass, world, entity));
         if let Err(error) = drawn {
             error!("a view was not drawn: {error:?}");

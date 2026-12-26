@@ -30,6 +30,9 @@ struct Sun {
     /// From the model of each kart to metres seen from the sun. The last row holds how open the
     /// place of the kart is and how much light its lamps give.
     karts: array<mat4x4<f32>, GRID_PLACES>,
+    /// For the headlights of each kart: how far a point is to the side of their beam, above its
+    /// middle and ahead of them, then where they are.
+    beam_from_world: array<mat4x4<f32>, GRID_PLACES>,
     /// Bits for each cell of a grid on the map of the scenery: the karts whose box touches it, then
     /// those whose headlights do.
     cells: array<vec4<u32>, CELLS * CELLS / 4>,
