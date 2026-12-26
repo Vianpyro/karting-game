@@ -5,14 +5,19 @@ mod effect;
 mod engine;
 mod limiter;
 mod mixer;
+mod rays;
+mod room;
 mod signal;
+mod space;
 mod taste;
 mod wheels;
 
 pub use effect::{Effect, Finish};
 pub use engine::{Answer, Engine, SINGLE, TWIN};
 pub use mixer::{Cue, Hum, KARTS, Kart, Mixer, Place, Scene, Starter, Whose};
+pub use rays::{Acoustics, Echo, Listener, Surroundings, Tracer, Whereabouts};
 pub use signal::Around;
+pub use space::{Hit, Solid, Space};
 pub use taste::{Layer, Taste};
 pub use wheels::{GRAVEL, ROAD, Terrain};
 

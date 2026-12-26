@@ -18,6 +18,8 @@ pub enum Layer {
     Countdown,
     /// What tells a driver where they are in the race.
     Laps,
+    /// What the scenery does to the others.
+    Echoes,
     /// How clear engines and wheels are. The others are loudnesses, except the next one.
     Tone,
     /// How much engines and wheels change by themselves.
@@ -25,7 +27,7 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::OwnEngine,
         Self::OtherEngines,
         Self::Rolling,
@@ -35,6 +37,7 @@ impl Layer {
         Self::Impacts,
         Self::Countdown,
         Self::Laps,
+        Self::Echoes,
         Self::Tone,
         Self::Life,
     ];

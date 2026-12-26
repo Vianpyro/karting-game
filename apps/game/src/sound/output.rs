@@ -12,7 +12,7 @@ use rodio::cpal::{self, BufferSize};
 use rodio::{
     ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate, Source,
 };
-use sound::{BLOCK, Frame, Mixer, RATE, Scene, Starter};
+use sound::{Acoustics, BLOCK, Frame, Mixer, RATE, Scene, Starter};
 
 use crate::menu::Desk;
 use crate::settings::Card;
@@ -96,12 +96,13 @@ impl Output {
         self.chosen.as_ref() == chosen
     }
 
-    pub(super) fn play(&self, starters: &[Starter]) -> Speaker {
+    pub(super) fn play(&self, starters: &[Starter], rays: Option<Receiver<Acoustics>>) -> Speaker {
         let (scenes, news) = sync_channel(WAITING);
         if let Some(sink) = &self.sink {
             sink.mixer().add(Stream {
                 mixer: Mixer::new(starters),
                 news,
+                rays,
                 block: [[0.0; 2]; BLOCK],
                 at: 2 * BLOCK,
             });
@@ -140,6 +141,7 @@ impl Speaker {
 struct Stream {
     mixer: Mixer,
     news: Receiver<Scene>,
+    rays: Option<Receiver<Acoustics>>,
     block: [Frame; BLOCK],
     /// The next sample of the block.
     at: usize,
@@ -157,6 +159,9 @@ impl Stream {
                     break;
                 }
             }
+        }
+        if let Some(found) = self.rays.as_ref().and_then(|rays| rays.try_iter().last()) {
+            self.mixer.surround(found);
         }
         self.block = self.mixer.play();
         self.at = 0;

@@ -49,6 +49,7 @@ fn scene(clock: f32, block: usize, views: usize) -> Scene {
             _ => Place::Screen((n % 4) as f32 / 1.5 - 1.0),
         },
         whose: Whose::Player,
+        view: if views == 1 { 0 } else { n },
     };
     let cue = match block / 1500 {
         _ if block % 1500 != 0 => None,
