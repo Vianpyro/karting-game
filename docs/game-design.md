@@ -56,6 +56,8 @@ F1 opens every setting, on a page for the game and one for the sound. The menus 
 
 Page Up and Page Down change the volume. On the page of the sound, each part of it has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
 
+When Discord runs on the same computer, it shows the game on the profile of the player, with the time since the game was opened and whether they are in the lobby or in a race, and with how many players. In a race it adds the lap and the place of the best placed player of the screen, a few seconds late. It never shows the code of a room, which would let anyone in. A line of the settings turns it off, and the game then does not talk to Discord.
+
 ## Driving
 
 Steering, brake, drift and item exist on every device. Keys and buttons can be changed.

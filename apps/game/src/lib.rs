@@ -20,6 +20,7 @@ pub mod pace;
 mod paint;
 pub mod phones;
 pub mod players;
+pub mod presence;
 mod qr_code;
 pub mod race;
 mod scenery;

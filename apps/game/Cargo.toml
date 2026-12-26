@@ -23,6 +23,7 @@ authority.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
 directories.workspace = true
+discord-rich-presence.workspace = true
 input.workspace = true
 net = { workspace = true, features = ["station"] }
 prediction.workspace = true

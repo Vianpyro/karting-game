@@ -3,7 +3,7 @@ use sim::{LAPS, Race};
 
 use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
-use crate::race::{Driving, Show};
+use crate::race::{Driving, Show, lap_of};
 use crate::settings::Settings;
 use crate::views::{self, View};
 
@@ -112,7 +112,7 @@ fn write(
         let line = match label {
             Label::Rank => (texts.ordinal)(rank),
             Label::Lap => {
-                let lap = (kart.progress().laps + 1).clamp(1, LAPS);
+                let lap = lap_of(kart);
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }

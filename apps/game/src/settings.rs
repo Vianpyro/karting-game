@@ -38,6 +38,24 @@ impl InputDisplay {
     }
 }
 
+/// Whether Discord tells friends about the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiscordStatus {
+    #[default]
+    Shown,
+    Hidden,
+}
+
+impl DiscordStatus {
+    fn other(self) -> Self {
+        match self {
+            Self::Shown => Self::Hidden,
+            Self::Hidden => Self::Shown,
+        }
+    }
+}
+
 /// The sound while another window has the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -100,6 +118,7 @@ pub struct Settings {
     pub detail: Detail,
     pub headlights: Headlights,
     pub inputs: InputDisplay,
+    pub discord: DiscordStatus,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
     /// None for the one the system chooses.
@@ -116,6 +135,7 @@ pub enum Row {
     Detail,
     Headlights,
     Inputs,
+    Discord,
     Frames(Moment),
     BackgroundSound,
     Card,
@@ -133,6 +153,7 @@ impl Settings {
             Row::Detail => self.detail = self.detail.other(),
             Row::Headlights => self.headlights = self.headlights.turn(by),
             Row::Inputs => self.inputs = self.inputs.other(),
+            Row::Discord => self.discord = self.discord.other(),
             Row::Frames(moment) => self.frames.turn(moment, by),
             Row::BackgroundSound => self.background_sound = self.background_sound.other(),
             Row::Card => self.card = card::turn(self.card.as_ref(), cards, by),
@@ -439,6 +460,7 @@ mod tests {
             Row::Detail,
             Row::Headlights,
             Row::Inputs,
+            Row::Discord,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),
             Row::Frames(Moment::Background),

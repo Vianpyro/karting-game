@@ -3,12 +3,15 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
+use sim::LAPS;
 use sound::Layer;
 
 use crate::devices::{Acceleration, Device, Half};
 use crate::menu::Page;
+use crate::presence::{Course, Doing};
 use crate::settings::{
-    BackgroundSound, Detail, Headlights, InputDisplay, Moment, Preset, Rate, Row, Theme,
+    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Rate, Row,
+    Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -74,6 +77,8 @@ pub struct Texts {
     pub accelerate: &'static str,
     pub lost: &'static str,
     pub volume: fn(u8) -> String,
+    pub presence: fn(Doing) -> String,
+    pub course: fn(Course) -> String,
     pub menu: MenuTexts,
 }
 
@@ -90,6 +95,7 @@ pub struct MenuTexts {
     pub(crate) detail: fn(Detail) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
+    pub discord: fn(DiscordStatus) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
     pub system_card: &'static str,
@@ -173,6 +179,23 @@ Page Up and Page Down for the volume, F1 for all the settings",
     accelerate: "Gas",
     lost: "Connection lost…",
     volume: |percent| format!("Volume {percent}%"),
+    presence: |doing| match doing {
+        Doing::Lobby => "In the lobby".into(),
+        Doing::Race { players: 1, .. } => "Racing · 1 player on this screen".into(),
+        Doing::Race { players, .. } => format!("Racing · {players} players on this screen"),
+        Doing::OnlineRace { players: 1, .. } => "Racing online · 1 player".into(),
+        Doing::OnlineRace { players, .. } => format!("Racing online · {players} players"),
+    },
+    course: |course| match course {
+        Course::Countdown => "About to start".into(),
+        Course::Lap { lap, rank, karts } => {
+            let rank = (ENGLISH.ordinal)(rank);
+            format!("Lap {lap}/{LAPS} · {rank} of {karts}")
+        }
+        Course::Finished { rank, karts } => {
+            format!("Finished {} of {karts}", (ENGLISH.ordinal)(rank))
+        }
+    },
     menu: MenuTexts {
         page: |page| match page {
             Page::Game => "Game",
@@ -185,6 +208,7 @@ Page Up and Page Down for the volume, F1 for all the settings",
             Row::Detail => "Picture",
             Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
+            Row::Discord => "Discord status",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
             Row::Frames(Moment::Background) => "Frames in the background",
@@ -231,6 +255,10 @@ Page Up and Page Down for the volume, F1 for all the settings",
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Hidden",
             InputDisplay::Shown => "Shown",
+        },
+        discord: |status| match status {
+            DiscordStatus::Shown => "Shown",
+            DiscordStatus::Hidden => "Hidden",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} per second", hertz.get()),
@@ -309,6 +337,23 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
     accelerate: "Gaz",
     lost: "Connexion perdue…",
     volume: |percent| format!("Volume {percent} %"),
+    presence: |doing| match doing {
+        Doing::Lobby => "Dans le salon".into(),
+        Doing::Race { players: 1, .. } => "En course · 1 joueur sur cet écran".into(),
+        Doing::Race { players, .. } => format!("En course · {players} joueurs sur cet écran"),
+        Doing::OnlineRace { players: 1, .. } => "En course en ligne · 1 joueur".into(),
+        Doing::OnlineRace { players, .. } => format!("En course en ligne · {players} joueurs"),
+    },
+    course: |course| match course {
+        Course::Countdown => "Départ imminent".into(),
+        Course::Lap { lap, rank, karts } => {
+            let rank = (FRENCH.ordinal)(rank);
+            format!("Tour {lap}/{LAPS} · {rank} sur {karts}")
+        }
+        Course::Finished { rank, karts } => {
+            format!("Arrivée : {} sur {karts}", (FRENCH.ordinal)(rank))
+        }
+    },
     menu: MenuTexts {
         page: |page| match page {
             Page::Game => "Jeu",
@@ -321,6 +366,7 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             Row::Detail => "Image",
             Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
+            Row::Discord => "Statut Discord",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
             Row::Frames(Moment::Background) => "Images en arrière-plan",
@@ -368,6 +414,10 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             InputDisplay::Hidden => "Cachées",
             InputDisplay::Shown => "Montrées",
         },
+        discord: |status| match status {
+            DiscordStatus::Shown => "Affiché",
+            DiscordStatus::Hidden => "Masqué",
+        },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} par seconde", hertz.get()),
             Rate::Screen => "Comme l'écran".into(),
@@ -410,6 +460,65 @@ mod tests {
             ]
         );
         assert_eq!([1, 2, 10].map(FRENCH.ordinal), ["1er", "2e", "10e"]);
+    }
+
+    #[test]
+    fn friends_read_how_many_play() {
+        let course = Course::Countdown;
+        let races = [
+            Doing::Race { players: 1, course },
+            Doing::Race { players: 3, course },
+            Doing::OnlineRace { players: 1, course },
+            Doing::OnlineRace { players: 5, course },
+        ];
+        assert_eq!(
+            races.map(ENGLISH.presence),
+            [
+                "Racing · 1 player on this screen",
+                "Racing · 3 players on this screen",
+                "Racing online · 1 player",
+                "Racing online · 5 players"
+            ]
+        );
+        assert_eq!(
+            races.map(FRENCH.presence),
+            [
+                "En course · 1 joueur sur cet écran",
+                "En course · 3 joueurs sur cet écran",
+                "En course en ligne · 1 joueur",
+                "En course en ligne · 5 joueurs"
+            ]
+        );
+    }
+
+    #[test]
+    fn friends_read_how_far_the_race_is() {
+        let (rank, karts) = (3, 10);
+        let courses = [
+            Course::Countdown,
+            Course::Lap {
+                lap: 2,
+                rank,
+                karts,
+            },
+            Course::Finished { rank, karts },
+        ];
+        assert_eq!(
+            courses.map(ENGLISH.course),
+            [
+                "About to start",
+                "Lap 2/3 · 3rd of 10",
+                "Finished 3rd of 10"
+            ]
+        );
+        assert_eq!(
+            courses.map(FRENCH.course),
+            [
+                "Départ imminent",
+                "Tour 2/3 · 3e sur 10",
+                "Arrivée : 3e sur 10"
+            ]
+        );
     }
 
     #[test]

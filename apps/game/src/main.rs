@@ -3,7 +3,7 @@
 
 use std::num::NonZero;
 
-use bevy::log::LogPlugin;
+use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::phones::{self, Phones};
@@ -11,7 +11,8 @@ use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
 use game::{
-    SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, race, views,
+    SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, presence, race,
+    views,
 };
 
 fn main() -> AppExit {
@@ -28,6 +29,8 @@ fn main() -> AppExit {
                 ..default()
             })
             .set(LogPlugin {
+                // It warns at each attempt that Discord is not there.
+                filter: format!("{DEFAULT_FILTER},discord_rich_presence=off"),
                 custom_layer: debug::journal::layer,
                 ..default()
             }),
@@ -48,6 +51,7 @@ fn main() -> AppExit {
         board::plugin,
         input_display::plugin,
         sound::plugin,
+        presence::plugin,
         debug::plugin,
     ))
     .add_systems(Update, toggle_fullscreen);
