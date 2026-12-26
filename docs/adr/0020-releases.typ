@@ -34,6 +34,7 @@ A released game cannot contain the `workshop` feature (#adr("0018")). The compil
 - The subject of a commit is read by players, so it says what changes for them.
 - A push during a release cancels it. The next one holds both changes.
 - The image of the server is published after the gates, and no longer beside them.
+- CI writes to `main`: one commit for each version, with its number in the Cargo files. The tag is on that commit.
 - A bad version is fixed by a new one, never replaced.
 
 #validation("V-0020")[

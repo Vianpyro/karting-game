@@ -35,6 +35,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version: ${version:-nothing new for players}" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Version of the crates
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash release/bump.sh "$VERSION"
+          git diff > version.patch
+
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         if: steps.version.outputs.version != ''
         with:
@@ -54,6 +62,7 @@ jobs:
           path: |
             notes.md
             notices.txt
+            version.patch
           if-no-files-found: error
 
   build:
@@ -89,6 +98,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: texts
+
+      # Empty when a release failed after its commit reached main.
+      - name: Version of the crates
+        run: git apply --allow-empty version.patch
 
       - name: Game
         env:
@@ -138,6 +151,10 @@ jobs:
         with:
           egress-policy: audit
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
@@ -148,8 +165,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
         # A draft that a newer push interrupted has no tag, so the same version comes back.
+        # A push made with this token starts no workflow, so the commit does not release again.
         run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git apply --allow-empty --index version.patch
+          git commit --allow-empty --message "chore(release): $TAG"
+
           gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true &&
             gh release delete "$TAG" --yes
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Grand Petit Prix $TAG" --notes-file notes.md grand-petit-prix-*
-          gh release edit "$TAG" --draft=false
+          gh release create "$TAG" --draft --title "Grand Petit Prix $TAG" --notes-file notes.md grand-petit-prix-*
+          gh auth setup-git
+          git push origin HEAD:main
+          gh release edit "$TAG" --target "$(git rev-parse HEAD)" --draft=false
