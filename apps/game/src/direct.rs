@@ -281,6 +281,7 @@ fn draw_ui(
 #[cfg(test)]
 pub(crate) mod tests {
     use std::collections::BTreeSet;
+    use std::time::{Duration, Instant};
 
     use bevy::camera::Viewport;
     use bevy::diagnostic::DiagnosticsStore;
@@ -291,7 +292,7 @@ pub(crate) mod tests {
     use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
     use bevy::render::gpu_readback::{Readback, ReadbackComplete};
     use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-    use bevy::render::render_resource::{PollType, TextureFormat, TextureUsages};
+    use bevy::render::render_resource::{PipelineCache, PollType, TextureFormat, TextureUsages};
     use bevy::render::renderer::RenderDevice;
     use bevy::render::sync_world::RenderEntity;
     use bevy::render::view::prepare_windows;
@@ -307,8 +308,12 @@ pub(crate) mod tests {
     /// Rows of this many pixels are read back without padding.
     pub(crate) const SIDE: u32 = 64;
     const CLEAR: Color = Color::srgb(0.2, 0.4, 0.7);
-    /// Enough to draw everything, then to read it back.
-    const FRAMES: usize = 6;
+    /// Those drawn while the objects turn, before the picture.
+    const TURNS: usize = 3;
+    /// A pipeline can ask for another one a few frames later.
+    const QUIET: usize = 3;
+    /// Never reached, unless a shader does not load.
+    const PATIENCE: Duration = Duration::from_secs(60);
     /// Copying a picture can round a channel.
     const ROUNDING: u8 = 1;
 
@@ -327,6 +332,9 @@ pub(crate) mod tests {
 
     #[derive(Default, Resource)]
     struct Read(Vec<u8>);
+
+    #[derive(Resource)]
+    struct Started;
 
     pub(crate) struct Shot {
         pub(crate) pixels: Vec<u8>,
@@ -371,6 +379,14 @@ pub(crate) mod tests {
         }
     }
 
+    fn draw(app: &mut App) {
+        app.update();
+        let device = app.world().resource::<RenderDevice>();
+        device
+            .poll(PollType::wait_indefinitely())
+            .expect("the frame is drawn");
+    }
+
     pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
         let mut app = App::new();
         let plugins = match way {
@@ -403,7 +419,7 @@ pub(crate) mod tests {
         ))
         .insert_resource(ClearColor(CLEAR))
         .init_resource::<Read>()
-        .add_systems(Update, turn);
+        .add_systems(Update, turn.run_if(resource_exists::<Started>));
         app.sub_app_mut(RenderApp)
             .add_systems(ExtractSchedule, open_window.before(extract_cameras))
             .add_systems(
@@ -424,9 +440,6 @@ pub(crate) mod tests {
         let world = app.world_mut();
         let shown = world.resource_mut::<Assets<Image>>().add(shown);
         world.insert_resource(Shown(shown.clone()));
-        world.spawn(Readback::texture(shown)).observe(
-            |read: On<ReadbackComplete>, mut last: ResMut<Read>| last.0.clone_from(&read.data),
-        );
         scene(world);
         if matches!(way, Way::Unmarked) {
             let mut marked = world.query_filtered::<Entity, With<Direct>>();
@@ -434,13 +447,29 @@ pub(crate) mod tests {
                 world.entity_mut(camera).remove::<Direct>();
             }
         }
-        for _ in 0..FRAMES {
-            app.update();
-            // A slow renderer would still be giving back the first frames.
-            let device = app.world().resource::<RenderDevice>();
-            device
-                .poll(PollType::wait_indefinitely())
-                .expect("the frame is drawn");
+        let start = Instant::now();
+        let mut quiet = 0;
+        while quiet < QUIET {
+            assert!(start.elapsed() < PATIENCE, "a shader does not load");
+            draw(&mut app);
+            let pipelines = app.sub_app(RenderApp).world().resource::<PipelineCache>();
+            let is_waiting = pipelines.waiting_pipelines().next().is_some();
+            quiet = if is_waiting { 0 } else { quiet + 1 };
+        }
+        app.insert_resource(Started);
+        for _ in 0..TURNS {
+            draw(&mut app);
+        }
+        app.world_mut().spawn(Readback::texture(shown)).observe(
+            |read: On<ReadbackComplete>, mut first: ResMut<Read>| {
+                if first.0.is_empty() {
+                    first.0.clone_from(&read.data);
+                }
+            },
+        );
+        while app.world().resource::<Read>().0.is_empty() {
+            assert!(start.elapsed() < PATIENCE, "the picture is not read back");
+            draw(&mut app);
         }
         let times = app.world().resource::<DiagnosticsStore>();
         let is_timed = |pass: &str| {
@@ -473,7 +502,7 @@ pub(crate) mod tests {
         compare(&direct, &bevy);
     }
 
-    /// Turns a little in every frame.
+    /// Turns a little in every frame, once everything is loaded.
     #[derive(Component)]
     struct Turning;
 
