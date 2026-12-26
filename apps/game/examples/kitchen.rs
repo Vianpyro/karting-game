@@ -241,10 +241,7 @@ fn build(
     );
     let places = karts.iter().map(|kart| (kart, Ambience::OPEN));
     shadows.place(places, Reach::Everything, &mut buffers);
-    commands.spawn((
-        Mesh3d(shadows.scenery()),
-        MeshMaterial3d(toys.add(shadows.toy())),
-    ));
+    commands.spawn(shadows.scenery(&mut toys));
     commands.insert_resource(shadows);
 
     let behind = |kart: &Transform| {

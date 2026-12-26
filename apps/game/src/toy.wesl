@@ -22,12 +22,10 @@ const FELT: u32 = 1;
 const METAL: u32 = 8;
 const BULB: u32 = 12;
 
-/// Where the headlights of a kart are, in its model, and how far they reach. As in sunlight.rs.
-const BEAM_FROM: vec3<f32> = vec3(0.0, 0.5, -1.2);
+/// How far the headlights reach, and how much they widen for each metre. As in sunlight.rs.
 const BEAM_REACH: f32 = 18.0;
-/// How much they widen and go down for each metre.
+const BEAM_START: f32 = 0.25;
 const BEAM_SPREAD: f32 = 0.5;
-const BEAM_DROP: f32 = 0.05;
 
 /// The filter of Bevy: https://web.archive.org/web/20230210095515/http://the-witness.net/news/2013/09/shadow-mapping-summary-part-1
 fn lit(map: texture_depth_2d, at: vec3<f32>) -> f32 {
@@ -75,14 +73,28 @@ fn neighbours(on_map: vec2<f32>) -> u32 {
     return sun.cells[index / 4u][index % 4u];
 }
 
-fn sunlit(position: vec3<f32>, normal: vec3<f32>) -> f32 {
+/// Where a point is for the lights that move.
+struct Spot {
+    raised: vec3<f32>,
+    on_map: vec3<f32>,
+    neighbours: u32,
+}
+
+fn spot(position: vec3<f32>, normal: vec3<f32>) -> Spot {
     let raised = position + sun.way * DEPTH_OFFSET;
     let on_map = sun.scenery_from_world * vec4(raised + normal * sun.scenery_offset, 1.0);
-    var light = lit(scenery_map, on_map.xyz);
+    return Spot(raised, on_map.xyz, neighbours(on_map.xy));
+}
 
-    let seen = (sun.from_world * vec4(raised + normal * sun.kart_offset, 1.0)).xyz;
+fn sunlit(spot: Spot, normal: vec3<f32>) -> f32 {
+    var light = lit(scenery_map, spot.on_map);
+    if light == 0.0 {
+        return 0.0;
+    }
+
+    let seen = (sun.from_world * vec4(spot.raised + normal * sun.kart_offset, 1.0)).xyz;
     let karts = sun.count;
-    let shaded = neighbours(on_map.xy) & ((1u << GRID_PLACES) - 1u);
+    let shaded = spot.neighbours & ((1u << GRID_PLACES) - 1u);
     for (var near = shaded; near != 0u; near &= near - 1u) {
         let kart = countTrailingZeros(near);
         let at = (seen - sun.karts[kart][3].xyz) / sun.kart_reach;
@@ -95,33 +107,34 @@ fn sunlit(position: vec3<f32>, normal: vec3<f32>) -> f32 {
 }
 
 @if(!NIGHT)
-fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32) -> f32 {
+fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32, neighbours: u32) -> f32 {
     return 0.0;
 }
 
 /// Without shadows. The body of a kart is behind its own lamps.
 @if(NIGHT)
-fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32) -> f32 {
+fn headlights(position: vec3<f32>, normal: vec3<f32>, matter: u32, neighbours: u32) -> f32 {
     if sun.headlights == 0.0 || (sun.headlights == 1.0 && matter != FELT) {
         return 0.0;
     }
-    let on_map = sun.scenery_from_world * vec4(position, 1.0);
-    let seen = (sun.from_world * vec4(position, 1.0)).xyz;
-    let facing = (sun.from_world * vec4(normal, 0.0)).xyz;
+    let at = vec4(position, 1.0);
     var light = 0.0;
-    for (var near = neighbours(on_map.xy) >> GRID_PLACES; near != 0u; near &= near - 1u) {
-        let kart = sun.karts[countTrailingZeros(near)];
-        let turn = mat3x3(kart[0].xyz, kart[1].xyz, kart[2].xyz);
-        let place = (seen - kart[3].xyz) * turn - BEAM_FROM;
-        let along = -place.z;
+    for (var near = neighbours >> GRID_PLACES; near != 0u; near &= near - 1u) {
+        let kart = countTrailingZeros(near);
+        let along = dot(sun.beam_from_world[kart][2], at);
         if along <= 0.0 || along >= BEAM_REACH {
             continue;
         }
-        let aside = vec2(place.x, place.y + BEAM_DROP * along) / (0.25 + BEAM_SPREAD * along);
-        let inside = saturate(1.0 - dot(aside, aside));
+        let aside = vec2(dot(sun.beam_from_world[kart][0], at), dot(sun.beam_from_world[kart][1], at));
+        let wide = BEAM_START + BEAM_SPREAD * along;
+        let inside = 1.0 - dot(aside, aside) / (wide * wide);
+        if inside <= 0.0 {
+            continue;
+        }
         let away = 1.0 - along / BEAM_REACH;
+        let to_lamp = normalize(sun.beam_from_world[kart][3].xyz - position);
         // Rough ground answers light that grazes it more than its slope alone would.
-        let facing_it = saturate(dot(facing * turn, -normalize(place)) * 0.75 + 0.25);
+        let facing_it = saturate(dot(normal, to_lamp) * 0.75 + 0.25);
         light += inside * inside * away * away * facing_it / (1.0 + 0.03 * along * along);
     }
     return light;
@@ -140,15 +153,20 @@ fn shown(light: vec3<f32>) -> vec3<f32> {
         -0.0990297440797205, -0.0989611768448433, 1.15107367264116,
     );
     let x = saturate((log2(max(into * light, vec3(1e-10))) + 12.47393) / 16.5);
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    let curve = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2
-        + 0.1191 * x - 0.00232;
-    let firm = pow(max(curve, vec3(0.0)), vec3(1.25));
+    // Within a fifth of a level of the screen from the curve of that page to the power 1.25:
+    // 15.5 x^6 - 40.14 x^5 + 31.96 x^4 - 6.868 x^3 + 0.4298 x^2 + 0.1191 x - 0.00232
+    let firm = x * x * (0.8002048 + x * (-5.746086 + x * (14.44956
+        + x * (4.841144 + x * (-27.78261 + x * 14.43669)))));
     let grey = dot(firm, vec3(0.2126, 0.7152, 0.0722));
     let vivid = out * (grey + (firm - grey) * 1.12);
-    return pow(max(vivid, vec3(0.0)), vec3(2.2));
+    // The power 2.2, within a third of a level.
+    let v = saturate(vivid);
+    return v * v * (0.5284552 + v * (1.15628 + v * (-1.173566 + v * 0.4913879)));
 }
+
+@if(DEPTH)
+@fragment
+fn fragment() {}
 
 /// Plain colours: the light of the sky, then that of the sun.
 @if(FLAT)
@@ -162,12 +180,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     var light = mix(sun.ground.rgb, sun.sky.rgb, N.y * 0.5 + 0.5);
     let facing = dot(N, sun.way);
     if facing > 0.0 {
-        light += sun.color.rgb * facing * sunlit(in.world_position.xyz, N);
+        light += sun.color.rgb * facing * sunlit(spot(in.world_position.xyz, N), N);
     }
     return vec4(color * light, 1.0);
 }
 
-@if(!FLAT)
+@if(!FLAT && !DEPTH)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // Without the rounding, NVIDIA cards read the layer from the sum before it is cut.
@@ -206,6 +224,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         lamps = kart[1].w;
     }
 
+    let here = spot(position, flat_normal);
     let V = normalize(view.world_position - position);
     let NdotV = max(dot(N, V), 0.0001);
     let perceptual_roughness = grain.b;
@@ -222,11 +241,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         let edge = 1.0 - NdotV;
         light += around * open * edge * edge * edge * 0.3;
     }
-    light += (base + F0) * sun.beams.rgb * headlights(position, N, matter);
+    light += (base + F0) * sun.beams.rgb * headlights(position, N, matter, here.neighbours);
 
     let L = sun.way;
     let NdotL = dot(N, L);
+    var sunlight = 0.0;
     if NdotL > 0.0 {
+        sunlight = sunlit(here, flat_normal);
+    }
+    if sunlight > 0.0 {
         let H = normalize(L + V);
         let roughness = perceptualRoughnessToRoughness(perceptual_roughness);
         let specular = specular_multiscatter(
@@ -238,7 +261,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
             1.0,
         );
         // The colour of the sun already has the pi of the diffuse light.
-        light += (base + specular * 3.1416) * NdotL * sun.color.rgb * sunlit(position, flat_normal);
+        light += (base + specular * 3.1416) * NdotL * sun.color.rgb * sunlight;
     }
     return vec4(shown(light), 1.0);
 }
