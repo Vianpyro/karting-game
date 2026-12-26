@@ -313,8 +313,8 @@ pub(crate) mod tests {
     const TURNS: usize = 3;
     /// A pipeline can ask for another one a few frames later.
     const QUIET: usize = 3;
-    /// Never reached, unless a shader does not load.
-    const PATIENCE: Duration = Duration::from_secs(60);
+    /// Only ends a test that is stuck: Windows takes over a minute in the CI.
+    const PATIENCE: Duration = Duration::from_secs(300);
     /// Copying a picture can round a channel.
     const ROUNDING: u8 = 1;
 
