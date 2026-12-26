@@ -43,6 +43,8 @@ const THICKNESSES: RangeInclusive<f32> = 0.1..=9.0;
 const HEIGHTS: RangeInclusive<f32> = 0.5..=30.0;
 /// Further out, a wall is no longer beside the road.
 const OFFSETS: RangeInclusive<f32> = -50.0..=50.0;
+/// Of a tunnel or a wall. Longer than the gap between two samples.
+const SHORTEST: f32 = 1.0;
 /// Seen from above, a banked road is a little narrower than it is.
 const TOLERANCE: f32 = 0.2;
 
@@ -258,6 +260,15 @@ impl Track {
         &self.samples
     }
 
+    /// The samples of the lap between two distances from the start line.
+    pub fn stretch(&self, from: f32, to: f32) -> impl Iterator<Item = &Sample> {
+        let along = (0..).map(|i| i as f32 * self.spacing());
+        let within = along.zip(&self.samples);
+        within
+            .filter(move |(distance, _)| (from..=to).contains(distance))
+            .map(|(_, sample)| sample)
+    }
+
     /// The other roads. They start and end on the lap.
     pub fn forks(&self) -> impl Iterator<Item = &[Sample]> {
         self.forks.iter().map(|fork| fork.samples.as_slice())
@@ -414,10 +425,11 @@ impl Track {
             let is_sized = THICKNESSES.contains(&wall.thickness)
                 && HEIGHTS.contains(&wall.height)
                 && OFFSETS.contains(&wall.offset);
-            let stands = [-0.5, 0.0, 0.5].iter().all(|share| {
-                let offset = wall.offset + share * wall.thickness;
-                self.is_free(wall.from, wall.to, |_| offset)
-            });
+            let half = wall.thickness / 2.0;
+            let faces = [wall.offset - half, wall.offset, wall.offset + half];
+            let stands = faces
+                .iter()
+                .all(|offset| self.is_free(wall.from, wall.to, |_| *offset));
             if !is_sized || !stands {
                 return Err(TrackError::Wall(wall.from));
             }
@@ -428,13 +440,12 @@ impl Track {
     /// Whether a line beside the lap touches no road, whatever their heights.
     fn is_free(&self, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
         let lap = 0.0..self.length;
-        if !(lap.contains(&from) && lap.contains(&to) && from < to) {
+        let is_long_enough = from + SHORTEST <= to;
+        if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
             return false;
         }
-        let steps = ((to - from) / SPACING).ceil() as usize;
-        (0..=steps).all(|step| {
-            let road = self.at(from + (to - from) * step as f32 / steps as f32);
-            let at = road.across(offset(&road)).xz();
+        self.stretch(from, to).all(|road| {
+            let at = road.across(offset(road)).xz();
             let mut roads = self.samples.iter().chain(self.forks().flatten());
             roads.all(|s| s.position.xz().distance(at) > s.half_width + VERGE - TOLERANCE)
         })

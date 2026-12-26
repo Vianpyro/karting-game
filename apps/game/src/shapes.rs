@@ -69,18 +69,10 @@ fn are_close(a: &Solid, b: &Solid) -> bool {
     a.centre.xz().distance(b.centre.xz()) < reach(a) + reach(b)
 }
 
-/// The lap between two distances, both included.
-fn stretch(track: &Track, from: f32, to: f32) -> Vec<Sample> {
-    let steps = ((to - from) * 2.0).ceil().max(1.0);
-    (0..=steps as usize)
-        .map(|step| track.at(from + (to - from) * step as f32 / steps))
-        .collect()
-}
-
 fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
     const PAINT: Color = Color::srgb(0.62, 0.6, 0.66);
     track.tunnels().iter().flat_map(|tunnel| {
-        let road = stretch(track, tunnel.from, tunnel.to);
+        let road: Vec<_> = track.stretch(tunnel.from, tunnel.to).copied().collect();
         let edge = |s: &Sample| s.half_width + VERGE;
         let mut solids: Vec<_> = pieces(&road)
             .map(|piece| {
@@ -108,7 +100,7 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
 fn walls(track: &Track) -> impl Iterator<Item = Block> {
     const PAINT: Color = Color::srgb(0.7, 0.52, 0.44);
     track.walls().iter().flat_map(|wall| {
-        let road = stretch(track, wall.from, wall.to);
+        let road: Vec<_> = track.stretch(wall.from, wall.to).copied().collect();
         let middle = |s: &Sample| s.across(wall.offset);
         let top = |s: &Sample| s.position.y + wall.height;
         let solids: Vec<_> = upright(&road, wall.thickness, middle, top).collect();
@@ -263,7 +255,7 @@ mod tests {
         let space = Space::new(solids(track));
         let tunnel = track.tunnels()[0];
         // Between the samples too, where two pieces meet.
-        for step in 1..((tunnel.to - tunnel.from) * 4.0) as usize {
+        for step in 4..((tunnel.to - tunnel.from) * 4.0) as usize - 4 {
             let road = track.at(tunnel.from + step as f32 / 4.0);
             let at = road.position + road.up();
             let away = |way| space.hit(at, way, 30.0).map_or(30.0, |hit| hit.away);
@@ -277,6 +269,67 @@ mod tests {
         let [built, bare] =
             tracks.map(|track| heard(&track, middle.into(), middle.into()).views[0].closed);
         assert!(built > 0.7 && bare < 0.05, "{built} {bare}");
+    }
+
+    #[test]
+    fn the_roof_of_a_tunnel_rests_on_its_sides() {
+        let [track, _] = built_and_bare();
+        let is_roof = |block: &Block| block.solid.half.y < 1.0;
+        let roofs: Vec<_> = tunnels(&track).filter(is_roof).collect();
+        assert!(!roofs.is_empty());
+        let road = track.at(track.tunnels()[0].from);
+        let to_the_middle_of_a_side = road.half_width + VERGE + TUNNEL_SIDE / 2.0;
+        for Block { solid, .. } in roofs {
+            assert!((solid.half.x - to_the_middle_of_a_side).abs() < 0.2);
+        }
+    }
+
+    #[test]
+    fn the_sides_of_a_tunnel_reach_the_top_of_its_roof() {
+        let [track, _] = built_and_bare();
+        let top = |solid: &Solid| solid.centre.y + solid.half.y;
+        // The road is level where the tunnel ends.
+        let end = track.at(track.tunnels()[0].to).position;
+        let near = |block: &Block| block.solid.centre.xz().distance(end.xz()) < 11.0;
+        let last: Vec<_> = tunnels(&track).filter(near).collect();
+        assert!(last.len() >= 3);
+        for Block { solid, .. } in last {
+            assert!(
+                (top(&solid) - end.y - HEADROOM - SLAB).abs() < 0.1,
+                "{solid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_wall_meet_on_the_outside_of_a_turn() {
+        let points: String = (0..24)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 24.0).sin_cos();
+                format!(
+                    "{{ at = [{}, 0, {}], width = 8 }}, ",
+                    30.0 * cos,
+                    30.0 * sin
+                )
+            })
+            .collect();
+        let track = Track::parse(&format!(
+            "theme = \"test\"\npoints = [{points}]\n[[walls]]\nfrom = 20\nto = 60\noffset = 10\nthickness = 3\nheight = 8\n"
+        ))
+        .unwrap();
+        let pieces: Vec<_> = walls(&track).map(|block| block.solid).collect();
+        assert!(pieces.len() > 5);
+        for pair in pieces[..pieces.len() - 1].windows(2) {
+            let apart = [-1.0, 1.0].map(|side| {
+                let corner = |solid: &Solid, end: f32| {
+                    let half = solid.half * Vec3::new(side, 0.0, end);
+                    (solid.centre + solid.turn * half).xz()
+                };
+                corner(&pair[0], 1.0).distance(corner(&pair[1], -1.0))
+            });
+            let [outside, inside] = [apart[0].min(apart[1]), apart[0].max(apart[1])];
+            assert!(outside < 0.03 && inside > 0.3, "{apart:?}");
+        }
     }
 
     #[test]

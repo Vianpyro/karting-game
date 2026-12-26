@@ -852,3 +852,31 @@ fn nothing_is_built_on_a_fork() {
     ));
     assert_eq!(wall.unwrap_err(), TrackError::Wall(454.0));
 }
+
+#[test]
+fn a_tunnel_keeps_clear_of_the_road_on_either_side() {
+    // The fork runs beside the lap, `apart` metres closer to the centre or further from it.
+    let beside = |apart: f32| {
+        let points: String = (3..=7)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * 0.3).sin_cos();
+                let radius = 100.0 - apart;
+                let (x, z) = (radius * cos, radius * sin);
+                format!("{{ at = [{x:.3}, 0, {z:.3}], width = 10 }}, ")
+            })
+            .collect();
+        let lap = file(&circle(100.0, 24), 10.0, 0.0, "");
+        Track::parse(&format!(
+            "{lap}[[tunnels]]\nfrom = 130\nto = 170\n[[forks]]\nleaves = 40\njoins = 260\npoints = [{points}]\n"
+        ))
+    };
+    // The sides end 8 m from the centre of the lap, and the ground of the fork starts 7 m from its own.
+    for side in [-1.0, 1.0] {
+        assert_eq!(beside(side * 16.0).unwrap().tunnels().len(), 1, "{side}");
+        assert_eq!(
+            beside(side * 14.6).unwrap_err(),
+            TrackError::Tunnel(130.0),
+            "{side}"
+        );
+    }
+}
