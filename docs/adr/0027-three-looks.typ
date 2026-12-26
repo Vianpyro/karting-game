@@ -2,7 +2,7 @@
 
 == ADR-0027: Three looks, with light worked out before the race <adr-0027>
 
-*Status:* proposed on 2026-12-26, until the owner accepts the pictures. Amends #adr("0006"), #adr("0014") and #adr("0019").
+*Status:* accepted on 2026-12-26, to validate. Amends #adr("0006"), #adr("0014") and #adr("0019").
 
 === Context
 

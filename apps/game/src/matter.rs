@@ -124,15 +124,18 @@ impl Matter {
                 grain.roughness = 0.85;
             }
             Self::Bread => {
-                let [near, _] = cells(at, 18, 16);
-                grain.tone = remap(near, 0.0, 0.35, 0.66, 1.05);
-                grain.height = remap(near, 0.0, 0.3, 0.0, 0.05);
+                let holes = fbm(at, (16, 20), 4, 16);
+                let crumbs = fbm(at, (90, 90), 3, 23);
+                grain.tone =
+                    remap(holes, 0.34, 0.52, 0.78, 1.04) * remap(crumbs, 0.3, 0.7, 0.92, 1.06);
+                grain.height = remap(holes, 0.34, 0.5, 0.0, 0.03) + 0.008 * crumbs;
                 grain.roughness = 0.9;
             }
             Self::Peel => {
-                let [near, _] = cells(at, 14, 17);
-                grain.height = remap(near, 0.0, 0.3, 0.0, 0.03);
-                grain.roughness = 0.4;
+                let dimples = fbm(at, (26, 26), 2, 17);
+                grain.tone = remap(fbm(at, (3, 3), 3, 24), 0.3, 0.7, 0.95, 1.04);
+                grain.height = 0.012 * dimples;
+                grain.roughness = remap(dimples, 0.3, 0.7, 0.46, 0.36);
             }
             Self::Metal => {
                 let brushed = fbm(at, (4, 120), 3, 18);

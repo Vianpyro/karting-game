@@ -35,7 +35,7 @@
   [#adr("0024", body: "0024")], [Sounds are computed while playing], [Accepted, to validate],
   [#adr("0025", body: "0025")], [Rays find what the scenery does to sound], [Accepted, to validate],
   [#adr("0026", body: "0026")], [The server relays phones that cannot reach the station], [Accepted, to validate],
-  [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Proposed],
+  [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
