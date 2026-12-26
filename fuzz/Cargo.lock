@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "input"
-version = "0.1.0"
+version = "0.5.0"
 
 [[package]]
 name = "itoa"
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "input",
  "postcard",
@@ -199,7 +199,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "replay"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "input",
  "sim",
@@ -267,7 +267,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sim"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "glam",
  "input",
@@ -348,7 +348,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "track"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "glam",
  "serde",
