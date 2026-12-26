@@ -411,8 +411,8 @@ impl Peer {
         let channel = self.seat_channel.and_then(|id| self.rtc.channel(id));
         if let (Some(seat), Some(mut channel)) = (seat, channel)
             && let Ok(text) = serde_json::to_vec(&seat)
+            && channel.write(false, &text)?
         {
-            channel.write(false, &text)?;
             self.shown = Some(seat);
         }
         Ok(())
