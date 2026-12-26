@@ -104,3 +104,15 @@ test("a page that is closed frees its place at once", async ({ page, station }) 
   await page.goto("about:blank");
   await expect.poll(() => station.inputs.at(-1), { timeout: 2_000 }).toBe("gone");
 });
+
+test("a seat given while the phone still connects is not lost", async ({ page, station }) => {
+  await page.addInitScript({
+    content: `
+      const add = RTCPeerConnection.prototype.addIceCandidate;
+      RTCPeerConnection.prototype.addIceCandidate = async function (candidate) {
+        await add.call(this, candidate);
+        await new Promise((done) => setTimeout(done, 1000));
+      };`,
+  });
+  await join(page, station.invitation);
+});
