@@ -400,9 +400,10 @@ fn lit_rows(map_from_kart: Mat4) -> impl Iterator<Item = (usize, RangeInclusive<
     // Where the sides of the beam would meet, then its far corners.
     let along = [-BEAM_START / BEAM_SPREAD, BEAM_REACH];
     let [tip, end] = along.map(|along| BEAM_FROM + along * Vec3::new(0.0, -BEAM_DROP, -1.0));
-    let half = BEAM_START + BEAM_SPREAD * BEAM_REACH;
+    let half = Vec3::splat(BEAM_START + BEAM_SPREAD * BEAM_REACH);
+    let far = Transform::from_translation(end).with_scale(half);
     let [a, b, c, d] = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
-        .map(|(x, y)| end + half * Vec3::new(x, y, 0.0));
+        .map(|(x, y)| far.transform_point(Vec3::new(x, y, 0.0)));
     let points =
         [tip, a, b, c, d].map(|at| map_from_kart.transform_point3(at).truncate() * CELLS as f32);
     let last = CELLS as f32 - 1.0;
@@ -654,6 +655,15 @@ mod tests {
     use crate::matter::Matter;
     use crate::views::lens;
 
+    const LIGHT: Light = Light {
+        from: Vec3::Y,
+        sun: Vec3::ONE,
+        sky: Vec3::ONE,
+        ground: Vec3::ONE,
+        lamps: Vec3::ZERO,
+        beams: Vec3::ONE,
+    };
+
     /// Two karts on white ground, seen from above. Both face the top of the picture.
     fn ground_under_two_karts(world: &mut World, look: Look, headlights: Reach) {
         let build = move |mut commands: Commands,
@@ -758,16 +768,8 @@ mod tests {
     #[test]
     fn each_kart_marks_its_own_cells() {
         let mut buffers = Assets::<ShaderBuffer>::default();
-        let light = Light {
-            from: Vec3::Y,
-            sun: Vec3::ONE,
-            sky: Vec3::ONE,
-            ground: Vec3::ONE,
-            lamps: Vec3::ZERO,
-            beams: Vec3::ONE,
-        };
         let shadows = Shadows::new(
-            (Look::Night, &light, Handle::default()),
+            (Look::Night, &LIGHT, Handle::default()),
             [
                 Plane3d::default().mesh().size(30.0, 30.0).into(),
                 Cuboid::from_length(1.0).into(),
@@ -827,8 +829,16 @@ mod tests {
         let map = Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0))
             * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0) / size)
             * Mat4::from_quat(sun.rotation.inverse());
-        for turn in 0..12 {
-            let kart = Transform::from_xyz(3.0, 0.5, -2.0).with_rotation(Quat::from_euler(
+        // The last places are at the edges of the map, with a part of the beam outside.
+        let places = [
+            (3.0, -2.0),
+            (20.0, 20.0),
+            (-20.0, -20.0),
+            (20.0, -20.0),
+            (-20.0, 20.0),
+        ];
+        for (turn, (x, z)) in (0..12).flat_map(|turn| places.map(|place| (turn, place))) {
+            let kart = Transform::from_xyz(x, 0.5, z).with_rotation(Quat::from_euler(
                 EulerRot::YXZ,
                 turn as f32 * 0.55,
                 0.2,
@@ -840,7 +850,15 @@ mod tests {
                 cells[row][columns].fill(true);
             }
             let beam = beam_from_world(&kart);
-            for step in 0..20_000 {
+            let lamps = kart
+                .to_matrix()
+                .inverse()
+                .transform_point3(beam.w_axis.truncate());
+            assert!(
+                lamps.z < -1.0,
+                "the headlights are at the front, not at {lamps}"
+            );
+            for step in 0..5_000 {
                 let part = |k: f32| (step as f32 * k).fract();
                 let along = part(0.618_034) * BEAM_REACH;
                 let (y, x) = (part(0.754_877_7) * TAU).sin_cos();
@@ -866,6 +884,33 @@ mod tests {
                 .count();
             assert!(marked < CELLS * CELLS / 2, "{marked}");
         }
+    }
+
+    #[test]
+    fn the_depth_of_the_scenery_is_drawn_first() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Toy>>();
+        let shadows = Shadows::new(
+            (Look::Flat, &LIGHT, Handle::default()),
+            [(); 2].map(|()| Cuboid::from_length(1.0).into()),
+            1,
+            &mut Assets::default(),
+            &mut Assets::default(),
+            &mut Assets::default(),
+        );
+        let scenery = shadows.scenery(&mut world.resource_mut::<Assets<Toy>>());
+        let scenery = world.spawn(scenery).id();
+        let depth = world.get::<Children>(scenery).unwrap()[0];
+        let way = |entity| {
+            let toy = world.get::<MeshMaterial3d<Toy>>(entity).unwrap();
+            let toy = world.resource::<Assets<Toy>>().get(toy).unwrap();
+            (toy.writes, toy.alpha_mode())
+        };
+        assert_eq!(
+            way(scenery),
+            (Writes::Colors(Look::Flat), AlphaMode::Opaque)
+        );
+        assert_eq!(way(depth), (Writes::Depth, AlphaMode::Mask(0.5)));
     }
 
     #[test]
