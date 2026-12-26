@@ -1,22 +1,26 @@
-//! Draws the screen of the sound, and follows the mouse on its sliders.
+//! Draws the settings, and follows the mouse on them.
 
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
-use super::desk::{Desk, ROWS};
+use super::desk::{Desk, Page};
 use crate::paint::{GameFont, Palette};
 use crate::settings::{Preset, Row, Settings, Theme};
+use crate::sound::Cards;
 use crate::texts::{Language, Texts};
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<GameFont>()
-        .add_systems(Update, (drag, show, tell).chain());
+        .add_systems(Update, (turn_page, drag, show, tell).chain());
 }
 
-/// The whole screen, with the language and the theme it was written in.
+/// The whole screen, with the page, the language and the theme it was written in.
 #[derive(Component, PartialEq)]
-struct Panel(Language, Theme);
+struct Panel(Page, Language, Theme);
+
+#[derive(Component)]
+struct Tab(Page);
 
 #[derive(Component)]
 struct Line(Row);
@@ -41,7 +45,7 @@ fn show(
 ) {
     let wanted = match *desk {
         Desk::Closed => None,
-        Desk::Open(_) => Some(Panel(settings.language(), settings.theme())),
+        Desk::Open(row) => Some(Panel(Page::of(row), settings.language(), settings.theme())),
     };
     let shown = panels.iter().next();
     if shown.map(|(_, panel)| panel) == wanted.as_ref() {
@@ -51,12 +55,14 @@ fn show(
         commands.entity(entity).despawn();
     }
     if let Some(panel) = wanted {
-        open(&mut commands, panel, settings.texts(), &font);
+        open(&mut commands, panel, &settings, &font);
     }
 }
 
-fn open(commands: &mut Commands, panel: Panel, texts: &Texts, font: &GameFont) {
-    let palette = panel.1.palette();
+fn open(commands: &mut Commands, panel: Panel, settings: &Settings, font: &GameFont) {
+    let texts = settings.texts();
+    let Panel(page, _, theme) = panel;
+    let palette = theme.palette();
     let text = |words: String, size: f32| {
         (
             Text::new(words),
@@ -91,16 +97,28 @@ fn open(commands: &mut Commands, panel: Panel, texts: &Texts, font: &GameFont) {
                     BorderColor::all(palette.text),
                 ))
                 .with_children(|sheet| {
-                    sheet.spawn(text(texts.sound.title.into(), 4.4));
-                    for row in ROWS {
-                        line(sheet, row, palette, |size| {
+                    let tabs = Node {
+                        column_gap: vh(5),
+                        ..default()
+                    };
+                    sheet.spawn(tabs).with_children(|tabs| {
+                        for tab in Page::ALL {
+                            let mut words = text((texts.menu.page)(tab).into(), 4.4);
+                            if tab != page {
+                                words.2 = TextColor(palette.text.with_alpha(0.45));
+                            }
+                            tabs.spawn((Tab(tab), words));
+                        }
+                    });
+                    for &row in page.rows() {
+                        line(sheet, row, settings.share(row).is_some(), palette, |size| {
                             (
-                                text((texts.sound.row)(row).into(), size),
+                                text((texts.menu.row)(row).into(), size),
                                 text(String::new(), size),
                             )
                         });
                     }
-                    sheet.spawn(text(texts.sound.keys.into(), 2.0));
+                    sheet.spawn(text(texts.menu.keys.into(), 2.0));
                 });
         });
 }
@@ -108,6 +126,7 @@ fn open(commands: &mut Commands, panel: Panel, texts: &Texts, font: &GameFont) {
 fn line<T: Bundle>(
     sheet: &mut ChildSpawnerCommands,
     row: Row,
+    has_slider: bool,
     palette: Palette,
     texts: impl Fn(f32) -> (T, T),
 ) {
@@ -139,8 +158,8 @@ fn line<T: Bundle>(
         .spawn((Line(row), whole, BackgroundColor(Color::NONE)))
         .with_children(|line| {
             line.spawn(place(34.0)).with_child(name);
-            // A preset has no slider, only its name to press.
-            if row == Row::Preset {
+            // A choice has no slider, only its name to press.
+            if !has_slider {
                 line.spawn((Bar(row), place(50.0)))
                     .with_child((Value(row), value));
                 return;
@@ -151,10 +170,31 @@ fn line<T: Bundle>(
         });
 }
 
+fn turn_page(
+    window: Single<&Window, With<PrimaryWindow>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
+    mut desk: ResMut<Desk>,
+) {
+    if !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some(cursor) = window.physical_cursor_position() else {
+        return;
+    };
+    let pressed = tabs
+        .iter()
+        .find(|(_, node, at)| node.contains_point(**at, cursor));
+    if let Some((Tab(page), ..)) = pressed {
+        *desk = page.open();
+    }
+}
+
 fn drag(
     window: Single<&Window, With<PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
     bars: Query<(&Bar, &ComputedNode, &UiGlobalTransform)>,
+    cards: Res<Cards>,
     mut held: Local<Option<Row>>,
     mut desk: ResMut<Desk>,
     mut settings: ResMut<Settings>,
@@ -177,13 +217,13 @@ fn drag(
     };
     desk.set_if_neq(Desk::Open(row));
     let mut moved = settings.clone();
-    if row != Row::Preset {
+    if settings.share(row).is_some() {
         // From the centre, half the width on each side.
         if let Some(from) = node.normalize_point(*at, cursor) {
             moved.put(row, from.x + 0.5);
         }
     } else if begins {
-        moved.turn(row, 1);
+        moved.turn(row, 1, cards.all());
     }
     settings.set_if_neq(moved);
 }
@@ -203,10 +243,8 @@ fn tell(
         ground.set_if_neq(BackgroundColor(colour));
     }
     for (Fill(row), mut node) in &mut fills {
-        let share = match row {
-            Row::Preset => continue,
-            Row::Volume => settings.volume.share(),
-            Row::Layer(layer) => settings.levels.share(*layer),
+        let Some(share) = settings.share(*row) else {
+            continue;
         };
         let width = percent(100.0 * share);
         if node.width != width {
@@ -214,11 +252,24 @@ fn tell(
         }
     }
     for (Value(row), mut text) in &mut values {
-        let value = match row {
-            Row::Preset => (texts.sound.preset)(Preset::of(&settings.levels)).into(),
-            Row::Volume => (texts.sound.percent)(settings.volume.percent()),
-            Row::Layer(layer) => (texts.sound.percent)(settings.levels.percent(*layer)),
-        };
-        text.set_if_neq(Text(value));
+        text.set_if_neq(Text(value(*row, &settings, texts)));
+    }
+}
+
+fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
+    let menu = &texts.menu;
+    match row {
+        Row::Language => menu.language.into(),
+        Row::Theme => (menu.theme)(settings.theme()).into(),
+        Row::Inputs => (menu.inputs)(settings.inputs).into(),
+        Row::Frames(moment) => (menu.rate)(settings.frames.rate(moment)),
+        Row::BackgroundSound => (menu.background_sound)(settings.background_sound).into(),
+        Row::Card => match &settings.card {
+            Some(card) => card.name.clone(),
+            None => menu.system_card.into(),
+        },
+        Row::Preset => (menu.preset)(Preset::of(&settings.levels)).into(),
+        Row::Volume => (menu.percent)(settings.volume.percent()),
+        Row::Layer(layer) => (menu.percent)(settings.levels.percent(layer)),
     }
 }

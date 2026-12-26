@@ -1,10 +1,8 @@
 //! Tells the mixer what the race sounds like. The mixer plays on the thread of the sound card.
 
-mod desk;
 mod follow;
 mod label;
 mod output;
-mod panel;
 mod preview;
 
 use bevy::prelude::*;
@@ -12,18 +10,22 @@ use sim::Event;
 use sound::{Answer, Layer, SINGLE, Scene, Space, Starter, TWIN, Tracer};
 
 use crate::Screen;
+use crate::menu::{Desk, Page};
+use crate::pace::Attention;
 use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
 use crate::shapes;
 use crate::views::View;
-use desk::Desk;
 use follow::{Follower, Watcher, karts, whereabouts};
+pub(crate) use output::Cards;
 pub use output::Output;
-use output::Speaker;
+use output::{Speaker, look_for_cards};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Settings>()
-        .add_plugins((desk::plugin, label::plugin, panel::plugin))
+        .init_resource::<Desk>()
+        .init_resource::<Cards>()
+        .add_plugins(label::plugin)
         .add_systems(
             OnEnter(Screen::Race),
             start.in_set(Show).run_if(resource_exists::<Output>),
@@ -39,7 +41,15 @@ pub fn plugin(app: &mut App) {
                     .and_then(resource_exists::<Playing>),
             ),
         )
-        .add_systems(Update, listen.run_if(resource_exists::<Output>));
+        .add_systems(
+            Update,
+            (
+                look_for_cards,
+                (change_card.run_if(resource_changed::<Settings>), listen)
+                    .chain()
+                    .run_if(resource_exists::<Output>),
+            ),
+        );
 }
 
 /// Ticks between two looks at the scenery, 30 each second.
@@ -90,10 +100,27 @@ fn start(mut commands: Commands, output: Res<Output>, driving: Res<Driving>) {
     commands.insert_resource(Playing::new(&output, &driving));
 }
 
+fn change_card(
+    settings: Res<Settings>,
+    driving: Option<Res<Driving>>,
+    mut output: ResMut<Output>,
+    playing: Option<ResMut<Playing>>,
+) {
+    let chosen = settings.card.as_ref();
+    if output.is_for(chosen) {
+        return;
+    }
+    *output = Output::open(chosen);
+    if let (Some(mut playing), Some(driving)) = (playing, driving) {
+        *playing = Playing::new(&output, &driving);
+    }
+}
+
 fn tell(
     driving: Res<Driving>,
     output: Res<Output>,
     settings: Res<Settings>,
+    attention: Attention,
     cameras: Query<&Transform, With<View>>,
     mut happened: MessageReader<Happened>,
     mut playing: ResMut<Playing>,
@@ -129,7 +156,7 @@ fn tell(
         views: driving.views().len(),
         karts: karts(&driving, watcher),
         cues,
-        volume: settings.volume.gain(),
+        volume: settings.gain(attention.focus()),
         taste,
     });
 }
@@ -147,16 +174,20 @@ fn listen(
     screen: Res<State<Screen>>,
     output: Res<Output>,
     settings: Res<Settings>,
+    attention: Attention,
     time: Res<Time<Real>>,
     mut preview: Local<Option<Preview>>,
 ) {
     let row = match (*desk, screen.get()) {
-        (Desk::Open(row), Screen::Lobby) => row,
-        (Desk::Closed, _) | (_, Screen::Race) => {
+        (Desk::Open(row), Screen::Lobby) if Page::of(row) == Page::Sound => row,
+        _ => {
             *preview = None;
             return;
         }
     };
+    if output.is_changed() {
+        *preview = None;
+    }
     let playing = preview.get_or_insert_with(|| {
         let starter = |engine, answer| Starter { engine, answer };
         let karts = [
@@ -174,7 +205,8 @@ fn listen(
     }
     let from = playing.at;
     playing.at += time.delta_secs();
-    let (volume, taste) = (settings.volume.gain(), settings.levels.taste());
+    let volume = settings.gain(attention.focus());
+    let taste = settings.levels.taste();
     let scene = preview::scene(row, from, playing.at, volume, taste);
     playing.speaker.tell(scene);
 }

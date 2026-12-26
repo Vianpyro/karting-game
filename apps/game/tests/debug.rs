@@ -228,11 +228,11 @@ fn frames_are_measured_during_a_race_only() {
     let (frames, dropped) = metrics(&station);
     assert!(frames >= 20);
     assert_eq!(dropped, 0.0);
-    // The race advances by 8 ticks at most.
-    let slow = TimeUpdateStrategy::ManualDuration(Duration::from_millis(100));
+    // The race advances by 15 ticks at most.
+    let slow = TimeUpdateStrategy::ManualDuration(Duration::from_millis(200));
     station.app.insert_resource(slow);
     station.frames(1);
-    assert!((metrics(&station).1 - (0.1 - 8.0 / 120.0)).abs() < 1e-3);
+    assert!((metrics(&station).1 - (0.2 - 15.0 / 120.0)).abs() < 1e-3);
     station.tell(Command::ClearMetrics);
     assert_eq!(metrics(&station), (0, 0.0));
 }

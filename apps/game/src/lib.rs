@@ -7,6 +7,8 @@ mod files;
 pub mod hud;
 pub mod input_display;
 pub mod lobby;
+pub mod menu;
+pub mod pace;
 mod paint;
 pub mod phones;
 pub mod players;
