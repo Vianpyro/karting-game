@@ -63,7 +63,9 @@ fn main() -> AppExit {
             Err(e) => error!("the server {server} cannot be used: {e}"),
         }
     }
-    app.run()
+    let exit = app.run();
+    engine::close();
+    exit
 }
 
 fn toggle_fullscreen(

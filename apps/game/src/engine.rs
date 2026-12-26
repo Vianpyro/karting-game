@@ -1,5 +1,8 @@
 //! Bevy as the game uses it.
 
+use std::sync::{Arc, Barrier, mpsc};
+use std::time::Duration;
+
 use bevy::animation::AnimationPlugin;
 use bevy::anti_alias::AntiAliasPlugin;
 use bevy::app::{PluginGroupBuilder, TaskPoolOptions};
@@ -10,6 +13,10 @@ use bevy::prelude::*;
 use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
 use bevy::render::{ExtractSchedule, RenderApp, RenderStartup, init_gpu_resource};
 use bevy::sprite_render::{SpriteAssetEvents, SpriteRenderPlugin, extract_sprite_events};
+use bevy::tasks::{AsyncComputeTaskPool, TaskPool};
+
+/// The longest that closing waits for the graphics driver.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The plugins of Bevy without those that work in every frame for nothing here.
 pub fn plugins() -> PluginGroupBuilder {
@@ -32,6 +39,30 @@ pub fn plugins() -> PluginGroupBuilder {
         .add(ChangedImages)
         .add(PlacedByProcessor)
         .add(OneByOne)
+}
+
+/// Waits for the pipelines being compiled, once the app is gone. The driver crashes when the process
+/// ends while a thread is still inside it.
+pub fn close() {
+    if let Some(pool) = AsyncComputeTaskPool::try_get() {
+        is_free(pool, PATIENCE);
+    }
+}
+
+/// Whether every thread of the pool finished what it was doing within this time. Each one takes a
+/// single task, since it waits there for all the others.
+fn is_free(pool: &TaskPool, limit: Duration) -> bool {
+    let together = Arc::new(Barrier::new(pool.thread_num()));
+    let (free, freed) = mpsc::channel();
+    for _ in 0..pool.thread_num() {
+        let (together, free) = (together.clone(), free.clone());
+        pool.spawn(async move {
+            together.wait();
+            let _ = free.send(());
+        })
+        .detach();
+    }
+    freed.recv_timeout(limit).is_ok()
 }
 
 /// The only part of the drawing of sprites that the interface needs.
@@ -97,7 +128,10 @@ fn run_one_by_one(world: &mut World) {
 mod tests {
     use std::collections::HashSet;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread::{self, ThreadId};
+
+    use bevy::tasks::TaskPoolBuilder;
 
     use super::*;
 
@@ -119,5 +153,36 @@ mod tests {
         app.update();
         let seen = app.world().resource::<Seen>().0.lock().unwrap();
         assert_eq!(*seen, HashSet::from([thread::current().id()]));
+    }
+
+    #[test]
+    fn closing_waits_for_what_a_thread_is_doing() {
+        let pool = AsyncComputeTaskPool::get_or_init(default);
+        let (begin, begun) = mpsc::channel();
+        let done = Arc::new(AtomicBool::new(false));
+        let task = pool.spawn({
+            let done = done.clone();
+            async move {
+                begin.send(()).unwrap();
+                thread::sleep(Duration::from_millis(100));
+                done.store(true, Ordering::Release);
+            }
+        });
+        begun.recv().unwrap();
+        drop(task);
+        close();
+        assert!(done.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn closing_does_not_wait_for_ever() {
+        let pool = TaskPoolBuilder::new().num_threads(2).build();
+        let (end, ended) = mpsc::channel::<()>();
+        pool.spawn(async move {
+            let _ = ended.recv();
+        })
+        .detach();
+        assert!(!is_free(&pool, Duration::from_millis(50)));
+        drop(end);
     }
 }
