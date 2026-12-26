@@ -3,6 +3,8 @@
 //! First: blender -b --python spikes/art/scene.py -- workshop|night target/kitchen 64 export
 //! Usage: kitchen workshop|night FOLDER_OF_THE_MODEL FOLDER_OF_THE_PICTURES WIDTHxHEIGHT
 
+use std::time::{Duration, Instant};
+
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::asset::{AssetPlugin, UnapprovedPathMode};
 use bevy::camera::RenderTarget;
@@ -27,6 +29,7 @@ use game::settings::Look;
 use game::sunlight::{self, Shadows, Toy};
 use game::views::lens;
 
+const SETTLING: Duration = Duration::from_secs(2);
 /// Frames for each picture, long enough for the shaders the first time.
 const PATIENCE: u32 = 60;
 const MEASURED: u32 = 1500;
@@ -76,7 +79,7 @@ fn main() {
             .disable::<WinitPlugin>(),
     )
     .add_plugins((
-        ScheduleRunnerPlugin::run_loop(std::time::Duration::ZERO),
+        ScheduleRunnerPlugin::run_loop(Duration::ZERO),
         RenderDiagnosticsPlugin,
         sunlight::plugin,
         direct::plugin,
@@ -280,7 +283,12 @@ fn shoot(
     mut camera: Query<&mut Transform, With<Camera3d>>,
     store: Res<DiagnosticsStore>,
     mut exit: MessageWriter<AppExit>,
+    mut start: Local<Option<Instant>>,
 ) {
+    // The first frames are empty, until the graphics card has its programs.
+    if start.get_or_insert_with(Instant::now).elapsed() < SETTLING {
+        return;
+    }
     let (turn, frame) = (shots.frame / PATIENCE, shots.frame % PATIENCE);
     shots.frame += 1;
     if let Some((name, from)) = shots.from.get(turn as usize) {

@@ -468,12 +468,66 @@ if direction == "workshop" and (not wanted or "swatches" in wanted):
     eye.data.type, eye.data.ortho_scale = "ORTHO", 25.6
     render("swatches", eye, (1920, 270))
 
+def wrap(ob):
+    """Turns the grain of long round pieces of wood around them, in metres. The third number tells
+    that a corner has such coordinates."""
+    mesh = ob.data
+    slots = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("material_index", slots)
+    if any(mesh.materials[slot].name != "wood" for slot in set(slots.tolist())):
+        return
+    loops = len(mesh.loops)
+    corners = np.empty(loops, dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", points)
+    world = np.array(ob.matrix_world)
+    points = points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+    starts, sizes = (np.empty(len(mesh.polygons), dtype=np.int32) for _ in range(2))
+    mesh.polygons.foreach_get("loop_start", starts)
+    mesh.polygons.foreach_get("loop_total", sizes)
+    normals = np.empty(loops * 3, dtype=np.float32)
+    mesh.corner_normals.foreach_get("vector", normals)
+    faces = np.empty(len(mesh.polygons) * 3, dtype=np.float32)
+    mesh.polygons.foreach_get("normal", faces)
+    areas = np.empty(len(mesh.polygons), dtype=np.float32)
+    mesh.polygons.foreach_get("area", areas)
+    bend = (normals.reshape(-1, 3) * np.repeat(faces.reshape(-1, 3), sizes, axis=0)).sum(axis=1)
+    is_round = np.minimum.reduceat(bend, starts) < 0.999
+    if areas[is_round].sum() < 0.5 * areas.sum():
+        return
+    middle = (points.min(axis=0) + points.max(axis=0)) / 2
+    _, spread, ways = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)
+    if spread[0] < 1.15 * spread[1]:
+        return
+    length = ways[0]
+    side = np.cross(length, (0, 0, 1) if abs(length[2]) < 0.9 else (0, 1, 0))
+    side /= np.linalg.norm(side)
+    up = np.cross(side, length)
+    up *= np.sign(up[2]) or 1
+    from_middle = points - middle
+    # Half a turn away from the top, so that the seam is below.
+    angle = np.arctan2(from_middle @ side, from_middle @ up)[corners]
+    away = np.hypot(from_middle @ side, from_middle @ up)
+    first = np.repeat(angle[starts], sizes)
+    angle += 2 * np.pi * np.round((first - angle) / (2 * np.pi))
+    turned = np.column_stack((angle * away.max(), (from_middle @ length)[corners], np.ones(loops)))
+    layer = mesh.attributes.new("turned", "FLOAT_VECTOR", "CORNER")
+    layer.data.foreach_set("vector", turned.astype(np.float32).ravel())
+
+
 if "export" in wanted:
     # The whole scene in one file for apps/game/examples/kitchen.rs. Each material keeps its name,
     # the first coordinates are metres, and the second hold how open a point is and its fixed lamps.
     for ob in [ob for ob in bpy.data.objects if ob.type == "MESH"]:
         bpy.context.view_layer.objects.active = ob
         ob.data = ob.data.copy() if ob.data.users > 1 else ob.data
+    bpy.ops.object.select_all(action="DESELECT")
+    # Each piece has a grain of its own.
+    room = next(ob for ob in bpy.data.objects if ob.name == "kitchen")
+    room.select_set(True)
+    bpy.context.view_layer.objects.active = room
+    bpy.ops.mesh.separate(type="LOOSE")
     bpy.ops.object.select_all(action="DESELECT")
     parts = [ob for ob in bpy.data.objects if ob.type == "MESH"]
     if style["lamps"]:
@@ -482,6 +536,7 @@ if "export" in wanted:
                 lib_colour = ob.data.color_attributes[lib.BASE]
                 lib_colour.data.foreach_set("color", [5.0, 2.1, 0.5, 1.0] * len(ob.data.loops))
     for ob in parts:
+        wrap(ob)
         ob.select_set(True)
     bpy.context.view_layer.objects.active = parts[0]
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
@@ -531,6 +586,13 @@ if "export" in wanted:
     axis = np.repeat(np.abs(faces.reshape(-1, 3)).argmax(axis=1), sizes)
     across = np.where(axis == 0, points[:, 1], points[:, 0])
     along = np.where(axis == 2, points[:, 1], points[:, 2])
+    if "turned" in mesh.attributes:
+        turned = np.empty(loops * 3, dtype=np.float32)
+        mesh.attributes["turned"].data.foreach_get("vector", turned)
+        turned = turned.reshape(-1, 3)
+        across = np.where(turned[:, 2] > 0.5, turned[:, 0], across)
+        along = np.where(turned[:, 2] > 0.5, turned[:, 1], along)
+        mesh.attributes.remove(mesh.attributes["turned"])
     while mesh.uv_layers:
         mesh.uv_layers.remove(mesh.uv_layers[0])
     # The format turns the second coordinate over.
