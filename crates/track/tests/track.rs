@@ -784,3 +784,71 @@ proptest! {
         }
     }
 }
+
+fn built(rest: &str) -> Result<Track, TrackError> {
+    Track::parse(&format!("{}{rest}", ring(50.0, "")))
+}
+
+#[test]
+fn a_tunnel_covers_a_part_of_the_lap() {
+    let track = built("[[tunnels]]\nfrom = 20\nto = 60\n").unwrap();
+    let tunnel = track.tunnels()[0];
+    assert_eq!((tunnel.from, tunnel.to), (20.0, 60.0));
+    for (from, to) in [
+        ("60", "20"),
+        ("20", "20"),
+        ("-1", "20"),
+        ("20", "400"),
+        ("nan", "20"),
+    ] {
+        let wrong = built(&format!("[[tunnels]]\nfrom = {from}\nto = {to}\n"));
+        assert!(
+            matches!(wrong, Err(TrackError::Tunnel(_))),
+            "{from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn a_wall_stands_beside_the_road_and_has_a_size() {
+    let wall = |offset: &str, thickness: &str, height: &str| {
+        built(&format!(
+            "[[walls]]\nfrom = 20\nto = 60\noffset = {offset}\nthickness = {thickness}\nheight = {height}\n"
+        ))
+    };
+    // The road and its verge end 7 m from the centre.
+    for offset in ["9", "-9"] {
+        assert_eq!(wall(offset, "3", "8").unwrap().walls().len(), 1);
+    }
+    for (offset, thickness, height) in [
+        ("0", "3", "8"),
+        ("8", "3", "8"),
+        ("-8", "3", "8"),
+        ("12", "9.5", "8"),
+        ("9", "0", "8"),
+        ("9", "3", "0"),
+        ("9", "3", "31"),
+        ("inf", "3", "8"),
+        ("nan", "3", "8"),
+        ("51", "3", "8"),
+    ] {
+        let wrong = wall(offset, thickness, height);
+        assert!(
+            matches!(wrong, Err(TrackError::Wall(_))),
+            "{offset} {thickness} {height}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_built_on_a_fork() {
+    let house = include_str!("../../../tracks/house.toml");
+    let bare = house.split("[[tunnels]]").next().unwrap();
+    let tunnel = Track::parse(&format!("{bare}\n[[tunnels]]\nfrom = 400\nto = 440\n"));
+    assert_eq!(tunnel.unwrap_err(), TrackError::Tunnel(400.0));
+    let size = "thickness = 3\nheight = 8\n";
+    let wall = Track::parse(&format!(
+        "{bare}\n[[walls]]\nfrom = 454\nto = 500\noffset = 20\n{size}"
+    ));
+    assert_eq!(wall.unwrap_err(), TrackError::Wall(454.0));
+}

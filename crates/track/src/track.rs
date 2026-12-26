@@ -4,10 +4,10 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::definition::{BoostPad, Definition, ItemRow, Point, Visibility};
+use crate::definition::{BoostPad, Definition, ItemRow, Point, Tunnel, Visibility, Wall};
 use crate::fork::Fork;
 use crate::road::{Curve, Station};
-use crate::{GRID_PLACES, VERGE};
+use crate::{GRID_PLACES, TUNNEL_SIDE, VERGE};
 
 pub(crate) const SPACING: f32 = 0.5;
 const POINTS: RangeInclusive<usize> = 4..=256;
@@ -37,6 +37,14 @@ const GRID_OFFSET: f32 = 1.6;
 /// Half of a kart, or of an item box, with some room.
 const HALF_BODY: f32 = 1.0;
 const BOXES: RangeInclusive<u8> = 1..=8;
+
+/// Thinner than any road with its verges, which could otherwise hide inside a wall.
+const THICKNESSES: RangeInclusive<f32> = 0.1..=9.0;
+const HEIGHTS: RangeInclusive<f32> = 0.5..=30.0;
+/// Further out, a wall is no longer beside the road.
+const OFFSETS: RangeInclusive<f32> = -50.0..=50.0;
+/// Seen from above, a banked road is a little narrower than it is.
+const TOLERANCE: f32 = 0.2;
 
 /// How far [`Track::place`] looks on each side of the previous distance.
 pub(crate) const SEARCH: f32 = 10.0;
@@ -77,6 +85,10 @@ pub enum TrackError {
     ForkStays,
     #[error("the road goes back along the lap after {0:.0} m")]
     ForkGoesBack(f32),
+    #[error("the tunnel at {0} m is off the lap or stands on a road")]
+    Tunnel(f32),
+    #[error("the wall at {0} m is off the lap, stands on a road or has a wrong size")]
+    Wall(f32),
 }
 
 /// The road at one point of the lap.
@@ -177,6 +189,8 @@ pub struct Track {
     item_boxes: Vec<Vec3>,
     boost_pads: Vec<Vec3>,
     forks: Vec<Fork>,
+    tunnels: Vec<Tunnel>,
+    walls: Vec<Wall>,
 }
 
 impl Track {
@@ -210,6 +224,8 @@ impl Track {
             item_boxes: Vec::new(),
             boost_pads: Vec::new(),
             forks: Vec::new(),
+            tunnels: definition.tunnels,
+            walls: definition.walls,
         };
         if let Some(i) = turns_too_tight(&track.samples, 0..count) {
             return Err(TrackError::TurnTooTight(i as f32 * track.spacing()));
@@ -225,6 +241,7 @@ impl Track {
         track.item_boxes = boxes;
         track.boost_pads = pads;
         track.add_forks(&definition.forks)?;
+        track.check_buildings()?;
         Ok(track)
     }
 
@@ -269,6 +286,14 @@ impl Track {
 
     pub fn boost_pads(&self) -> &[Vec3] {
         &self.boost_pads
+    }
+
+    pub fn tunnels(&self) -> &[Tunnel] {
+        &self.tunnels
+    }
+
+    pub fn walls(&self) -> &[Wall] {
+        &self.walls
     }
 
     /// The road at any spot. On the lap, before the start line and after a lap included.
@@ -371,6 +396,48 @@ impl Track {
             self.forks.push(fork);
         }
         Ok(())
+    }
+
+    fn check_buildings(&self) -> Result<(), TrackError> {
+        for tunnel in &self.tunnels {
+            let beside = |road: &Sample| road.half_width + VERGE;
+            let stands = [-1.0, 1.0].iter().all(|side| {
+                [0.0, TUNNEL_SIDE].iter().all(|out| {
+                    self.is_free(tunnel.from, tunnel.to, |road| side * (beside(road) + out))
+                })
+            });
+            if !stands {
+                return Err(TrackError::Tunnel(tunnel.from));
+            }
+        }
+        for wall in &self.walls {
+            let is_sized = THICKNESSES.contains(&wall.thickness)
+                && HEIGHTS.contains(&wall.height)
+                && OFFSETS.contains(&wall.offset);
+            let stands = [-0.5, 0.0, 0.5].iter().all(|share| {
+                let offset = wall.offset + share * wall.thickness;
+                self.is_free(wall.from, wall.to, |_| offset)
+            });
+            if !is_sized || !stands {
+                return Err(TrackError::Wall(wall.from));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a line beside the lap touches no road, whatever their heights.
+    fn is_free(&self, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
+        let lap = 0.0..self.length;
+        if !(lap.contains(&from) && lap.contains(&to) && from < to) {
+            return false;
+        }
+        let steps = ((to - from) / SPACING).ceil() as usize;
+        (0..=steps).all(|step| {
+            let road = self.at(from + (to - from) * step as f32 / steps as f32);
+            let at = road.across(offset(&road)).xz();
+            let mut roads = self.samples.iter().chain(self.forks().flatten());
+            roads.all(|s| s.position.xz().distance(at) > s.half_width + VERGE - TOLERANCE)
+        })
     }
 
     fn check_crossings(&self) -> Result<(), TrackError> {

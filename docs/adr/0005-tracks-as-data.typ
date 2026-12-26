@@ -21,7 +21,7 @@ The first track is set among toys in a house. The themes of the next three are s
 
 === Decision
 
-A track is a TOML file listing a closed centreline with its width, height, banking and surface, plus item boxes, boost pads and a theme name. The start grid is computed from the start line. `crates/track` parses it into a validated `Track` and is the only code that samples the curve. A command writes the samples to JSON for the Blender scripts.
+A track is a TOML file listing a closed centreline with its width, height, banking and surface, plus item boxes, boost pads, tunnels, walls and a theme name. The start grid is computed from the start line. `crates/track` parses it into a validated `Track` and is the only code that samples the curve. A command writes the samples to JSON for the Blender scripts.
 
 A `Track` that exists is valid. Parsing rejects a road that touches itself, a turn tighter than its width allows, a slope too steep, a road too narrow for a grid of ten, and an item box off the road.
 
