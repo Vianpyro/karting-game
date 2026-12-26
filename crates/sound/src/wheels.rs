@@ -1,7 +1,8 @@
 //! What the wheels tell of the ground: a low bed, and grains hit one by one.
 
-use crate::BLOCK;
 use crate::signal::{Around, Dice, Filter, Wander, fade, pace};
+use crate::taste::{Layer, Taste};
+use crate::{BLOCK, PERIOD};
 
 /// One kind of ground. Another one only needs another of these.
 #[derive(Debug, PartialEq)]
@@ -12,8 +13,6 @@ pub struct Terrain {
     pub grains: Grains,
     /// Thuds of the wheels for each metre, and how strong.
     pub bumps: (f32, f32),
-    /// The slide of a drift, in hertz, and how much of it.
-    pub slide: (f32, f32),
 }
 
 #[derive(Debug, PartialEq)]
@@ -35,7 +34,6 @@ pub static ROAD: Terrain = Terrain {
         level: 0.30,
     },
     bumps: (0.05, 0.25),
-    slide: (560.0, 1.0),
 };
 
 pub static GRAVEL: Terrain = Terrain {
@@ -47,7 +45,6 @@ pub static GRAVEL: Terrain = Terrain {
         level: 0.80,
     },
     bumps: (0.22, 0.9),
-    slide: (430.0, 1.1),
 };
 
 /// The top speed on the road, in metres per second.
@@ -75,19 +72,121 @@ impl Grain {
     }
 }
 
+/// The last grains struck, which ring together.
+struct Shower {
+    grains: [Grain; 12],
+    next: usize,
+}
+
+impl Shower {
+    fn new() -> Self {
+        Self {
+            grains: std::array::from_fn(|_| Grain::silent()),
+            next: 0,
+        }
+    }
+
+    fn strike(&mut self, hertz: f32, seconds: f32, level: f32) {
+        let grain = &mut self.grains[self.next];
+        grain.body.tune(hertz, 0.9);
+        grain.level = level;
+        grain.fade = fade(seconds);
+        self.next = (self.next + 1) % self.grains.len();
+    }
+
+    fn next(&mut self, noise: f32) -> f32 {
+        let ringing = self.grains.iter_mut().filter(|grain| grain.level > 1e-4);
+        ringing.map(|grain| grain.next(noise)).sum()
+    }
+}
+
+/// Nothing sharp comes from any ground, in hertz.
+const CUT: f32 = 1150.0;
+/// Sparks are brighter than any ground, and still not shrill.
+const SPARK_CUT: f32 = 4200.0;
+
+/// An electric arc, which catches and breaks, and buzzes while it holds.
+struct Sparks {
+    dice: Dice,
+    is_lit: bool,
+    /// Seconds before it breaks or catches again.
+    left: f32,
+    /// What this arc is multiplied by, in loudness and in pitch.
+    strength: f32,
+    pitch: f32,
+    glow: f32,
+    phase: f32,
+    grains: Shower,
+    crisp: Filter,
+}
+
+impl Sparks {
+    fn new(seed: u32) -> Self {
+        Self {
+            dice: Dice::new(seed),
+            is_lit: false,
+            left: 0.0,
+            strength: 0.0,
+            pitch: 1.0,
+            glow: 0.0,
+            phase: 0.0,
+            grains: Shower::new(),
+            crisp: Filter::default(),
+        }
+    }
+
+    fn next(&mut self, charge: f32) -> f32 {
+        self.left -= PERIOD;
+        if self.left < 0.0 {
+            self.is_lit = !self.is_lit;
+            let luck = self.dice.unit();
+            self.left = if self.is_lit {
+                0.015 + 0.09 * luck * luck + 0.03 * charge
+            } else {
+                0.008 + (0.07 - 0.045 * charge) * luck
+            };
+            if self.is_lit {
+                self.strength = 0.45 + 0.55 * self.dice.unit();
+                self.pitch = 1.0 + 0.3 * self.dice.noise();
+            }
+        }
+        let glow = if self.is_lit { self.strength } else { 0.0 };
+        self.glow += (glow - self.glow) * (PERIOD / 0.001);
+
+        let hertz = (1700.0 + 1500.0 * charge) * self.pitch;
+        self.phase += (95.0 + 75.0 * charge) * PERIOD;
+        if self.phase >= 1.0 {
+            // No two beats are as long, or it would be a note.
+            self.phase = 0.22 * self.dice.unit();
+            let level = self.glow * (0.6 + 0.4 * self.dice.unit());
+            self.grains
+                .strike(hertz, 0.0016, (6.0 + 3.0 * charge) * level);
+        }
+        if self.dice.strikes(9.0 + 14.0 * charge) {
+            self.grains
+                .strike(1.5 * hertz, 0.0009, 9.0 * self.dice.unit());
+        }
+        // A steady push makes the beats alike, which buzzes. Noise alone would hiss.
+        let sound = self.grains.next(0.6 + 0.6 * self.dice.noise());
+        let sound = self.crisp.low(sound);
+        // Rounded, so that a strong one does not turn the engine down.
+        sound / (1.0 + 1.5 * sound.abs())
+    }
+}
+
 pub(crate) struct Wheels {
     dice: Dice,
     bed: Filter,
-    slide: Filter,
     soft: Filter,
     speed: f32,
     slip: f32,
-    /// What the ground changes to, without a jump: the two parts of `bed`, then those of `slide`.
-    ground: [f32; 4],
+    charge: f32,
+    /// The bed of the ground, which changes without a jump.
+    ground: [f32; 2],
     swell: f32,
     levels: [Wander; 3],
-    grains: [Grain; 12],
-    next: usize,
+    grains: Shower,
+    sparks: Sparks,
     bump: Grain,
 }
 
@@ -96,48 +195,73 @@ impl Wheels {
         let mut dice = Dice::new(kart as u32 + 200);
         Self {
             bed: Filter::default(),
-            slide: Filter::default(),
-            // Nothing sharp, whatever the ground.
-            soft: Filter::tuned(1150.0, 1.4),
+            soft: Filter::default(),
             speed: 0.0,
             slip: 0.0,
-            ground: [ROAD.bed.0, ROAD.bed.1, ROAD.slide.0, ROAD.slide.1],
+            charge: 0.0,
+            ground: [ROAD.bed.0, ROAD.bed.1],
             swell: 0.0,
             levels: std::array::from_fn(|_| Wander::new(dice.seed())),
-            grains: std::array::from_fn(|_| Grain::silent()),
-            next: 0,
+            grains: Shower::new(),
+            sparks: Sparks::new(dice.seed()),
             bump: Grain::silent(),
             dice,
         }
     }
 
-    /// `speed` is 1 at the top speed on the road, and `slip` 1 for wheels that slide.
-    pub(crate) fn play(&mut self, on: &Terrain, speed: f32, slip: f32, out: &mut [f32; BLOCK]) {
+    /// `speed` is 1 at the top speed on the road, and `drift` how charged a drift is, from 0
+    /// to 1.
+    pub(crate) fn play(
+        &mut self,
+        on: &Terrain,
+        speed: f32,
+        drift: Option<f32>,
+        taste: &Taste,
+        out: &mut [f32; BLOCK],
+    ) {
         let step = pace(0.06);
         self.speed += (speed.clamp(0.0, 1.4) - self.speed) * step;
+        let slip = if drift.is_some() { 1.0 } else { 0.0 };
         self.slip += (slip - self.slip) * step;
-        let ground = [on.bed.0, on.bed.1, on.slide.0, on.slide.1];
-        for (now, to) in self.ground.iter_mut().zip(ground) {
+        // Kept as it was while the drift dies away.
+        self.charge += (drift.unwrap_or(self.charge) - self.charge) * step;
+        for (now, to) in self.ground.iter_mut().zip([on.bed.0, on.bed.1]) {
             *now += (to - *now) * step;
         }
-        let [bed, bed_level, slide, slide_level] = self.ground;
-        let [louder, denser, higher] = self.levels.each_mut().map(Wander::step);
+        let [bed, bed_level] = self.ground;
+        let [louder, denser, higher] = self
+            .levels
+            .each_mut()
+            .map(|level| taste[Layer::Life] * level.step());
         let speed = self.speed;
         self.swell += (self.dice.noise() * 1.1 - self.swell) * pace(0.11);
-        let uneven = (1.0 + 2.2 * self.swell).clamp(0.3, 1.9);
+        let uneven = (1.0 + 2.2 * taste[Layer::Life] * self.swell).clamp(0.3, 1.9);
 
         self.bed
             .tune(bed * (0.7 + 0.5 * speed) * (1.0 + 0.3 * higher), 0.9);
-        self.slide.tune(slide * (1.0 + 0.5 * self.swell), 0.5);
-        let bed_level = bed_level * speed.powf(1.3) * uneven * 10.0_f32.powf(0.25 * louder);
-        let slide_level = 0.55 * slide_level * self.slip * uneven;
+        let bed_level = taste[Layer::Rolling]
+            * bed_level
+            * speed.powf(1.3)
+            * uneven
+            * 10.0_f32.powf(0.25 * louder);
+        let drift_level = taste[Layer::Drift] * self.slip;
 
+        self.soft.tune(CUT * taste[Layer::Tone], 1.4);
+        self.sparks.crisp.tune(SPARK_CUT * taste[Layer::Tone], 1.4);
         let metres = speed * TOP_SPEED;
         let sliding = 1.0 + 1.5 * self.slip;
         let grains = metres * on.grains.per_metre * (1.0 + 0.6 * denser) * sliding;
         for sample in out {
             if self.dice.strikes(grains) {
-                self.scrape(&on.grains);
+                let strength = (0.3 + 0.7 * self.dice.unit()) * (0.4 + 0.6 * self.speed);
+                let Grains {
+                    pitch,
+                    seconds,
+                    level,
+                    ..
+                } = on.grains;
+                let hertz = pitch.at(self.dice.noise());
+                self.grains.strike(hertz, seconds, level * strength);
             }
             if self.dice.strikes(metres * on.bumps.0) {
                 self.bump.body.tune(65.0 + 45.0 * self.dice.unit(), 0.8);
@@ -145,22 +269,14 @@ impl Wheels {
                 self.bump.fade = fade(0.035);
             }
             let noise = self.dice.noise();
-            let mut sound = self.bed.band(noise) * bed_level + self.slide.band(noise) * slide_level;
-            for grain in self.grains.iter_mut().filter(|grain| grain.level > 1e-4) {
-                sound += 1.6 * grain.next(noise);
-            }
-            sound += 5.0 * self.bump.next(noise);
+            let mut sound = self.bed.band(noise) * bed_level;
+            sound += 1.6 * taste[Layer::Grains] * self.grains.next(noise);
+            sound += 5.0 * taste[Layer::Rolling] * self.bump.next(noise);
             *sample = self.soft.low(sound);
+            if self.slip > 0.001 {
+                *sample += drift_level * self.sparks.next(self.charge);
+            }
         }
-    }
-
-    fn scrape(&mut self, grains: &Grains) {
-        let grain = &mut self.grains[self.next];
-        grain.body.tune(grains.pitch.at(self.dice.noise()), 0.9);
-        let strength = (0.3 + 0.7 * self.dice.unit()) * (0.4 + 0.6 * self.speed);
-        grain.level = grains.level * strength;
-        grain.fade = fade(grains.seconds);
-        self.next = (self.next + 1) % self.grains.len();
     }
 }
 
@@ -169,12 +285,12 @@ mod tests {
     use super::*;
     use crate::BLOCK_PERIOD;
 
-    fn level(on: &Terrain, speed: f32, slip: f32) -> f32 {
+    fn level(on: &Terrain, speed: f32, drift: Option<f32>) -> f32 {
         let mut wheels = Wheels::new(0);
         let (mut sum, mut out) = (0.0, [0.0; BLOCK]);
         let blocks = (3.0 / BLOCK_PERIOD) as usize;
         for _ in 0..blocks {
-            wheels.play(on, speed, slip, &mut out);
+            wheels.play(on, speed, drift, &Taste::NEUTRAL, &mut out);
             sum += out.iter().map(|x| x * x).sum::<f32>();
         }
         (sum / (blocks * BLOCK) as f32).sqrt()
@@ -182,9 +298,44 @@ mod tests {
 
     #[test]
     fn the_ground_is_heard() {
-        assert!(level(&ROAD, 0.0, 0.0) < 1e-4, "a kart that waits is silent");
-        assert!(level(&ROAD, 1.0, 0.0) > 2.0 * level(&ROAD, 0.4, 0.0));
-        assert!(level(&ROAD, 0.8, 1.0) > 1.5 * level(&ROAD, 0.8, 0.0));
-        assert!(level(&GRAVEL, 0.4, 0.0) > 2.0 * level(&ROAD, 0.4, 0.0));
+        assert!(
+            level(&ROAD, 0.0, None) < 1e-4,
+            "a kart that waits is silent"
+        );
+        assert!(level(&ROAD, 1.0, None) > 2.0 * level(&ROAD, 0.4, None));
+        assert!(level(&ROAD, 0.8, Some(0.0)) > 1.5 * level(&ROAD, 0.8, None));
+        assert!(level(&GRAVEL, 0.4, None) > 2.0 * level(&ROAD, 0.4, None));
+    }
+
+    #[test]
+    fn a_drift_sparks_louder_and_higher_as_it_charges() {
+        for on in [&ROAD, &GRAVEL] {
+            let heard = [0.0, 0.5, 1.0].map(|charge| {
+                let mut wheels = Wheels::new(0);
+                let taste = Taste::new(|layer| match layer {
+                    Layer::Drift | Layer::Tone | Layer::Life => 1.0,
+                    _ => 0.0,
+                });
+                let mut sound = Vec::new();
+                for _ in 0..(5.0 / BLOCK_PERIOD) as usize {
+                    let mut out = [0.0; BLOCK];
+                    wheels.play(on, 0.8, Some(charge), &taste, &mut out);
+                    sound.extend(out);
+                }
+                let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+                let steps: Vec<_> = sound.windows(2).map(|two| two[1] - two[0]).collect();
+                let level = power(&sound).sqrt();
+                let squares: Vec<_> = sound.iter().map(|x| x * x).collect();
+                // 3 for a hiss, more for grains that are heard apart.
+                let apart = power(&squares) / level.powi(4);
+
+                assert!(apart > 5.0, "a hiss at {charge}: {apart}");
+                (level, power(&steps).sqrt() / level)
+            });
+            for two in heard.windows(2) {
+                assert!(two[1].0 > 1.1 * two[0].0, "louder: {heard:?}");
+                assert!(two[1].1 > 1.1 * two[0].1, "higher: {heard:?}");
+            }
+        }
     }
 }
