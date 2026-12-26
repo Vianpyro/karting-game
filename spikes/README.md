@@ -29,6 +29,6 @@ The kitchen of the mock-ups drawn by the game (ADR-0027), as pictures in `target
 
 ```sh
 mkdir -p target/kitchen target/look
-blender -b --python spikes/art/scene.py -- workshop target/kitchen export
+blender -b --python spikes/art/scene.py -- workshop target/kitchen 64 export
 cargo run --release -p game --example kitchen -- workshop target/kitchen target/look 2560x1440
 ```

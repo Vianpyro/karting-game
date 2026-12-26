@@ -127,8 +127,8 @@ impl Matter {
                 let holes = fbm(at, (16, 20), 4, 16);
                 let crumbs = fbm(at, (90, 90), 3, 23);
                 grain.tone =
-                    remap(holes, 0.34, 0.52, 0.78, 1.04) * remap(crumbs, 0.3, 0.7, 0.92, 1.06);
-                grain.height = remap(holes, 0.34, 0.5, 0.0, 0.03) + 0.008 * crumbs;
+                    remap(holes, 0.34, 0.56, 0.9, 1.03) * remap(crumbs, 0.3, 0.7, 0.96, 1.03);
+                grain.height = remap(holes, 0.34, 0.54, 0.0, 0.014) + 0.004 * crumbs;
                 grain.roughness = 0.9;
             }
             Self::Peel => {

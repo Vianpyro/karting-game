@@ -491,6 +491,13 @@ if "export" in wanted:
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     mesh = whole.data
     loops = len(mesh.loops)
+    corners = np.empty(loops, dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    normals = np.empty(loops * 3, dtype=np.float32)
+    mesh.corner_normals.foreach_get("vector", normals)
+    smooth = np.column_stack((corners, np.round(normals.reshape(-1, 3), 1)))
+    _, smooth = np.unique(smooth, axis=0, return_inverse=True)
+    smooth = smooth.ravel()
 
     def baked(kind, **settings):
         layer = mesh.color_attributes.new("light", "FLOAT_COLOR", "CORNER")
@@ -500,7 +507,9 @@ if "export" in wanted:
         values = np.empty(loops * 4, dtype=np.float32)
         layer.data.foreach_get("color", values)
         mesh.color_attributes.remove(layer)
-        return values.reshape(-1, 4)[:, 0]
+        # Each face is baked alone, and its edges would show on round shapes.
+        total = np.bincount(smooth, values.reshape(-1, 4)[:, 0])
+        return (total / np.bincount(smooth))[smooth].astype(np.float32)
 
     scene.cycles.samples = samples
     opening = baked("AO")
@@ -512,8 +521,6 @@ if "export" in wanted:
                 ob.hide_render = True
         lamps = np.minimum(baked("DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}), 6)
 
-    corners = np.empty(loops, dtype=np.int32)
-    mesh.loops.foreach_get("vertex_index", corners)
     points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
     mesh.vertices.foreach_get("co", points)
     points = points.reshape(-1, 3)[corners]
