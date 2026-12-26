@@ -3,7 +3,7 @@
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::image::ImageSampler;
-use bevy::light::cluster::GlobalClusterSettings;
+use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
@@ -97,6 +97,8 @@ pub(crate) fn lens() -> impl Bundle {
         Camera3d::default(),
         // Listing what to draw on the graphics card pays off with thousands of objects.
         NoIndirectDrawing,
+        // The sun, the only light, reaches everything.
+        ClusterConfig::Single,
         Msaa::Sample4,
         Tonemapping::None,
         DebandDither::Disabled,

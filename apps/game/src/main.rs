@@ -10,6 +10,7 @@ use game::phones::{self, Phones};
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
+use game::threads::OneByOne;
 use game::{SERVER, Screen, debug, hud, input_display, lobby, menu, pace, race, views};
 
 fn main() -> AppExit {
@@ -46,6 +47,7 @@ fn main() -> AppExit {
         input_display::plugin,
         sound::plugin,
         debug::plugin,
+        OneByOne,
     ))
     .add_systems(Update, toggle_fullscreen);
     let card = app.world().resource::<Settings>().card.clone();

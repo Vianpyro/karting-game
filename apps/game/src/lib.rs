@@ -20,6 +20,7 @@ pub mod sound;
 mod sunlight;
 pub mod table;
 pub mod texts;
+pub mod threads;
 pub mod views;
 
 use bevy::prelude::*;

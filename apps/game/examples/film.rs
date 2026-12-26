@@ -26,6 +26,7 @@ use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{InputDisplay, Settings};
+use game::threads::OneByOne;
 use game::{Screen, debug, hud, input_display, lobby, race, views};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
@@ -126,6 +127,7 @@ fn main() {
         hud::plugin,
         input_display::plugin,
         debug::plugin,
+        OneByOne,
     ))
     .add_systems(
         FixedUpdate,
