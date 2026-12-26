@@ -467,3 +467,72 @@ if direction == "workshop" and (not wanted or "swatches" in wanted):
     eye = camera((11.2, -20, 20), (11.2, 0, 0.3), 0.86, False)
     eye.data.type, eye.data.ortho_scale = "ORTHO", 25.6
     render("swatches", eye, (1920, 270))
+
+if "export" in wanted:
+    # The whole scene in one file for apps/game/examples/kitchen.rs. Each material keeps its name,
+    # the first coordinates are metres, and the second hold how open a point is and its fixed lamps.
+    for ob in [ob for ob in bpy.data.objects if ob.type == "MESH"]:
+        bpy.context.view_layer.objects.active = ob
+        ob.data = ob.data.copy() if ob.data.users > 1 else ob.data
+    bpy.ops.object.select_all(action="DESELECT")
+    parts = [ob for ob in bpy.data.objects if ob.type == "MESH"]
+    if style["lamps"]:
+        for ob in parts:
+            if lib.BASE in ob.data.color_attributes and ob.data.materials[0].name == "bulb":
+                lib_colour = ob.data.color_attributes[lib.BASE]
+                lib_colour.data.foreach_set("color", [5.0, 2.1, 0.5, 1.0] * len(ob.data.loops))
+    for ob in parts:
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.join()
+    whole = bpy.context.object
+    whole.name = "scene"
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mesh = whole.data
+    loops = len(mesh.loops)
+
+    def baked(kind, **settings):
+        layer = mesh.color_attributes.new("light", "FLOAT_COLOR", "CORNER")
+        mesh.color_attributes.active_color = layer
+        scene.render.bake.target = "VERTEX_COLORS"
+        bpy.ops.object.bake(type=kind, **settings)
+        values = np.empty(loops * 4, dtype=np.float32)
+        layer.data.foreach_get("color", values)
+        mesh.color_attributes.remove(layer)
+        return values.reshape(-1, 4)[:, 0]
+
+    scene.cycles.samples = samples
+    opening = baked("AO")
+    lamps = np.zeros(loops, dtype=np.float32)
+    if style["lamps"]:
+        world.inputs["Strength"].default_value = 0
+        for ob in bpy.data.objects:
+            if ob.type == "LIGHT" and not ob.name.startswith("lamp"):
+                ob.hide_render = True
+        lamps = np.minimum(baked("DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}), 6)
+
+    corners = np.empty(loops, dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", points)
+    points = points.reshape(-1, 3)[corners]
+    faces = np.empty(len(mesh.polygons) * 3, dtype=np.float32)
+    mesh.polygons.foreach_get("normal", faces)
+    sizes = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_total", sizes)
+    axis = np.repeat(np.abs(faces.reshape(-1, 3)).argmax(axis=1), sizes)
+    across = np.where(axis == 0, points[:, 1], points[:, 0])
+    along = np.where(axis == 2, points[:, 1], points[:, 2])
+    while mesh.uv_layers:
+        mesh.uv_layers.remove(mesh.uv_layers[0])
+    # The format turns the second coordinate over.
+    for name, u, v in (("metres", across, along), ("light", opening, 1 - lamps)):
+        mesh.uv_layers.new(name=name).data.foreach_set("uv", np.stack((u, v), axis=1).ravel())
+    mesh.color_attributes.active_color = mesh.color_attributes[lib.BASE]
+    mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index
+    for ob in list(bpy.data.objects):
+        if ob.type in ("LIGHT", "CAMERA"):
+            bpy.data.objects.remove(ob)
+    bpy.ops.export_scene.gltf(filepath=str(output / f"{direction}.glb"), export_format="GLB",
+                              export_vertex_color="ACTIVE", export_yup=True)

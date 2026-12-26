@@ -14,18 +14,13 @@ const PIECE: usize = 8;
 
 pub(crate) struct Block {
     pub(crate) solid: Solid,
-    pub(crate) paint: Color,
+    /// Its number, from the start line on.
+    pub(crate) toy: usize,
 }
 
 /// Large toys on the floor, which give the eye something to measure speed against.
 pub(crate) fn blocks(track: &Track) -> impl Iterator<Item = Block> {
     const GAP: f32 = 24.0;
-    const PAINTS: [Color; 4] = [
-        Color::srgb(0.8, 0.55, 0.45),
-        Color::srgb(0.5, 0.65, 0.75),
-        Color::srgb(0.85, 0.75, 0.5),
-        Color::srgb(0.55, 0.7, 0.55),
-    ];
     (0..(track.length() / GAP) as usize).filter_map(|i| {
         let road = track.at(i as f32 * GAP);
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -43,7 +38,7 @@ pub(crate) fn blocks(track: &Track) -> impl Iterator<Item = Block> {
                 half: Vec3::new(half, height / 2.0, half),
                 turn: Quat::from_rotation_y(i as f32),
             },
-            paint: PAINTS[i % PAINTS.len()],
+            toy: i,
         })
     })
 }

@@ -77,6 +77,7 @@ cargo run --release -p game --example film -- 1 1920x1080 9 target Performances 
 cargo run --release -p game --example film -- 1 2560x1440 21 target no-msaa  # without a part of the picture, to know its cost
 cargo run --release -p game --example film -- 1 2560x1440 21 target passes  # with the time of the graphics card in each pass
 cargo run --release -p game --example film -- 10 1920x1080 9 target inputs  # with what each driver presses
+cargo run --release -p game --example film -- 1 2560x1440 21 target night  # by night; flat for plain colours, road-lights or no-lights for the headlights
 xvfb-run --auto-servernum --server-args='-screen 0 1280x720x24' bash tests/smoke/window.sh target/debug/karting  # the game in a window
 cargo run --release -p prediction --example cost  # time of a tick, and of a correction
 bash tests/architecture/boundaries.sh
