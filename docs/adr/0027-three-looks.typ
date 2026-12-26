@@ -40,6 +40,8 @@ In 4K, the limit of 16.7 ms with up to ten views applies to all three. Within a 
 
 The sun and its shadows are drawn live, and so are the headlights. When a race starts, rays through the solids of #adr("0025") tell each vertex how open it is and what the fixed lamps give it. A kart gets the light of the road below it.
 
+The depth of the scenery is drawn first, from a copy of its shape without anything else, so that only what is seen is lit. A grid seen from the sun lists the karts and the headlights that may reach each cell, and a pixel tests no other.
+
 Twelve materials share one array of textures of 1024 × 1024, computed when the game starts. Each holds slopes, roughness and tone, and the colour comes from the vertices. Slopes too small to be seen from afar become roughness in the smaller copies, so that they do not sparkle.
 
 The player chooses what the headlights light up: everything, the road only, or nothing. With a fourth choice, the game decides from the frames that come late. It is the only case where the game changes the picture by itself, and only when asked.
@@ -52,18 +54,18 @@ The player chooses what the headlights light up: everything, the road only, or n
 - Large faces need more vertices where a lamp or a corner should show.
 - Colours and materials are judged by eye. `dress.rs` and the recipes of `matter.rs` have no test of their looks.
 
-Measured on the target PC on 2026-12-26, on the house track, for 6 s:
+Measured on the target PC on 2026-12-26, on the house track, for 9 s, or 6 s before:
 
 #table(
   columns: (1fr, 2.2cm, 2.2cm, 2.2cm, 2.2cm),
   stroke: 0.5pt,
   [*Case, median and 95th centile in ms*], [*Before*], [*Workshop*], [*Night*], [*Plain*],
-  [1 view, 2560 × 1440], [1.67, 1.86], [2.46, 2.82], [3.53, 4.02], [1.63, 1.82],
-  [2 views, 2560 × 1440], [1.99, 2.16], [2.79, 3.02], [3.98, 4.25], [1.97, 2.16],
-  [10 views, 3840 × 2160], [4.73, 4.96], [8.19, 8.45], [11.22, 11.56], [5.62, 5.82],
+  [1 view, 2560 × 1440], [1.67, 1.86], [2.25, 2.48], [2.91, 3.18], [1.37, 1.50],
+  [2 views, 2560 × 1440], [1.99, 2.16], [2.28, 2.49], [3.06, 3.31], [1.50, 1.62],
+  [10 views, 3840 × 2160], [4.73, 4.96], [6.97, 7.19], [8.71, 8.98], [4.86, 5.11],
 )
 
-The corner of the kitchen of the mock-ups, with about 130 000 triangles, takes the graphics card 4.60 ms in the workshop look and 6.86 ms by night. The final models of the first track therefore need fewer triangles or a cheaper shader.
+The corner of the kitchen of the mock-ups, with about 130 000 triangles, takes the graphics card 2.79 ms in the workshop look and 3.29 ms by night, with one view at 2560 × 1440. It took 4.60 ms and 6.81 ms when hidden surfaces were lit too. A track with that much detail leaves about 0.9 ms by night for everything else.
 
 #validation("V-0027")[
   The owner compares the game with the mock-ups in the three looks. The races of V-0019, 60 s each, meet the tables above, then again with the final models of the first track.
