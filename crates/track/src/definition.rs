@@ -12,6 +12,10 @@ pub(crate) struct Definition {
     pub(crate) boost_pads: Vec<BoostPad>,
     #[serde(default)]
     pub(crate) forks: Vec<Fork>,
+    #[serde(default)]
+    pub(crate) tunnels: Vec<Tunnel>,
+    #[serde(default)]
+    pub(crate) walls: Vec<Wall>,
 }
 
 /// A road that leaves the lap at one distance and joins it again at another, through its points.
@@ -62,4 +66,25 @@ pub(crate) struct ItemRow {
 pub(crate) struct BoostPad {
     pub(crate) distance: f32,
     pub(crate) offset: f32,
+}
+
+/// Two walls and a roof over the lap, between two distances.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tunnel {
+    pub from: f32,
+    pub to: f32,
+}
+
+/// Follows the lap from one distance to another.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wall {
+    pub from: f32,
+    pub to: f32,
+    /// Of its middle, to the right of the centre of the road.
+    pub offset: f32,
+    pub thickness: f32,
+    /// Above the centre of the road.
+    pub height: f32,
 }
