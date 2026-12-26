@@ -513,9 +513,21 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
     phone.run(MOMENT).await;
     assert_eq!(station.inputs().len(), 1);
     assert_eq!(phone.seats, [Seat::Waiting]);
+    let race = phone.standings.last().unwrap();
+    let mut numbers: Vec<_> = race.lines.iter().map(|line| line.number).collect();
+    assert_eq!(numbers[0], 1);
+    assert_eq!(
+        race.lines[0].color,
+        [253, 221, 4],
+        "the yellow of the first kart"
+    );
+    numbers.sort_unstable();
+    assert_eq!(numbers, Vec::from_iter(1..=10));
+    assert!(race.lines.iter().all(|line| line.time.is_none()));
 
-    station.tap(KeyCode::Escape).wait(0.1);
+    station.tap(KeyCode::Escape).wait(0.2);
     phone.run(MOMENT).await;
+    assert_eq!(phone.standings.last().unwrap().lines, []);
     assert!(matches!(
         phone.seats.last(),
         Some(Seat::Playing { number: 2, .. })

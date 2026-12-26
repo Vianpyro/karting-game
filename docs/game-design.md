@@ -46,7 +46,7 @@ The game and the phone page speak English and French. A phone follows its own la
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
-Each player can hold a button to see the standings in their view, E or right Ctrl on a keyboard, Y on a gamepad. The phone has one of its own.
+Each player can hold a button to see the standings in their view, E or right Ctrl on a keyboard, Y on a gamepad. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
 
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 

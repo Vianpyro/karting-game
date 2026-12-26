@@ -1,17 +1,19 @@
 //! A station without a game, for the tests of the phone page.
 //!
 //! `station <server>` prints the invitation, then the input of the first phone when it changes.
+//! That phone is second in a race of two karts, which it finishes when it brakes.
 
 use std::time::Duration;
 
-use input::Button;
+use input::{Button, Pedal};
 use net::station::{Invitation, Phones, StationError};
-use protocol::pairing::Seat;
+use protocol::pairing::{Line, Seat, Standings};
 
 fn main() -> Result<(), StationError> {
     let server = std::env::args().nth(1).unwrap_or_default();
     let phones = Phones::open(&server)?;
     let (mut invitation, mut input) = (Invitation::Unavailable, None);
+    let mut time = None;
     loop {
         let now = phones.invitation();
         if invitation != now {
@@ -27,6 +29,20 @@ fn main() -> Result<(), StationError> {
             };
             phones.seat(*phone, seat);
             let now = (phones.take(*phone), phones.standings(*phone));
+            if now.0.is_some_and(|now| now.pedal == Pedal::Brake) {
+                time = Some(8_345);
+            }
+            let line = |number, color, time| Line {
+                number,
+                color,
+                time,
+            };
+            phones.tell(Standings {
+                lines: vec![
+                    line(2, [212, 94, 181], Some(8_001)),
+                    line(1, [255, 184, 26], time),
+                ],
+            });
             if input != Some(now) {
                 match now {
                     (Some(_), Button::Down) => println!("standings"),

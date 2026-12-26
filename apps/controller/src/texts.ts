@@ -1,5 +1,7 @@
 import type { Trouble } from "./link";
 
+const ORDINALS = new Intl.PluralRules("en", { type: "ordinal" });
+
 const ENGLISH = {
   acceleration: "Accelerate",
   accelerationAutomatic: "Automatically",
@@ -13,6 +15,14 @@ const ENGLISH = {
     "Safari refused access to the motion sensors. Close and open this tab again to allow it, or steer with a finger.",
   play: "Play",
   playing: (number: number) => `Connected. You are player ${number}.`,
+  rank: (rank: number) => {
+    const endings: Partial<Record<Intl.LDMLPluralRule, string>> = {
+      one: "st",
+      two: "nd",
+      few: "rd",
+    };
+    return `${rank}${endings[ORDINALS.select(rank)] ?? "th"}`;
+  },
   retry: "Try again",
   scan: "Scan the code on the screen of the game.",
   settings: "Settings",
@@ -50,6 +60,7 @@ const FRENCH: Texts = {
     "Safari a refusé l’accès aux capteurs. Fermez puis rouvrez l’onglet pour l’accorder, ou dirigez au doigt.",
   play: "Jouer",
   playing: (number) => `Connecté. Vous êtes le joueur ${number}.`,
+  rank: (rank) => (rank === 1 ? "1er" : `${rank}e`),
   retry: "Réessayer",
   scan: "Scannez le code affiché sur l’écran du jeu.",
   settings: "Réglages",
