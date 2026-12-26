@@ -82,7 +82,8 @@ impl Chart {
         let start = track.at(0.0);
         let across = start.right.xz().normalize_or_zero();
         for step in -(ROAD as i32)..=ROAD as i32 {
-            line.stamp(self.pixel(start.position) + across * step as f32, LINE);
+            let step = Vec2::splat(step as f32);
+            line.stamp(across.mul_add(step, self.pixel(start.position)), LINE);
         }
         let layers = roads.0.iter().zip(&line.0).zip(&outline.0);
         let pixels = layers.flat_map(|((road, line), outline)| {
@@ -116,8 +117,8 @@ impl Layer {
     }
 
     fn stamp(&mut self, centre: Vec2, radius: f32) {
-        let low = (centre - radius - 1.0).as_ivec2().max(IVec2::ZERO);
-        let high = (centre + radius + 1.0).as_ivec2().min(self.1 - 1);
+        let low = (centre - radius).as_ivec2().max(IVec2::ZERO);
+        let high = (centre + radius).as_ivec2().min(self.1 - 1);
         for y in low.y..=high.y {
             for x in low.x..=high.x {
                 let pixel = ivec2(x, y).as_vec2() + vec2(0.5, 0.5);
@@ -148,6 +149,27 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_is_a_smooth_disc_cut_by_the_edges() {
+        let size = vec2(24.0, 16.0);
+        let stamps = [
+            (vec2(12.3, 7.6), 5.0),
+            (vec2(2.0, 1.2), 1.5),
+            (vec2(1.0, 1.0), 1.5),
+            (vec2(23.4, 15.3), 1.5),
+        ];
+        for (centre, radius) in stamps {
+            let mut layer = Layer::new(size);
+            layer.stamp(centre, radius);
+            for (i, covered) in layer.0.iter().enumerate() {
+                let middle = vec2((i % 24) as f32 + 0.5, (i / 24) as f32 + 0.5);
+                let inside = radius - middle.distance(centre);
+                let expected = (inside + 0.5).clamp(0.0, 1.0);
+                assert!((covered - expected).abs() < 1e-5, "{centre} at {middle}");
+            }
+        }
+    }
+
+    #[test]
     fn north_is_up_and_the_whole_track_shows() {
         let track = Track::parse(HOUSE).unwrap();
         let chart = Chart::of(&track);
@@ -158,6 +180,13 @@ mod tests {
             let at = chart.pixel(sample.position);
             assert!(at.min_element() >= MARGIN - 0.1, "{at}");
             assert!((chart.size - at).min_element() >= MARGIN - 0.1, "{at}");
+        }
+        let points = || announced(&track).flatten().map(|s| s.position);
+        let nearest = points().map(|p| chart.pixel(p)).fold(Vec2::MAX, Vec2::min);
+        assert!(nearest.distance(Vec2::splat(17.0)) < 0.1, "{nearest}");
+        for point in points() {
+            let whole = chart.at(point) * chart.shape() * SIDE;
+            assert!(whole.distance(chart.pixel(point)) < 0.01, "{point}");
         }
         let (here, north) = (chart.at(Vec3::ZERO), chart.at(vec3(0.0, 0.0, -10.0)));
         let east = chart.at(vec3(10.0, 0.0, 0.0));
