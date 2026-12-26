@@ -182,17 +182,18 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
     open.store(true, Ordering::Relaxed);
     let back = async {
         loop {
-            if let Link::Open { room, .. } = online.link() {
-                return room;
+            if let Link::Open { room, .. } = online.link()
+                && room.stations == before.stations
+            {
+                return;
             }
             sleep(Duration::from_millis(50)).await;
         }
     };
-    let after = tokio::time::timeout(Duration::from_secs(15), back)
+    // The server counts no player until the station has told how many it has.
+    tokio::time::timeout(Duration::from_secs(15), back)
         .await
         .unwrap();
-    // Nobody else was there to keep the race going.
-    assert_eq!(after.stations, before.stations);
 }
 
 #[tokio::test]
