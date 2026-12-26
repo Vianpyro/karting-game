@@ -51,7 +51,7 @@ impl Pace {
     }
 
     /// How long to wait at the end of a frame. Being late once does not hurry the next frames.
-    fn wait(&mut self, period: Duration, now: Instant) -> Duration {
+    pub(crate) fn wait(&mut self, period: Duration, now: Instant) -> Duration {
         let due = self.due.map_or(now, |due| (due + period).max(now));
         (self.period, self.due) = (period, Some(due));
         due - now

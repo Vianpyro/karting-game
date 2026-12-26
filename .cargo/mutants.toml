@@ -33,6 +33,7 @@ exclude_globs = [
   "apps/server/**",
   "apps/game/src/{hud,input_display,lobby,main,paint,scenery,views}.rs",
   "apps/game/src/sound.rs",
+  "apps/game/src/menu.rs",
   "apps/game/src/menu/panel.rs",
   "apps/game/src/sound/{label,output,preview}.rs",
   # Recipes, judged by ear.

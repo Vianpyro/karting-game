@@ -98,7 +98,7 @@ impl Rate {
         Self::STEPS[match (known, by < 0) {
             (_, true) => (after + count - 1) % count,
             (Some(at), false) => (at + 1) % count,
-            (None, false) => after % count,
+            (None, false) => after,
         }]
     }
 

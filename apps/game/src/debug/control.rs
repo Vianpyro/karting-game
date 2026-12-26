@@ -419,6 +419,14 @@ mod tests {
     }
 
     #[test]
+    fn a_rate_that_the_player_chose_is_no_delay() {
+        let mut pace = Pace::default();
+        pace.wait(std::time::Duration::from_millis(10), Instant::now());
+        assert!((budget(1, &pace) - 11.0).abs() < 1e-3);
+        assert!((budget(3, &pace) - 16.67).abs() < 0.01);
+    }
+
+    #[test]
     fn only_the_last_replies_are_kept() {
         let mut replies = Replies::default();
         (0..=REPLIES).for_each(|line| replies.say(line.to_string()));
