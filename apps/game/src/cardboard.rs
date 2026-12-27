@@ -16,6 +16,7 @@ use track::Track;
 
 use crate::chart::Chart;
 use crate::lobby::{Goal, Target};
+use crate::menu::{Desk, is_seen};
 use crate::paint::{GameFont, INK, Palette};
 use crate::settings::{Settings, Theme};
 use crate::table::HOUSE;
@@ -32,10 +33,12 @@ const LIFTED: f32 = 1.012;
 const FOLLOWS: f32 = 0.12;
 
 pub(super) fn plugin(app: &mut App) {
-    app.init_resource::<Supplies>().add_systems(
-        PostUpdate,
-        (hang_map.run_if(run_once), reprint, tile).before(UiSystems::Prepare),
-    );
+    app.init_resource::<Supplies>()
+        .init_resource::<Desk>()
+        .add_systems(
+            PostUpdate,
+            (hang_map.run_if(run_once), (reprint, tile).run_if(is_seen)).before(UiSystems::Prepare),
+        );
 }
 
 /// The pictures that cards are made with.

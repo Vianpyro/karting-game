@@ -5,7 +5,7 @@ mod panel;
 
 use bevy::prelude::*;
 
-pub(crate) use desk::{Chosen, Desk, Page};
+pub(crate) use desk::{Chosen, Desk, Page, is_seen};
 pub(crate) use panel::sheet;
 
 pub fn plugin(app: &mut App) {

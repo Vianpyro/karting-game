@@ -167,7 +167,6 @@ impl Pointer<'_, '_> {
 }
 
 impl Events<'_, '_> {
-    /// Always read, so that a key of the race means nothing to the menu that comes after.
     pub(super) fn read(&mut self, hands: &mut Hands) -> Vec<Event> {
         hands.half = self.devices.moving().unwrap_or(hands.half);
         let mut events: Vec<_> = self.keys.read().cloned().map(Event::Key).collect();
