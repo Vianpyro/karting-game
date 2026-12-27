@@ -1,32 +1,37 @@
-//! What Discord shows of the game on the profile of the player.
+//! What Discord shows of the game on the profile of the player, and the friends it brings.
 
+use std::hash::{BuildHasher, RandomState};
 use std::ops::Range;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
-use discord_rich_presence::activity::{Activity, Assets, Timestamps};
+use discord_rich_presence::activity::{Activity, Assets, Party, Secrets, Timestamps};
 use discord_rich_presence::error::Error;
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
-use serde_json::Value;
+use protocol::invitation::{RoomCode, RoomRequest};
+use serde_json::{Value, json};
 use sim::Race;
+use track::GRID_PLACES;
 
+use crate::lobby::CodeField;
 use crate::race::{Driving, Follow, lap_of};
 use crate::settings::{DiscordStatus, Settings};
-use crate::table::{Table, players};
+use crate::table::{Server, Standing, Table, players};
 use crate::texts::Language;
 
 /// Of the public application that gives the name and the pictures.
-const APPLICATION: &str = "1586493058403274882";
+pub(crate) const APPLICATION: &str = "1586493058403274882";
 /// The name of the picture in that application.
 const LOGO: &str = "logo";
 
-const RHYTHM: Rhythm = Rhythm {
-    // Discord accepts five changes in 20 seconds.
-    rest: Duration::from_secs(4),
-    retry: Duration::from_secs(15),
-};
+/// Said by Discord when the player accepts an invitation.
+const JOIN: &str = "ACTIVITY_JOIN";
+
+/// Between two messages. Discord accepts five changes in 20 seconds.
+const REST: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doing {
@@ -90,9 +95,34 @@ impl Course {
     }
 }
 
+/// Lets the player invite friends to the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Invitation {
+    code: RoomCode,
+    players: usize,
+    /// Anyone can read it on the profile, so the code cannot be found from it.
+    party: u64,
+}
+
+impl Invitation {
+    /// None without a room of the server, or without a place in it.
+    fn to(table: &Table, secret: &RandomState) -> Option<Self> {
+        let Standing::In(code) = table.standing() else {
+            return None;
+        };
+        let players = players(table.view()?);
+        (players < GRID_PLACES).then(|| Self {
+            code,
+            players,
+            party: secret.hash_one(code),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Status {
     doing: Doing,
+    invitation: Option<Invitation>,
     language: Language,
 }
 
@@ -100,30 +130,68 @@ struct Status {
 #[derive(Resource)]
 struct Line(Sender<Option<Status>>);
 
-struct Rhythm {
-    /// Between two messages.
-    rest: Duration,
-    /// Before the same status is sent again, for a Discord opened since.
-    retry: Duration,
-}
+/// The rooms the player accepts to go to, from the same thread.
+#[derive(Resource)]
+struct Joins(SyncCell<Receiver<RoomCode>>);
 
 pub fn plugin(app: &mut App) {
     let (line, wanted) = mpsc::channel();
+    let (door, joins) = mpsc::channel();
     let discord = DiscordIpcClient::new(APPLICATION);
     // Discord may take its time to answer, which no frame should wait for.
     let thread = thread::Builder::new()
         .name("discord".into())
-        .spawn(move || keep(discord, &wanted, &RHYTHM));
+        .spawn(move || {
+            // Discord would start a build of a developer instead of the game that is installed.
+            #[cfg(not(target_os = "macos"))]
+            if crate::SERVER.is_some()
+                && let Err(e) = crate::launch::register(APPLICATION)
+            {
+                warn!("Discord cannot start the game: {e}");
+            }
+            keep(discord, &wanted, &door, REST);
+        });
     match thread {
-        Ok(_) => show_on(app, line),
+        Ok(_) => show_on(app, line, joins),
         Err(e) => error!("Discord cannot be told about the game: {e}"),
     }
 }
 
-fn show_on(app: &mut App, line: Sender<Option<Status>>) {
+fn show_on(app: &mut App, line: Sender<Option<Status>>, joins: Receiver<RoomCode>) {
     app.insert_resource(Line(line))
+        .insert_resource(Joins(SyncCell::new(joins)))
         .init_resource::<Settings>()
-        .add_systems(Update, tell.after(Follow));
+        .init_resource::<CodeField>()
+        .add_systems(
+            Update,
+            (
+                join.before(Follow).run_if(resource_exists::<Table>),
+                tell.after(Follow),
+            ),
+        );
+}
+
+/// Goes to the room of a friend, even from a race.
+fn join(
+    mut joins: ResMut<Joins>,
+    server: Option<Res<Server>>,
+    mut table: ResMut<Table>,
+    mut field: ResMut<CodeField>,
+) {
+    let Some(code) = joins.0.get().try_iter().last() else {
+        return;
+    };
+    let Some(server) = server else {
+        warn!("an invitation needs a server");
+        return;
+    };
+    if table.standing() == Standing::In(code) {
+        return;
+    }
+    *field = CodeField::Closed;
+    if let Err(e) = table.go(&server, RoomRequest::Join { code }) {
+        error!("the server cannot be used: {e}");
+    }
 }
 
 fn tell(
@@ -131,11 +199,15 @@ fn tell(
     table: Option<Res<Table>>,
     driving: Option<Res<Driving>>,
     settings: Res<Settings>,
+    secret: Local<RandomState>,
     mut told: Local<Option<Status>>,
 ) {
     let status = match settings.discord {
         DiscordStatus::Hidden => None,
         DiscordStatus::Shown => Some(Status {
+            invitation: table
+                .as_ref()
+                .and_then(|table| Invitation::to(table, &secret)),
             doing: table
                 .zip(driving)
                 .and_then(|(table, driving)| Doing::at(&table, &driving))
@@ -152,7 +224,12 @@ fn tell(
 }
 
 /// Keeps Discord up to date until the game ends. Nothing is opened before a status is wanted.
-fn keep(mut discord: impl DiscordIpc, wanted: &Receiver<Option<Status>>, rhythm: &Rhythm) {
+fn keep(
+    mut discord: impl DiscordIpc,
+    wanted: &Receiver<Option<Status>>,
+    door: &Sender<RoomCode>,
+    rest: Duration,
+) {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs() as i64);
@@ -160,16 +237,17 @@ fn keep(mut discord: impl DiscordIpc, wanted: &Receiver<Option<Status>>, rhythm:
     let mut open = false;
     loop {
         let news = match status {
-            None => wanted.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(_) => wanted.recv_timeout(rhythm.retry),
+            None => wanted.recv().map_err(|_| TryRecvError::Disconnected),
+            // The same status again finds a Discord opened since, and what it said meanwhile.
+            Some(_) => wanted.try_recv(),
         };
         match news {
             Ok(first) => status = wanted.try_iter().last().unwrap_or(first),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => return,
         }
         open = match status {
-            Some(status) => match show(&mut discord, open, status, since) {
+            Some(status) => match show(&mut discord, open, status, since, door) {
                 Ok(()) => true,
                 Err(e) => {
                     debug!("Discord does not show the game: {e}");
@@ -183,7 +261,7 @@ fn keep(mut discord: impl DiscordIpc, wanted: &Receiver<Option<Status>>, rhythm:
                 false
             }
         };
-        thread::sleep(rhythm.rest);
+        thread::sleep(rest);
     }
 }
 
@@ -192,9 +270,12 @@ fn show(
     open: bool,
     status: Status,
     since: i64,
+    door: &Sender<RoomCode>,
 ) -> Result<(), Error> {
     if !open {
         discord.connect()?;
+        let subscription = json!({"cmd": "SUBSCRIBE", "evt": JOIN, "args": {}, "nonce": JOIN});
+        discord.send(subscription, 1)?;
     }
     let texts = status.language.texts();
     let mut activity = Activity::new()
@@ -204,13 +285,34 @@ fn show(
     if let Some(course) = status.doing.course() {
         activity = activity.state((texts.course)(course));
     }
-    discord.set_activity(activity)?;
-    // Unread answers would pile up until Discord blocks.
-    let (_, answer) = discord.recv()?;
-    if let Some(reason) = refusal(&answer) {
-        debug!("Discord refuses the status: {reason}");
+    if let Some(Invitation {
+        code,
+        players,
+        party,
+    }) = status.invitation
+    {
+        let size = [players.max(1), GRID_PLACES].map(|count| count as i32);
+        activity = activity
+            .party(Party::new().id(format!("{party:016x}")).size(size))
+            .secrets(Secrets::new().join(code.to_string()));
     }
-    Ok(())
+    discord.set_activity(activity)?;
+    // Never waits for more than the answer: on Windows, nothing can be written meanwhile.
+    loop {
+        let (_, message) = discord.recv()?;
+        if message["evt"] == JOIN && message["cmd"] == "DISPATCH" {
+            match message["data"]["secret"].as_str().map(str::parse) {
+                Some(Ok(code)) if door.send(code).is_ok() => {}
+                _ => debug!("an invitation leads nowhere"),
+            }
+        }
+        if let Some(reason) = refusal(&message) {
+            debug!("Discord refuses a message: {reason}");
+        }
+        if message["cmd"] == "SET_ACTIVITY" {
+            return Ok(());
+        }
+    }
 }
 
 fn refusal(answer: &Value) -> Option<&Value> {
@@ -222,7 +324,7 @@ fn refusal(answer: &Value) -> Option<&Value> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use serde_json::json;
+    use net::testing::start_server;
     use sim::{GridSize, Tuning};
     use track::Track;
 
@@ -231,13 +333,11 @@ mod tests {
 
     const LOBBY: Status = Status {
         doing: Doing::Lobby,
+        invitation: None,
         language: Language::English,
     };
 
-    const QUICK: Rhythm = Rhythm {
-        rest: Duration::from_millis(1),
-        retry: Duration::from_millis(20),
-    };
+    const QUICK: Duration = Duration::from_millis(1);
 
     #[derive(Debug, PartialEq)]
     enum Heard {
@@ -252,7 +352,19 @@ mod tests {
         heard: Arc<Mutex<Vec<Heard>>>,
         absent: usize,
         leaves: Option<usize>,
+        /// The secrets of the invitations accepted before the first status.
+        accepted: Vec<&'static str>,
+        activities: Arc<Mutex<Vec<Value>>>,
         answer: Vec<u8>,
+    }
+
+    impl Discord {
+        fn say(&mut self, message: &Value) {
+            let text = message.to_string();
+            self.answer.extend(1_u32.to_le_bytes());
+            self.answer.extend((text.len() as u32).to_le_bytes());
+            self.answer.extend(text.bytes());
+        }
     }
 
     impl DiscordIpc for Discord {
@@ -265,6 +377,7 @@ mod tests {
                 self.absent -= 1;
                 return Err(Error::IPCNotFound);
             }
+            self.answer.clear();
             self.heard.lock().unwrap().push(Heard::Opened);
             Ok(())
         }
@@ -282,6 +395,7 @@ mod tests {
                 let activity = &message["args"]["activity"];
                 assert!(activity["timestamps"]["start"].as_i64() > Some(1_700_000_000));
                 assert_eq!(activity["assets"]["large_image"], LOGO);
+                self.activities.lock().unwrap().push(activity.clone());
                 let lines = ["details", "state"].map(|line| activity[line].as_str());
                 let lines: Vec<_> = lines.into_iter().flatten().collect();
                 self.heard
@@ -289,7 +403,14 @@ mod tests {
                     .unwrap()
                     .push(Heard::Shown(lines.join(" | ")));
             }
-            self.answer = [&[1, 0, 0, 0, 2, 0, 0, 0], b"{}".as_slice()].concat();
+            if message["cmd"] == "SUBSCRIBE" {
+                assert_eq!(message["evt"], JOIN);
+                for secret in std::mem::take(&mut self.accepted) {
+                    let data = json!({"secret": secret});
+                    self.say(&json!({"cmd": "DISPATCH", "evt": JOIN, "data": data}));
+                }
+            }
+            self.say(&json!({"cmd": message["cmd"], "evt": null}));
             Ok(())
         }
 
@@ -308,15 +429,11 @@ mod tests {
     }
 
     /// What Discord hears until `count` things were, each status being sent once the last is heard.
-    fn hear(
-        discord: Discord,
-        rhythm: Rhythm,
-        statuses: &[Option<Status>],
-        count: usize,
-    ) -> Vec<Heard> {
+    fn hear(discord: Discord, statuses: &[Option<Status>], count: usize) -> Vec<Heard> {
         let heard = discord.heard.clone();
         let (line, wanted) = mpsc::channel();
-        let thread = thread::spawn(move || keep(discord, &wanted, &rhythm));
+        let (door, _joins) = mpsc::channel();
+        let thread = thread::spawn(move || keep(discord, &wanted, &door, QUICK));
         let wait = |count| {
             for _ in 0..1000 {
                 if heard.lock().unwrap().len() >= count {
@@ -344,7 +461,7 @@ mod tests {
 
     #[test]
     fn a_status_is_shown_until_it_is_taken_away() {
-        let heard = hear(Discord::default(), QUICK, &[Some(LOBBY)], 3);
+        let heard = hear(Discord::default(), &[Some(LOBBY)], 3);
         let lobby = || shown("In the lobby");
         assert_eq!(heard, [Heard::Opened, lobby(), lobby()]);
 
@@ -356,19 +473,27 @@ mod tests {
             line.send(status).unwrap();
         }
         drop(line);
-        keep(discord, &wanted, &QUICK);
+        keep(discord, &wanted, &mpsc::channel().0, QUICK);
         assert_eq!(*heard.lock().unwrap(), [], "nothing was ever opened");
     }
 
     #[test]
     fn hiding_the_status_closes_the_connection() {
-        let patient = Rhythm {
-            retry: Duration::from_secs(60),
-            ..QUICK
-        };
-        let heard = hear(Discord::default(), patient, &[Some(LOBBY), None], 3);
-        let lobby = shown("In the lobby");
-        assert_eq!(heard, [Heard::Opened, lobby, Heard::Closed]);
+        let discord = Discord::default();
+        let heard = discord.heard.clone();
+        let (line, wanted) = mpsc::channel();
+        line.send(Some(LOBBY)).unwrap();
+        let thread = thread::spawn(move || keep(discord, &wanted, &mpsc::channel().0, QUICK));
+        while heard.lock().unwrap().len() < 2 {
+            thread::yield_now();
+        }
+        line.send(None).unwrap();
+        drop(line);
+        thread.join().unwrap();
+        let heard = heard.lock().unwrap();
+        assert_eq!(heard.last(), Some(&Heard::Closed));
+        let closed = heard.iter().filter(|heard| **heard == Heard::Closed);
+        assert_eq!(closed.count(), 1);
     }
 
     #[test]
@@ -378,7 +503,7 @@ mod tests {
             leaves: Some(1),
             ..default()
         };
-        let heard = hear(late, QUICK, &[Some(LOBBY)], 4);
+        let heard = hear(late, &[Some(LOBBY)], 4);
         let lobby = || shown("In the lobby");
         assert_eq!(heard, [Heard::Opened, lobby(), Heard::Opened, lobby()]);
     }
@@ -409,7 +534,7 @@ mod tests {
             doing: Doing::Race { players: 1, course },
             ..LOBBY
         };
-        let heard = hear(Discord::default(), QUICK, &[Some(race)], 2);
+        let heard = hear(Discord::default(), &[Some(race)], 2);
         let lines = "Racing · 1 player on this screen | Lap 2/3 · 3rd of 10";
         assert_eq!(heard, [Heard::Opened, shown(lines)]);
     }
@@ -448,12 +573,110 @@ mod tests {
     }
 
     #[test]
+    fn a_room_is_joined_with_a_secret() {
+        let code: RoomCode = "K7QP-2M9X".parse().unwrap();
+        let invitation = Invitation {
+            code,
+            players: 0,
+            party: 255,
+        };
+        let mut discord = Discord {
+            accepted: vec!["nope", "K7QP-2M9X"],
+            ..default()
+        };
+        let (door, joins) = mpsc::channel();
+        let mut show = |open, invitation| {
+            let status = Status {
+                invitation,
+                ..LOBBY
+            };
+            show(&mut discord, open, status, 1_800_000_000, &door).unwrap();
+            assert!(discord.answer.is_empty());
+        };
+        show(false, Some(invitation));
+        show(true, None);
+        assert_eq!(joins.try_iter().collect::<Vec<_>>(), [code]);
+        let activities = discord.activities.lock().unwrap();
+        let party = json!({"id": "00000000000000ff", "size": [1, 10]});
+        assert_eq!(activities[0]["party"], party);
+        assert_eq!(activities[0]["secrets"], json!({"join": "K7QP-2M9X"}));
+        assert_eq!(activities[1].get("party"), None);
+        assert_eq!(activities[1].get("secrets"), None);
+    }
+
+    #[tokio::test]
+    async fn a_friend_arrives_in_the_room() {
+        let server = Server(start_server().await);
+        let [mut host, mut friend] = [(); 2].map(|()| {
+            let (line, wanted) = mpsc::channel();
+            let (door, joins) = mpsc::channel();
+            let mut app = App::new();
+            app.insert_resource(Table::new().unwrap())
+                .insert_resource(server.clone());
+            show_on(&mut app, line, joins);
+            app.add_systems(
+                Update,
+                (|mut table: ResMut<Table>| table.refresh()).in_set(Follow),
+            );
+            (app, wanted, door)
+        });
+        let invitation = async |(app, wanted, _): &mut (App, Receiver<_>, _), players| {
+            for _ in 0..500 {
+                app.update();
+                let last: Option<Option<Status>> = wanted.try_iter().last();
+                let invitation = last.flatten().and_then(|status| status.invitation);
+                if let Some(found) = invitation.filter(|found| found.players == players) {
+                    return found;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no invitation");
+        };
+        host.0
+            .world_mut()
+            .resource_mut::<Table>()
+            .go(&server, RoomRequest::Create)
+            .unwrap();
+        host.0.world_mut().resource_mut::<Table>().bring(1);
+        let first = invitation(&mut host, 1).await;
+
+        *friend.0.world_mut().resource_mut() = CodeField::Typing("K7".into());
+        friend.2.send(first.code).unwrap();
+        friend.0.update();
+        assert_eq!(*friend.0.world().resource::<CodeField>(), CodeField::Closed);
+        friend.0.world_mut().resource_mut::<Table>().bring(2);
+        let same = invitation(&mut friend, 3).await;
+        assert_eq!(same.code, first.code);
+        assert_ne!(same.party, first.party, "each computer has its own secret");
+
+        friend.2.send(first.code).unwrap();
+        friend.0.update();
+        let standing = friend.0.world().resource::<Table>().standing();
+        assert_eq!(standing, Standing::In(first.code), "it stays there");
+
+        friend.0.world_mut().resource_mut::<Table>().bring(9);
+        for _ in 0..500 {
+            friend.0.update();
+            let table = friend.0.world().resource::<Table>();
+            if table
+                .view()
+                .is_some_and(|view| players(view) == GRID_PLACES)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let last = friend.1.try_iter().last().unwrap().unwrap();
+        assert_eq!(last.invitation, None, "the room is full");
+    }
+
+    #[test]
     fn the_status_follows_the_game_and_the_settings() {
         let (line, wanted) = mpsc::channel();
         let mut app = App::new();
         app.insert_resource(Table::new().unwrap())
             .insert_resource(Settings::in_language(Language::English));
-        show_on(&mut app, line);
+        show_on(&mut app, line, mpsc::channel().1);
         let mut next = |change: fn(&mut World)| {
             change(app.world_mut());
             app.update();

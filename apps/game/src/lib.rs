@@ -12,6 +12,8 @@ mod files;
 pub mod headlights;
 pub mod hud;
 pub mod input_display;
+#[cfg(not(target_os = "macos"))]
+mod launch;
 mod layout;
 pub mod lobby;
 pub mod matter;
