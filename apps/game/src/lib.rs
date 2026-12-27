@@ -24,6 +24,7 @@ pub mod presence;
 mod qr_code;
 pub mod race;
 mod scenery;
+mod set;
 pub mod settings;
 mod shapes;
 pub mod sound;

@@ -1,18 +1,19 @@
 //! The track and its karts, built from plain shapes until the models replace them.
 
+use std::collections::VecDeque;
 use std::f32::consts::PI;
 use std::iter;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
-use sim::{Boost, KartId, Motion};
+use sim::{Boost, Motion};
 use sound::Space;
 use track::{Spot, Track, VERGE, Way};
 
-use crate::Screen;
 use crate::ambience::{Ambience, Lamp, Surroundings};
 use crate::dress::{BULB, Coat, Dress, HEADLIGHT, dress};
 use crate::headlights::{Dimmer, reach};
@@ -21,7 +22,7 @@ use crate::paint::PLAYERS;
 use crate::race::Driving;
 use crate::settings::{Look, Settings};
 use crate::shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
-use crate::sunlight::{Shadows, Toy};
+use crate::sunlight::{Casts, Shadows, Toy};
 
 const KERB: f32 = 0.5;
 /// How wide the lines painted on the road are.
@@ -32,10 +33,6 @@ const PATCH: f32 = 2.0;
 const SPACING: f32 = 0.5;
 /// Squares across the start line.
 const CHEQUERS: usize = 8;
-
-/// Every part of the race that is built again when the look changes.
-#[derive(Component)]
-pub(crate) struct Built;
 
 /// What reaches the karts, at each sample of each road.
 #[derive(Resource)]
@@ -79,15 +76,15 @@ impl Places {
 }
 
 #[derive(Component)]
-pub(crate) struct Model(KartId);
+pub(crate) struct Model(usize);
 
 /// Shown while the kart is boosted.
 #[derive(Component)]
-pub(crate) struct Flame(KartId);
+pub(crate) struct Flame(usize);
 
 /// Shown during a drift, in the colour of its charge.
 #[derive(Component)]
-pub(crate) struct Spark(KartId);
+pub(crate) struct Spark(usize);
 
 #[derive(Resource)]
 pub(crate) struct SparkPaints {
@@ -99,168 +96,200 @@ pub(crate) struct SparkPaints {
 /// Where everything that is built goes.
 #[derive(SystemParam)]
 pub(crate) struct Stock<'w> {
-    grains: ResMut<'w, Grains>,
-    meshes: ResMut<'w, Assets<Mesh>>,
+    pub(crate) grains: ResMut<'w, Grains>,
+    pub(crate) meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     toys: ResMut<'w, Assets<Toy>>,
     images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
 }
 
-/// Builds the race again in another look.
-pub(crate) fn rebuild(
-    mut commands: Commands,
-    settings: Res<Settings>,
-    shown: Option<Res<Shadows>>,
-    built: Query<Entity, With<Built>>,
-) {
-    if shown.is_some_and(|shown| shown.look() != settings.look()) {
-        built
-            .iter()
-            .for_each(|entity| commands.entity(entity).despawn());
-        commands.run_system_cached(build);
+/// Everything a race is drawn from that can be worked out beside the game.
+pub(crate) struct Plan {
+    distance: Color,
+    casts: Casts,
+    ground: Mesh,
+    bulbs: Option<Mesh>,
+    pad: Mesh,
+    pads: Vec<Transform>,
+    /// One for each place of the grid.
+    karts: Vec<Mesh>,
+    places: Places,
+}
+
+impl Plan {
+    pub(crate) async fn new(track: Track, look: Look) -> Self {
+        let track = &track;
+        let dress = dress(look);
+        let (bulbs, ceiling) = match look {
+            Look::Night => (bulbs(track), ceiling(track)),
+            Look::Workshop | Look::Flat => default(),
+        };
+        let lamps = bulbs.iter().map(|at| Lamp {
+            at: *at,
+            power: BULB_POWER,
+        });
+        let around = Surroundings::new(Space::new(solids(track)), lamps.chain(ceiling));
+        let around = Arc::new(around);
+
+        // The blocks come first because they hide the road.
+        let mut casters = join(
+            blocks(track)
+                .map(|block| solid(&block, &dress))
+                .chain([road(track, &dress)]),
+        );
+        let mut ground = floor(track, &dress);
+        if look != Look::Flat {
+            around.soak(&mut casters).await;
+            around.soak(&mut ground).await;
+        }
+        let pads = track.boost_pads().iter().filter_map(|at| {
+            // Any pad is close to one sample.
+            let road = track.samples().iter().min_by(|a, b| {
+                let gap = |s: &track::Sample| s.position.distance_squared(*at);
+                gap(a).total_cmp(&gap(b))
+            })?;
+            Some(Transform::from_translation(*at).looking_to(road.forward, road.up()))
+        });
+        Self {
+            distance: dress.distance,
+            casts: Casts::new(look, dress.light, [casters, kart(PLAYERS[0], 0, look)]),
+            ground,
+            bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
+            pad: coated(Cuboid::new(2.4, 0.06, 2.8).into(), dress.boost),
+            pads: pads.collect(),
+            karts: PLAYERS
+                .iter()
+                .enumerate()
+                .map(|(number, paint)| kart(*paint, number, look))
+                .collect(),
+            places: Places::new(track, &around),
+        }
+    }
+
+    /// Puts everything in the world, hidden, below the entity it returns. The shapes are still to
+    /// be delivered to the graphics card.
+    pub(crate) fn raise(self, commands: &mut Commands, stock: &mut Stock) -> (Entity, Shapes) {
+        let Stock {
+            grains,
+            meshes,
+            materials,
+            toys,
+            images,
+            buffers,
+        } = stock;
+        commands.insert_resource(ClearColor(self.distance));
+        commands.insert_resource(self.places);
+        let mut shapes = Shapes::default();
+        let mut keep = |mesh| {
+            let handle = meshes.reserve_handle();
+            shapes.0.push_back((handle.clone(), mesh));
+            handle
+        };
+        let shadows = Shadows::new(self.casts, grains.get(), &mut keep, images, buffers);
+        let toy = MeshMaterial3d(toys.add(shadows.toy()));
+        let set = commands
+            .spawn((Transform::default(), Visibility::Hidden))
+            .id();
+        let within = ChildOf(set);
+        commands.spawn((within.clone(), shadows.scenery(toys)));
+        commands.insert_resource(shadows);
+        for mesh in iter::once(self.ground).chain(self.bulbs) {
+            commands.spawn((within.clone(), Mesh3d(keep(mesh)), toy.clone()));
+        }
+        let pad = Mesh3d(keep(self.pad));
+        for at in self.pads {
+            commands.spawn((within.clone(), pad.clone(), toy.clone(), at));
+        }
+
+        let mut glow = |color| {
+            materials.add(StandardMaterial {
+                base_color: color,
+                unlit: true,
+                ..default()
+            })
+        };
+        let sparks = SparkPaints {
+            none: glow(Color::srgb(0.95, 0.95, 0.95)),
+            small: glow(Color::srgb(0.2, 0.85, 1.0)),
+            large: glow(Color::srgb(1.0, 0.45, 0.1)),
+        };
+        let flame_paint = glow(Color::srgb(1.0, 0.6, 0.1));
+        let flame = keep(Cone::new(0.17, 0.9).into());
+        let spark = keep(Sphere::new(0.13).into());
+        for (index, shape) in self.karts.into_iter().enumerate() {
+            commands
+                .spawn((
+                    within.clone(),
+                    Model(index),
+                    Visibility::Hidden,
+                    Mesh3d(keep(shape)),
+                    toy.clone(),
+                ))
+                .with_children(|kart| {
+                    for x in [-0.3, 0.3] {
+                        kart.spawn((
+                            Flame(index),
+                            Mesh3d(flame.clone()),
+                            MeshMaterial3d(flame_paint.clone()),
+                            Transform::from_xyz(x, 0.4, 1.35)
+                                .with_rotation(Quat::from_rotation_x(PI / 2.0)),
+                            Visibility::Hidden,
+                        ));
+                    }
+                    for x in [-0.72, 0.72] {
+                        kart.spawn((
+                            Spark(index),
+                            Mesh3d(spark.clone()),
+                            MeshMaterial3d(sparks.none.clone()),
+                            Transform::from_xyz(x, 0.14, 1.12),
+                            Visibility::Hidden,
+                        ));
+                    }
+                });
+        }
+        commands.insert_resource(sparks);
+        (set, shapes)
     }
 }
 
-pub(crate) fn build(
-    mut commands: Commands,
-    driving: Res<Driving>,
-    settings: Res<Settings>,
-    stock: Stock,
-) {
-    let Stock {
-        mut grains,
-        mut meshes,
-        mut materials,
-        mut toys,
-        mut images,
-        mut buffers,
-    } = stock;
-    // They come while the light is worked out, when a race starts before the menu is complete.
-    grains.start();
-    let track = driving.race().track();
-    let look = settings.look();
-    let dress = dress(look);
-    commands.insert_resource(ClearColor(dress.distance));
+/// The shapes of a set on their way to the graphics card.
+#[derive(Default)]
+pub(crate) struct Shapes(VecDeque<(Handle<Mesh>, Mesh)>);
 
-    let bulbs = if look == Look::Night {
-        bulbs(track)
-    } else {
-        Vec::new()
-    };
-    let ceiling = if look == Look::Night {
-        ceiling(track)
-    } else {
-        Vec::new()
-    };
-    let lamps = bulbs.iter().map(|at| Lamp {
-        at: *at,
-        power: BULB_POWER,
-    });
-    let around = Surroundings::new(Space::new(solids(track)), lamps.chain(ceiling));
-
-    // The blocks come first because they hide the road.
-    let mut casters = join(
-        blocks(track)
-            .map(|block| solid(&block, &dress))
-            .chain([road(track, &dress)]),
-    );
-    let mut ground = floor(track, &dress);
-    if look != Look::Flat {
-        around.soak(&mut casters);
-        around.soak(&mut ground);
+impl Shapes {
+    /// Bevy sends together all those of a frame, which would make it a long one.
+    pub(crate) fn deliver_some(&mut self, meshes: &mut Assets<Mesh>) {
+        /// In vertices. A larger shape goes alone.
+        const SHARE: usize = 50_000;
+        let mut sent = 0;
+        while sent < SHARE
+            && let Some((handle, mut mesh)) = self.0.pop_front()
+        {
+            sent += mesh.count_vertices();
+            // Moved there, not copied.
+            mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            if let Err(e) = meshes.insert(&handle, mesh) {
+                error!("a shape is missing: {e}");
+            }
+        }
     }
-    let shadows = Shadows::new(
-        (look, &dress.light, grains.get()),
-        [casters, kart(PLAYERS[0], 0, look)],
-        driving.race().karts().count(),
-        &mut meshes,
-        &mut images,
-        &mut buffers,
-    );
-    commands.spawn((
-        Built,
-        DespawnOnExit(Screen::Race),
-        shadows.scenery(&mut toys),
-    ));
-    let toy = toys.add(shadows.toy());
-    let shining = (!bulbs.is_empty()).then(|| meshes.add(string(&bulbs)));
-    for mesh in iter::once(meshes.add(ground)).chain(shining) {
-        commands.spawn((
-            Built,
-            DespawnOnExit(Screen::Race),
-            Mesh3d(mesh),
-            MeshMaterial3d(toy.clone()),
-        ));
-    }
-    commands.insert_resource(Places::new(track, &around));
-    commands.insert_resource(shadows);
 
-    let pad = Mesh::from(Cuboid::new(2.4, 0.06, 2.8));
-    let pad = meshes.add(coated(pad, dress.boost));
-    let glow = |color: Color| StandardMaterial {
-        base_color: color,
-        unlit: true,
-        ..default()
-    };
-    for at in track.boost_pads() {
-        // Any pad is close to one sample.
-        let nearest = track.samples().iter().min_by(|a, b| {
-            let gap = |s: &track::Sample| s.position.distance_squared(*at);
-            gap(a).total_cmp(&gap(b))
+    pub(crate) fn are_delivered(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// Every place of the grid has a kart, and those that do not race are hidden.
+pub(crate) fn seat_karts(driving: Res<Driving>, mut models: Query<(&Model, &mut Visibility)>) {
+    let karts = driving.race().grid().get();
+    for (model, mut shown) in &mut models {
+        shown.set_if_neq(if model.0 < karts {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
         });
-        let Some(road) = nearest else { continue };
-        commands.spawn((
-            Built,
-            DespawnOnExit(Screen::Race),
-            Mesh3d(pad.clone()),
-            MeshMaterial3d(toy.clone()),
-            Transform::from_translation(*at).looking_to(road.forward, road.up()),
-        ));
     }
-
-    let sparks = SparkPaints {
-        none: materials.add(glow(Color::srgb(0.95, 0.95, 0.95))),
-        small: materials.add(glow(Color::srgb(0.2, 0.85, 1.0))),
-        large: materials.add(glow(Color::srgb(1.0, 0.45, 0.1))),
-    };
-    let flame_paint = materials.add(glow(Color::srgb(1.0, 0.6, 0.1)));
-    let flame = meshes.add(Cone::new(0.17, 0.9));
-    let spark = meshes.add(Sphere::new(0.13));
-
-    for (id, _) in driving.race().karts() {
-        commands
-            .spawn((
-                Built,
-                DespawnOnExit(Screen::Race),
-                Model(id),
-                Mesh3d(meshes.add(kart(PLAYERS[id.index()], id.index(), look))),
-                MeshMaterial3d(toy.clone()),
-                Transform::default(),
-            ))
-            .with_children(|kart| {
-                for x in [-0.3, 0.3] {
-                    kart.spawn((
-                        Flame(id),
-                        Mesh3d(flame.clone()),
-                        MeshMaterial3d(flame_paint.clone()),
-                        Transform::from_xyz(x, 0.4, 1.35)
-                            .with_rotation(Quat::from_rotation_x(PI / 2.0)),
-                        Visibility::Hidden,
-                    ));
-                }
-                for x in [-0.72, 0.72] {
-                    kart.spawn((
-                        Spark(id),
-                        Mesh3d(spark.clone()),
-                        MeshMaterial3d(sparks.none.clone()),
-                        Transform::from_xyz(x, 0.14, 1.12),
-                        Visibility::Hidden,
-                    ));
-                }
-            });
-    }
-    commands.insert_resource(sparks);
 }
 
 pub(crate) fn move_karts(
@@ -278,7 +307,7 @@ pub(crate) fn move_karts(
     let race = driving.race();
     for (id, kart, body) in driving.between(fixed.overstep_fraction()) {
         let up = race.track().at(kart.progress().distance).up();
-        for (_, mut at) in models.iter_mut().filter(|(model, _)| model.0 == id) {
+        for (_, mut at) in models.iter_mut().filter(|(model, _)| model.0 == id.index()) {
             *at = Transform::from_translation(body.position)
                 .looking_to(body.facing().reject_from(up), up);
         }
@@ -289,10 +318,13 @@ pub(crate) fn move_karts(
                 Visibility::Hidden
             }
         };
-        for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id) {
+        for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {
             flame.set_if_neq(shown(kart.is_boosted(race.tick())));
         }
-        for (_, mut spark, mut paint) in sparks.iter_mut().filter(|(spark, ..)| spark.0 == id) {
+        for (_, mut spark, mut paint) in sparks
+            .iter_mut()
+            .filter(|(spark, ..)| spark.0 == id.index())
+        {
             let Motion::Drifting { charge, .. } = kart.motion() else {
                 spark.set_if_neq(Visibility::Hidden);
                 continue;
@@ -318,7 +350,7 @@ pub(crate) fn move_shadows(
     let race = driving.race();
     let length = race.track().length();
     let karts = race.karts().filter_map(|(id, kart)| {
-        let (_, at) = models.iter().find(|(model, _)| model.0 == id)?;
+        let (_, at) = models.iter().find(|(model, _)| model.0 == id.index())?;
         Some((
             at,
             places.of(kart.progress().spot(), length, at.translation),

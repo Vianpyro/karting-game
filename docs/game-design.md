@@ -40,6 +40,8 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
+The game prepares the race behind the menu. A start asked before it is ready is kept, and the menu says that the engines are warming up (ADR-0028).
+
 ## Language and settings
 
 The game and the phone page speak English and French. A phone follows its own language. The game follows the system until F9 changes it, and the choice is kept on the computer with the other settings. The debug mode is in French only.

@@ -35,7 +35,8 @@
   [#adr("0024", body: "0024")], [Sounds are computed while playing], [Accepted, to validate],
   [#adr("0025", body: "0025")], [Rays find what the scenery does to sound], [Accepted, to validate],
   [#adr("0026", body: "0026")], [The server relays phones that cannot reach the station], [Accepted, to validate],
-  [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Accepted, to validate],
+  [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Accepted, amended by #adr("0028", body: "0028")],
+  [#adr("0028", body: "0028")], [The race is prepared behind the menu], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -65,3 +66,4 @@
 #include "0025-ray-traced-sound.typ"
 #include "0026-phone-relay.typ"
 #include "0027-three-looks.typ"
+#include "0028-prepared-race.typ"

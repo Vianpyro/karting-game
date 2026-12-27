@@ -59,6 +59,7 @@ pub struct Texts {
     pub code: fn(&str) -> String,
     pub wrong_code: &'static str,
     pub entering: &'static str,
+    pub warming_up: &'static str,
     pub room: fn(&str, Wait) -> String,
     pub refused: fn(EntryRefusal) -> String,
     pub grid: fn(usize, usize) -> String,
@@ -125,6 +126,7 @@ Page Up and Page Down for the volume, F1 for all the settings",
     code: |typed| format!("Code of the room: {typed}_"),
     wrong_code: "This is not the code of a room. F4 to try again",
     entering: "Entering the room…",
+    warming_up: "Warming up the engines…",
     room: |code, wait| {
         let wait = match wait {
             Wait::ForThisScreen => "you start the race",
@@ -289,6 +291,7 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
     code: |typed| format!("Code du salon : {typed}_"),
     wrong_code: "Ce n'est pas un code de salon. F4 pour recommencer",
     entering: "Connexion au salon…",
+    warming_up: "Les moteurs chauffent…",
     room: |code, wait| {
         let wait = match wait {
             Wait::ForThisScreen => "vous lancez la course",

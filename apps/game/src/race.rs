@@ -1,6 +1,7 @@
 //! Runs the race at its own rate and gives the picture a state between two ticks.
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -17,6 +18,7 @@ use crate::Screen;
 use crate::devices::Devices;
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
+use crate::set::Stage;
 use crate::table::Table;
 
 /// A slower computer slows the race down instead of falling further behind.
@@ -101,6 +103,8 @@ pub struct Inputs(pub Vec<Option<DriveInput>>);
 /// The race on screen, and its state one tick earlier.
 #[derive(Resource)]
 pub struct Driving {
+    /// The track file.
+    source: Arc<str>,
     previous: Race,
     activity: Activity,
 }
@@ -131,6 +135,7 @@ impl Driving {
         }
         let race = setup.race();
         Some(Self {
+            source: setup.source().into(),
             previous: race.clone(),
             activity: Activity::Race(Live {
                 prediction: Prediction::new(view.id, race, karts),
@@ -142,6 +147,7 @@ impl Driving {
     #[cfg(any(test, feature = "workshop"))]
     pub(crate) fn workshop(timeline: Timeline) -> Self {
         Self {
+            source: timeline.recording().setup().source().into(),
             previous: timeline.race().clone(),
             activity: Activity::Workshop(timeline),
         }
@@ -153,6 +159,10 @@ impl Driving {
             #[cfg(any(test, feature = "workshop"))]
             Activity::Workshop(timeline) => timeline.race(),
         }
+    }
+
+    pub(crate) fn source(&self) -> &str {
+        &self.source
     }
 
     pub fn previous(&self) -> &Race {
@@ -342,7 +352,9 @@ pub(crate) fn advance(
     mut fixed: ResMut<Time<Fixed>>,
     mut happened: MessageWriter<Happened>,
 ) {
-    let Driving { previous, activity } = &mut *driving;
+    let Driving {
+        previous, activity, ..
+    } = &mut *driving;
     #[cfg_attr(
         not(any(test, feature = "workshop")),
         expect(irrefutable_let_patterns, reason = "the workshop is not built")
@@ -393,11 +405,13 @@ fn leave_or_restart(
     }
 }
 
-/// Tells the room who plays, then goes to the screen that shows what it does.
+/// Tells the room who plays, then goes to the screen that shows what it does. The menu stays until
+/// the race can be drawn.
 fn follow(
     mut table: ResMut<Table>,
     players: Res<LocalPlayers>,
     driving: Option<Res<Driving>>,
+    stage: Option<Res<Stage>>,
     screen: Res<State<Screen>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
@@ -408,6 +422,7 @@ fn follow(
     }
     let room = table.race().map(|race| race.id);
     match (screen.get(), room) {
+        (Screen::Lobby, Some(_)) if stage.is_some_and(|stage| stage.holds_back(&table)) => {}
         (Screen::Lobby, Some(_)) => next.set(Screen::Race),
         (Screen::Lobby, None) => {}
         (Screen::Race, room) => match driving.and_then(|driving| driving.id()) {

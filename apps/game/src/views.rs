@@ -13,9 +13,12 @@ use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
 use crate::layout::field;
 use crate::matter;
-use crate::race::{Driving, Show};
+use crate::race::{Driving, Follow, Show};
+use crate::set::{self, Stage};
 use crate::settings::Settings;
-use crate::{scenery, sunlight};
+use crate::sunlight::{self, Shadows};
+use crate::table::Table;
+use crate::{engine, scenery};
 
 const BACK: f32 = 5.4;
 const ABOVE: f32 = 2.5;
@@ -29,18 +32,34 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((sunlight::plugin, direct::plugin, matter::plugin))
         .init_resource::<Settings>()
         .init_resource::<Dimmer>()
+        .init_resource::<Stage>()
         .add_systems(Startup, keep_lights_unsorted)
-        .add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
+        .add_systems(OnEnter(Screen::Race), spawn.in_set(Show))
+        .add_systems(
+            Update,
+            set::prepare.before(Follow).run_if(
+                in_state(Screen::Lobby)
+                    .and_then(resource_exists::<Table>)
+                    .and_then(engine::first_screen_is_drawn),
+            ),
+        )
         .add_systems(
             Update,
             (
-                lay_out,
-                scenery::rebuild,
-                headlights::dim,
-                (scenery::move_karts, scenery::move_shadows).chain(),
-                follow,
-            )
-                .run_if(resource_exists::<Driving>),
+                (lay_out, headlights::dim, follow).run_if(resource_exists::<Driving>),
+                (
+                    set::complete.run_if(resource_exists::<Driving>),
+                    set::unveil,
+                    (
+                        scenery::seat_karts,
+                        scenery::move_karts,
+                        scenery::move_shadows,
+                    )
+                        .chain()
+                        .run_if(resource_exists::<Driving>.and_then(resource_exists::<Shadows>)),
+                )
+                    .chain(),
+            ),
         );
 }
 
