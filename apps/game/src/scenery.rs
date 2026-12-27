@@ -22,8 +22,8 @@ use crate::matter::{Grains, Matter};
 use crate::paint::PLAYERS;
 use crate::race::Driving;
 use crate::settings::{Look, Settings};
-use crate::shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 use crate::sunlight::{Casts, Shadows, Toy};
+use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 
 const KERB: f32 = 0.5;
 /// How wide the lines painted on the road are.

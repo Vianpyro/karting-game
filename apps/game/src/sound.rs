@@ -19,7 +19,6 @@ use crate::menu::{Chosen, Desk, Page};
 use crate::pace::Attention;
 use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
-use crate::shapes;
 use crate::views::View;
 use follow::{Follower, Watcher, karts, whereabouts};
 pub(crate) use output::Cards;

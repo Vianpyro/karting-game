@@ -3008,6 +3008,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "director"
+version = "0.9.0"
+dependencies = [
+ "bots",
+ "glam",
+ "shapes",
+ "sim",
+ "sound",
+ "track",
+]
+
+[[package]]
 name = "directories"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3521,6 +3533,7 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "shapes",
  "sim",
  "sound",
  "sys-locale",
@@ -6380,6 +6393,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "shapes"
+version = "0.9.0"
+dependencies = [
+ "glam",
+ "sound",
+ "track",
 ]
 
 [[package]]
