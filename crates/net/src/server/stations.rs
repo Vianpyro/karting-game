@@ -13,7 +13,7 @@ const MAX_STATIONS: usize = 64;
 const ANSWER_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The stations connected now, found by the token of their QR code.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct Stations {
     open: Arc<Mutex<HashMap<Token, Entry>>>,
     relay: Relay,
@@ -139,9 +139,17 @@ impl Drop for OpenStation {
 
 #[cfg(test)]
 mod tests {
-    use protocol::pairing::PhoneKey;
+    use protocol::pairing::{PhoneKey, ServerNumber};
 
     use super::*;
+
+    fn stations() -> Stations {
+        Stations::new(Relay::new(
+            "karts.example:53281",
+            &[],
+            ServerNumber::new([1; 2]),
+        ))
+    }
 
     fn request(token: Token) -> PairRequest {
         PairRequest {
@@ -162,7 +170,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_phone_gets_its_own_answer() {
-        let stations = Stations::default();
+        let stations = stations();
         let (station, mut notices, token) = open(&stations);
         let answer = |text: &str| PairReply::Answer {
             sdp: text.into(),
@@ -193,7 +201,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_phone_is_told_why_nobody_answers() {
-        let stations = Stations::default();
+        let stations = stations();
         let (station, _notices, token) = open(&stations);
         let refused = |reason| PairReply::Refused { reason };
         assert_eq!(
@@ -210,7 +218,7 @@ mod tests {
 
     #[test]
     fn the_number_of_stations_is_limited() {
-        let stations = Stations::default();
+        let stations = stations();
         let mut opened: Vec<_> = (0..MAX_STATIONS).map(|_| open(&stations)).collect();
         assert_eq!(stations.count(), MAX_STATIONS);
         assert!(stations.open(mpsc::channel(4).0, None).is_none());

@@ -1,5 +1,5 @@
 use protocol::race::{decode, encode};
-use protocol::relay::{Relayed, is_webrtc, session_asked, session_described};
+use protocol::relay::{Relayed, is_check, is_webrtc, session_asked, session_described};
 
 fn request(attributes: &[(u16, &[u8])]) -> Vec<u8> {
     let mut packet = vec![0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42];
@@ -59,4 +59,12 @@ fn a_packet_keeps_its_phone() {
         };
         assert_eq!(decode(&encode(&packet)), Ok(packet));
     }
+}
+
+#[test]
+fn a_check_of_the_road_is_not_driving() {
+    assert!((0..4).all(|first| is_check(&[first, 1])));
+    // 20 to 63 are encrypted.
+    assert!(![4, 20, 63, 128].iter().any(|first| is_check(&[*first, 1])));
+    assert!(!is_check(&[]));
 }

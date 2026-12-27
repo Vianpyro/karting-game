@@ -1,6 +1,8 @@
 //! Delivers the phone page, pairs phones with stations, and forwards the packets of those that
 //! cannot reach each other.
 
+mod behind;
+mod handover;
 mod limits;
 mod port;
 mod quic;
@@ -12,31 +14,38 @@ mod stations;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, HeaderName, ORIGIN};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use protocol::invitation::{self, RoomRequest};
-use protocol::pairing::{MAX_MESSAGE, PairReply, PairRequest, Refusal, StationReply, VERSION};
+use protocol::invitation::{self, EntryRefusal, RoomReply, RoomRequest};
+use protocol::pairing::{
+    MAX_MESSAGE, PairReply, PairRequest, Refusal, ServerNumber, StationReply, VERSION,
+};
+use quinn::{Runtime, TokioRuntime};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{info, warn};
 
+use behind::Behind;
+use handover::Answer;
 use limits::Limits;
 use relay::Relay;
 use rooms::Rooms;
 use stations::Stations;
+
+use crate::front::frame::{Announcement, Place};
 
 /// A phone sends its request as soon as it is connected.
 const PHONE_PATIENCE: Duration = Duration::from_secs(10);
@@ -56,12 +65,20 @@ pub struct Config {
 /// Where races are played.
 #[derive(Debug)]
 pub struct Play {
-    /// Already bound, like the listener of the page.
-    pub socket: UdpSocket,
+    pub access: Access,
     /// Where stations reach it, such as `karts.example:53281`.
     pub public: String,
     /// The track file.
     pub track: String,
+}
+
+/// How packets reach the server.
+#[derive(Debug)]
+pub enum Access {
+    /// On a port of its own, already bound like the listener of the page.
+    Port(UdpSocket),
+    /// Through the front, whose name or address is given with the port for the servers.
+    Front(String),
 }
 
 struct Shared {
@@ -70,6 +87,7 @@ struct Shared {
     rooms: Rooms,
     relay: Relay,
     limits: Limits,
+    place: watch::Receiver<Place>,
 }
 
 /// Runs until `stop` ends.
@@ -79,13 +97,33 @@ pub async fn serve(
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let Play {
-        socket,
+        access,
         public,
         track,
     } = config.play;
-    let listening = quic::listen(socket)?;
-    let rooms = Rooms::new(&public, track, &listening.certificate)?;
-    let relay = Relay::new(&public, &listening.certificate);
+    let mut number = [0; 2];
+    getrandom::fill(&mut number).map_err(std::io::Error::other)?;
+    let number = ServerNumber::new(number);
+    let (sender, place) = watch::channel(Place::Newest { elders: Vec::new() });
+    let (listening, behind) = match access {
+        Access::Port(socket) => {
+            let socket = TokioRuntime.wrap_udp_socket(socket)?;
+            (quic::listen(socket, number)?, None)
+        }
+        Access::Front(front) => {
+            let socket = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
+            let behind = Arc::new(Behind::new(socket, sender));
+            (quic::listen(behind.clone(), number)?, Some((behind, front)))
+        }
+    };
+    let rooms = Rooms::new(
+        &public,
+        track,
+        &listening.certificate,
+        number,
+        place.clone(),
+    )?;
+    let relay = Relay::new(&public, &listening.certificate, number);
     tokio::spawn(relay.clone().forward(listening.strays));
     tokio::spawn(quic::accept(
         listening.endpoint,
@@ -93,28 +131,41 @@ pub async fn serve(
         rooms.clone(),
         relay.clone(),
     ));
-    let app = router(config.origin, config.page, rooms, relay)
-        .into_make_service_with_connect_info::<SocketAddr>();
+    let shared = Arc::new(Shared {
+        origin: config.origin,
+        rooms,
+        stations: Stations::new(relay.clone()),
+        relay,
+        limits: Limits::default(),
+        place,
+    });
+    if let Some((behind, front)) = behind {
+        let door = TcpListener::bind("0.0.0.0:0").await?;
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let announcement = Announcement {
+            number,
+            since: since.map_or(0, |since| since.as_millis() as u64),
+            web: listener.local_addr()?.port(),
+            door: door.local_addr()?.port(),
+        };
+        let app = handover::door(shared.clone());
+        tokio::spawn(async move { axum::serve(door, app).await });
+        tokio::spawn(behind.announce(front, announcement));
+    }
+    let app = router(config.page, shared).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(stop)
         .await
 }
 
-fn router(origin: String, page: PathBuf, rooms: Rooms, relay: Relay) -> Router {
-    let shared = Arc::new(Shared {
-        origin,
-        rooms,
-        stations: Stations::new(relay.clone()),
-        relay,
-        limits: Limits::default(),
-    });
+fn router(page: PathBuf, shared: Arc<Shared>) -> Router {
     let header = |name: HeaderName, value: &'static str| {
         SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
     };
     Router::new()
         .route(&format!("/station/{VERSION}"), get(open_station))
         .route("/phone", get(open_phone))
-        .route(&format!("/room/{}", invitation::VERSION), get(open_room))
+        .route("/room/{version}", get(open_room))
         .route("/health", get(|| async { "ok" }))
         .route("/status", get(status))
         .fallback_service(ServeDir::new(page))
@@ -138,6 +189,10 @@ fn router(origin: String, page: PathBuf, rooms: Rooms, relay: Relay) -> Router {
 #[derive(Serialize)]
 struct Status {
     rooms: usize,
+    /// Those that drive through the server.
+    phones: usize,
+    /// A newer server is there. This one can stop once it has no room and no phone.
+    leaving: bool,
 }
 
 /// For who deploys the server, on its own machine. The web proxy names the client of each request.
@@ -149,8 +204,12 @@ async fn status(
     if !is_own_machine(peer.ip()) || headers.contains_key("x-real-ip") {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let rooms = shared.rooms.count();
-    match serde_json::to_string(&Status { rooms }) {
+    let status = Status {
+        rooms: shared.rooms.count(),
+        phones: shared.relay.phones(Instant::now()),
+        leaving: matches!(*shared.place.borrow(), Place::Leaving { .. }),
+    };
+    match serde_json::to_string(&status) {
         Ok(status) => status.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -200,8 +259,84 @@ async fn open_station(
     limited(socket).on_upgrade(async move |socket| run_station(socket, &shared).await)
 }
 
+impl Shared {
+    /// The servers that end their races.
+    fn elders(&self) -> Vec<SocketAddr> {
+        match &*self.place.borrow() {
+            Place::Newest { elders } => elders.clone(),
+            Place::Leaving { .. } => Vec::new(),
+        }
+    }
+
+    /// The first answer of an elder that `accept` keeps.
+    async fn ask_elders<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        request: &impl Serialize,
+        accept: impl Fn(&T) -> bool,
+    ) -> Option<T> {
+        let request = serde_json::to_string(request).ok()?;
+        for elder in self.elders() {
+            if let Answer::Text(text) = handover::ask(elder, path, request.clone()).await
+                && let Ok(reply) = serde_json::from_str(&text)
+                && accept(&reply)
+            {
+                return Some(reply);
+            }
+        }
+        None
+    }
+
+    /// A station that was cut finds its race again, even on an elder.
+    async fn invite(&self, request: RoomRequest) -> RoomReply {
+        let reply = self.rooms.invite(request, Instant::now());
+        let unknown = RoomReply::Refused {
+            reason: EntryRefusal::UnknownRoom,
+        };
+        if reply != unknown {
+            return reply;
+        }
+        let path = format!("/room/{}", invitation::VERSION);
+        let found = self.ask_elders(&path, &request, |reply| *reply != unknown);
+        found.await.unwrap_or(reply)
+    }
+
+    async fn pair(&self, request: PairRequest) -> PairReply {
+        let unknown = PairReply::Refused {
+            reason: Refusal::UnknownStation,
+        };
+        let reply = self.stations.pair(request.clone()).await;
+        if reply != unknown {
+            return reply;
+        }
+        let found = self.ask_elders("/phone", &request, |reply| *reply != unknown);
+        found.await.unwrap_or(reply)
+    }
+}
+
+/// A game too old for this server ends its race on an elder, whose messages are not read here.
+async fn open_old_room(mut socket: WebSocket, shared: &Shared, version: u8) {
+    let request = timeout(
+        PHONE_PATIENCE,
+        receive_request::<serde_json::Value>(&mut socket),
+    );
+    let Ok(Some(request)) = request.await else {
+        return;
+    };
+    let path = format!("/room/{version}");
+    let found = shared.ask_elders::<serde_json::Value>(&path, &request, |_| true);
+    let refused = RoomReply::Refused {
+        reason: EntryRefusal::Version,
+    };
+    match found.await {
+        Some(reply) => finish(&mut socket, &reply).await,
+        None => finish(&mut socket, &refused).await,
+    }
+}
+
 async fn open_room(
     Client(address): Client,
+    Path(version): Path<u8>,
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     socket: WebSocketUpgrade,
@@ -210,10 +345,17 @@ async fn open_room(
         warn!(%address, "refused a page posing as a station");
         return StatusCode::FORBIDDEN.into_response();
     }
+    if version != invitation::VERSION {
+        if shared.elders().is_empty() {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return limited(socket)
+            .on_upgrade(async move |socket| open_old_room(socket, &shared, version).await);
+    }
     limited(socket).on_upgrade(async move |mut socket| {
         let request = timeout(PHONE_PATIENCE, receive_request::<RoomRequest>(&mut socket));
         if let Ok(Some(request)) = request.await {
-            finish(&mut socket, &shared.rooms.invite(request, Instant::now())).await;
+            finish(&mut socket, &shared.invite(request).await).await;
         }
     })
 }
@@ -240,7 +382,7 @@ async fn open_phone(
     limited(socket).on_upgrade(async move |mut socket| {
         let reply = match timeout(PHONE_PATIENCE, receive_request::<PairRequest>(&mut socket)).await
         {
-            Ok(Some(request)) => shared.stations.pair(request).await,
+            Ok(Some(request)) => shared.pair(request).await,
             _ => PairReply::Refused {
                 reason: Refusal::Malformed,
             },

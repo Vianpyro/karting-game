@@ -18,7 +18,8 @@ use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 
-use crate::server::{Config, Play, serve};
+use crate::front::Front;
+use crate::server::{Access, Config, Play, serve};
 use crate::station::{Invitation, Phones, Reach};
 
 pub const ORIGIN: &str = "https://karts.example";
@@ -49,6 +50,14 @@ pub fn serve_for(
     play: std::net::UdpSocket,
     public: SocketAddr,
 ) -> (String, oneshot::Sender<()>) {
+    serve_with(address, Access::Port(play), public)
+}
+
+pub fn serve_with(
+    address: SocketAddr,
+    access: Access,
+    public: SocketAddr,
+) -> (String, oneshot::Sender<()>) {
     let listener = std::net::TcpListener::bind(address).unwrap();
     listener.set_nonblocking(true).unwrap();
     let address = listener.local_addr().unwrap();
@@ -56,7 +65,7 @@ pub fn serve_for(
         origin: ORIGIN.into(),
         page: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page").into(),
         play: Play {
-            socket: play,
+            access,
             public: public.to_string(),
             track: include_str!("../../../tracks/house.toml").into(),
         },
@@ -74,6 +83,59 @@ pub fn serve_for(
         });
     });
     (format!("http://{address}"), stop)
+}
+
+/// The front of several servers, on its own thread.
+pub struct FakeFront {
+    /// What a game is given.
+    pub server: String,
+    play: SocketAddr,
+    servers: SocketAddr,
+    _stop: oneshot::Sender<()>,
+}
+
+impl FakeFront {
+    pub fn open() -> Self {
+        let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        web.set_nonblocking(true).unwrap();
+        let server = format!("http://{}", web.local_addr().unwrap());
+        let (play_socket, play) = play_socket();
+        let (servers_socket, servers) = self::play_socket();
+        let (stop, stopped) = oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let udp = |socket: std::net::UdpSocket| {
+                    socket.set_nonblocking(true).unwrap();
+                    UdpSocket::from_std(socket).unwrap()
+                };
+                let front = Front {
+                    web: TcpListener::from_std(web).unwrap(),
+                    play: udp(play_socket),
+                    servers: udp(servers_socket),
+                };
+                front.run(async { drop(stopped.await) }).await;
+            });
+        });
+        Self {
+            server,
+            play,
+            servers,
+            _stop: stop,
+        }
+    }
+
+    /// Starts a server behind it. It is the newest once `is_leaving` is true for the others.
+    /// The address is its own, without the front.
+    pub fn add(&self) -> String {
+        let access = Access::Front(self.servers.to_string());
+        let (server, stop) = serve_with("127.0.0.1:0".parse().unwrap(), access, self.play);
+        std::mem::forget(stop);
+        server
+    }
 }
 
 pub fn loopback() -> Vec<IpAddr> {
