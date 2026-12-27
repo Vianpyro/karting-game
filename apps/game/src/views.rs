@@ -34,7 +34,10 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Dimmer>()
         .init_resource::<Stage>()
         .add_systems(Startup, keep_lights_unsorted)
-        .add_systems(OnEnter(Screen::Race), spawn.in_set(Show))
+        .add_systems(
+            OnEnter(Screen::Race),
+            (set::complete, spawn).chain().in_set(Show),
+        )
         .add_systems(
             Update,
             set::prepare.before(Follow).run_if(
@@ -119,6 +122,21 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
             },
         ));
     }
+}
+
+/// Draws a whole race once below everything else, in the format of the window.
+pub(crate) fn rehearsal() -> impl Bundle {
+    /// High enough to have every track in sight.
+    const HEIGHT: f32 = 500.0;
+    (
+        Direct,
+        lens(),
+        Camera {
+            order: -1,
+            ..default()
+        },
+        Transform::from_xyz(0.0, HEIGHT, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z),
+    )
 }
 
 fn lay_out(mut views: Query<(&View, &mut Camera)>) {

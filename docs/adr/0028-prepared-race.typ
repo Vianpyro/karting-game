@@ -33,11 +33,15 @@ A start is accepted at any time. If the set is not ready, the menu says so, stay
 
 The textures of #adr("0027") are computed once the first screen is complete, together with the set.
 
+A shader is only compiled for something that is drawn, in the format of what it is drawn on. A camera of the race therefore draws the whole set in the window, below the menu, as soon as its first shapes arrive. The set is ready when three pictures in a row had everything. The camera then goes away. The menu draws straight into the window like the interface of a race, so both use the same pipelines.
+
 === Consequences
 
 - The menu takes as much memory on the graphics card as a race.
 - A track that cannot be read holds nobody back. The race that asks for it gives the reason.
-- Shaders are still compiled when the first race is seen. Drawing each material once behind the menu would remove that wait.
+- A new material needs nothing more, as long as it is in the set and shown to the camera behind the menu. In every look, a test accepts no new pipeline between the moment the set is ready and 5 s after the start of a race, nor in the first pictures of races with 2 and 10 views.
+- A start asked before the set is ready waits for the shaders too. It takes about 0.1 s longer than when the first pictures of a race lacked what was still being compiled.
+- The texts of a race are still drawn at its start, about 10 ms, because their size depends on the number of views.
 
 Measured on the target PC on 2026-12-26 with a release build, on the house track by night, median of 10 launches, except the first figure, which comes from 7:
 
@@ -53,6 +57,8 @@ Measured on the target PC on 2026-12-26 with a release build, on the house track
 )
 
 What remains of a start asked at once is the time that the textures take, about 1.3 s on every core but one.
+
+These figures come from before the shaders were compiled behind the menu. On 2026-12-27, the same start took 65 ms with a race that is ready instead of 102, and 64 ms instead of 150 when the driver had no shader in its cache, as after an installation (medians of 10 and 4 launches). The race was ready 1955 ms after the launch, and no frame of the menu took more than 25 ms. The game was closed 20 times while it prepared, without a crash.
 
 The race itself is not slower. Over two runs of 9 s per case, the median frame by night went from 2.9 to 2.7 ms with one view and from 8.7 to 8.3 ms with ten views in 4K. The slowest frames (99.9th centile) grew by 5 % at most.
 

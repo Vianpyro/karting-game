@@ -215,7 +215,7 @@ Each pair of programs has tagged unions, one for each direction, defined in `cra
 
 The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages. The inputs of phones are the exception. Their thread keeps the newest packet of each phone, and the game takes it at each tick, because a queue would only add delay.
 
-What a race is drawn from is prepared behind the menu, on the threads of Bevy for long work, and kept from one race to the next (#adr("0028")).
+What a race is drawn from is prepared behind the menu, on the threads of Bevy for long work, and kept from one race to the next (#adr("0028")). A camera draws it below the menu until all its shaders are compiled.
 
 The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to fifteen per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock runs up to 10 % faster or slower so that its inputs reach the server two ticks before they are needed. The worst moment of each half second decides, and a station that is late hurries at once.
 

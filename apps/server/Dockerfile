@@ -20,6 +20,8 @@ RUN export PATH="$PATH:$HOME/.cargo/bin" \
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY --from=server /src/target/dist/server /usr/local/bin/karting-server
 COPY --from=page /src/apps/controller/dist /srv/page
+# A host takes them from here, so that they always match the server.
+COPY deploy /srv/deploy
 ENV KARTING_PAGE=/srv/page
 USER nobody
 EXPOSE 8080 53281/udp

@@ -15,6 +15,7 @@ use sound::Space;
 use track::{Spot, Track, VERGE, Way};
 
 use crate::ambience::{Ambience, Lamp, Surroundings};
+use crate::chart::{Chart, Map};
 use crate::dress::{BULB, Coat, Dress, HEADLIGHT, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
@@ -115,6 +116,8 @@ pub(crate) struct Plan {
     /// One for each place of the grid.
     karts: Vec<Mesh>,
     places: Places,
+    chart: Chart,
+    map: Image,
 }
 
 impl Plan {
@@ -151,7 +154,10 @@ impl Plan {
             })?;
             Some(Transform::from_translation(*at).looking_to(road.forward, road.up()))
         });
+        let chart = Chart::of(track);
         Self {
+            chart,
+            map: chart.draw(track),
             distance: dress.distance,
             casts: Casts::new(look, dress.light, [casters, kart(PLAYERS[0], 0, look)]),
             ground,
@@ -180,6 +186,10 @@ impl Plan {
         } = stock;
         commands.insert_resource(ClearColor(self.distance));
         commands.insert_resource(self.places);
+        commands.insert_resource(Map {
+            chart: self.chart,
+            picture: images.add(self.map),
+        });
         let mut shapes = Shapes::default();
         let mut keep = |mesh| {
             let handle = meshes.reserve_handle();
@@ -222,7 +232,7 @@ impl Plan {
                 .spawn((
                     within.clone(),
                     Model(index),
-                    Visibility::Hidden,
+                    Visibility::default(),
                     Mesh3d(keep(shape)),
                     toy.clone(),
                 ))
@@ -234,7 +244,6 @@ impl Plan {
                             MeshMaterial3d(flame_paint.clone()),
                             Transform::from_xyz(x, 0.4, 1.35)
                                 .with_rotation(Quat::from_rotation_x(PI / 2.0)),
-                            Visibility::Hidden,
                         ));
                     }
                     for x in [-0.72, 0.72] {
@@ -243,7 +252,6 @@ impl Plan {
                             Mesh3d(spark.clone()),
                             MeshMaterial3d(sparks.none.clone()),
                             Transform::from_xyz(x, 0.14, 1.12),
-                            Visibility::Hidden,
                         ));
                     }
                 });
