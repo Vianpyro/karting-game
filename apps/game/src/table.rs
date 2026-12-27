@@ -1,5 +1,6 @@
 //! Where this station plays: a room of its own, or one of the server. The rules are the same.
 
+use std::error::Error;
 use std::ops::Range;
 
 use authority::{Room, StationId};
@@ -15,7 +16,8 @@ use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 use sim::GridSize;
 use track::GRID_PLACES;
 
-pub(crate) const HOUSE: &str = include_str!("../../../tracks/house.toml");
+use crate::choice::Offer;
+
 /// Nobody else enters the room of a station.
 const KEY: StationKey = StationKey::new([0; 16]);
 
@@ -31,11 +33,14 @@ pub struct Table {
     view: Option<RoomView>,
     /// A race this station went out of, which the server may still announce.
     left: Option<RaceId>,
+    /// The track file of the rooms of the server.
+    usual: String,
 }
 
 struct Home {
     room: Room,
     station: StationId,
+    track: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,15 +52,28 @@ pub enum Standing {
 }
 
 impl Table {
-    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let mut room = Room::new(HOUSE)?;
-        let station = room.enter(KEY)?;
+    pub fn new(offer: &Offer) -> Result<Self, Box<dyn Error>> {
+        let home = Home::on(&offer.track().source)?;
         Ok(Self {
-            view: room.view(station),
-            home: Home { room, station },
+            view: home.room.view(home.station),
+            home,
             away: None,
             left: None,
+            usual: offer.usual().source.clone(),
         })
+    }
+
+    /// Races on another track from now on, in the room of this station.
+    pub(crate) fn choose(&mut self, track: &str) -> Result<(), Box<dyn Error>> {
+        if self.home.track != track {
+            let grid = self.home.room.view(self.home.station).map(|view| view.grid);
+            self.home = Home::on(track)?;
+            if let Some(grid) = grid {
+                self.home.tell(StationMessage::Grid(grid));
+            }
+            self.refresh();
+        }
+        Ok(())
     }
 
     /// Goes to a room of the server.
@@ -103,7 +121,11 @@ impl Table {
 
     /// The track file of the race, or of the next one.
     pub fn track(&self) -> &str {
-        self.race().map_or(HOUSE, |race| &race.track)
+        let next = match self.away {
+            Some(_) => &self.usual,
+            None => &self.home.track,
+        };
+        self.race().map_or(next, |race| &race.track)
     }
 
     /// The places of the local players in the race, or in the next one.
@@ -220,6 +242,16 @@ pub(crate) fn players(view: &RoomView) -> usize {
 }
 
 impl Home {
+    fn on(track: &str) -> Result<Self, Box<dyn Error>> {
+        let mut room = Room::new(track)?;
+        let station = room.enter(KEY)?;
+        Ok(Self {
+            room,
+            station,
+            track: track.into(),
+        })
+    }
+
     fn tell(&mut self, message: StationMessage) {
         if let Err(refusal) = self.room.receive(self.station, message) {
             debug!("the room refuses: {refusal}");

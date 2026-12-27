@@ -15,7 +15,7 @@ declare -A allowed=(
   [sound]=""
   [replay]="input sim track"
   [net]="authority input net prediction protocol session sim track"
-  [server]="net"
+  [server]="net track"
   [game]="authority bots prediction input net protocol replay sim sound track"
 )
 # Crates that only one component may use.

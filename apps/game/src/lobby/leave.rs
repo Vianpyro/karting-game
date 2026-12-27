@@ -49,12 +49,12 @@ pub(super) fn spawn(kit: &Kit, place: &mut ChildSpawnerCommands, format: Format,
     };
     place.spawn(kit.text(texts.leave_game, 5.4));
     place.spawn(row).with_children(|row| {
-        let parts = (Target(Goal::Stay), Leans(&[Goal::Stay]));
+        let parts = (Target(Goal::Stay), Leans(vec![Goal::Stay]));
         kit.card(row, card.clone(), parts, |card| {
             kit.sticker(card, texts.stay, size, ());
             kit.mark(card, &[Goal::Stay], Marked::Card);
         });
-        let parts = (Target(Goal::Leave), Leans(&[Goal::Leave]));
+        let parts = (Target(Goal::Leave), Leans(vec![Goal::Leave]));
         kit.card(row, card, parts, |card| {
             kit.sticker(card, texts.leave, size, ());
             let empty = BackgroundColor(Color::srgba_u8(20, 10, 0, 89));

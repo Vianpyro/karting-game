@@ -38,6 +38,8 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 | Two on one PC, split screen | 1 | 2 | Halves of the keyboard, gamepads or phones |
 | Two on one PC, two windows | 2 | 1 each | Keyboard for the active window, gamepad or phone for the other |
 
+A race is chosen in two steps, the mode then the cup. A step with a single choice is skipped, so today the game starts its only cup at once. The game remembers the last race started on the computer and offers it first (ADR-0029).
+
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
 The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.

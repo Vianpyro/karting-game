@@ -5,6 +5,7 @@ use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
 use sim::LAPS;
 use sound::Layer;
+use track::Name;
 
 use crate::devices::{Device, Half};
 use crate::menu::Page;
@@ -24,6 +25,14 @@ pub enum Language {
 }
 
 impl Language {
+    /// What something is called in this language.
+    pub(crate) fn of(self, name: &Name) -> &str {
+        match self {
+            Self::English => &name.en,
+            Self::French => &name.fr,
+        }
+    }
+
     /// The first language the system asks for that the game speaks.
     pub fn preferred(tags: impl IntoIterator<Item = String>) -> Self {
         let known = |tag: String| match tag.split(['-', '_', '.']).next() {
@@ -86,6 +95,14 @@ pub struct LobbyTexts {
     pub leave_room: &'static str,
     pub code: &'static str,
     pub type_code: &'static str,
+    pub change: &'static str,
+    /// Over the step where the mode is chosen.
+    pub mode: &'static str,
+    pub grand_prix: &'static str,
+    pub about_grand_prix: &'static str,
+    pub tracks: fn(usize) -> String,
+    /// On what players do not have yet.
+    pub draft: &'static str,
     pub leave_game: &'static str,
     pub stay: &'static str,
     pub leave: &'static str,
@@ -127,6 +144,7 @@ pub enum Hint {
     Play,
     PlayTogether,
     HostStarts,
+    ChangeRace,
     Create,
     Join,
     NoServer,
@@ -244,6 +262,15 @@ static ENGLISH: Texts = Texts {
         code: "Code of the room",
         type_code: "Type the eight characters. The game enters with the last one.",
         leave_game: "Leave the game?",
+        change: "Change",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Among friends",
+        tracks: |tracks| match tracks {
+            1 => "1 track".into(),
+            _ => format!("{tracks} tracks"),
+        },
+        draft: "Draft",
         stay: "Stay",
         leave: "Leave",
         scan: "Scan with a phone, or press",
@@ -277,6 +304,7 @@ static ENGLISH: Texts = Texts {
             Hint::Play => "Starts a race on this screen",
             Hint::PlayTogether => "Starts the race for the whole room",
             Hint::HostStarts => "The first screen starts the race",
+            Hint::ChangeRace => "Change",
             Hint::Create => "Opens a room for your friends, each at home",
             Hint::Join => "Enters the room of a friend with its code",
             Hint::NoServer => "The server cannot be reached",
@@ -439,6 +467,15 @@ static FRENCH: Texts = Texts {
         code: "Code du salon",
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
         leave_game: "Quitter le jeu ?",
+        change: "Changer",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Entre amis",
+        tracks: |tracks| match tracks {
+            1 => "1 piste".into(),
+            _ => format!("{tracks} pistes"),
+        },
+        draft: "En chantier",
         stay: "Rester",
         leave: "Quitter",
         scan: "Scannez avec un téléphone, ou appuyez sur",
@@ -472,6 +509,7 @@ static FRENCH: Texts = Texts {
             Hint::Play => "Lance une course sur cet écran",
             Hint::PlayTogether => "Lance la course pour tout le salon",
             Hint::HostStarts => "Le premier écran lance la course",
+            Hint::ChangeRace => "Changer",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
             Hint::Join => "Entre dans le salon d'un ami avec son code",
             Hint::NoServer => "Le serveur est injoignable",

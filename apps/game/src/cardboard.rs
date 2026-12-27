@@ -12,13 +12,13 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
-use track::Track;
+use track::{Cup, Track, TrackId};
 
 use crate::chart::Chart;
+use crate::choice::Offer;
 use crate::lobby::{Goal, Target};
 use crate::paint::{GameFont, INK, Palette};
 use crate::settings::{Settings, Theme};
-use crate::table::HOUSE;
 
 /// Of the edge, below a card.
 pub(crate) const EDGE: f32 = 1.7;
@@ -34,7 +34,7 @@ const FOLLOWS: f32 = 0.12;
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Supplies>().add_systems(
         PostUpdate,
-        (hang_map.run_if(run_once), reprint, tile).before(UiSystems::Prepare),
+        (hang_maps, reprint, tile).before(UiSystems::Prepare),
     );
 }
 
@@ -44,37 +44,81 @@ pub(crate) struct Supplies {
     /// In the order of the themes.
     edges: [Handle<Image>; 2],
     squares: Handle<Image>,
-    map: Handle<Image>,
-    drawn: Arc<OnceLock<Option<(Chart, Image)>>>,
+    /// In the order of the catalogue.
+    maps: Vec<Map>,
 }
 
-fn draw_map() -> Option<(Chart, Image)> {
-    let track = Track::parse(HOUSE).ok()?;
-    let chart = Chart::of(&track);
-    Some((chart, chart.draw(&track)))
+/// The outline of a track, drawn on another thread.
+struct Map {
+    track: TrackId,
+    picture: Handle<Image>,
+    drawing: Arc<Sketch>,
 }
 
-fn hang_map(supplies: Res<Supplies>, mut images: ResMut<Assets<Image>>) {
-    let drawn = supplies.drawn.get_or_init(draw_map).as_ref();
-    if let Some((_, map)) = drawn
-        && let Err(e) = images.insert(&supplies.map, map.clone())
+struct Sketch {
+    source: String,
+    drawn: OnceLock<Option<(Chart, Image)>>,
+}
+
+impl Sketch {
+    /// Whoever needs it first waits for it.
+    fn drawn(&self) -> Option<&(Chart, Image)> {
+        let draw = || {
+            let track = Track::parse(&self.source).ok()?;
+            let chart = Chart::of(&track);
+            Some((chart, chart.draw(&track)))
+        };
+        self.drawn.get_or_init(draw).as_ref()
+    }
+}
+
+/// Puts each map in the world once it is drawn.
+fn hang_maps(supplies: Res<Supplies>, mut hung: Local<usize>, mut images: ResMut<Assets<Image>>) {
+    // The first pictures of the menu show the first map, so they wait for it.
+    if let Some(first) = supplies.maps.first().filter(|_| *hung == 0) {
+        first.drawing.drawn();
+    }
+    while let Some(map) = supplies.maps.get(*hung)
+        && let Some(drawn) = map.drawing.drawn.get()
     {
-        warn!("the menu has no map: {e}");
+        *hung += 1;
+        if let Some((_, picture)) = drawn
+            && let Err(e) = images.insert(&map.picture, picture.clone())
+        {
+            warn!("the menu has no map: {e}");
+        }
     }
 }
 
 impl FromWorld for Supplies {
     fn from_world(world: &mut World) -> Self {
-        // Drawn while the graphics card gets ready. Whoever needs it first waits for it.
-        let drawn = Arc::new(OnceLock::new());
-        let drawing = drawn.clone();
-        thread::spawn(move || _ = drawing.get_or_init(draw_map));
+        let tracks: Vec<_> = match world.get_resource::<Offer>() {
+            Some(offer) => offer.cups().flat_map(Cup::tracks).cloned().collect(),
+            None => Vec::new(),
+        };
         let mut images = world.resource_mut::<Assets<Image>>();
+        let maps: Vec<_> = tracks
+            .into_iter()
+            .map(|track| Map {
+                track: track.id,
+                picture: images.reserve_handle(),
+                drawing: Arc::new(Sketch {
+                    source: track.source,
+                    drawn: OnceLock::new(),
+                }),
+            })
+            .collect();
+        // Drawn while the graphics card gets ready.
+        let drawings: Vec<_> = maps.iter().map(|map| map.drawing.clone()).collect();
+        thread::spawn(move || {
+            for drawing in drawings {
+                drawing.drawn();
+            }
+        });
         Self {
             edges: [Theme::Light, Theme::Dark].map(|theme| images.add(edge(theme.palette()))),
             squares: images.add(squares()),
-            map: images.reserve_handle(),
-            drawn,
+            maps,
         }
     }
 }
@@ -395,11 +439,11 @@ impl Kit<'_> {
     }
 
     /// Where the game is seen through a card, with a part of the track drawn on the bottom.
-    pub(crate) fn hole(
+    pub(crate) fn hole<'a>(
         &self,
         parent: &mut ChildSpawnerCommands,
         node: Node,
-        drawing: Drawing,
+        drawing: impl Into<Option<Drawing<'a>>>,
         parts: impl Bundle,
         inside: impl FnOnce(&mut ChildSpawnerCommands),
     ) {
@@ -423,10 +467,13 @@ impl Kit<'_> {
         parent
             .spawn((node, BackgroundColor(self.palette().cut), parts))
             .with_children(|hole| {
-                if let Some((chart, _)) = self.supplies.drawn.get_or_init(draw_map) {
+                if let Some(drawing) = drawing.into()
+                    && let Some(shown) = self.supplies.map_of(drawing)
+                    && let Some((chart, _)) = shown.drawing.drawn()
+                {
                     let part = drawing.part(chart);
                     let size = part.size();
-                    let map = ImageNode::new(self.supplies.map.clone()).with_rect(part);
+                    let map = ImageNode::new(shown.picture.clone()).with_rect(part);
                     let place = Node {
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
@@ -460,8 +507,9 @@ pub(crate) enum Marked {
 
 /// Which part of the track is drawn, until the game itself is seen there.
 #[derive(Clone, Copy)]
-pub(crate) enum Drawing {
-    Whole,
+pub(crate) enum Drawing<'a> {
+    Whole(&'a TrackId),
+    /// The others are parts of the first track.
     Start(Across),
     Bends(Across),
     Corner,
@@ -474,11 +522,20 @@ pub(crate) enum Across {
     Height,
 }
 
-impl Drawing {
+impl Supplies {
+    fn map_of(&self, drawing: Drawing) -> Option<&Map> {
+        match drawing {
+            Drawing::Whole(track) => self.maps.iter().find(|map| map.track == *track),
+            Drawing::Start(_) | Drawing::Bends(_) | Drawing::Corner => self.maps.first(),
+        }
+    }
+}
+
+impl Drawing<'_> {
     /// In metres on the ground.
     fn part(self, chart: &Chart) -> Rect {
         let (from, to) = match self {
-            Self::Whole => (Vec2::splat(-1e4), Vec2::splat(1e4)),
+            Self::Whole(_) => (Vec2::splat(-1e4), Vec2::splat(1e4)),
             Self::Start(_) => (vec2(40.0, -146.0), vec2(180.0, 14.0)),
             Self::Bends(_) => (vec2(40.0, -20.0), vec2(190.0, 120.0)),
             Self::Corner => (vec2(-20.0, 20.0), vec2(100.0, 110.0)),
@@ -488,7 +545,7 @@ impl Drawing {
 
     fn node(self, ratio: f32) -> Node {
         let (width, height) = match self {
-            Self::Whole => (auto(), percent(84)),
+            Self::Whole(_) => (auto(), percent(84)),
             Self::Start(Across::Height) | Self::Bends(Across::Height) => (auto(), percent(100)),
             Self::Start(Across::Width) | Self::Bends(Across::Width) | Self::Corner => {
                 (percent(100), auto())
@@ -497,6 +554,10 @@ impl Drawing {
         Node {
             width,
             height,
+            max_width: match self {
+                Self::Whole(_) => percent(92),
+                _ => auto(),
+            },
             aspect_ratio: Some(ratio),
             flex_shrink: 0.0,
             ..default()

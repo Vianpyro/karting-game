@@ -258,6 +258,8 @@ mod tests {
     use protocol::room::StageView;
 
     use super::*;
+    use crate::choice::Steps;
+    use crate::choice::tests::offer_of;
     use crate::devices::{Device, Half};
     use crate::direct::tests::{Shot, compare, develop, studio};
     use crate::matter::Grains;
@@ -280,7 +282,7 @@ mod tests {
         world.init_resource::<Settings>();
         world.init_resource::<Stage>();
         world.insert_resource(grains);
-        world.insert_resource(Table::new().unwrap());
+        world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap());
         look(&mut world, Look::Flat);
         world
     }

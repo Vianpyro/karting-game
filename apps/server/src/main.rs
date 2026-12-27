@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use net::server::{Config, Play, serve};
 use tokio::net::TcpListener;
+use track::{Catalog, Drafts};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -30,10 +31,17 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let catalog = match Catalog::of_the_game(Drafts::Left) {
+        Ok(catalog) => catalog,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let play = Play {
         socket,
         public: variable("KARTING_PLAY").unwrap_or(format!("{host}:53281")),
-        track: include_str!("../../../tracks/house.toml").into(),
+        track: catalog.first().first().source.clone(),
     };
     let config = Config {
         play,

@@ -4,6 +4,7 @@ pub mod ambience;
 pub mod board;
 mod cardboard;
 mod chart;
+pub mod choice;
 pub mod debug;
 pub mod devices;
 pub mod direct;

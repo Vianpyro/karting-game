@@ -6,6 +6,7 @@ use bevy::prelude::Resource;
 use protocol::invitation::RoomCode;
 use sound::Touch;
 
+use crate::choice::Steps;
 use crate::menu::Page;
 use crate::settings::Row;
 
@@ -13,11 +14,18 @@ use crate::settings::Row;
 pub(crate) const HOLD: Duration = Duration::from_secs(1);
 /// Letters in a line of the grid that a gamepad chooses from.
 pub(crate) const LINE: usize = 8;
+/// Cards of a step that are seen together.
+pub(crate) const LEAF: usize = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq, Resource)]
 pub enum Front {
     Tiles(Tile),
     Settings(Row),
+    /// The race is being chosen, one step after the other.
+    Choosing {
+        card: Card,
+        then: Then,
+    },
     /// The code of a room is being typed.
     Code(Draft),
     Leaving {
@@ -33,6 +41,21 @@ pub enum Tile {
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
     Settings,
+}
+
+/// A card of a step, by its place in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    Mode(usize),
+    /// Of a Grand Prix.
+    Cup(usize),
+}
+
+/// What the last step leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Then {
+    Tiles,
+    Race,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,9 +117,19 @@ pub(crate) enum Columns {
     Two,
 }
 
+/// How many cards each step has, and the chosen ones.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Offered {
+    pub(crate) steps: Steps,
+    pub(crate) modes: usize,
+    pub(crate) cups: usize,
+    pub(crate) cup: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Around {
     pub(crate) room: Room,
+    pub(crate) offered: Offered,
     pub(crate) columns: Columns,
     pub(crate) now: Duration,
 }
@@ -106,6 +139,11 @@ pub(crate) struct Around {
 pub(crate) enum Goal {
     Tile(Tile),
     Karts(isize),
+    /// Goes through the steps.
+    Change,
+    Card(Card),
+    /// Other cards of the same step.
+    Leaf(Way),
     Row(Row),
     Page(Page),
     Stay,
@@ -138,6 +176,8 @@ pub(crate) enum Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Order {
     Start,
+    /// A cup, by its place.
+    Choose(usize, Then),
     Karts(isize),
     Turn(Row, i8),
     Create,
@@ -202,6 +242,98 @@ impl Tile {
     }
 }
 
+impl Card {
+    pub(crate) fn at(self) -> usize {
+        match self {
+            Self::Mode(at) | Self::Cup(at) => at,
+        }
+    }
+
+    /// Another one of the same step.
+    fn with(self, at: usize) -> Self {
+        match self {
+            Self::Mode(_) => Self::Mode(at),
+            Self::Cup(_) => Self::Cup(at),
+        }
+    }
+
+    /// Cards are seen a few at a time. Which of these groups it is in.
+    pub(crate) fn leaf(self) -> usize {
+        self.at() / LEAF
+    }
+
+    fn beside(self, way: Way, around: Around) -> Option<Self> {
+        let count = around.offered.count(self);
+        let at = self.at();
+        let first = self.leaf() * LEAF;
+        let line = line(LEAF.min(count - first), around.columns);
+        let next = match way {
+            Way::Left => at.checked_sub(1),
+            Way::Right => Some(at + 1),
+            Way::Up => at.checked_sub(line).filter(|at| *at >= first),
+            Way::Down => Some(at + line).filter(|at| *at < first + LEAF),
+        };
+        next.filter(|at| *at < count).map(|at| self.with(at))
+    }
+
+    fn turned(self, way: Way, around: Around) -> Option<Self> {
+        let leaf = match way {
+            Way::Left | Way::Up => self.leaf().checked_sub(1)?,
+            Way::Right | Way::Down => self.leaf() + 1,
+        };
+        let at = leaf * LEAF;
+        (at < around.offered.count(self)).then(|| self.with(at))
+    }
+}
+
+/// How many cards are side by side when this many are seen.
+pub(crate) fn line(cards: usize, columns: Columns) -> usize {
+    match (columns, cards) {
+        (_, 0 | 1) => 1,
+        (Columns::Two, 2..=4) => 2,
+        (Columns::Two, _) => 3,
+        (Columns::One, 2 | 3) => 1,
+        (Columns::One, _) => 2,
+    }
+}
+
+impl Offered {
+    /// Of the step of this card.
+    fn count(self, card: Card) -> usize {
+        match card {
+            Card::Mode(_) => self.modes,
+            Card::Cup(_) => self.cups,
+        }
+    }
+
+    pub(crate) fn has_choices(self) -> bool {
+        self.modes > 1 || self.cups > 1
+    }
+
+    /// The steps that are seen, each on what was chosen last.
+    pub(crate) fn seen(self) -> impl DoubleEndedIterator<Item = Card> {
+        let steps = [Card::Mode(0), Card::Cup(self.cup)];
+        let is_seen = move |card: &Card| self.steps == Steps::All || self.count(*card) > 1;
+        steps.into_iter().filter(is_seen)
+    }
+
+    fn step_after(self, card: Card) -> Option<Card> {
+        let mut seen = self.seen();
+        seen.by_ref().find(|seen| is_same_step(*seen, card))?;
+        seen.next()
+    }
+
+    fn step_before(self, card: Card) -> Option<Card> {
+        let mut seen = self.seen().rev();
+        seen.by_ref().find(|seen| is_same_step(*seen, card))?;
+        seen.next()
+    }
+}
+
+fn is_same_step(a: Card, b: Card) -> bool {
+    std::mem::discriminant(&a) == std::mem::discriminant(&b)
+}
+
 impl Front {
     pub(crate) fn act(&mut self, act: Act, around: Around) -> Reply {
         if act == Act::Start {
@@ -215,6 +347,10 @@ impl Front {
             Self::Settings(row) => {
                 let row = *row;
                 self.on_settings(row, act)
+            }
+            Self::Choosing { card, then } => {
+                let (card, then) = (*card, *then);
+                self.on_steps(card, then, act, around)
             }
             Self::Code(_) => self.on_code(act),
             Self::Leaving { from, answer } => {
@@ -246,6 +382,7 @@ impl Front {
             (Self::Tiles(on), Goal::Tile(tile)) => *on == tile,
             (Self::Settings(on), Goal::Row(row)) => *on == row,
             (Self::Settings(on), Goal::Page(page)) => Page::of(*on) == page,
+            (Self::Choosing { card: on, .. }, Goal::Card(card)) => *on == card,
             (Self::Code(draft), Goal::Letter(at)) => draft.at == at,
             (Self::Leaving { answer, .. }, Goal::Stay) => *answer == Answer::Stay,
             (Self::Leaving { answer, .. }, Goal::Leave) => *answer != Answer::Stay,
@@ -285,6 +422,8 @@ impl Front {
                 resize(more, around)
             }
             Act::Karts(more) if tile == Tile::Play => resize(more, around),
+            Act::Page | Act::Erase if tile == Tile::Play => self.change(around),
+            Act::Click(Goal::Change) => self.change(around),
             Act::Create if around.room == Room::Home => {
                 self.press(Tile::Online(Entrance::Create), around)
             }
@@ -303,6 +442,11 @@ impl Front {
 
     fn press(&mut self, tile: Tile, around: Around) -> Reply {
         match (tile, around.room) {
+            (Tile::Play, Room::Stranded | Room::Home | Room::Refused)
+                if around.offered.steps == Steps::All =>
+            {
+                self.choose(Then::Race, around)
+            }
             (Tile::Play, _) => self.start(around),
             (Tile::Settings, _) => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             (Tile::Online(_), Room::Stranded) => Reply::heard(Touch::Refused),
@@ -317,6 +461,62 @@ impl Front {
                 Reply::ask(Order::LeaveRoom, Touch::Back)
             }
         }
+    }
+
+    fn change(&mut self, around: Around) -> Reply {
+        if !can_change(around.room, around.offered) {
+            return Reply::NOTHING;
+        }
+        self.choose(Then::Tiles, around)
+    }
+
+    fn choose(&mut self, then: Then, around: Around) -> Reply {
+        match around.offered.seen().next() {
+            Some(card) => self.go(Self::Choosing { card, then }, Touch::Press),
+            None => self.start(around),
+        }
+    }
+
+    fn on_steps(&mut self, card: Card, then: Then, act: Act, around: Around) -> Reply {
+        let next = match act {
+            Act::Move(way) => card.beside(way, around),
+            Act::Point(Goal::Card(other)) => Some(other).filter(|other| *other != card),
+            Act::Page => card
+                .turned(Way::Right, around)
+                .or(Some(card.with(0)))
+                .filter(|other| other.leaf() != card.leaf()),
+            Act::Click(Goal::Leaf(way)) => card.turned(way, around),
+            Act::Press => return self.pick(card, then, around),
+            Act::Click(Goal::Card(card)) => return self.pick(card, then, around),
+            Act::Back | Act::Click(Goal::Back) => {
+                let front = match around.offered.step_before(card) {
+                    Some(card) => Self::Choosing { card, then },
+                    None => Self::Tiles(Tile::Play),
+                };
+                return self.go(front, Touch::Back);
+            }
+            _ => None,
+        };
+        match next {
+            Some(card) => self.go(Self::Choosing { card, then }, Touch::Move),
+            None => Reply::NOTHING,
+        }
+    }
+
+    fn pick(&mut self, card: Card, then: Then, around: Around) -> Reply {
+        if let Some(card) = around.offered.step_after(card) {
+            return self.go(Self::Choosing { card, then }, Touch::Press);
+        }
+        *self = Self::Tiles(Tile::Play);
+        let cup = match card {
+            Card::Mode(_) => around.offered.cup,
+            Card::Cup(cup) => cup,
+        };
+        let touch = match then {
+            Then::Tiles => Touch::Press,
+            Then::Race => Touch::Start,
+        };
+        Reply::ask(Order::Choose(cup, then), touch)
     }
 
     fn on_settings(&mut self, row: Row, act: Act) -> Reply {
@@ -422,6 +622,11 @@ impl Front {
     }
 }
 
+/// Rooms of the server race where it says, as long as nothing is sent about it.
+pub(crate) fn can_change(room: Room, offered: Offered) -> bool {
+    matches!(room, Room::Stranded | Room::Home | Room::Refused) && offered.has_choices()
+}
+
 fn resize(more: isize, around: Around) -> Reply {
     match around.room {
         Room::Guest | Room::Refused => Reply::heard(Touch::Refused),
@@ -438,9 +643,18 @@ mod tests {
     const PLAY: Front = Front::Tiles(Tile::Play);
     const SETTINGS: Front = Front::Tiles(Tile::Settings);
 
+    /// What players have today.
+    const ONE: Offered = Offered {
+        steps: Steps::OnlyChoices,
+        modes: 1,
+        cups: 1,
+        cup: 0,
+    };
+
     fn around(room: Room) -> Around {
         Around {
             room,
+            offered: ONE,
             columns: Columns::Two,
             now: Duration::from_secs(5),
         }
@@ -684,5 +898,150 @@ mod tests {
         }
         let (front, _) = after(PLAY, &[Act::Settings], Home);
         assert_eq!(front, Front::Settings(Page::Game.first()));
+    }
+
+    fn cups(cups: usize, steps: Steps) -> Around {
+        Around {
+            offered: Offered { steps, cups, ..ONE },
+            ..around(Room::Home)
+        }
+    }
+
+    fn on(card: Card, then: Then) -> Front {
+        Front::Choosing { card, then }
+    }
+
+    /// Where each act leads, and what the last one asks.
+    fn walk(mut front: Front, acts: &[Act], around: Around) -> (Vec<Front>, Option<Order>) {
+        let mut order = None;
+        let fronts = acts.iter().map(|act| {
+            order = front.act(*act, around).order;
+            front.clone()
+        });
+        (fronts.collect(), order)
+    }
+
+    #[test]
+    fn players_only_see_the_steps_that_offer_something() {
+        use Act::{Back, Erase, Page, Press};
+        let one = cups(1, Steps::OnlyChoices);
+        assert_eq!(walk(PLAY, &[Press], one), (vec![PLAY], Some(Order::Start)));
+        for change in [Page, Erase, Act::Click(Goal::Change)] {
+            assert_eq!(walk(PLAY, &[change], one), (vec![PLAY], None));
+        }
+
+        let several = cups(3, Steps::OnlyChoices);
+        assert_eq!(walk(PLAY, &[Press], several).1, Some(Order::Start));
+        let cup = |at| on(Card::Cup(at), Then::Tiles);
+        for change in [Page, Erase, Act::Click(Goal::Change)] {
+            let chosen = walk(PLAY, &[change, Act::Move(Way::Right), Press], several);
+            let order = Some(Order::Choose(1, Then::Tiles));
+            assert_eq!(chosen, (vec![cup(0), cup(1), PLAY], order));
+        }
+        assert_eq!(walk(PLAY, &[Page, Back], several).0[1], PLAY);
+        assert_eq!(walk(SETTINGS, &[Page], several).0, [SETTINGS]);
+    }
+
+    #[test]
+    fn whoever_makes_the_game_sees_every_step() {
+        use Act::{Back, Press};
+        let all = cups(1, Steps::All);
+        let [mode, cup] = [Card::Mode(0), Card::Cup(0)].map(|card| on(card, Then::Race));
+        let started = walk(PLAY, &[Press; 3], all);
+        let order = Some(Order::Choose(0, Then::Race));
+        assert_eq!(started, (vec![mode.clone(), cup.clone(), PLAY], order));
+        let back = walk(PLAY, &[Press, Press, Back, Back], all).0;
+        assert_eq!(back, [mode.clone(), cup, mode, PLAY]);
+        assert_eq!(walk(PLAY, &[Press, Act::Start], all).1, Some(Order::Start));
+        assert_eq!(walk(PLAY, &[Act::Page], all).0, [PLAY]);
+    }
+
+    #[test]
+    fn steps_begin_on_the_last_choice() {
+        let mut around = cups(9, Steps::OnlyChoices);
+        around.offered.cup = 7;
+        let (fronts, _) = walk(PLAY, &[Act::Page], around);
+        assert_eq!(fronts, [on(Card::Cup(7), Then::Tiles)]);
+    }
+
+    #[test]
+    fn a_room_of_the_server_races_where_it_says() {
+        let mut around = cups(3, Steps::All);
+        for (room, can) in [
+            (Room::Stranded, true),
+            (Room::Home, true),
+            (Room::Refused, true),
+            (Room::Host, false),
+            (Room::Guest, false),
+        ] {
+            around.room = room;
+            let changed = walk(PLAY, &[Act::Page], around).0;
+            assert_eq!(changed != [PLAY], can, "{room:?}");
+        }
+        around.room = Room::Host;
+        let started = (vec![PLAY], Some(Order::Start));
+        assert_eq!(walk(PLAY, &[Act::Press], around), started);
+    }
+
+    #[test]
+    fn arrows_go_from_card_to_card_and_from_leaf_to_leaf() {
+        use Way::{Down, Left, Right, Up};
+        let moved = |count, columns, from, way| {
+            let mut around = cups(count, Steps::OnlyChoices);
+            around.columns = columns;
+            let front = on(Card::Cup(from), Then::Tiles);
+            match walk(front, &[Act::Move(way)], around).0.remove(0) {
+                Front::Choosing { card, .. } => card.at(),
+                front => panic!("{front:?}"),
+            }
+        };
+        for (count, columns, from, way, to) in [
+            (2, Columns::Two, 0, Right, 1),
+            (2, Columns::Two, 0, Down, 0),
+            (2, Columns::Two, 1, Right, 1),
+            (2, Columns::One, 0, Down, 1),
+            (4, Columns::Two, 0, Down, 2),
+            (4, Columns::Two, 3, Up, 1),
+            (4, Columns::One, 1, Down, 3),
+            (6, Columns::Two, 1, Down, 4),
+            (6, Columns::Two, 0, Left, 0),
+            (7, Columns::Two, 5, Right, 6),
+            (7, Columns::Two, 6, Left, 5),
+            (7, Columns::Two, 4, Down, 4),
+            (7, Columns::Two, 6, Up, 6),
+        ] {
+            let what = format!("{count} cards, {columns:?}, {from} {way:?}");
+            assert_eq!(moved(count, columns, from, way), to, "{what}");
+        }
+    }
+
+    #[test]
+    fn leaves_are_turned_with_a_key_or_the_mouse() {
+        let around = cups(14, Steps::OnlyChoices);
+        let turned = |from, act| {
+            let front = on(Card::Cup(from), Then::Tiles);
+            walk(front, &[act], around).0.remove(0)
+        };
+        let at = |at| on(Card::Cup(at), Then::Tiles);
+        assert_eq!(turned(4, Act::Page), at(6));
+        assert_eq!(turned(13, Act::Page), at(0));
+        let click = |way| Act::Click(Goal::Leaf(way));
+        assert_eq!(turned(8, click(Way::Right)), at(12));
+        assert_eq!(turned(8, click(Way::Left)), at(0));
+        assert_eq!(turned(3, click(Way::Left)), at(3));
+        let few = cups(4, Steps::OnlyChoices);
+        assert_eq!(walk(at(2), &[Act::Page], few).0, [at(2)]);
+    }
+
+    #[test]
+    fn the_mouse_picks_the_card_it_is_on() {
+        let around = cups(4, Steps::OnlyChoices);
+        let [first, third] = [0, 2].map(|at| on(Card::Cup(at), Then::Tiles));
+        let goal = Goal::Card(Card::Cup(2));
+        assert!(third.is_on(goal) && !first.is_on(goal));
+        let pointed = walk(first.clone(), &[Act::Point(goal)], around);
+        assert_eq!(pointed, (vec![third], None));
+        let clicked = walk(first, &[Act::Click(goal)], around);
+        assert_eq!(clicked, (vec![PLAY], Some(Order::Choose(2, Then::Tiles))));
     }
 }

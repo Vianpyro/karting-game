@@ -35,7 +35,7 @@ pub(super) fn tell(
     line: Single<(Entity, &mut Help)>,
 ) {
     let (line, mut help) = line.into_inner();
-    let now = hints(&front, hands.hand, place.room());
+    let now = hints(&front, hands.hand, &place);
     if !help.set_if_neq(Help(now)) {
         return;
     }
@@ -74,7 +74,8 @@ pub(super) fn tell(
         });
 }
 
-fn hints(front: &Front, hand: Hand, room: Room) -> Vec<(Cap, Hint)> {
+fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
+    let room = place.room();
     let on = |keyboard, gamepad| match hand {
         Hand::Gamepad(_) => gamepad,
         Hand::Keyboard | Hand::Mouse => keyboard,
@@ -92,13 +93,18 @@ fn hints(front: &Front, hand: Hand, room: Room) -> Vec<(Cap, Hint)> {
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Host | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            vec![(press, does), (back, Hint::Quit)]
+            let change = *tile == Tile::Play && place.can_change();
+            let change = change.then_some((on(Cap::Tab, Cap::X), Hint::ChangeRace));
+            let mut hints = vec![(press, does), (back, Hint::Quit)];
+            hints.splice(1..1, change);
+            hints
         }
         Front::Settings(_) => vec![
             (on(Cap::Arrows, Cap::Cross), Hint::Change),
             (on(Cap::Tab, Cap::Rt), Hint::OtherPage),
             (back, Hint::Close),
         ],
+        Front::Choosing { .. } => vec![(press, Hint::Choose), (back, Hint::Back)],
         Front::Code(_) => match hand {
             Hand::Gamepad(_) => vec![
                 (Cap::A, Hint::Add),

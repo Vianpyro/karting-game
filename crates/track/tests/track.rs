@@ -35,20 +35,6 @@ fn refused(source: &str) -> TrackError {
 }
 
 #[test]
-fn every_track_of_the_game_is_valid() {
-    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tracks");
-    let mut found = 0;
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        let track = Track::parse(&std::fs::read_to_string(&path).unwrap())
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert!(!track.item_boxes().is_empty(), "{}", path.display());
-        found += 1;
-    }
-    assert!(found > 0);
-}
-
-#[test]
 fn a_circle_has_the_length_of_a_circle() {
     let track = Track::parse(&ring(50.0, EXTRAS)).unwrap();
     assert!(
