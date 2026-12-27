@@ -1,8 +1,6 @@
 // A released game opens no console beside its window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::num::NonZero;
-
 use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
@@ -22,8 +20,9 @@ fn main() -> AppExit {
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "Grand Petit Prix".into(),
+                    // The pace changes it where the screen has to set the rhythm.
                     present_mode: PresentMode::AutoNoVsync,
-                    desired_maximum_frame_latency: NonZero::new(1),
+                    desired_maximum_frame_latency: pace::QUEUED,
                     ..default()
                 }),
                 ..default()
