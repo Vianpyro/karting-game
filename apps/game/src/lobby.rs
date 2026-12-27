@@ -2,11 +2,13 @@
 //! stay beside whatever takes the place of the tiles.
 
 mod code;
+pub(crate) mod demo;
 mod front;
 mod hands;
 mod help;
 mod leave;
 mod people;
+pub(crate) mod preview;
 #[cfg(test)]
 mod screens;
 mod steps;
@@ -21,7 +23,7 @@ use protocol::invitation::RoomRequest;
 use sound::Touch;
 
 use crate::Screen;
-use crate::cardboard::{self, Lift, Mark, Pace, Workbench};
+use crate::cardboard::{self, Lift, Mark, Pace, Sheet, Workbench};
 use crate::choice::{self, Offer};
 use crate::devices::{Device, Devices};
 use crate::direct::Direct;
@@ -43,7 +45,7 @@ pub(crate) use hands::{Pointer, Target};
 pub fn plugin(app: &mut App) {
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
-    app.add_plugins(cardboard::plugin)
+    app.add_plugins((cardboard::plugin, preview::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -447,6 +449,7 @@ fn write(
         DespawnOnExit(Screen::Lobby),
         now,
         cardboard::whole(),
+        Sheet::Ground,
         ground,
     );
     let size = match *format {

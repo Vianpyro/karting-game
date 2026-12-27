@@ -102,6 +102,12 @@ impl Director {
         self.shot
     }
 
+    /// Ends the shot. The next call to [`Self::watch`] begins another one, on what was seen least.
+    pub fn cut(&mut self) {
+        self.shot = None;
+        self.decided = None;
+    }
+
     /// Counts the time spent on the shot, then lets the past fade.
     fn live(&mut self, elapsed: f32) {
         for (kart, seen) in self.karts.iter_mut().zip(&self.seen) {
@@ -637,6 +643,18 @@ mod tests {
         };
         assert!(stays_under(40.0));
         assert!(!stays_under(REACH - 2.0));
+    }
+
+    #[test]
+    fn another_shot_is_chosen_at_once_when_asked() {
+        let race = at_rest(&[20.0, 60.0]);
+        let mut director = Director::new(Vec::new());
+        let first = director.watch(&race, &[], CLEAR).unwrap();
+        assert_eq!(director.watch(&race, &[], CLEAR), Some(first));
+        director.live(3.0);
+        director.cut();
+        let second = director.watch(&race, &[], CLEAR).unwrap();
+        assert_ne!(second.kart, first.kart);
     }
 
     #[test]

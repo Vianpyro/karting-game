@@ -38,6 +38,7 @@
   [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Accepted, amended by #adr("0028", body: "0028")],
   [#adr("0028", body: "0028")], [The race is prepared behind the menu], [Accepted, to validate],
   [#adr("0029", body: "0029")], [A catalogue names the cups and their tracks], [Accepted],
+  [#adr("0030", body: "0030")], [The tiles of the menu show a race], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -69,3 +70,4 @@
 #include "0027-three-looks.typ"
 #include "0028-prepared-race.typ"
 #include "0029-catalogue.typ"
+#include "0030-previews.typ"

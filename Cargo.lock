@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "director"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "bots",
  "glam",
@@ -3522,6 +3522,7 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "bots",
+ "director",
  "directories",
  "discord-rich-presence",
  "input",
@@ -6397,7 +6398,7 @@ dependencies = [
 
 [[package]]
 name = "shapes"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "glam",
  "sound",

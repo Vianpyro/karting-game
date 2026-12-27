@@ -6,6 +6,7 @@ use protocol::room::{RoomView, StageView};
 
 use super::front::{Goal, Room};
 use super::hands::Target;
+use super::preview::Shows;
 use super::{Entrance, Format, Place, Tile, code, offered, shown};
 use crate::cardboard::{self, Across, Drawing, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
@@ -218,7 +219,7 @@ fn play(
         card,
         hole,
         Drawing::Whole(&offer.track().id),
-        Part::Opening,
+        (Part::Opening, Shows(Tile::Play)),
         |hole| {
             let below = Node {
                 top: auto(),
@@ -272,16 +273,18 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
         Format::Square | Format::Wide => Across::Height,
     };
     let halves = [
-        (CREATE, Drawing::Start(across)),
-        (JOIN, Drawing::Bends(across)),
+        (Entrance::Create, Drawing::Start(across)),
+        (Entrance::Join, Drawing::Bends(across)),
     ];
-    for ((goal, drawing), title) in halves.into_iter().zip(titles) {
+    for ((entrance, drawing), title) in halves.into_iter().zip(titles) {
+        let tile = Tile::Online(entrance);
+        let goal = Goal::Tile(tile);
         let half = Node {
             flex_grow: 1.0,
             flex_basis: vmin(0),
             ..default()
         };
-        kit.hole(parent, half, drawing, Target(goal), |half| {
+        kit.hole(parent, half, drawing, (Target(goal), Shows(tile)), |half| {
             let below = Node {
                 top: auto(),
                 bottom: vmin(bottom),

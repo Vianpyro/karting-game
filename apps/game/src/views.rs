@@ -5,7 +5,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
-use sim::KartId;
+use sim::{Body, KartId};
 
 use crate::Screen;
 use crate::direct::{self, Direct};
@@ -13,6 +13,7 @@ use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
 use crate::layout::field;
 use crate::matter;
+use crate::on_screen::OnScreen;
 use crate::race::{Driving, Follow, Show};
 use crate::set::{self, Stage};
 use crate::settings::Settings;
@@ -49,7 +50,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (lay_out, headlights::dim, follow).run_if(resource_exists::<Driving>),
+                (lay_out, headlights::dim).run_if(resource_exists::<Driving>),
+                follow,
                 (
                     set::complete.run_if(resource_exists::<Driving>),
                     set::unveil,
@@ -59,10 +61,11 @@ pub fn plugin(app: &mut App) {
                         scenery::move_shadows,
                     )
                         .chain()
-                        .run_if(resource_exists::<Driving>.and_then(resource_exists::<Shadows>)),
+                        .run_if(resource_exists::<Shadows>),
                 )
                     .chain(),
-            ),
+            )
+                .in_set(Arrange),
         );
 }
 
@@ -73,16 +76,36 @@ fn keep_lights_unsorted(settings: Option<ResMut<GlobalClusterSettings>>) {
     }
 }
 
-/// Follows the kart of one local player.
+/// What one local player sees.
 #[derive(Component)]
 pub struct View {
     pub kart: KartId,
     /// Among the views of this station.
     pub(crate) rank: usize,
+}
+
+/// A camera behind a kart.
+#[derive(Component)]
+pub(crate) struct Chase {
+    kart: KartId,
     heading: f32,
     /// From 0 to 1, how much of a boost the field of view shows.
     rush: f32,
 }
+
+impl Chase {
+    pub(crate) fn behind(kart: KartId, body: &Body) -> Self {
+        Self {
+            kart,
+            heading: body.heading,
+            rush: 0.0,
+        }
+    }
+}
+
+/// Places the karts and the cameras. Whatever chooses the race on screen comes before.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
+pub(crate) struct Arrange;
 
 /// How a camera shows the race, whoever holds it.
 pub fn lens() -> impl Bundle {
@@ -108,12 +131,8 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
     for (rank, (kart, state)) in karts.enumerate() {
         commands.spawn((
             DespawnOnExit(Screen::Race),
-            View {
-                kart,
-                rank,
-                heading: state.body().heading,
-                rush: 0.0,
-            },
+            View { kart, rank },
+            Chase::behind(kart, state.body()),
             Direct,
             lens(),
             Camera {
@@ -161,15 +180,16 @@ fn lay_out(mut views: Query<(&View, &mut Camera)>) {
 }
 
 fn follow(
-    driving: Res<Driving>,
+    on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
-    mut views: Query<(&mut View, &mut Transform, &mut Projection)>,
+    mut views: Query<(&mut Chase, &mut Transform, &mut Projection)>,
 ) {
-    let now = driving.race().tick();
+    let Some(seen) = on_screen.seen() else { return };
+    let now = seen.race().tick();
     let settle = |rate: f32| 1.0 - (-rate * time.delta_secs()).exp();
     for (mut view, mut at, mut projection) in &mut views {
-        let found = driving.between(fixed.overstep_fraction());
+        let found = seen.between(fixed.overstep_fraction());
         let Some((_, kart, body)) = found.into_iter().find(|(id, ..)| *id == view.kart) else {
             continue;
         };

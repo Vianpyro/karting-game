@@ -40,6 +40,24 @@ impl InputDisplay {
     }
 }
 
+/// Whether the race behind the menu plays in the tile that is chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Previews {
+    #[default]
+    Moving,
+    Still,
+}
+
+impl Previews {
+    fn other(self) -> Self {
+        match self {
+            Self::Moving => Self::Still,
+            Self::Still => Self::Moving,
+        }
+    }
+}
+
 /// Whether Discord tells friends about the game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +141,7 @@ pub struct Settings {
     pub detail: Detail,
     pub headlights: Headlights,
     pub inputs: InputDisplay,
+    pub previews: Previews,
     pub discord: DiscordStatus,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
@@ -153,6 +172,7 @@ pub enum Row {
     Detail,
     Headlights,
     Inputs,
+    Previews,
     Discord,
     Frames(Moment),
     BackgroundSound,
@@ -178,6 +198,7 @@ impl Settings {
             Row::Detail => self.detail = self.detail.other(),
             Row::Headlights => self.headlights = self.headlights.turn(by),
             Row::Inputs => self.inputs = self.inputs.other(),
+            Row::Previews => self.previews = self.previews.other(),
             Row::Discord => self.discord = self.discord.other(),
             Row::Frames(moment) => self.frames.turn(moment, by),
             Row::BackgroundSound => self.background_sound = self.background_sound.other(),
@@ -513,6 +534,7 @@ mod tests {
             Row::Detail,
             Row::Headlights,
             Row::Inputs,
+            Row::Previews,
             Row::Discord,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),

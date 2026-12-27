@@ -11,8 +11,8 @@ use crate::devices::{Device, Half};
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
-    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Rate, Row,
-    Theme,
+    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
+    Rate, Row, Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -175,6 +175,7 @@ pub struct MenuTexts {
     pub(crate) detail: fn(Detail) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
+    pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
@@ -334,6 +335,7 @@ static ENGLISH: Texts = Texts {
             Row::Detail => "Picture",
             Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
+            Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
@@ -382,6 +384,10 @@ static ENGLISH: Texts = Texts {
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Hidden",
             InputDisplay::Shown => "Shown",
+        },
+        previews: |previews| match previews {
+            Previews::Moving => "On",
+            Previews::Still => "Off",
         },
         discord: |status| match status {
             DiscordStatus::Shown => "Shown",
@@ -539,6 +545,7 @@ static FRENCH: Texts = Texts {
             Row::Detail => "Image",
             Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
+            Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
@@ -587,6 +594,10 @@ static FRENCH: Texts = Texts {
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Cachées",
             InputDisplay::Shown => "Montrées",
+        },
+        previews: |previews| match previews {
+            Previews::Moving => "Oui",
+            Previews::Still => "Non",
         },
         discord: |status| match status {
             DiscordStatus::Shown => "Affiché",

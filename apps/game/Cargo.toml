@@ -22,6 +22,7 @@ bots.workspace = true
 authority.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
+director.workspace = true
 directories.workspace = true
 discord-rich-presence.workspace = true
 input.workspace = true

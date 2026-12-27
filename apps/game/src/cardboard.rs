@@ -16,6 +16,7 @@ use track::{Cup, Track, TrackId};
 
 use crate::chart::Chart;
 use crate::choice::Offer;
+use crate::cutout;
 use crate::lobby::{Goal, Target};
 use crate::paint::{GameFont, INK, Palette};
 use crate::settings::{Settings, Theme};
@@ -32,6 +33,7 @@ const LIFTED: f32 = 1.012;
 const FOLLOWS: f32 = 0.12;
 
 pub(super) fn plugin(app: &mut App) {
+    cutout::plugin(app);
     app.init_resource::<Supplies>().add_systems(
         PostUpdate,
         (hang_maps, reprint, tile).before(UiSystems::Prepare),
@@ -226,6 +228,17 @@ impl Lift {
     }
 }
 
+/// Cardboard that hides what the game draws below the menu.
+#[derive(Clone, Copy, Component)]
+pub(crate) enum Sheet {
+    Ground,
+    Card,
+}
+
+/// The drawing at the bottom of a hole.
+#[derive(Component)]
+pub(crate) struct Bottom;
+
 /// Letters cut out with a white border.
 #[derive(Component)]
 #[require(Node)]
@@ -410,7 +423,13 @@ impl Kit<'_> {
         };
         let texture = self.supplies.edges[self.theme as usize].clone();
         parent
-            .spawn((node, BackgroundColor(palette.card), shadow, parts))
+            .spawn((
+                node,
+                Sheet::Card,
+                BackgroundColor(palette.card),
+                shadow,
+                parts,
+            ))
             .with_children(|card| {
                 card.spawn((edge, ImageNode::new(texture), Tiled(2.6)));
                 inside(card);
@@ -480,7 +499,7 @@ impl Kit<'_> {
                         overflow: Overflow::clip(),
                         ..cover.clone()
                     };
-                    hole.spawn(place)
+                    hole.spawn((Bottom, place))
                         .with_child((map, drawing.node(size.x / size.y)));
                 }
                 hole.spawn((cover, BackgroundGradient::from(shade)));
