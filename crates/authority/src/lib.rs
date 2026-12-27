@@ -9,7 +9,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId, State};
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 pub use session::StationId;
-use session::{Racing, Refusal, Session, Stage};
+use session::{NextPlayers, Racing, Refusal, Session, Stage};
 use track::{Track, TrackError};
 
 use line::Line;
@@ -75,7 +75,7 @@ impl Room {
             StationMessage::Players(count) => self.session.bring(from, count.into()),
             StationMessage::Grid(size) => self.session.resize(from, size)?,
             StationMessage::Start => {
-                self.session.start(from)?;
+                self.session.start(from, NextPlayers::Rotate)?;
                 self.race.0 = self.race.0.wrapping_add(1);
                 self.applied.clear();
                 for guest in &mut self.guests {
