@@ -6,7 +6,7 @@ mod curtain;
 pub(crate) mod demo;
 mod front;
 pub(crate) mod garage;
-mod growth;
+pub(crate) mod growth;
 mod hands;
 mod help;
 mod leave;

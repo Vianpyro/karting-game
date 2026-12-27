@@ -10,6 +10,8 @@ use crate::signal::pace;
 pub enum Layer {
     /// The answers of the menu.
     Menu,
+    /// The race behind the menu. The game turns all of it down by this.
+    Previews,
     OwnEngine,
     OtherEngines,
     Rolling,
@@ -29,8 +31,9 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Menu,
+        Self::Previews,
         Self::OwnEngine,
         Self::OtherEngines,
         Self::Rolling,
@@ -66,6 +69,14 @@ impl Taste {
 
     pub fn new(of: impl Fn(Layer) -> f32) -> Self {
         Self(Layer::ALL.map(of))
+    }
+
+    /// All of it this much louder, as clear and as lively as before.
+    pub fn louder(self, by: f32) -> Self {
+        Self::new(|layer| match layer {
+            Layer::Echoes | Layer::Tone | Layer::Life => self[layer],
+            _ => self[layer] * by,
+        })
     }
 
     /// Goes there during some blocks, since a jump would click.

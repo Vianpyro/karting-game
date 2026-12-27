@@ -2,6 +2,7 @@
 
 mod follow;
 mod label;
+mod murmur;
 mod output;
 mod preview;
 
@@ -14,6 +15,8 @@ use sound::{
 };
 
 use crate::Screen;
+use crate::lobby::demo::Demo;
+use crate::lobby::growth::Growing;
 use crate::lobby::{Build, Touched};
 use crate::menu::{Chosen, Desk, Page};
 use crate::pace::Attention;
@@ -51,7 +54,12 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 look_for_cards,
-                (keep_card, listen, knock)
+                (
+                    keep_card,
+                    listen,
+                    knock,
+                    murmur::play.run_if(resource_exists::<Demo>),
+                )
                     .chain()
                     .after(Build)
                     .run_if(resource_exists::<Output>),
@@ -134,6 +142,7 @@ fn tell(
     settings: Res<Settings>,
     attention: Attention,
     cameras: Query<&Transform, With<View>>,
+    (growing, time): (Option<Single<&Growing>>, Res<Time<Real>>),
     mut happened: MessageReader<Happened>,
     mut playing: ResMut<Playing>,
 ) {
@@ -169,6 +178,7 @@ fn tell(
         karts: karts(&driving, watcher),
         cues,
         volume: settings.gain(attention.focus()),
+        through: growing.map_or(1.0, |growing| murmur::opening(growing.done(time.elapsed()))),
         taste,
     });
 }
@@ -269,6 +279,7 @@ fn knock(
             })
             .collect(),
         volume: settings.gain(attention.focus()),
+        through: 1.0,
         taste: settings.levels.taste(),
     });
 }

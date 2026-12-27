@@ -85,7 +85,7 @@ impl Subject {
 
 /// Films what the tile that plays shows.
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Onlooker {
+pub(crate) enum Onlooker {
     Race(Shot),
     Engine,
 }

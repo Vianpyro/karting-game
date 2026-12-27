@@ -44,6 +44,8 @@ pub struct Scene {
     pub cues: Vec<Cue>,
     /// From 0 to 1.
     pub volume: f32,
+    /// How much gets through what stands before all of it, from 0, a wall, to 1, nothing.
+    pub through: f32,
     pub taste: Taste,
 }
 
@@ -121,9 +123,31 @@ struct Player {
     /// By how much its effects come late, so that ten boosts do not make one.
     late: f32,
     gains: Frame,
-    /// How much gets through the walls.
+    wall: Wall,
+}
+
+/// Keeps the high sounds first.
+struct Wall {
     through: f32,
-    wall: Filter,
+    filter: Filter,
+}
+
+impl Wall {
+    fn new(through: f32) -> Self {
+        Self {
+            through,
+            filter: Filter::default(),
+        }
+    }
+
+    fn muffle<'a>(&mut self, sound: impl Iterator<Item = &'a mut f32>, through: f32) {
+        self.through += (through - self.through) * pace(0.12);
+        self.filter.tune(300.0 * 60.0_f32.powf(self.through), 1.4);
+        if self.through < 0.999 {
+            let level = 0.12 + 0.88 * self.through;
+            sound.for_each(|x| *x = self.filter.low(*x) * level);
+        }
+    }
 }
 
 /// Mixes one race.
@@ -132,6 +156,8 @@ pub struct Mixer {
     scene: Option<Scene>,
     deck: Deck,
     voices: Vec<(Option<usize>, Voice)>,
+    /// Before each ear.
+    walls: [Wall; 2],
     limiter: Limiter,
     acoustics: Acoustics,
     rooms: Vec<Room>,
@@ -152,14 +178,14 @@ impl Mixer {
                 Answer::Loose => Traits::of(kart).draw(Around::new(0.07, 1.0)),
             },
             gains: [0.0; 2],
-            through: 1.0,
-            wall: Filter::default(),
+            wall: Wall::new(1.0),
         });
         Self {
             players: players.collect(),
             scene: None,
             deck: Deck::new(7),
             voices: Vec::with_capacity(VOICES),
+            walls: [1.0; 2].map(Wall::new),
             limiter: Limiter::new(),
             acoustics: Acoustics::OPEN,
             rooms: (0..KARTS).map(|_| Room::new()).collect(),
@@ -176,6 +202,9 @@ impl Mixer {
                 let voice = self.deck.play(cue.effect, late.map_or(0.0, |p| p.late));
                 self.voices.push((cue.kart, voice));
             }
+        }
+        if self.scene.is_none() {
+            self.walls = [scene.through; 2].map(Wall::new);
         }
         self.scene = Some(scene);
         self.silence = 0.0;
@@ -237,7 +266,7 @@ impl Mixer {
                 sound.iter_mut().for_each(|x| *x += voice.next() * level);
             }
             let through = 1.0 - (1.0 - self.acoustics.through[kart]) * echoes.min(1.0);
-            player.muffle(&mut sound, through);
+            player.wall.muffle(sound.iter_mut(), through);
             player.place(now, &sound, &mut mix);
             if let Some(sent) = sent.get_mut(now.view) {
                 let level = now.whose.level();
@@ -273,6 +302,9 @@ impl Mixer {
         }
         self.voices.retain(|(_, voice)| !voice.is_over());
 
+        for (ear, wall) in self.walls.iter_mut().enumerate() {
+            wall.muffle(mix.iter_mut().map(|frame| &mut frame[ear]), scene.through);
+        }
         let mut mix = self.limiter.play(mix);
         for (n, frame) in mix.iter_mut().enumerate() {
             let gain = before + (self.master - before) * n as f32 / BLOCK as f32;
@@ -320,18 +352,6 @@ impl Player {
         self.wheels.play(now.on, speed, drift, taste, &mut wheels);
         let own = taste[now.whose.engine()];
         std::array::from_fn(|n| (own * engine[n] + WHEELS / ENGINE * wheels[n]) * level)
-    }
-
-    /// A wall keeps the high sounds first.
-    fn muffle(&mut self, sound: &mut [f32; BLOCK], through: f32) {
-        self.through += (through - self.through) * pace(0.12);
-        self.wall.tune(300.0 * 60.0_f32.powf(self.through), 1.4);
-        if self.through < 0.999 {
-            let level = 0.12 + 0.88 * self.through;
-            sound
-                .iter_mut()
-                .for_each(|x| *x = self.wall.low(*x) * level);
-        }
     }
 
     fn place(&mut self, now: &Kart, sound: &[f32; BLOCK], mix: &mut [Frame; BLOCK]) {
@@ -386,6 +406,7 @@ mod tests {
             karts: std::array::from_fn(|n| karts.get(n).copied()),
             cues: Vec::new(),
             volume: 1.0,
+            through: 1.0,
             taste: Taste::NEUTRAL,
         }
     }
@@ -578,6 +599,28 @@ mod tests {
         assert!(hidden.1 / hidden.0 < 0.7 * open.1 / open.0, "duller");
         assert_eq!(of(0.0, 0.0), open);
         assert_eq!(of(0.0, 1.5), hidden);
+    }
+
+    #[test]
+    fn a_whole_race_is_heard_through_a_wall() {
+        let hidden = Scene {
+            through: 0.0,
+            ..scene(&[kart(0.9, Place::Screen(0.0))])
+        };
+        let mut open = hidden.clone();
+        open.through = 1.0;
+        let (mut behind, mut before) = (mixer(1), mixer(1));
+        let share = |behind: &mut Mixer, before: &mut Mixer, seconds| {
+            let hidden = play(behind, &hidden, seconds);
+            level(&hidden, 0) / level(&play(before, &open, seconds), 0)
+        };
+        let first = share(&mut behind, &mut before, 0.1);
+        assert!(first < 0.13, "it starts behind the wall: {first}");
+        let later = share(&mut behind, &mut before, 1.0);
+        assert!((0.05..0.13).contains(&later), "{later}");
+        let opened = play(&mut behind, &open, 1.0).split_off(38_400);
+        let share = level(&opened, 1) / level(&play(&mut before, &open, 1.0), 1);
+        assert!((share - 1.0).abs() < 0.1, "{share}");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use bevy::prelude::*;
-use input::Pedal;
+use input::{DriveInput, Pedal};
 use sim::{Boost, Kart as Racer, KartId, LAPS, Motion, Race};
 use sound::{
     Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Listener, Place, ROAD, Whereabouts, Whose,
@@ -243,7 +243,7 @@ pub(super) fn karts(driving: &Driving, watcher: Watcher) -> [Option<Kart>; KARTS
         };
         *heard = Some(Kart {
             view,
-            ..describe(driving, id, kart, place, whose)
+            ..describe(race, id, kart, driving.asked(id), place, whose)
         });
     }
     karts
@@ -272,10 +272,33 @@ pub(super) fn whereabouts(driving: &Driving) -> Whereabouts {
     Whereabouts { listeners, karts }
 }
 
-fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Whose) -> Kart {
-    let race = driving.race();
+/// The karts of a race that nobody here drives, around the camera that films it.
+pub(super) fn filmed(race: &Race, camera: &Transform) -> [Option<Kart>; KARTS] {
+    // The bots brake too rarely for anyone to miss it behind a wall.
+    let asked = DriveInput {
+        pedal: Pedal::Accelerate,
+        ..DriveInput::default()
+    };
+    let mut karts = [None; KARTS];
+    for ((id, kart), heard) in race.karts().zip(&mut karts) {
+        let at = kart.body().position;
+        let place = around(camera, at, camera.translation);
+        let whose = Whose::Other(fading(at.distance(camera.translation)));
+        *heard = Some(describe(race, id, kart, Some(asked), place, whose));
+    }
+    karts
+}
+
+fn describe(
+    race: &Race,
+    id: KartId,
+    kart: &Racer,
+    asked: Option<DriveInput>,
+    place: Place,
+    whose: Whose,
+) -> Kart {
     let tuning = race.tuning_of(id);
-    let input = driving.asked(id).unwrap_or_default();
+    let input = asked.unwrap_or_default();
     let pushes = input.pedal == Pedal::Accelerate && kart.finished().is_none();
     let load = match (kart.motion(), pushes) {
         (Motion::OnGrid { .. }, _) => 0.25,
@@ -658,6 +681,41 @@ mod tests {
             assert_ne!(other.place, own.place);
             assert!(matches!(other.whose, Whose::Other(level) if level < 0.85));
         }
+    }
+
+    #[test]
+    fn karts_are_heard_around_the_camera_that_films_them() {
+        let view = RaceView {
+            id: RaceId(1),
+            track: HOUSE.into(),
+            grid: GridSize::new(3).unwrap().into(),
+            first: 0,
+            karts: 1,
+        };
+        let driving = Driving::live(&view, false).unwrap();
+        let race = driving.race();
+        let at = race.kart(first()).unwrap().body().position;
+        let camera = Transform::from_translation(at + Vec3::new(0.0, 0.0, 10.0));
+        let heard = filmed(race, &camera);
+        assert_eq!(heard.iter().flatten().count(), 3);
+        let Some(Kart {
+            place: Place::Around(from),
+            whose: Whose::Other(level),
+            ..
+        }) = heard[0]
+        else {
+            panic!("nobody drives here");
+        };
+        assert!((from - Vec3::new(0.0, 0.0, 10.0)).length() < 1e-3, "{from}");
+        let further = Transform::from_translation(at + Vec3::new(0.0, 0.0, 60.0));
+        let Some(Kart {
+            whose: Whose::Other(less),
+            ..
+        }) = filmed(race, &further)[0]
+        else {
+            panic!("nobody drives here");
+        };
+        assert!(less < 0.2 * level && less > 0.0, "{less} {level}");
     }
 
     #[test]

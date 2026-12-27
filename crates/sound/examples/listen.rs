@@ -63,6 +63,7 @@ fn scene(clock: f32, block: usize, views: usize) -> Scene {
         karts: std::array::from_fn(|n| Some(kart(n))),
         cues: cues.into_iter().collect(),
         volume: 1.0,
+        through: 1.0,
         taste: Taste::NEUTRAL,
     }
 }

@@ -5,6 +5,7 @@ use sound::{
     Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Layer, Place, ROAD, Scene, Taste, Touch, Whose,
 };
 
+use super::murmur;
 use crate::settings::Row;
 
 /// Seconds before a line starts again.
@@ -51,7 +52,7 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
     let own = match row {
         Row::Layer(layer) => match layer {
             Layer::OwnEngine | Layer::Tone | Layer::Life => accelerating,
-            Layer::Menu | Layer::OtherEngines | Layer::Countdown => own,
+            Layer::Menu | Layer::Previews | Layer::OtherEngines | Layer::Countdown => own,
             Layer::Rolling | Layer::Grains if t > TURN / 2.0 => Kart {
                 on: &GRAVEL,
                 ..driving
@@ -71,10 +72,12 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
         _ => accelerating,
     };
     let mut karts = [None; KARTS];
-    if row != Row::Layer(Layer::Menu) {
+    if !matches!(row, Row::Layer(Layer::Menu | Layer::Previews)) {
         karts[0] = Some(own);
     }
-    if matches!(row, Row::Layer(Layer::OtherEngines)) || !matches!(row, Row::Layer(_)) {
+    if matches!(row, Row::Layer(Layer::OtherEngines | Layer::Previews))
+        || !matches!(row, Row::Layer(_))
+    {
         karts[1] = Some(passing);
     }
     let since = from % TURN;
@@ -90,11 +93,16 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
         },
         effect: *effect,
     });
+    let (through, taste) = match row {
+        Row::Layer(Layer::Previews) => (murmur::BEHIND, murmur::taste(taste)),
+        _ => (1.0, taste),
+    };
     Scene {
         views: 1,
         karts,
         cues: cues.collect(),
         volume,
+        through,
         taste,
     }
 }
@@ -185,6 +193,13 @@ mod tests {
             Place::Around(from) => from.z,
             Place::Screen(_) => 0.0,
         };
+        assert_eq!(
+            karts(Layer::Previews),
+            karts(Layer::OtherEngines)
+                .into_iter()
+                .map(|(_, other)| (None, other))
+                .collect::<Vec<_>>()
+        );
         assert!(ahead(&passing[0]) < -20.0 && ahead(&passing[58]) > 20.0);
         assert!(
             karts(Layer::OwnEngine)
