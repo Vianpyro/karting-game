@@ -57,6 +57,8 @@ pub(crate) fn of_overtaking(before: &Race, after: &Race) -> Each {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use glam::Vec3;
+
     use super::*;
     use crate::tests::{at_rest, kart};
 
@@ -87,8 +89,14 @@ mod tests {
             Event::Kart(first, KartEvent::LeftGround),
             Event::Kart(first, KartEvent::Fell),
             Event::Kart(second, KartEvent::Landed),
+            Event::Contact {
+                karts: [first, second],
+                normal: Vec3::X,
+                speed: 5.0,
+            },
         ]);
-        assert!((worth[0] - 1.2).abs() < 1e-6);
-        assert_eq!(worth[1..], [0.0; GRID_PLACES - 1]);
+        assert!((worth[0] - 1.8).abs() < 1e-6);
+        assert!((worth[1] - 0.6).abs() < 1e-6);
+        assert_eq!(worth[2..], [0.0; GRID_PLACES - 2]);
     }
 }

@@ -53,8 +53,8 @@ impl Mount {
         match self {
             Self::Behind => Vec3::new(-5.4, 0.0, 2.5),
             Self::Ahead => Vec3::new(5.0, 1.0, 1.4),
-            Self::Left => Vec3::new(1.5, -4.2, 1.2),
-            Self::Right => Vec3::new(1.5, 4.2, 1.2),
+            Self::Left => Vec3::new(1.8, -5.4, 1.6),
+            Self::Right => Vec3::new(1.8, 5.4, 1.6),
             Self::Above => Vec3::new(-5.0, 2.0, 8.0),
         }
     }
@@ -147,7 +147,8 @@ mod tests {
             assert!(from(Mount::Ahead, forward).dot(forward) > 4.0);
             assert!(from(Mount::Left, forward).dot(right) < -4.0);
             assert!(from(Mount::Right, forward).dot(right) > 4.0);
-            assert!(from(Mount::Above, forward).y > 7.0);
+            let above = from(Mount::Above, forward);
+            assert!(above.y > 7.0 && above.dot(forward) < -4.0);
         }
     }
 
@@ -164,7 +165,17 @@ mod tests {
                 let view = View::Standing(stand, place);
                 assert_eq!(view.eye(Vec3::ZERO, Vec3::X), place);
             }
+            assert!(aside[1] < road.half_width + 10.0, "{stand:?}");
         }
+        let heights = Stand::ALL.map(|stand| stand.places(&road)[0].y);
+        assert!(heights.is_sorted_by(|a, b| a + 1.0 < *b), "{heights:?}");
+    }
+
+    #[test]
+    fn a_camera_turns_to_the_body_of_the_kart() {
+        let away = middle(Vec3::new(10.0, 2.0, -5.0)) - Vec3::new(10.0, 2.0, -5.0);
+        assert_eq!((away.x, away.z), (0.0, 0.0));
+        assert!((0.3..1.0).contains(&away.y));
     }
 
     #[test]
