@@ -1046,6 +1046,14 @@ mod tests {
     }
 
     #[test]
+    fn there_is_a_choice_with_two_modes_or_two_cups() {
+        for (modes, cups, has_choices) in [(1, 1, false), (2, 1, true), (1, 2, true)] {
+            let offered = Offered { modes, cups, ..ONE };
+            assert_eq!(offered.has_choices(), has_choices, "{modes} and {cups}");
+        }
+    }
+
+    #[test]
     fn arrows_go_from_card_to_card_and_from_leaf_to_leaf() {
         use Way::{Down, Left, Right, Up};
         let moved = |count, columns, from, way| {
@@ -1071,6 +1079,7 @@ mod tests {
             (7, Columns::Two, 6, Left, 5),
             (7, Columns::Two, 4, Down, 4),
             (7, Columns::Two, 6, Up, 6),
+            (10, Columns::Two, 6, Down, 8),
         ] {
             let what = format!("{count} cards, {columns:?}, {from} {way:?}");
             assert_eq!(moved(count, columns, from, way), to, "{what}");
