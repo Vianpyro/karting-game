@@ -115,6 +115,23 @@ impl Growing {
         };
         [hole, card]
     }
+
+    /// A hundredth of the smaller side of the screen, which grows with the card.
+    fn unit(&self, done: f32, screen: Vec2) -> f32 {
+        let [hole, _] = self.at(done);
+        hole.width() / self.hole.width() * screen.min_element() / 100.0
+    }
+}
+
+/// The part of the final picture that makes all of it fit in the hole.
+fn seen_through(hole: Rect, screen: UVec2) -> SubCameraView {
+    /// Bevy wants whole sizes, and the picture would tremble.
+    const FINER: u32 = 64;
+    SubCameraView {
+        full_size: (hole.size() * FINER as f32).as_uvec2().max(UVec2::ONE),
+        offset: -hole.min * FINER as f32,
+        size: screen * FINER,
+    }
 }
 
 fn begin(
@@ -161,8 +178,6 @@ fn grow(
     mut views: Query<(&View, &mut Camera)>,
     mut roots: Query<(&UiTargetCamera, &mut Visibility)>,
 ) {
-    /// Bevy wants whole sizes, and the picture would tremble.
-    const FINER: u32 = 64;
     let Ok((sheets, growing)) = growing.single() else {
         return;
     };
@@ -172,11 +187,7 @@ fn grow(
     let [hole, _] = growing.at(done).map(|at| scaled(at, screen.as_vec2()));
     for (view, mut camera) in &mut views {
         camera.is_active = is_over || view.rank == 0;
-        camera.sub_camera_view = (!is_over).then(|| SubCameraView {
-            full_size: (hole.size() * FINER as f32).as_uvec2().max(UVec2::ONE),
-            offset: -hole.min * FINER as f32,
-            size: screen * FINER,
-        });
+        camera.sub_camera_view = (!is_over).then(|| seen_through(hole, screen));
     }
     for (_, mut shown) in roots.iter_mut().filter(|(by, _)| by.0 != growing.camera) {
         shown.set_if_neq(super::shown(is_over));
@@ -195,10 +206,9 @@ fn uncover(
     mut cutouts: ResMut<Assets<Cutout>>,
 ) {
     let screen = window.physical_size().as_vec2();
-    let at = growing.at(growing.done(time.elapsed()));
-    let grown = at[0].width() / growing.hole.width();
-    let [hole, card] = at.map(|at| scaled(at, screen));
-    let unit = grown * screen.min_element() / 100.0;
+    let done = growing.done(time.elapsed());
+    let [hole, card] = growing.at(done).map(|at| scaled(at, screen));
+    let unit = growing.unit(done, screen);
     for (sheet, paper) in &sheets {
         let place = match sheet {
             Sheet::Ground => Rect::from_corners(Vec2::ZERO, screen),
@@ -244,6 +254,25 @@ mod tests {
             let shape = card.size() / hole.size();
             assert!((shape - vec2(1.1, 1.6)).length() < 1e-5, "{shape}");
         }
+    }
+
+    #[test]
+    fn the_whole_picture_fits_in_the_hole() {
+        let screen = uvec2(1280, 720);
+        let hole = scaled(Rect::new(0.25, 0.5, 0.75, 1.0), screen.as_vec2());
+        assert_eq!(hole, Rect::new(320.0, 360.0, 960.0, 720.0));
+        let seen = seen_through(hole, screen);
+        assert_eq!(2 * seen.full_size, seen.size);
+        let from = seen.offset / seen.size.as_vec2();
+        assert_eq!(from, vec2(-0.25, -0.5));
+        let whole = seen_through(Rect::from_corners(Vec2::ZERO, screen.as_vec2()), screen);
+        assert_eq!(whole.full_size, whole.size);
+
+        let units = [0.0, 1.0].map(|done| growing().unit(done, screen.as_vec2()));
+        assert!(
+            (units[0] - 7.2).abs() < 1e-4 && (units[1] - 18.0).abs() < 1e-4,
+            "{units:?}"
+        );
     }
 
     /// The menu with a race playing, then this many players and the first frame of their race.
