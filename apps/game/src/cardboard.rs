@@ -18,6 +18,7 @@ use crate::chart::Chart;
 use crate::choice::Offer;
 use crate::cutout;
 use crate::lobby::{Goal, Target};
+use crate::menu::{Desk, is_seen};
 use crate::paint::{GameFont, INK, Palette};
 use crate::settings::{Settings, Theme};
 
@@ -34,10 +35,12 @@ const FOLLOWS: f32 = 0.12;
 
 pub(super) fn plugin(app: &mut App) {
     cutout::plugin(app);
-    app.init_resource::<Supplies>().add_systems(
-        PostUpdate,
-        (hang_maps, reprint, tile).before(UiSystems::Prepare),
-    );
+    app.init_resource::<Supplies>()
+        .init_resource::<Desk>()
+        .add_systems(
+            PostUpdate,
+            (hang_maps, (reprint, tile).run_if(is_seen)).before(UiSystems::Prepare),
+        );
 }
 
 /// The pictures that cards are made with.

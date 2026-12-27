@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
-use super::desk::{Chosen, Desk, Page};
+use super::desk::{Chosen, Desk, Page, is_seen};
 use crate::cardboard::{self, Kit, Supplies, Workbench};
 use crate::lobby::{Build, Format, Goal, Target};
 use crate::paint::{GameFont, INK};
@@ -15,7 +15,10 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<GameFont>()
         .init_resource::<Supplies>()
         .init_resource::<Format>()
-        .add_systems(Update, (drag, show, tell).chain().after(Build));
+        .add_systems(
+            Update,
+            (drag, show, tell).chain().after(Build).run_if(is_seen),
+        );
 }
 
 /// The settings over a race, and what they were written for.
