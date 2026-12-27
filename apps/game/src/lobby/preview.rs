@@ -584,6 +584,7 @@ mod tests {
     const SIZE: UVec2 = UVec2::new(1280, 720);
     const LIMIT: Duration = Duration::from_secs(60);
     const FRAME: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(1);
 
     /// The menu once its curtains are open, while time stands still.
     fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
@@ -634,8 +635,10 @@ mod tests {
     }
 
     fn pass(app: &mut App, time: Duration) {
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
-        for _ in 0..time.as_millis().div_ceil(FRAME.as_millis()) {
+        // The most that Bevy lets pass in a frame.
+        let frame = if time < LONG { FRAME } else { LONG / 4 };
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+        for _ in 0..time.as_millis().div_ceil(frame.as_millis()) {
             app.update();
         }
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
