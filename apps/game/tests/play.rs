@@ -228,9 +228,6 @@ const RIGHT: Device = Device::Keyboard(Half::Right);
 #[test]
 fn the_drift_button_joins_then_leaves() {
     let mut station = Station::new();
-    station.tap(KeyCode::Enter);
-    assert_eq!(station.screen(), Screen::Lobby, "nobody has joined");
-
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     assert_eq!(station.devices(), [LEFT, RIGHT]);
     station.tap(KeyCode::Space);
@@ -239,6 +236,43 @@ fn the_drift_button_joins_then_leaves() {
     let pad = station.gamepad();
     station.hold(pad, GamepadButton::RightTrigger);
     assert_eq!(station.devices(), [RIGHT, Device::Gamepad(pad)]);
+}
+
+#[test]
+fn one_press_starts_a_race_for_who_presses() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Enter);
+    assert_eq!(station.screen(), Screen::Race);
+    assert_eq!(station.devices(), [LEFT]);
+
+    for (key, half) in [
+        (KeyCode::ArrowDown, RIGHT),
+        (KeyCode::KeyA, LEFT),
+        (KeyCode::ControlRight, RIGHT),
+    ] {
+        let mut station = Station::new();
+        station.tap(key).tap(KeyCode::Enter);
+        assert_eq!(station.screen(), Screen::Race);
+        assert_eq!(station.devices(), [half], "after {key:?}");
+    }
+
+    let mut station = Station::new();
+    let other = station.gamepad();
+    let pad = station.gamepad();
+    station.hold(pad, GamepadButton::Start);
+    assert_eq!(station.screen(), Screen::Race);
+    assert_eq!(station.devices(), [Device::Gamepad(pad)]);
+    assert_ne!(pad, other);
+}
+
+#[test]
+fn starting_adds_nobody_to_those_who_joined() {
+    let mut station = Station::new();
+    station.tap(KeyCode::ShiftRight).tap(KeyCode::KeyA);
+    let pad = station.gamepad();
+    station.hold(pad, GamepadButton::Start);
+    assert_eq!(station.screen(), Screen::Race);
+    assert_eq!(station.devices(), [RIGHT]);
 }
 
 #[test]
@@ -605,6 +639,22 @@ async fn open_room(station: &mut Station) -> RoomCode {
 
 fn stations(station: &Station) -> &[u8] {
     station.table().view().map_or(&[], |view| &view.stations)
+}
+
+#[tokio::test]
+async fn only_the_first_screen_of_a_room_plays_by_starting() {
+    let [mut tv, mut computer] = online().await;
+    let code = open_room(&mut tv).await;
+    computer.write_code(&code.to_string());
+    let mut both = [&mut tv, &mut computer];
+    let together = |s: &[&mut Station]| s.iter().all(|s| stations(s).len() == 2);
+    Station::play_until(&mut both, "both in the room", together).await;
+    both[1].tap(KeyCode::Enter);
+    assert_eq!(both[1].devices(), []);
+    both[0].tap(KeyCode::Enter);
+    let racing = |s: &[&mut Station]| s[0].screen() == Screen::Race;
+    Station::play_until(&mut both, "the race", racing).await;
+    assert_eq!(both[0].devices(), [LEFT]);
 }
 
 #[tokio::test]

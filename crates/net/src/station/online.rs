@@ -314,17 +314,28 @@ async fn play(
     };
     let speak = async {
         loop {
-            let message = tokio::select! {
+            let wish = tokio::select! {
                 changed = players.changed() => match changed {
-                    Ok(()) => StationMessage::Players(*players.borrow_and_update()),
+                    Ok(()) => {
+                        players.mark_changed();
+                        None
+                    }
                     Err(_) => return Ok(End::Left),
                 },
                 wish = wishes.recv() => match wish {
-                    Some(wish) => wish,
+                    Some(wish) => Some(wish),
                     None => return Ok(End::Left),
                 },
             };
-            wire::send(&mut sender, &message).await.ok_or(lost)?;
+            // A start counts on the players that were told before it.
+            let told = match players.has_changed() {
+                Ok(true) => Some(StationMessage::Players(*players.borrow_and_update())),
+                Ok(false) => None,
+                Err(_) => return Ok(End::Left),
+            };
+            for message in told.into_iter().chain(wish) {
+                wire::send(&mut sender, &message).await.ok_or(lost)?;
+            }
         }
     };
     let drive = async {
