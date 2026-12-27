@@ -46,6 +46,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before the build, which takes the same tag.
+      - name: Published server
+        run: docker pull "$IMAGE:latest" && docker tag "$IMAGE:latest" karting-server:published
+
       - name: Build
         run: >-
           docker build --file apps/server/Dockerfile
@@ -66,11 +70,12 @@ jobs:
           docker logs server
           exit 1
 
-      # The published image has no front yet, so the new one replaces itself.
-      - name: Replace a server during a race
+      # The player of this version has to enter the published server. After a change of the
+      # invitation, it must come from the published version.
+      - name: Replace the published server during a race
         run: |
           cargo build --locked -p net --features station --example racer
-          bash tests/deploy/handover.sh "$IMAGE:$VERSION" "$IMAGE:$VERSION" target/debug/examples/racer
+          bash tests/deploy/handover.sh karting-server:published "$IMAGE:$VERSION" target/debug/examples/racer
 
       - name: Publish
         if: inputs.version
