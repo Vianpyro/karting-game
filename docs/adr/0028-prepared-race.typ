@@ -54,6 +54,8 @@ Measured on the target PC on 2026-12-26 with a release build, on the house track
 
 What remains of a start asked at once is the time that the textures take, about 1.3 s on every core but one.
 
+The race itself is not slower. Over two runs of 9 s per case, the median frame by night went from 2.9 to 2.7 ms with one view and from 8.7 to 8.3 ms with ten views in 4K. The slowest frames (99.9th centile) grew by 5 % at most.
+
 #validation("V-0028")[
   On the target PC, with a build of a release, the race is ready within 3 s of the launch and no frame of the menu takes more than 33 ms while it is prepared. The frame times of V-0019 do not grow by more than 5 %. The same is tried on Windows and macOS, where nothing has been measured.
 ]
