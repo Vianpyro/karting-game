@@ -510,17 +510,34 @@ mod tests {
             position: Vec2::ZERO,
             delta: None,
         });
-        for button in [MouseButton::Right, MouseButton::Left] {
-            for state in [ButtonState::Pressed, ButtonState::Released] {
-                world.write_message(MouseButtonInput {
-                    button,
-                    state,
-                    window,
-                });
-            }
+        for (button, state) in [
+            (MouseButton::Right, ButtonState::Pressed),
+            (MouseButton::Left, ButtonState::Pressed),
+            (MouseButton::Left, ButtonState::Released),
+        ] {
+            world.write_message(MouseButtonInput {
+                button,
+                state,
+                window,
+            });
         }
         world.write_message(KeyboardFocusLost);
         assert_eq!(read(&mut world), ["point", "down", "up", "lost"]);
+    }
+
+    #[test]
+    fn the_half_of_the_keyboard_used_last_is_kept() {
+        let mut world = house();
+        for (key, half) in [(KeyCode::ArrowUp, Half::Right), (KeyCode::KeyW, Half::Left)] {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            world.insert_resource(keys);
+            read(&mut world);
+            assert_eq!(world.resource::<Hands>().half, half);
+            world.insert_resource(ButtonInput::<KeyCode>::default());
+            read(&mut world);
+            assert_eq!(world.resource::<Hands>().half, half);
+        }
     }
 
     #[test]
