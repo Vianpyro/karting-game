@@ -174,15 +174,15 @@ impl Demo {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(super) mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
 
-    const HOUSE: &str = include_str!("../../../../tracks/house.toml");
+    pub(in crate::lobby) const HOUSE: &str = include_str!("../../../../tracks/house.toml");
 
-    fn asked(track: &str) -> Demo {
+    pub(in crate::lobby) fn asked(track: &str) -> Demo {
         let (mut demo, mut seeds) = (Demo::default(), Seeds(1));
         let start = Instant::now();
         loop {
@@ -196,6 +196,22 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn each_race_is_drawn_from_another_number() {
+        let mut seeds = Seeds(7);
+        assert_eq!([(); 3].map(|()| seeds.draw()), [8, 9, 10]);
+    }
+
+    #[test]
+    fn the_scenery_stands_in_the_way() {
+        let demo = asked(HOUSE);
+        let road = &demo.running().unwrap().road;
+        let at = |y| Vec3::new(40.0, y, 30.0);
+        assert!(road.is_clear(at(90.0), at(60.0)));
+        assert!(!road.is_clear(at(90.0), at(shapes::FLOOR - 0.5)));
+        assert!(road.is_clear(at(90.0), at(90.0)));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! What the menu shows, and what each press changes. Knows neither the devices nor the room.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use bevy::prelude::Resource;
@@ -284,6 +285,14 @@ impl Card {
         let at = leaf * LEAF;
         (at < around.offered.count(self)).then(|| self.with(at))
     }
+}
+
+/// The cards of a leaf, and whether others are on its left and on its right if there are any.
+pub(super) fn opened(leaf: usize, cards: usize) -> (Range<usize>, Option<[bool; 2]>) {
+    let first = leaf * LEAF;
+    let end = cards.min(first + LEAF);
+    let sides = [first > 0, end < cards];
+    (first..end, sides.contains(&true).then_some(sides))
 }
 
 /// How many cards are side by side when this many are seen.
@@ -1102,6 +1111,20 @@ mod tests {
         assert_eq!(turned(3, click(Way::Left)), at(3));
         let few = cups(4, Steps::OnlyChoices);
         assert_eq!(walk(at(2), &[Act::Page], few).0, [at(2)]);
+    }
+
+    #[test]
+    fn a_leaf_says_what_it_holds_and_what_is_beside_it() {
+        for (leaf, cards, seen, sides) in [
+            (0, 1, 0..1, None),
+            (0, 6, 0..6, None),
+            (0, 7, 0..6, Some([false, true])),
+            (1, 7, 6..7, Some([true, false])),
+            (1, 14, 6..12, Some([true, true])),
+            (2, 14, 12..14, Some([true, false])),
+        ] {
+            assert_eq!(opened(leaf, cards), (seen, sides), "{leaf} of {cards}");
+        }
     }
 
     #[test]

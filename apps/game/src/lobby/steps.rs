@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use track::{Cup, Release};
 
-use super::front::{Card, Goal, LEAF, Way, line};
+use super::front::{Card, Goal, Way, line, opened};
 use super::hands::Target;
 use super::tiles::Leans;
 use super::{Format, shown};
@@ -67,10 +67,8 @@ pub(super) fn cups(
 ) {
     let texts = &language.texts().lobby;
     let all: Vec<_> = offer.cups().collect();
-    let first = leaf * LEAF;
-    let seen: Vec<_> = (first..all.len().min(first + LEAF))
-        .map(Card::Cup)
-        .collect();
+    let (seen, sides) = opened(leaf, all.len());
+    let seen: Vec<_> = seen.map(Card::Cup).collect();
     let head = Node {
         align_items: AlignItems::Center,
         column_gap: vmin(2),
@@ -78,12 +76,9 @@ pub(super) fn cups(
     };
     place.spawn(head).with_children(|head| {
         head.spawn((kit.text(texts.grand_prix, 5.4), TextLayout::no_wrap()));
-        let last = (all.len() - 1) / LEAF;
-        for (label, way, is_there) in [("‹", Way::Left, leaf > 0), ("›", Way::Right, leaf < last)]
-        {
-            if last > 0 {
-                kit.button(head, label, Goal::Leaf(way), shown(is_there));
-            }
+        if let Some([left, right]) = sides {
+            kit.button(head, "‹", Goal::Leaf(Way::Left), shown(left));
+            kit.button(head, "›", Goal::Leaf(Way::Right), shown(right));
         }
     });
     let look = Look::of(seen.len(), format);

@@ -553,7 +553,7 @@ fn cut(
                 .to_linear()
                 .to_vec4(),
             sheet: corners(Rect::from_center_size(middle, below.size())),
-            hole: hole.map_or(Vec4::splat(-1e4), corners),
+            hole: hole.map_or(Vec4::ZERO, corners),
             radii,
             fall: vec2(EDGE + 0.6, 1.4) * unit,
         };
@@ -569,8 +569,10 @@ fn cut(
 mod tests {
     use std::time::Instant;
 
+    use bevy::math::Affine2;
     use bevy::time::TimeUpdateStrategy;
 
+    use super::super::demo::tests::{HOUSE, asked};
     use super::*;
     use crate::choice::Steps;
     use crate::choice::tests::offer_of;
@@ -611,6 +613,23 @@ mod tests {
 
     /// The menu as soon as its pictures are taken.
     fn curtained(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
+        let mut app = begun(theme, settings);
+        update_until(&mut app, Stills::are_taken);
+        app
+    }
+
+    fn update_until(app: &mut App, is_done: fn(&Stills) -> bool) -> u32 {
+        let start = Instant::now();
+        let mut frames = 0;
+        while !is_done(app.world().resource::<Stills>()) {
+            assert!(start.elapsed() < LIMIT, "no picture is taken");
+            app.update();
+            frames += 1;
+        }
+        frames
+    }
+
+    fn begun(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
         let mut app = studio_of(SIZE, engine::plugins());
         let mut chosen = Settings::in_language(Language::French).in_theme(theme);
         settings(&mut chosen);
@@ -626,12 +645,13 @@ mod tests {
         let world = app.world_mut();
         let grains = world.resource_mut::<Assets<Image>>().add(smooth());
         world.insert_resource(Grains::done(grains));
-        let start = Instant::now();
-        while !app.world().resource::<Stills>().are_taken() {
-            assert!(start.elapsed() < LIMIT, "no picture is taken");
-            app.update();
-        }
         app
+    }
+
+    fn go(app: &mut App, screen: Screen) {
+        let mut next = app.world_mut().resource_mut::<NextState<Screen>>();
+        next.set(screen);
+        app.update();
     }
 
     fn pass(app: &mut App, time: Duration) {
@@ -670,6 +690,123 @@ mod tests {
             }
         }
         changed as f32 / seen as f32
+    }
+
+    #[test]
+    fn a_leaning_hole_is_filmed_whole() {
+        let node = ComputedNode {
+            size: vec2(200.0, 100.0),
+            ..default()
+        };
+        let part = |degrees: f32, at: Vec2| {
+            let turn = Affine2::from_angle_translation(degrees.to_radians(), at);
+            let URect { min, max } = around(&node, &turn.into(), SIZE);
+            [min.x, min.y, max.x, max.y]
+        };
+        assert_eq!(part(0.0, vec2(300.0, 200.0)), [200, 150, 400, 250]);
+        // 100 cos 30° + 50 sin 30° is 111.6, and 100 sin 30° + 50 cos 30° is 93.3.
+        assert_eq!(part(30.0, vec2(300.0, 200.0)), [188, 106, 412, 294]);
+        assert_eq!(part(0.0, vec2(50.0, 700.0)), [0, 650, 150, 720]);
+    }
+
+    #[test]
+    fn each_tile_shows_another_kart_of_the_race() {
+        let mut demo = asked(HOUSE);
+        let running = demo.running_mut().unwrap();
+        for _ in 0..600 {
+            running.step(&mut Seeds(5));
+        }
+        let shot = running.shot();
+        let bodies = running.between(1.0);
+        let ahead = |by| {
+            let (kart, _, body) = &bodies[(shot.kart.index() + by) % bodies.len()];
+            (*kart, body)
+        };
+        let (kart, body) = ahead(0);
+        let first = Some(Chase::from(shot.view, kart, body));
+        assert_eq!(posing(running, Tile::Play), first);
+        for (entrance, by) in [(Entrance::Create, 3), (Entrance::Join, 6)] {
+            let (kart, body) = ahead(by);
+            let seen = Some(Chase::behind(kart, body));
+            assert_eq!(posing(running, Tile::Online(entrance)), seen);
+        }
+    }
+
+    /// Of the cameras of a kind, which draw before the interface when it is negative.
+    fn orders<C: Component>(app: &mut App) -> Vec<isize> {
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&Camera, With<C>>();
+        cameras.iter(world).map(|camera| camera.order).collect()
+    }
+
+    #[test]
+    fn pictures_are_kept_once_nothing_is_missing() {
+        let mut app = begun(Theme::Light, |_| {});
+        update_until(&mut app, Stills::are_posing);
+        app.update();
+        assert_eq!(orders::<Photographer>(&mut app), [-2; 3]);
+        assert_eq!(pictures(&mut app), [Visibility::Hidden; 3]);
+        let world = app.world_mut();
+        let mut papers = world.query_filtered::<&Visibility, With<Paper>>();
+        assert!(papers.iter(world).all(|shown| *shown != Visibility::Hidden));
+        assert!(update_until(&mut app, Stills::are_taken) >= POSES - 1);
+        app.update();
+        assert_eq!(orders::<Photographer>(&mut app), [0; 0]);
+
+        let mut app = begun(Theme::Light, |_| {});
+        update_until(&mut app, Stills::are_posing);
+        go(&mut app, Screen::Race);
+        assert!(matches!(app.world().resource::<Stills>(), Stills::Missing));
+    }
+
+    /// The race is filmed for this hole and no other one.
+    fn check_filmed(app: &mut App, tile: Tile) {
+        let place = hole(app, tile);
+        assert_eq!(orders::<Onlooker>(app), [-1]);
+        let shot = app.world().resource::<Demo>().running().unwrap().shot();
+        let world = app.world_mut();
+        let mut cameras = world.query::<(&Camera, &Onlooker)>();
+        let (camera, onlooker) = cameras.single(world).unwrap();
+        assert_eq!(camera.physical_viewport_rect(), Some(place));
+        assert_eq!(onlooker.shot, shot);
+        let mut holes = world.query::<(&Shows, &BackgroundColor)>();
+        let open = holes
+            .iter(world)
+            .filter(|(_, color)| color.0 == Color::NONE);
+        assert_eq!(open.map(|(shows, _)| shows.0).collect::<Vec<_>>(), [tile]);
+    }
+
+    #[test]
+    fn the_camera_goes_from_tile_to_tile() {
+        let mut app = menu_of(Theme::Light, |_| {});
+        let shot = |app: &App| app.world().resource::<Demo>().running().unwrap().shot();
+        pass(&mut app, Duration::from_millis(100));
+        let covers = |app: &mut App| {
+            let world = app.world_mut();
+            let mut hung = world.query_filtered::<&MaterialNode<Faded>, With<Picture>>();
+            let faded = world.resource::<Assets<Faded>>();
+            let hung = hung
+                .iter(world)
+                .map(|hung| faded.get(&hung.0).unwrap().cover);
+            hung.filter(|cover| *cover < 1.0).collect::<Vec<_>>()
+        };
+        let fading = covers(&mut app);
+        assert!(matches!(fading[..], [cover] if cover > 0.0), "{fading:?}");
+        check_filmed(&mut app, Tile::Play);
+        let first = shot(&app);
+        pass(&mut app, Duration::from_millis(300));
+        assert_eq!(shot(&app), first, "it cuts for nothing");
+        let hidden = pictures(&mut app).into_iter();
+        let hidden = hidden.filter(|shown| *shown == Visibility::Hidden);
+        assert_eq!(hidden.count(), 1, "a picture stays over its race");
+
+        let join = Tile::Online(Entrance::Join);
+        choose_tile(&mut app, join);
+        app.update();
+        app.update();
+        check_filmed(&mut app, join);
+        let next = shot(&app);
+        assert_ne!((next.kart, next.view), (first.kart, first.view));
     }
 
     #[test]
@@ -713,9 +850,13 @@ mod tests {
     }
 
     fn check_one_hole_opens(theme: Theme) {
+        let mut app = menu_of(theme, |settings| settings.previews = Previews::Still);
+        let whole = develop(&mut app).pixels;
         let mut app = menu_of(theme, |_| {});
         let still = develop(&mut app).pixels;
         let play = hole(&mut app, Tile::Play);
+        let share = changed(&whole, &still, |_| true);
+        assert!(share < 7e-3, "the paper is not the card: {share}");
         pass(&mut app, Duration::from_secs(1));
         assert!(app.world().resource::<Preview>().is_playing());
         let first = snap(&mut app);
@@ -807,18 +948,13 @@ mod tests {
         let mut app = menu_of(Theme::Light, |_| {});
         pass(&mut app, Duration::from_secs(1));
         let scene = app.world().resource::<Stills>().scene();
-        let go = |app: &mut App, screen| {
-            app.world_mut()
-                .resource_mut::<NextState<Screen>>()
-                .set(screen);
-            app.update();
-            app.update();
-        };
         go(&mut app, Screen::Race);
         assert_eq!(*app.world().resource::<Preview>(), Preview::Still);
         let world = app.world_mut();
         assert_eq!(world.query::<&Onlooker>().iter(world).count(), 0);
+        app.update();
         go(&mut app, Screen::Lobby);
+        app.update();
         assert_eq!(curtains(&mut app), 0);
         let stills = app.world().resource::<Stills>();
         assert!(stills.are_taken() && stills.scene() == scene);
@@ -842,10 +978,17 @@ mod tests {
     fn curtains_open_on_the_pictures_once() {
         let mut app = curtained(Theme::Light, |_| {});
         assert_eq!(curtains(&mut app), 3);
-        let place = [Tile::Play, Tile::Online(Entrance::Create)].map(|tile| hole(&mut app, tile));
+        let tiles = [
+            Tile::Play,
+            Tile::Online(Entrance::Create),
+            Tile::Online(Entrance::Join),
+        ];
+        let place = tiles.map(|tile| hole(&mut app, tile));
         let closed = snap(&mut app);
         pass(&mut app, Duration::from_millis(350));
         let halfway = snap(&mut app);
+        let away = |at| !place.iter().any(|hole| hole.contains(at));
+        assert_eq!(changed(&closed, &halfway, away), 0.0, "it is seen outside");
         pass(&mut app, Duration::from_millis(600));
         assert_eq!(curtains(&mut app), 0);
         let open = snap(&mut app);
@@ -854,6 +997,7 @@ mod tests {
             let begun = changed(&closed, &halfway, inside);
             assert!((0.1..0.9).contains(&begun), "{begun}");
             assert!(changed(&halfway, &open, inside) > 0.1);
+            assert!(changed(&closed, &open, inside) > 0.7, "it hides nothing");
         }
     }
 

@@ -84,7 +84,7 @@ pub struct View {
 }
 
 /// A camera that follows a kart.
-#[derive(Component)]
+#[derive(Component, Debug, PartialEq)]
 pub(crate) struct Chase {
     kart: KartId,
     from: director::View,

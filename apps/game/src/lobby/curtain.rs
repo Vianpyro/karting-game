@@ -269,8 +269,9 @@ mod tests {
             };
             assert!(is_out, "{leaf:?}: from {first} to {last}");
         }
-        let [_, inner] = sides(Leaf::Left, 0.5);
+        let [outer, inner] = sides(Leaf::Left, 0.5);
         assert!((inner - 0.5).abs() < 1e-5);
+        assert!(inner - outer < 0.8, "its folds do not gather");
     }
 
     #[test]
