@@ -322,26 +322,31 @@ mod tests {
         assert_eq!(next.since, film.race().tick());
     }
 
+    /// The share of what happened that was filmed, and the same by chance.
+    fn filmed(seed: u16) -> [f32; 2] {
+        let mut film = Film::new(house(), seed, CLEAR);
+        let (mut filmed, mut happened, mut seen, mut ticks) = (0.0, 0.0, 0.0, 0.0);
+        for _ in 0..40 * TICKS_PER_SECOND {
+            film.step(CLEAR);
+            let actions = film.future.moments[1].actions;
+            let both = actions.iter().zip(film.seen);
+            filmed += both.map(|(a, b)| a * b).sum::<f32>();
+            happened += actions.iter().sum::<f32>();
+            seen += film.seen.iter().sum::<f32>();
+            ticks += GRID_PLACES as f32;
+        }
+        [filmed / happened, seen / ticks]
+    }
+
     #[test]
     fn what_happens_is_filmed_more_than_what_does_not() {
-        let (mut filmed, mut happened, mut seen, mut ticks) = (0.0, 0.0, 0.0, 0.0);
-        for seed in 0..6 {
-            let mut film = Film::new(house(), seed, CLEAR);
-            for _ in 0..40 * TICKS_PER_SECOND {
-                film.step(CLEAR);
-                let actions = film.future.moments[1].actions;
-                filmed += actions
-                    .iter()
-                    .zip(film.seen)
-                    .map(|(a, b)| a * b)
-                    .sum::<f32>();
-                happened += actions.iter().sum::<f32>();
-                seen += film.seen.iter().sum::<f32>();
-                ticks += GRID_PLACES as f32;
-            }
-        }
-        let by_chance = seen / ticks;
-        let summary = format!("{:.2} against {by_chance:.2}", filmed / happened);
-        assert!(filmed / happened > 2.0 * by_chance, "{summary}");
+        let races = [0, 1, 2, 3, 4, 5].map(|seed| std::thread::spawn(move || filmed(seed)));
+        let races = races.map(|race| race.join().unwrap());
+        let mean = |at: usize| races.iter().map(|race| race[at]).sum::<f32>() / 6.0;
+        let (filmed, by_chance) = (mean(0), mean(1));
+        assert!(
+            filmed > 2.0 * by_chance,
+            "{filmed:.2} against {by_chance:.2}"
+        );
     }
 }

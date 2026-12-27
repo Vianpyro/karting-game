@@ -102,6 +102,7 @@ mod tests {
         assert_eq!(state(7), state(7));
         assert_ne!(state(7), state(8));
         let demo = Demo::drawn(track.clone(), 7);
+        assert!(demo.race.clock() >= SETTLED as f32, "the start is shown");
         let slow = demo
             .race
             .karts()
