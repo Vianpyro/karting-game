@@ -5,7 +5,7 @@ use input::Button;
 use sim::KartId;
 
 use crate::Screen;
-use crate::chart::{self, Chart};
+use crate::chart::{self, Map};
 use crate::direct::Direct;
 use crate::hud::minutes;
 use crate::layout::{MapPlace, boards, cells};
@@ -27,17 +27,17 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Settings>()
         .add_systems(
             OnEnter(Screen::Race),
-            spawn.in_set(Show).after(views::spawn),
+            spawn
+                .in_set(Show)
+                .after(views::spawn)
+                .run_if(resource_exists::<Map>),
         )
         .add_systems(
             Update,
-            (reveal, rank, move_dots).run_if(resource_exists::<Driving>),
+            (reveal, rank, move_dots.run_if(resource_exists::<Map>))
+                .run_if(resource_exists::<Driving>),
         );
 }
-
-/// The roads of the race on screen, for every map.
-#[derive(Resource)]
-struct Roads(Chart);
 
 /// Shows while the player of this view holds the button.
 #[derive(Component)]
@@ -66,8 +66,7 @@ enum Part {
 struct Painter<'a> {
     font: &'a GameFont,
     texts: &'a Texts,
-    chart: Chart,
-    map: Handle<Image>,
+    map: &'a Map,
     karts: Vec<KartId>,
     /// In hundredths of the height of what the camera draws on.
     unit: f32,
@@ -89,7 +88,7 @@ impl Painter<'_> {
     }
 
     fn map(&self, parent: &mut ChildSpawnerCommands, side: f32) {
-        let shape = self.chart.shape() * side;
+        let shape = self.map.chart.shape() * side;
         let whole = Node {
             width: self.vh(shape.x),
             height: self.vh(shape.y),
@@ -97,7 +96,7 @@ impl Painter<'_> {
             ..default()
         };
         parent
-            .spawn((whole, ImageNode::new(self.map.clone())))
+            .spawn((whole, ImageNode::new(self.map.picture.clone())))
             .with_children(|map| {
                 for kart in &self.karts {
                     let is_own = self.own == Some(*kart);
@@ -183,18 +182,15 @@ fn spawn(
     font: Res<GameFont>,
     settings: Res<Settings>,
     driving: Res<Driving>,
-    mut images: ResMut<Assets<Image>>,
+    map: Res<Map>,
     views: Query<(Entity, &View), Added<View>>,
 ) {
     let race = driving.race();
     let players = views.iter().count();
-    let chart = Chart::of(race.track());
-    commands.insert_resource(Roads(chart));
     let mut painter = Painter {
         font: &font,
         texts: settings.texts(),
-        chart,
-        map: images.add(chart.draw(race.track())),
+        map: &map,
         karts: race.grid().karts().collect(),
         unit: 1.0 / cells(players).y as f32,
         own: None,
@@ -338,7 +334,7 @@ fn rank(
 
 fn move_dots(
     driving: Res<Driving>,
-    roads: Res<Roads>,
+    map: Res<Map>,
     fixed: Res<Time<Fixed>>,
     mut dots: Query<(&Dot, &mut Node, &mut ZIndex)>,
 ) {
@@ -350,7 +346,7 @@ fn move_dots(
             continue;
         };
         let spot = kart.progress().spot();
-        let at = 100.0 * roads.0.at(chart::shown(track, spot, body.position));
+        let at = 100.0 * map.chart.at(chart::shown(track, spot, body.position));
         (node.left, node.top) = (percent(at.x), percent(at.y));
         // Those ahead cover the others, and the player who looks covers everyone.
         let behind = ranking.iter().take_while(|id| **id != dot.kart).count();

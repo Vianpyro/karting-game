@@ -42,7 +42,7 @@ pub fn plugins() -> PluginGroupBuilder {
         .disable::<SpriteRenderPlugin>()
         .add(ChangedImages)
         .add(PlacedByProcessor)
-        .add(FirstPicture)
+        .add(WatchedPictures)
         .add(OneByOne)
 }
 
@@ -70,34 +70,52 @@ fn is_free(pool: &TaskPool, limit: Duration) -> bool {
     freed.recv_timeout(limit).is_ok()
 }
 
-/// Whether a picture was drawn with nothing missing. Bevy leaves out what still waits for its
+/// Whether pictures are drawn with nothing missing. Bevy leaves out what still waits for its
 /// pipeline.
 #[derive(Clone, Default, Resource)]
-pub(crate) struct Complete(Arc<AtomicBool>);
+pub(crate) struct Pictures(Arc<Drawn>);
 
-/// Runs a system once the first screen is complete.
-pub(crate) fn first_screen_is_drawn(complete: Option<Res<Complete>>) -> bool {
-    complete.is_some_and(|complete| complete.0.load(Ordering::Relaxed))
+#[derive(Default)]
+struct Drawn {
+    first: AtomicBool,
+    last: AtomicBool,
 }
 
-struct FirstPicture;
+impl Pictures {
+    pub(crate) fn tell(&self, is_complete: bool) {
+        self.0.last.store(is_complete, Ordering::Relaxed);
+        self.0.first.fetch_or(is_complete, Ordering::Relaxed);
+    }
 
-impl Plugin for FirstPicture {
+    /// As the last picture was, which can be two frames old.
+    pub(crate) fn are_complete(&self) -> bool {
+        self.0.last.load(Ordering::Relaxed)
+    }
+}
+
+/// Runs a system once the first screen is complete.
+pub(crate) fn first_screen_is_drawn(pictures: Option<Res<Pictures>>) -> bool {
+    pictures.is_some_and(|pictures| pictures.0.first.load(Ordering::Relaxed))
+}
+
+struct WatchedPictures;
+
+impl Plugin for WatchedPictures {
     fn build(&self, app: &mut App) {
-        let complete = Complete::default();
-        app.insert_resource(complete.clone());
+        let pictures = Pictures::default();
+        app.insert_resource(pictures.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
-                .insert_resource(complete)
+                .insert_resource(pictures)
                 .add_systems(Render, watch.after(RenderSystems::Render));
         }
     }
 }
 
-fn watch(complete: Res<Complete>, pipelines: Res<PipelineCache>) {
-    let drawn =
+fn watch(pictures: Res<Pictures>, pipelines: Res<PipelineCache>) {
+    let is_complete =
         pipelines.pipelines().next().is_some() && pipelines.waiting_pipelines().next().is_none();
-    complete.0.fetch_or(drawn, Ordering::Relaxed);
+    pictures.tell(is_complete);
 }
 
 /// The only part of the drawing of sprites that the interface needs.

@@ -341,7 +341,7 @@ pub(crate) mod tests {
     pub(crate) struct Shot {
         pub(crate) pixels: Vec<u8>,
         /// Among those that tell who drew.
-        passes: Vec<&'static str>,
+        pub(crate) passes: Vec<&'static str>,
     }
 
     fn open_window(

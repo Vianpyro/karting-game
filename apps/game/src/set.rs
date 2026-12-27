@@ -6,13 +6,19 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
-use track::{Track, TrackError};
+use track::{GRID_PLACES, Track, TrackError};
 
+use crate::engine::Pictures;
 use crate::race::Driving;
 use crate::scenery::{Plan, Shapes, Stock};
 use crate::settings::{Look, Settings};
 use crate::sunlight::Shadows;
 use crate::table::Table;
+use crate::views::rehearsal;
+
+/// A picture is known two frames after it is asked for, and shadows ask for their pipelines one frame
+/// after the rest.
+const REHEARSAL: u32 = 3;
 
 /// Two equal keys give the same set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,11 +37,20 @@ pub(crate) enum Stage {
         key: SetKey,
         work: Task<Result<Plan, TrackError>>,
     },
-    /// In the world, a part of its shapes in each frame.
+    /// In the world, a part of its shapes in each frame. A camera already draws them under the
+    /// menu, since a pipeline is only made for what is drawn.
     Delivering {
         key: SetKey,
         set: Entity,
+        camera: Entity,
         shapes: Shapes,
+    },
+    /// Everything is drawn, until enough pictures in a row are complete.
+    Rehearsing {
+        key: SetKey,
+        set: Entity,
+        camera: Entity,
+        complete: u32,
     },
     Ready {
         key: SetKey,
@@ -51,6 +66,7 @@ impl Stage {
             Self::Empty => None,
             Self::Preparing { key, .. }
             | Self::Delivering { key, .. }
+            | Self::Rehearsing { key, .. }
             | Self::Ready { key, .. }
             | Self::Unusable(key) => Some(key),
         }
@@ -58,9 +74,15 @@ impl Stage {
 
     fn set(&self) -> Option<Entity> {
         match self {
-            Self::Delivering { set, .. } | Self::Ready { set, .. } => Some(*set),
+            Self::Delivering { set, .. }
+            | Self::Rehearsing { set, .. }
+            | Self::Ready { set, .. } => Some(*set),
             Self::Empty | Self::Preparing { .. } | Self::Unusable(_) => None,
         }
+    }
+
+    fn is_rehearsed(&self) -> bool {
+        matches!(self, Self::Delivering { .. } | Self::Rehearsing { .. })
     }
 
     fn is_settled(&self) -> bool {
@@ -80,6 +102,7 @@ pub(crate) struct Builder<'w, 's> {
     stage: ResMut<'w, Stage>,
     settings: Res<'w, Settings>,
     stock: Stock<'w>,
+    pictures: Option<Res<'w, Pictures>>,
 }
 
 impl Builder<'_, '_> {
@@ -104,11 +127,17 @@ impl Builder<'_, '_> {
         };
     }
 
-    /// Whether [`Self::advance`] would not wait.
-    fn can_advance(&self) -> bool {
-        match &*self.stage {
+    /// Whether [`Self::advance`] would neither wait nor cut the rehearsal short.
+    fn can_advance(&mut self) -> bool {
+        match &mut *self.stage {
             Stage::Preparing { work, .. } => work.is_finished() && self.stock.grains.are_done(),
             Stage::Delivering { .. } => true,
+            Stage::Rehearsing { complete, .. } => {
+                // Without a graphics card, there is no picture to wait for.
+                let is_complete = self.pictures.as_ref().is_none_or(|p| p.are_complete());
+                *complete = if is_complete { *complete + 1 } else { 0 };
+                *complete >= REHEARSAL
+            }
             Stage::Empty | Stage::Ready { .. } | Stage::Unusable(_) => false,
         }
     }
@@ -118,7 +147,13 @@ impl Builder<'_, '_> {
             Stage::Preparing { key, work } => match block_on(work) {
                 Ok(plan) => {
                     let (set, shapes) = plan.raise(&mut self.commands, &mut self.stock);
-                    Stage::Delivering { key, set, shapes }
+                    let camera = self.commands.spawn((ChildOf(set), rehearsal())).id();
+                    Stage::Delivering {
+                        key,
+                        set,
+                        camera,
+                        shapes,
+                    }
                 }
                 Err(e) => {
                     error!("the track cannot be drawn: {e}");
@@ -128,14 +163,31 @@ impl Builder<'_, '_> {
             Stage::Delivering {
                 key,
                 set,
+                camera,
                 mut shapes,
             } => {
                 shapes.deliver_some(&mut self.stock.meshes);
                 if shapes.are_delivered() {
-                    Stage::Ready { key, set }
+                    Stage::Rehearsing {
+                        key,
+                        set,
+                        camera,
+                        complete: 0,
+                    }
                 } else {
-                    Stage::Delivering { key, set, shapes }
+                    Stage::Delivering {
+                        key,
+                        set,
+                        camera,
+                        shapes,
+                    }
                 }
+            }
+            Stage::Rehearsing {
+                key, set, camera, ..
+            } => {
+                self.commands.entity(camera).despawn();
+                Stage::Ready { key, set }
             }
             settled => settled,
         };
@@ -163,7 +215,7 @@ pub(crate) fn complete(mut builder: Builder, driving: Res<Driving>) {
     builder.finish();
 }
 
-/// Shows the set during a race only.
+/// Shows the set during a race, and all of it to the camera that rehearses.
 pub(crate) fn unveil(
     stage: Res<Stage>,
     driving: Option<Res<Driving>>,
@@ -171,7 +223,11 @@ pub(crate) fn unveil(
     mut sets: Query<&mut Visibility>,
 ) {
     let Some(set) = stage.set() else { return };
-    let karts = driving.map_or(0, |driving| driving.race().grid().get());
+    let karts = match driving {
+        Some(driving) => driving.race().grid().get(),
+        None if stage.is_rehearsed() => GRID_PLACES,
+        None => 0,
+    };
     if let Ok(mut shown) = sets.get_mut(set) {
         shown.set_if_neq(if karts > 0 {
             Visibility::Visible
@@ -194,6 +250,8 @@ mod tests {
 
     use bevy::ecs::system::RunSystemOnce;
     use bevy::input::InputPlugin;
+    use bevy::render::RenderApp;
+    use bevy::render::render_resource::{CachedPipeline, PipelineCache};
     use bevy::render::storage::ShaderBuffer;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
@@ -204,11 +262,11 @@ mod tests {
     use crate::direct::tests::{Shot, compare, develop, studio};
     use crate::matter::Grains;
     use crate::players::LocalPlayers;
-    use crate::scenery::{Model, seat_karts};
+    use crate::scenery::{Flame, Model, Spark, seat_karts};
     use crate::settings::{Detail, Theme};
     use crate::sunlight::Toy;
     use crate::sunlight::tests::smooth;
-    use crate::{Screen, engine, race, views};
+    use crate::{Screen, board, engine, hud, input_display, lobby, race, views};
 
     const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -353,6 +411,37 @@ mod tests {
     }
 
     #[test]
+    fn a_set_is_ready_once_enough_pictures_are_complete() {
+        let mut world = house(Grains::done(Handle::default()));
+        let pictures = Pictures::default();
+        world.insert_resource(pictures.clone());
+        let start = Instant::now();
+        while !matches!(world.resource::<Stage>(), Stage::Rehearsing { .. }) {
+            assert!(start.elapsed() < PATIENCE, "the shapes are not delivered");
+            world.run_system_once(prepare).unwrap();
+        }
+        let cameras = |world: &mut World| world.query::<&Camera>().iter(world).count();
+        assert_eq!(cameras(&mut world), 1);
+        for is_complete in [false, true, true, false] {
+            pictures.tell(is_complete);
+            for _ in 1..REHEARSAL {
+                world.run_system_once(prepare).unwrap();
+                assert_eq!(set(&world), None);
+            }
+            pictures.tell(false);
+            world.run_system_once(prepare).unwrap();
+        }
+        world.run_system_once(unveil).unwrap();
+        assert_eq!(world.resource::<Shadows>().karts(), GRID_PLACES);
+
+        pictures.tell(true);
+        wait(&mut world);
+        assert_eq!(cameras(&mut world), 0);
+        world.run_system_once(unveil).unwrap();
+        assert_eq!(world.resource::<Shadows>().karts(), 0);
+    }
+
+    #[test]
     fn a_set_serves_until_the_look_changes() {
         let mut world = house(Grains::done(Handle::default()));
         let first = wait(&mut world);
@@ -461,31 +550,63 @@ mod tests {
         assert_eq!(screen(&app), Screen::Race);
     }
 
-    /// The start of a race, with a set prepared behind the menu or not.
-    fn first_picture(is_prepared: bool) -> Shot {
+    /// A whole game in this look, with its menu.
+    fn game(shown: Look) -> App {
         let mut app = studio(engine::plugins());
         app.init_state::<Screen>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
-            .add_plugins((race::plugin, views::plugin));
+            .add_plugins((
+                race::plugin,
+                views::plugin,
+                lobby::plugin,
+                hud::plugin,
+                board::plugin,
+                input_display::plugin,
+            ));
         app.finish();
         app.cleanup();
         let world = app.world_mut();
-        look(world, Look::Flat);
+        look(world, shown);
         let grains = world.resource_mut::<Assets<Image>>().add(smooth());
         world.insert_resource(Grains::done(grains));
-        let mut players = world.resource_mut::<LocalPlayers>();
-        players.toggle(Device::Keyboard(Half::Left));
+        app
+    }
+
+    fn join(app: &mut App) {
+        let players = app.world().resource::<LocalPlayers>().len();
+        let device = match players {
+            0 => Device::Keyboard(Half::Left),
+            1 => Device::Keyboard(Half::Right),
+            _ => Device::Gamepad(app.world_mut().spawn_empty().id()),
+        };
+        let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+        players.toggle(device);
+    }
+
+    fn go_to(app: &mut App, screen: Screen) {
+        let mut next = app.world_mut().resource_mut::<NextState<Screen>>();
+        next.set(screen);
+        app.update();
+    }
+
+    fn rehearse(app: &mut App) {
+        let start = Instant::now();
+        while set(app.world()).is_none() {
+            assert!(start.elapsed() < PATIENCE, "the set is never ready");
+            app.update();
+        }
+    }
+
+    /// The start of a race, with a set prepared behind the menu or not.
+    fn first_picture(is_prepared: bool) -> Shot {
+        let mut app = game(Look::Flat);
+        join(&mut app);
         app.update();
         if is_prepared {
-            wait(app.world_mut());
-            for _ in 0..5 {
-                app.update();
-            }
+            rehearse(&mut app);
         }
         assert_eq!(set(app.world()).is_some(), is_prepared);
-        let mut next = app.world_mut().resource_mut::<NextState<Screen>>();
-        next.set(Screen::Race);
-        app.update();
+        go_to(&mut app, Screen::Race);
         develop(&mut app)
     }
 
@@ -497,5 +618,88 @@ mod tests {
         colors.dedup();
         assert!(colors.len() > 20, "nothing is shown: {}", colors.len());
         compare(&prepared, &first_picture(false));
+    }
+
+    #[test]
+    fn the_menu_hides_the_rehearsal() {
+        let mut app = game(Look::Night);
+        app.insert_resource(Grains::later());
+        let menu = develop(&mut app);
+        assert!(matches!(
+            app.world().resource::<Stage>(),
+            Stage::Preparing { .. }
+        ));
+
+        let mut app = game(Look::Night);
+        app.add_systems(First, |mut stage: ResMut<Stage>| {
+            if let Stage::Rehearsing { complete, .. } = &mut *stage {
+                *complete = 0;
+            }
+        });
+        let start = Instant::now();
+        while !matches!(app.world().resource::<Stage>(), Stage::Rehearsing { .. }) {
+            assert!(start.elapsed() < PATIENCE, "the shapes are not delivered");
+            app.update();
+        }
+        let rehearsing = develop(&mut app);
+        assert!(app.world().resource::<Stage>().is_rehearsed());
+        assert!(rehearsing.passes.contains(&"views"), "nothing is drawn");
+        compare(&rehearsing, &menu);
+    }
+
+    fn pipelines(app: &App) -> Vec<String> {
+        let cache = app.sub_app(RenderApp).world().resource::<PipelineCache>();
+        let label = |pipeline: &CachedPipeline| format!("{:?}", pipeline.descriptor);
+        cache.pipelines().map(label).collect()
+    }
+
+    fn is_seen<Part: Component>(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let mut parts = world.query_filtered::<&ViewVisibility, With<Part>>();
+        parts.iter(world).any(|part| part.get())
+    }
+
+    fn check_pipelines(look: Look) {
+        /// The longest that a race accepts. A software renderer takes 0.4 s for a frame.
+        const FRAME: Duration = Duration::from_millis(250);
+        let mut app = game(look);
+        rehearse(&mut app);
+        let ready = pipelines(&app).len();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        let mut seen = [false; 2];
+        for (views, until) in [(1, 5.0), (2, f32::MIN), (GRID_PLACES, f32::MIN)] {
+            while app.world().resource::<LocalPlayers>().len() < views {
+                join(&mut app);
+            }
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyA);
+            keys.press(KeyCode::Space);
+            go_to(&mut app, Screen::Race);
+            let mut frames = 0;
+            while frames < 5 || app.world().resource::<Driving>().race().clock() < until {
+                app.update();
+                frames += 1;
+                seen[0] |= is_seen::<Flame>(&mut app);
+                seen[1] |= is_seen::<Spark>(&mut app);
+            }
+            assert_eq!(pipelines(&app)[ready..], [""; 0], "with {views} views");
+            go_to(&mut app, Screen::Lobby);
+        }
+        assert_eq!(seen, [true; 2], "the race did not show everything");
+    }
+
+    #[test]
+    fn a_ready_race_has_its_pipelines_in_the_workshop() {
+        check_pipelines(Look::Workshop);
+    }
+
+    #[test]
+    fn a_ready_race_has_its_pipelines_by_night() {
+        check_pipelines(Look::Night);
+    }
+
+    #[test]
+    fn a_ready_race_has_its_pipelines_in_flat_colours() {
+        check_pipelines(Look::Flat);
     }
 }
