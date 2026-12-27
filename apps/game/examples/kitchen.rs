@@ -24,7 +24,7 @@ use game::direct::{self, Direct};
 use game::dress::{BULB, dress};
 use game::engine;
 use game::headlights::Reach;
-use game::matter::{Grains, Matter};
+use game::matter::{self, Grains, Matter};
 use game::settings::Look;
 use game::sunlight::{self, Shadows, Toy};
 use game::views::lens;
@@ -83,8 +83,8 @@ fn main() {
         RenderDiagnosticsPlugin,
         sunlight::plugin,
         direct::plugin,
+        matter::plugin,
     ))
-    .init_resource::<Grains>()
     .init_resource::<Shots>()
     .insert_resource(ClearColor(dress(look).distance))
     .add_systems(Update, (build, shoot.run_if(resource_exists::<Shadows>)));
@@ -232,7 +232,7 @@ fn build(
     let nothing = Cuboid::from_length(0.001).into();
     let light = dress(kitchen.look).light;
     let shadows = Shadows::new(
-        (kitchen.look, &light, grains.get(&mut images)),
+        (kitchen.look, &light, grains.get()),
         [scene, nothing],
         karts.len(),
         &mut meshes,

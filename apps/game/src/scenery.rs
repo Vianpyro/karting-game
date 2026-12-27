@@ -136,6 +136,8 @@ pub(crate) fn build(
         mut images,
         mut buffers,
     } = stock;
+    // They come while the light is worked out, when a race starts before the menu is complete.
+    grains.start();
     let track = driving.race().track();
     let look = settings.look();
     let dress = dress(look);
@@ -169,7 +171,7 @@ pub(crate) fn build(
         around.soak(&mut ground);
     }
     let shadows = Shadows::new(
-        (look, &dress.light, grains.get(&mut images)),
+        (look, &dress.light, grains.get()),
         [casters, kart(PLAYERS[0], 0, look)],
         driving.race().karts().count(),
         &mut meshes,

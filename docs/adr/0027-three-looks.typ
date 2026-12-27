@@ -42,7 +42,7 @@ The sun and its shadows are drawn live, and so are the headlights. When a race s
 
 The depth of the scenery is drawn first, from a copy of its shape without anything else, so that only what is seen is lit. A grid seen from the sun lists the karts and the headlights that may reach each cell, and a pixel tests no other.
 
-Twelve materials share one array of textures of 1024 × 1024, computed when the game starts. Each holds slopes, roughness and tone, and the colour comes from the vertices. Slopes too small to be seen from afar become roughness in the smaller copies, so that they do not sparkle.
+Twelve materials share one array of textures of 1024 × 1024, computed behind the first menu, or when a race starts before that menu is complete. Each holds slopes, roughness and tone, and the colour comes from the vertices. Slopes too small to be seen from afar become roughness in the smaller copies, so that they do not sparkle.
 
 The player chooses what the headlights light up: everything, the road only, or nothing. With a fourth choice, the game decides from the frames that come late. It is the only case where the game changes the picture by itself, and only when asked.
 

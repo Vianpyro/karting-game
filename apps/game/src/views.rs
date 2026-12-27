@@ -12,7 +12,7 @@ use crate::direct::{self, Direct};
 use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
 use crate::layout::field;
-use crate::matter::Grains;
+use crate::matter;
 use crate::race::{Driving, Show};
 use crate::settings::Settings;
 use crate::{scenery, sunlight};
@@ -26,9 +26,8 @@ const SWING: f32 = 5.0;
 const MOVING: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((sunlight::plugin, direct::plugin))
+    app.add_plugins((sunlight::plugin, direct::plugin, matter::plugin))
         .init_resource::<Settings>()
-        .init_resource::<Grains>()
         .init_resource::<Dimmer>()
         .add_systems(Startup, keep_lights_unsorted)
         .add_systems(OnEnter(Screen::Race), (scenery::build, spawn).in_set(Show))
