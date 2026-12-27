@@ -639,12 +639,13 @@ mod tests {
     #[test]
     fn the_menu_hides_the_rehearsal() {
         let mut app = game(Look::Night);
-        app.insert_resource(Grains::later());
+        let key = SetKey {
+            track: app.world().resource::<Table>().track().into(),
+            look: Look::Night,
+        };
+        app.insert_resource(Stage::Unusable(key));
         let menu = develop(&mut app);
-        assert!(matches!(
-            app.world().resource::<Stage>(),
-            Stage::Preparing { .. }
-        ));
+        assert!(app.world().resource::<Stage>().set().is_none());
 
         let mut app = game(Look::Night);
         app.add_systems(First, |mut stage: ResMut<Stage>| {
