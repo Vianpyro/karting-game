@@ -67,5 +67,5 @@ exclude_globs = [
   "apps/game/src/sound/{label,output,preview}.rs",
   # Recipes, judged by ear.
   "crates/sound/src/{ears,effect,engine,room,wheels}.rs",
-  "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
+  "apps/game/src/debug/{draw,mod,pins,plot,windows,workshop_windows}.rs",
 ]
