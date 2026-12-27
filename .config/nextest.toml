@@ -5,3 +5,8 @@ slow-timeout = { period = "30s", terminate-after = 1 }
 [[profile.default.overrides]]
 filter = "package(game) & test(/^(direct::tests|lobby::screens)::|a_prepared_race_looks|a_ready_race_has|the_menu_hides/)"
 slow-timeout = { period = "120s", terminate-after = 1 }
+
+# They watch whole races, and the CI measures the coverage without optimising.
+[[profile.default.overrides]]
+filter = "package(director)"
+slow-timeout = { period = "120s", terminate-after = 1 }

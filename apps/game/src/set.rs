@@ -623,6 +623,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "the virtual graphics card of the runners loses parts of a race"
+    )]
     fn a_prepared_race_looks_like_one_built_at_once() {
         let prepared = first_picture(true);
         let mut colors: Vec<_> = prepared.pixels.chunks(4).collect();

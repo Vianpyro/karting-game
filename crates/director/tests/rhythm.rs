@@ -93,7 +93,11 @@ fn look(view: View) -> String {
 #[test]
 fn the_same_race_always_gives_the_same_shots() {
     let (track, space) = house();
-    let [first, again] = [5, 5].map(|seed| watch(seed, &track, &space).shots);
+    let shots = || watch(5, &track, &space).shots;
+    let (first, again) = std::thread::scope(|scope| {
+        let first = scope.spawn(shots);
+        (shots(), first.join().unwrap())
+    });
     assert_eq!(first, again);
 }
 
