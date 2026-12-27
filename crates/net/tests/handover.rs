@@ -149,14 +149,14 @@ async fn a_phone_finds_the_station_that_an_old_server_knows() {
     let (near, near_token) = open_station(&front.server).await;
     let (far, far_token) = open_far_station(&front.server).await;
     replace(&front, &old).await;
-    for (phones, token, relayed) in [(near, near_token, 0), (far, far_token, 1)] {
+    for (phones, token) in [(&near, near_token), (&far, far_token)] {
         let mut phone = FakePhone::join(&front.server, token, KEY).await;
         phone.open().await;
         phone.send(1, 0);
         phone.run(Duration::from_millis(100)).await;
         assert_eq!(phones.take(KEY).unwrap().pedal, Pedal::Accelerate);
-        assert_eq!(status(&old).await["phones"], relayed);
     }
+    told(&old, "the relayed phone", |s| s["phones"] == 1).await;
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use protocol::pairing::{Pass, ServerNumber, Token};
 use protocol::race::{decode, encode};
-use protocol::relay::{RelayTicket, Relayed, session_asked, session_described};
+use protocol::relay::{RelayTicket, Relayed, is_check, session_asked, session_described};
 use quinn::udp::Transmit;
 use quinn::{AsyncUdpSocket, Connection, VarInt};
 use tokio::net::lookup_host;
@@ -63,6 +63,8 @@ struct Sender {
     /// The address of this computer it writes to, which has to answer.
     to: Option<IpAddr>,
     heard: Instant,
+    /// The last time it sent more than a check of the road.
+    driven: Option<Instant>,
     rate: Rate,
 }
 
@@ -105,11 +107,13 @@ impl Relay {
         })
     }
 
-    /// Those that wrote lately.
+    /// Those that depend on the relay. A phone on the direct road also checks this one.
     pub(super) fn phones(&self, now: Instant) -> usize {
         let state = self.lock();
-        let heard = state.phones.values().map(|phone| phone.heard);
-        heard.filter(|at| now.duration_since(*at) < SILENCE).count()
+        let driven = state.phones.values().filter_map(|phone| phone.driven);
+        driven
+            .filter(|at| now.duration_since(*at) < SILENCE)
+            .count()
     }
 
     pub(super) fn close(&self, station: Token) {
@@ -226,6 +230,9 @@ impl State {
             && asked.is_none_or(|asked| asked == phone.station)
         {
             phone.heard = now;
+            if !is_check(&stray.contents) {
+                phone.driven = Some(now);
+            }
             phone.to = stray.to;
             return phone.rate.admit(now).then_some(phone.station);
         }
@@ -240,6 +247,7 @@ impl State {
             station,
             to: stray.to,
             heard: now,
+            driven: None,
             rate: Rate::new(PACKETS),
         };
         self.phones.insert(stray.from, phone);
@@ -317,6 +325,20 @@ mod tests {
         assert_eq!(relay.lock().way_back(BOB, phone), None);
         assert_eq!(goes(&asks(1, "b")), Some(BOB), "the phone changed screen");
         assert_eq!(relay.lock().way_back(ANNE, phone), None);
+    }
+
+    #[test]
+    fn a_phone_counts_once_it_drives_through_the_relay() {
+        let (relay, now) = (relay(), Instant::now());
+        relay.expect(ANNE, &answer("a"));
+        let goes = |stray: &Stray| relay.lock().station_of(stray, now);
+        for _ in 0..2 {
+            assert_eq!(goes(&asks(1, "a")), Some(ANNE));
+        }
+        assert_eq!(relay.phones(now), 0);
+        assert_eq!(goes(&from(1, vec![22])), Some(ANNE));
+        assert_eq!(relay.phones(now), 1);
+        assert_eq!(relay.phones(now + SILENCE), 0);
     }
 
     #[test]
