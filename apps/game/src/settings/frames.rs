@@ -105,7 +105,7 @@ impl Rate {
     }
 
     /// The time from one frame to the next, zero without a limit. The screen is in millihertz.
-    fn period(self, screen: Option<u32>) -> Duration {
+    pub(crate) fn period(self, screen: Option<u32>) -> Duration {
         /// For a screen that does not tell.
         const USUAL: u32 = 60_000;
         let millihertz = match self {
