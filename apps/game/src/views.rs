@@ -29,43 +29,48 @@ const SWING: f32 = 5.0;
 const MOVING: f32 = 4.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((sunlight::plugin, direct::plugin, matter::plugin))
-        .init_resource::<Settings>()
-        .init_resource::<Dimmer>()
-        .init_resource::<Stage>()
-        .add_systems(Startup, keep_lights_unsorted)
-        .add_systems(
-            OnEnter(Screen::Race),
-            (set::complete, spawn).chain().in_set(Show),
-        )
-        .add_systems(
-            Update,
-            set::prepare.before(Follow).run_if(
-                in_state(Screen::Lobby)
-                    .and_then(resource_exists::<Table>)
-                    .and_then(engine::first_screen_is_drawn),
-            ),
-        )
-        .add_systems(
-            Update,
+    app.add_plugins((
+        sunlight::plugin,
+        direct::plugin,
+        matter::plugin,
+        scenery::showroom::plugin,
+    ))
+    .init_resource::<Settings>()
+    .init_resource::<Dimmer>()
+    .init_resource::<Stage>()
+    .add_systems(Startup, keep_lights_unsorted)
+    .add_systems(
+        OnEnter(Screen::Race),
+        (set::complete, spawn).chain().in_set(Show),
+    )
+    .add_systems(
+        Update,
+        set::prepare.before(Follow).run_if(
+            in_state(Screen::Lobby)
+                .and_then(resource_exists::<Table>)
+                .and_then(engine::first_screen_is_drawn),
+        ),
+    )
+    .add_systems(
+        Update,
+        (
+            (lay_out, headlights::dim).run_if(resource_exists::<Driving>),
+            follow,
             (
-                (lay_out, headlights::dim).run_if(resource_exists::<Driving>),
-                follow,
+                set::complete.run_if(resource_exists::<Driving>),
+                set::unveil,
                 (
-                    set::complete.run_if(resource_exists::<Driving>),
-                    set::unveil,
-                    (
-                        scenery::seat_karts,
-                        scenery::move_karts,
-                        scenery::move_shadows,
-                    )
-                        .chain()
-                        .run_if(resource_exists::<Shadows>),
+                    scenery::seat_karts,
+                    scenery::move_karts,
+                    scenery::move_shadows,
                 )
-                    .chain(),
+                    .chain()
+                    .run_if(resource_exists::<Shadows>),
             )
-                .in_set(Arrange),
-        );
+                .chain(),
+        )
+            .in_set(Arrange),
+    );
 }
 
 /// The graphics card would sort the lights in every view, and the sun is the only one.

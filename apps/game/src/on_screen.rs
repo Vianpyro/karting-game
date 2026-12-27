@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use sim::{Body, Kart, KartId, Race};
 
 use crate::lobby::demo::{Demo, Running};
-use crate::lobby::preview::{Preview, Stills};
+use crate::lobby::preview::{Preview, Stills, Subject};
 use crate::race::Driving;
 
 #[derive(SystemParam)]
@@ -20,6 +20,8 @@ pub(crate) struct OnScreen<'w> {
 pub(crate) enum Seen<'a> {
     Race(&'a Driving),
     Demo(&'a Running),
+    /// At rest on the grid, with the engine of the first kart in sight.
+    Showroom(&'a Race),
 }
 
 impl OnScreen<'_> {
@@ -27,10 +29,13 @@ impl OnScreen<'_> {
         if let Some(driving) = &self.driving {
             return Some(Seen::Race(driving));
         }
-        let is_playing = self.preview.as_ref().is_some_and(|p| p.is_playing());
-        let is_posing = self.stills.as_ref().is_some_and(|s| s.are_posing());
+        let playing = self.preview.as_ref().and_then(|preview| preview.subject());
+        let posing = self.stills.as_ref().and_then(|stills| stills.subject());
         let running = self.demo.as_ref()?.running()?;
-        (is_playing || is_posing).then_some(Seen::Demo(running))
+        Some(match playing.or(posing)? {
+            Subject::Race => Seen::Demo(running),
+            Subject::Engine => Seen::Showroom(running.at_rest()),
+        })
     }
 }
 
@@ -39,6 +44,7 @@ impl Seen<'_> {
         match self {
             Self::Race(driving) => driving.race(),
             Self::Demo(demo) => demo.race(),
+            Self::Showroom(race) => race,
         }
     }
 
@@ -47,6 +53,10 @@ impl Seen<'_> {
         match self {
             Self::Race(driving) => driving.between(t),
             Self::Demo(demo) => demo.between(t),
+            Self::Showroom(race) => race
+                .karts()
+                .map(|(id, kart)| (id, kart, *kart.body()))
+                .collect(),
         }
     }
 }

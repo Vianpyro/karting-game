@@ -527,9 +527,8 @@ pub(crate) enum Marked {
 #[derive(Clone, Copy)]
 pub(crate) enum Drawing<'a> {
     Whole(&'a TrackId),
-    /// The others are parts of the first track.
+    /// Of the first track.
     Start(Across),
-    Corner,
 }
 
 /// Which sides of a hole the drawing reaches.
@@ -543,7 +542,7 @@ impl Supplies {
     fn map_of(&self, drawing: Drawing) -> Option<&Map> {
         match drawing {
             Drawing::Whole(track) => self.maps.iter().find(|map| map.track == *track),
-            Drawing::Start(_) | Drawing::Corner => self.maps.first(),
+            Drawing::Start(_) => self.maps.first(),
         }
     }
 }
@@ -554,7 +553,6 @@ impl Drawing<'_> {
         let (from, to) = match self {
             Self::Whole(_) => (Vec2::splat(-1e4), Vec2::splat(1e4)),
             Self::Start(_) => (vec2(40.0, -146.0), vec2(180.0, 14.0)),
-            Self::Corner => (vec2(-20.0, 20.0), vec2(100.0, 110.0)),
         };
         chart.part(from, to)
     }
@@ -563,7 +561,7 @@ impl Drawing<'_> {
         let (width, height) = match self {
             Self::Whole(_) => (auto(), percent(84)),
             Self::Start(Across::Height) => (auto(), percent(100)),
-            Self::Start(Across::Width) | Self::Corner => (percent(100), auto()),
+            Self::Start(Across::Width) => (percent(100), auto()),
         };
         Node {
             width,

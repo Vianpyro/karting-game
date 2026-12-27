@@ -25,6 +25,7 @@ pub(super) const FOLDS: [Color; 4] = [
 pub(super) const FRINGE: Color = Color::srgb_u8(236, 184, 72);
 pub(super) const SLATS: [Color; 2] = [Color::srgb_u8(134, 146, 160), Color::srgb_u8(116, 128, 143)];
 pub(super) const HANDLE: Color = Color::srgb_u8(74, 84, 98);
+pub(super) const TOOLBOX: Color = Color::srgb_u8(46, 128, 122);
 
 #[derive(Component)]
 pub(super) enum Curtain {
@@ -100,7 +101,8 @@ pub(super) fn close(hole: &mut ChildSpawnerCommands, tile: Tile) {
     };
     hole.spawn((Curtain::Closed, place, ZIndex(-1)))
         .with_children(|curtain| match tile {
-            Tile::Play | Tile::Settings => cloth(curtain),
+            Tile::Play => cloth(curtain),
+            Tile::Settings => toolbox(curtain),
             Tile::Online(Entrance::Create) => shutter(curtain),
             Tile::Online(Entrance::Join) => flag(curtain),
         });
@@ -173,6 +175,38 @@ fn shutter(curtain: &mut ChildSpawnerCommands) {
                 column.spawn((slat, BackgroundColor(color)));
             }
         });
+}
+
+/// Its lid goes up while its drawer goes down.
+fn toolbox(curtain: &mut ChildSpawnerCommands) {
+    for leaf in [Leaf::Top, Leaf::Bottom] {
+        let is_lid = matches!(leaf, Leaf::Top);
+        let half = Node {
+            top: if is_lid { percent(0) } else { auto() },
+            height: percent(50.5),
+            border_radius: corners(is_lid, is_lid, !is_lid, !is_lid),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..whole()
+        };
+        let handle = Node {
+            width: percent(34),
+            height: vmin(1.6),
+            border_radius: BorderRadius::all(vmin(0.8)),
+            ..default()
+        };
+        let edge = Node {
+            top: if is_lid { auto() } else { percent(0) },
+            height: vmin(0.5),
+            ..whole()
+        };
+        curtain
+            .spawn((leaf, half, BackgroundColor(TOOLBOX)))
+            .with_children(|half| {
+                half.spawn((edge, BackgroundColor(HANDLE)));
+                half.spawn((handle, BackgroundColor(HANDLE)));
+            });
+    }
 }
 
 fn flag(curtain: &mut ChildSpawnerCommands) {

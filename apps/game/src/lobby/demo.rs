@@ -44,6 +44,8 @@ pub(crate) struct Running {
     source: Arc<str>,
     road: Arc<Road>,
     film: Film,
+    /// Never driven.
+    at_rest: Race,
     /// Shown from the first cut after this one ends.
     next: Task<Film>,
 }
@@ -103,6 +105,10 @@ impl Running {
         self.film.race()
     }
 
+    pub(crate) fn at_rest(&self) -> &Race {
+        &self.at_rest
+    }
+
     pub(super) fn shot(&self) -> Shot {
         self.film.shot()
     }
@@ -160,6 +166,7 @@ impl Demo {
                     next: Running::draw(&road, seeds),
                     source,
                     road,
+                    at_rest: film.race().again(),
                     film,
                 })),
                 Err(e) => {
