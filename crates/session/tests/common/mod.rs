@@ -7,7 +7,7 @@ use session::{Racing, Session};
 use sim::GridSize;
 use track::Track;
 
-static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
+pub(crate) static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
     let house = include_str!("../../../../tracks/house.toml");
     Arc::new(Track::parse(house).unwrap())
 });

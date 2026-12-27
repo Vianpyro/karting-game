@@ -134,6 +134,25 @@ impl Session {
         }
     }
 
+    /// A room that another server had. Its stations are expected, the first one being the host.
+    pub fn moved(track: Arc<Track>, grid: GridSize, stations: usize) -> (Self, Vec<StationId>) {
+        let mut session = Self {
+            grid,
+            ..Self::new(track)
+        };
+        let expected = (0..stations.min(MAX_STATIONS)).map(|_| {
+            let station = session.next_id();
+            session.members.push(Member {
+                station,
+                wanted: 0,
+                presence: Presence::Away,
+            });
+            station
+        });
+        let expected = expected.collect();
+        (session, expected)
+    }
+
     pub fn stage(&self) -> &Stage {
         &self.stage
     }

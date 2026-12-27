@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::future::select_ok;
 use futures_util::{SinkExt, StreamExt};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket, VERSION};
-use protocol::pairing::StationKey;
+use protocol::pairing::{Pass, StationKey};
 use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
@@ -195,7 +195,7 @@ async fn visit(
     *entry = RoomRequest::Join { code: ticket.code };
     let (_endpoint, connection) = timeout(
         PATIENCE,
-        connect(&ticket.address, &ticket.certificate, ALPN),
+        connect(&ticket.address, &ticket.certificate, ticket.pass, ALPN),
     )
     .await??;
     let result = play(&connection, &ticket, key, shared, asked).await;
@@ -226,10 +226,12 @@ async fn ask(server: &str, entry: RoomRequest) -> Result<RoomReply, Failure> {
     Err("the server gave no ticket".into())
 }
 
-/// `certificate` is the only one accepted there.
+/// `certificate` is the only one accepted there. `pass` tells which of the servers of this address
+/// gave the ticket.
 pub(super) async fn connect(
     address: &str,
     certificate: &[u8],
+    pass: Pass,
     protocol: &[u8],
 ) -> Result<(Endpoint, Connection), Failure> {
     let mut roots = rustls::RootCertStore::empty();
@@ -246,6 +248,8 @@ pub(super) async fn connect(
         .max_idle_timeout(PATIENCE.try_into().ok());
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     config.transport_config(Arc::new(transport));
+    let server = pass.server();
+    config.initial_dst_cid_provider(Arc::new(move || wire::connection_id(server)));
 
     // Together, since one that stays silent would use up the patience for all.
     let attempts: Vec<_> = tokio::net::lookup_host(address)
@@ -314,17 +318,28 @@ async fn play(
     };
     let speak = async {
         loop {
-            let message = tokio::select! {
+            let wish = tokio::select! {
                 changed = players.changed() => match changed {
-                    Ok(()) => StationMessage::Players(*players.borrow_and_update()),
+                    Ok(()) => {
+                        players.mark_changed();
+                        None
+                    }
                     Err(_) => return Ok(End::Left),
                 },
                 wish = wishes.recv() => match wish {
-                    Some(wish) => wish,
+                    Some(wish) => Some(wish),
                     None => return Ok(End::Left),
                 },
             };
-            wire::send(&mut sender, &message).await.ok_or(lost)?;
+            // A start counts on the players that were told before it.
+            let told = match players.has_changed() {
+                Ok(true) => Some(StationMessage::Players(*players.borrow_and_update())),
+                Ok(false) => None,
+                Err(_) => return Ok(End::Left),
+            };
+            for message in told.into_iter().chain(wish) {
+                wire::send(&mut sender, &message).await.ok_or(lost)?;
+            }
         }
     };
     let drive = async {
