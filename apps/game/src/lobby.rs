@@ -5,7 +5,7 @@ use protocol::invitation::RoomRequest;
 use protocol::room::{RoomView, StageView};
 
 use crate::Screen;
-use crate::devices::Devices;
+use crate::devices::{Devices, Half};
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
@@ -78,7 +78,13 @@ struct GridLine;
 #[derive(Component, Default)]
 struct InvitationPanel(Option<Invitation>);
 
-fn join_and_start(devices: Devices, mut players: ResMut<LocalPlayers>, mut table: ResMut<Table>) {
+fn join_and_start(
+    devices: Devices,
+    mut players: ResMut<LocalPlayers>,
+    mut table: ResMut<Table>,
+    mut half: Local<Half>,
+) {
+    *half = devices.moving().unwrap_or(*half);
     for device in devices.joining() {
         players.toggle(device);
     }
@@ -89,7 +95,10 @@ fn join_and_start(devices: Devices, mut players: ResMut<LocalPlayers>, mut table
     if more != 0 {
         table.resize(more);
     }
-    if devices.starting() {
+    if let Some(device) = devices.starter(*half) {
+        if players.is_empty() && table.is_host() {
+            players.toggle(device);
+        }
         table.bring(players.len());
         table.start();
     }
