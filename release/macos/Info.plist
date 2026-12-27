@@ -14,6 +14,17 @@
   <string>VERSION</string>
   <key>CFBundleVersion</key>
   <string>VERSION</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>io.github.vianpyro.grand-petit-prix</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>discord-1586493058403274882</string>
+      </array>
+    </dict>
+  </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.racing-games</string>
   <key>LSMinimumSystemVersion</key>

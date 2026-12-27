@@ -14,7 +14,7 @@ struct Sun {
     kart_offset: f32,
     /// Half the side of the box around a kart.
     kart_reach: f32,
-    /// How many karts there are.
+    /// How many karts their map has room for.
     count: f32,
     /// Where the sun is.
     way: vec3<f32>,

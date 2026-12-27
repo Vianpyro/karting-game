@@ -12,6 +12,8 @@ mod files;
 pub mod headlights;
 pub mod hud;
 pub mod input_display;
+#[cfg(not(target_os = "macos"))]
+mod launch;
 mod layout;
 pub mod lobby;
 pub mod matter;
@@ -24,6 +26,7 @@ pub mod presence;
 mod qr_code;
 pub mod race;
 mod scenery;
+mod set;
 pub mod settings;
 mod shapes;
 pub mod sound;

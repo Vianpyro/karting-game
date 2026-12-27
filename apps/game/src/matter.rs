@@ -388,6 +388,15 @@ impl Grains {
         };
     }
 
+    /// Whether [`Self::get`] would answer at once.
+    pub(crate) fn are_done(&self) -> bool {
+        match &self.work {
+            Work::Later(_) => false,
+            Work::Going(work) => work.is_finished(),
+            Work::Done => true,
+        }
+    }
+
     /// Waits for the textures if they are still coming.
     pub fn get(&mut self) -> Handle<Image> {
         self.start();
@@ -446,6 +455,26 @@ fn copies(side: usize) -> impl Iterator<Item = usize> {
 }
 
 #[cfg(test)]
+impl Grains {
+    /// Those of a game that has nothing left to compute.
+    pub(crate) fn done(image: Handle<Image>) -> Self {
+        Self {
+            image,
+            side: 1,
+            work: Work::Done,
+        }
+    }
+
+    /// Those of a game whose first screen is not there yet.
+    pub(crate) fn later() -> Self {
+        Self {
+            work: Work::Later(channel().0),
+            ..Self::done(Handle::default())
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::f32::consts::TAU;
 
@@ -466,8 +495,10 @@ mod tests {
             side: 16,
             work: Work::Later(sender),
         };
+        assert!(!grains.are_done(), "nobody asked for them yet");
         for _ in 0..2 {
             grains.get();
+            assert!(grains.are_done());
         }
         let ranks: Vec<_> = layers.try_iter().map(|layer| layer.rank).collect();
         assert_eq!(ranks, (0..12).collect::<Vec<_>>());

@@ -11,6 +11,7 @@ use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::race::Follow;
+use crate::set::Stage;
 use crate::settings::{Settings, Theme};
 use crate::table::{Server, Standing, Table, players};
 use crate::texts::{Language, Texts, Wait};
@@ -69,7 +70,7 @@ struct PlayerList;
 #[derive(Component)]
 struct RoomLine;
 
-/// Says how many karts will race.
+/// Says how many karts will race, or that the race is about to start.
 #[derive(Component)]
 struct GridLine;
 
@@ -182,10 +183,15 @@ fn tell_room(
 
 fn tell_grid(
     table: Res<Table>,
+    stage: Option<Res<Stage>>,
     settings: Res<Settings>,
     mut line: Single<&mut Text, With<GridLine>>,
 ) {
     let texts = settings.texts();
+    if stage.is_some_and(|stage| stage.holds_back(&table)) {
+        line.set_if_neq(Text(texts.warming_up.into()));
+        return;
+    }
     let told = table.view().map_or(String::new(), |view| {
         let karts = view.grid.get();
         let grid = (texts.grid)(karts, karts.saturating_sub(players(view)));

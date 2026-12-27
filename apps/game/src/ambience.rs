@@ -2,6 +2,7 @@
 //! out once, before the race.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
@@ -94,32 +95,43 @@ impl Surroundings {
     }
 
     /// Writes what reaches each vertex, as the shader reads it.
-    pub(crate) fn soak(&self, mesh: &mut Mesh) {
+    pub(crate) async fn soak(self: &Arc<Self>, mesh: &mut Mesh) {
         let part = |attribute| {
             mesh.attribute(attribute)
                 .and_then(VertexAttributeValues::as_float3)
                 .unwrap_or_default()
         };
-        let positions = part(Mesh::ATTRIBUTE_POSITION);
-        let normals = part(Mesh::ATTRIBUTE_NORMAL);
-        let shares = positions.chunks(SHARE).zip(normals.chunks(SHARE));
-        let found = AsyncComputeTaskPool::get_or_init(default).scope(|scope| {
-            for (positions, normals) in shares {
-                scope.spawn(async move {
-                    // Faces that touch share their corners.
-                    let mut known = HashMap::new();
-                    let each = positions.iter().zip(normals).map(|(at, normal)| {
-                        let key = (at.map(f32::to_bits), normal.map(f32::to_bits));
-                        *known.entry(key).or_insert_with(|| {
-                            let found = self.at(Vec3::from_array(*at), Vec3::from_array(*normal));
-                            [found.open, found.lamps]
-                        })
-                    });
-                    each.collect::<Vec<_>>()
-                });
-            }
+        let positions = part(Mesh::ATTRIBUTE_POSITION).iter().copied();
+        let points: Vec<_> = positions
+            .zip(part(Mesh::ATTRIBUTE_NORMAL).iter().copied())
+            .collect();
+        let pool = AsyncComputeTaskPool::get_or_init(default);
+        let shares: Vec<_> = points
+            .chunks(SHARE)
+            .map(|share| {
+                let (around, share) = (self.clone(), share.to_vec());
+                pool.spawn(async move { around.reaching(&share) })
+            })
+            .collect();
+        let mut found = Vec::with_capacity(points.len());
+        for share in shares {
+            found.extend(share.await);
+        }
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, found);
+    }
+
+    /// What reaches each of these points, given with their normals.
+    fn reaching(&self, points: &[([f32; 3], [f32; 3])]) -> Vec<[f32; 2]> {
+        // Faces that touch share their corners.
+        let mut known = HashMap::new();
+        let each = points.iter().map(|(at, normal)| {
+            let key = (at.map(f32::to_bits), normal.map(f32::to_bits));
+            *known.entry(key).or_insert_with(|| {
+                let found = self.at(Vec3::from_array(*at), Vec3::from_array(*normal));
+                [found.open, found.lamps]
+            })
         });
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, found.concat());
+        each.collect()
     }
 }
 
@@ -140,6 +152,7 @@ fn dome() -> impl Iterator<Item = Vec3> {
 
 #[cfg(test)]
 mod tests {
+    use bevy::tasks::block_on;
     use sound::Solid;
 
     use super::*;
@@ -217,14 +230,21 @@ mod tests {
 
     #[test]
     fn each_vertex_gets_what_reaches_it() {
-        let place = Surroundings::new(wall(), []);
-        let mut ground = Plane3d::default().mesh().size(8.0, 8.0).build();
-        place.soak(&mut ground);
+        let place = Arc::new(Surroundings::new(wall(), []));
+        // More vertices than a single task takes.
+        let mut ground = Plane3d::default()
+            .mesh()
+            .size(8.0, 8.0)
+            .subdivisions(70)
+            .build();
+        let vertices = ground.count_vertices();
+        assert!(vertices > SHARE);
+        block_on(place.soak(&mut ground));
         let Some(VertexAttributeValues::Float32x2(found)) = ground.attribute(Mesh::ATTRIBUTE_UV_1)
         else {
             panic!("nothing was written");
         };
-        assert_eq!(found.len(), ground.count_vertices());
+        assert_eq!(found.len(), vertices);
         let sides = ground
             .attribute(Mesh::ATTRIBUTE_POSITION)
             .unwrap()

@@ -411,15 +411,33 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
-        let mut app = App::new();
-        let plugins = match way {
+        let mut app = studio(match way {
             Way::Bevy => DefaultPlugins.build(),
             Way::Unmarked | Way::Direct => engine::plugins(),
-        };
+        });
+        app.add_plugins(sunlight::plugin);
+        if !matches!(way, Way::Bevy) {
+            app.add_plugins(plugin);
+        }
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        scene(world);
+        if matches!(way, Way::Unmarked) {
+            let mut marked = world.query_filtered::<Entity, With<Direct>>();
+            for camera in marked.iter(world).collect::<Vec<_>>() {
+                world.entity_mut(camera).remove::<Direct>();
+            }
+        }
+        develop(&mut app)
+    }
+
+    /// A game whose window is a picture.
+    pub(crate) fn studio(plugins: PluginGroupBuilder) -> App {
+        let mut app = App::new();
         app.add_plugins(unseen(plugins))
             .add_plugins((
                 RenderDiagnosticsPlugin,
-                sunlight::plugin,
                 ExtractResourcePlugin::<Shown>::default(),
             ))
             .insert_resource(ClearColor(CLEAR))
@@ -433,37 +451,30 @@ pub(crate) mod tests {
                     .in_set(RenderSystems::PrepareViews)
                     .before(prepare_windows),
             );
-        if !matches!(way, Way::Bevy) {
-            app.add_plugins(plugin);
-        }
-        app.finish();
-        app.cleanup();
-
         // The format of most windows, while Bevy draws in another one.
         let mut shown = Image::new_target_texture(SIDE, SIDE, TextureFormat::Bgra8UnormSrgb, None);
         shown.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let world = app.world_mut();
         let shown = world.resource_mut::<Assets<Image>>().add(shown);
-        world.insert_resource(Shown(shown.clone()));
-        scene(world);
-        if matches!(way, Way::Unmarked) {
-            let mut marked = world.query_filtered::<Entity, With<Direct>>();
-            for camera in marked.iter(world).collect::<Vec<_>>() {
-                world.entity_mut(camera).remove::<Direct>();
-            }
-        }
+        world.insert_resource(Shown(shown));
+        app
+    }
+
+    /// What the window of a [`studio`] shows once everything is there.
+    pub(crate) fn develop(app: &mut App) -> Shot {
+        let shown = app.world().resource::<Shown>().0.clone();
         let start = Instant::now();
         let mut quiet = 0;
         while quiet < QUIET {
             assert!(start.elapsed() < PATIENCE, "a shader does not load");
-            draw(&mut app);
+            draw(app);
             let pipelines = app.sub_app(RenderApp).world().resource::<PipelineCache>();
             let is_waiting = pipelines.waiting_pipelines().next().is_some();
             quiet = if is_waiting { 0 } else { quiet + 1 };
         }
         app.insert_resource(Started);
         for _ in 0..TURNS {
-            draw(&mut app);
+            draw(app);
         }
         app.world_mut().spawn(Readback::texture(shown)).observe(
             |read: On<ReadbackComplete>, mut first: ResMut<Read>| {
@@ -474,7 +485,7 @@ pub(crate) mod tests {
         );
         while app.world().resource::<Read>().0.is_empty() {
             assert!(start.elapsed() < PATIENCE, "the picture is not read back");
-            draw(&mut app);
+            draw(app);
         }
         let times = app.world().resource::<DiagnosticsStore>();
         let is_timed = |pass: &str| {
@@ -490,7 +501,7 @@ pub(crate) mod tests {
     }
 
     #[track_caller]
-    fn compare(a: &Shot, b: &Shot) {
+    pub(crate) fn compare(a: &Shot, b: &Shot) {
         assert_eq!(a.pixels.len(), b.pixels.len());
         let away = a.pixels.iter().zip(&b.pixels).map(|(a, b)| a.abs_diff(*b));
         let furthest = away.max();
