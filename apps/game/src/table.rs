@@ -101,6 +101,11 @@ impl Table {
         }
     }
 
+    /// The track file of the race, or of the next one.
+    pub fn track(&self) -> &str {
+        self.race().map_or(HOUSE, |race| &race.track)
+    }
+
     /// The places of the local players in the race, or in the next one.
     pub fn places(&self) -> Range<usize> {
         if let Some(race) = self.race() {

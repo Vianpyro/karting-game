@@ -26,7 +26,7 @@ use game::engine;
 use game::headlights::Reach;
 use game::matter::{self, Grains, Matter};
 use game::settings::Look;
-use game::sunlight::{self, Shadows, Toy};
+use game::sunlight::{self, Casts, Shadows, Toy};
 use game::views::lens;
 
 const SETTLING: Duration = Duration::from_secs(2);
@@ -231,16 +231,16 @@ fn build(
     // The karts already cast their shadows with the rest.
     let nothing = Cuboid::from_length(0.001).into();
     let light = dress(kitchen.look).light;
-    let shadows = Shadows::new(
-        (kitchen.look, &light, grains.get()),
-        [scene, nothing],
-        karts.len(),
-        &mut meshes,
+    let mut shadows = Shadows::new(
+        Casts::new(kitchen.look, light, [scene, nothing]),
+        grains.get(),
+        |mesh| meshes.add(mesh),
         &mut images,
         &mut buffers,
     );
     let places = karts.iter().map(|kart| (kart, Ambience::OPEN));
     shadows.place(places, Reach::Everything, &mut buffers);
+    shadows.seat(karts.len());
     commands.spawn(shadows.scenery(&mut toys));
     commands.insert_resource(shadows);
 

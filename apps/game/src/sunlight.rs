@@ -27,7 +27,6 @@ use bevy::shader::{ShaderRef, load_shader_library};
 
 use track::GRID_PLACES;
 
-use crate::Screen;
 use crate::ambience::Ambience;
 use crate::headlights::Reach;
 use crate::settings::Look;
@@ -64,10 +63,7 @@ pub fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
     embedded_asset!(app, "casters.wesl");
     embedded_asset!(app, "toy.wesl");
-    app.add_plugins(MaterialPlugin::<Toy>::default())
-        .add_systems(OnExit(Screen::Race), |mut commands: Commands| {
-            commands.remove_resource::<Shadows>();
-        });
+    app.add_plugins(MaterialPlugin::<Toy>::default());
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_gpu_resource::<SpecializedMeshPipelines<Casters>>()
@@ -218,30 +214,23 @@ impl Material for Toy {
     }
 }
 
-/// What casts the shadows of the race on screen.
-#[derive(Clone, Resource)]
-pub struct Shadows {
+/// What casts shadows, and how the sun sees it. Needs neither the game nor the graphics card, so
+/// that it can be worked out beside them.
+pub struct Casts {
     look: Look,
-    toy: Toy,
+    light: Light,
     sun_from_world: Mat4,
-    map_from_sun: Mat4,
-    scenery: Handle<Mesh>,
-    /// The scenery without anything but its shape.
-    relief: Handle<Mesh>,
-    kart: Handle<Mesh>,
-    karts: u32,
+    /// The corners of the scenery, seen from the sun.
+    low: Vec3,
+    high: Vec3,
+    scenery: Mesh,
+    relief: Mesh,
+    kart: Mesh,
 }
 
-impl Shadows {
+impl Casts {
     /// `scenery` is placed in the world, and every kart has the shape of `kart`.
-    pub fn new(
-        (look, light, grains): (Look, &Light, Handle<Image>),
-        [scenery, kart]: [Mesh; 2],
-        karts: usize,
-        meshes: &mut Assets<Mesh>,
-        images: &mut Assets<Image>,
-        buffers: &mut Assets<ShaderBuffer>,
-    ) -> Self {
+    pub fn new(look: Look, light: Light, [scenery, kart]: [Mesh; 2]) -> Self {
         let sun_from_world = Mat4::from_quat(
             Transform::default()
                 .looking_to(-light.from, Vec3::Y)
@@ -249,6 +238,53 @@ impl Shadows {
                 .inverse(),
         );
         let (low, high) = bounds(&scenery, sun_from_world);
+        Self {
+            look,
+            light,
+            sun_from_world,
+            low,
+            high,
+            relief: relief(&scenery),
+            scenery,
+            kart,
+        }
+    }
+}
+
+/// What casts the shadows of a race, on the graphics card.
+#[derive(Clone, Resource)]
+pub struct Shadows {
+    toy: Toy,
+    sun_from_world: Mat4,
+    map_from_sun: Mat4,
+    scenery: Handle<Mesh>,
+    /// The scenery without anything but its shape.
+    relief: Handle<Mesh>,
+    kart: Handle<Mesh>,
+    /// Those that cast one, among the ten that the map has room for.
+    karts: usize,
+}
+
+impl Shadows {
+    /// No kart casts a shadow until [`Self::seat`]. `keep` puts a shape where the graphics card
+    /// finds it.
+    pub fn new(
+        casts: Casts,
+        grains: Handle<Image>,
+        mut keep: impl FnMut(Mesh) -> Handle<Mesh>,
+        images: &mut Assets<Image>,
+        buffers: &mut Assets<ShaderBuffer>,
+    ) -> Self {
+        let Casts {
+            look,
+            light,
+            sun_from_world,
+            low,
+            high,
+            scenery,
+            relief,
+            kart,
+        } = casts;
         let size = high - low;
         let fineness = (LARGEST / size.max_element()).min(FINEST);
         let pixels = (size.truncate() * fineness)
@@ -262,7 +298,7 @@ impl Shadows {
             NORMAL_OFFSET / fineness,
             NORMAL_OFFSET * 2.0 * KART_REACH / KART_PIXELS as f32,
             KART_REACH,
-            karts as f32,
+            GRID_PLACES as f32,
         ];
         let mut data = Vec::with_capacity(HEAD + 2 * MATRIX * GRID_PLACES + CELLS * CELLS);
         data.extend(words(sun_from_world));
@@ -282,27 +318,31 @@ impl Shadows {
         let mut sun = ShaderBuffer::from(data);
         sun.buffer_usage = BufferUsages::UNIFORM | BufferUsages::COPY_DST;
 
-        let karts = karts as u32;
+        let karts_map = UVec2::new(KART_PIXELS * GRID_PLACES as u32, KART_PIXELS);
         Self {
-            look,
             toy: Toy {
                 writes: Writes::Colors(look),
                 grains,
                 sun: buffers.add(sun),
                 scenery_map: images.add(map(pixels)),
-                kart_map: images.add(map(UVec2::new(KART_PIXELS * karts, KART_PIXELS))),
+                kart_map: images.add(map(karts_map)),
             },
             sun_from_world,
             map_from_sun,
-            relief: meshes.add(relief(&scenery)),
-            scenery: meshes.add(scenery),
-            kart: meshes.add(kart),
-            karts,
+            scenery: keep(scenery),
+            relief: keep(relief),
+            kart: keep(kart),
+            karts: 0,
         }
     }
 
-    pub fn look(&self) -> Look {
-        self.look
+    pub(crate) fn karts(&self) -> usize {
+        self.karts
+    }
+
+    /// How many karts cast a shadow from now on.
+    pub fn seat(&mut self, karts: usize) {
+        self.karts = karts.min(GRID_PLACES);
     }
 
     pub fn toy(&self) -> Toy {
@@ -588,8 +628,16 @@ fn cast(
     let toy = &shadows.toy;
     for (caster, mesh, map, count) in [
         (Caster::Scenery, &shadows.scenery, &toy.scenery_map, 1),
-        (Caster::Kart, &shadows.kart, &toy.kart_map, shadows.karts),
+        (
+            Caster::Kart,
+            &shadows.kart,
+            &toy.kart_map,
+            shadows.karts as u32,
+        ),
     ] {
+        if count == 0 {
+            continue;
+        }
         if caster == Caster::Scenery && *done == Some(map.id()) {
             continue;
         }
@@ -644,7 +692,7 @@ fn cast(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::f32::consts::TAU;
 
     use bevy::ecs::system::RunSystemOnce;
@@ -684,17 +732,18 @@ mod tests {
                 lamps: Vec3::ZERO,
                 beams: Vec3::splat(20.0),
             };
-            let shadows = Shadows::new(
-                (look, &light, images.add(smooth())),
-                [ground, Cuboid::from_length(1.0).into()],
-                2,
-                &mut meshes,
+            let kart = Cuboid::from_length(1.0).into();
+            let mut shadows = Shadows::new(
+                Casts::new(look, light, [ground, kart]),
+                images.add(smooth()),
+                |mesh| meshes.add(mesh),
                 &mut images,
                 &mut buffers,
             );
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
             let karts = karts.iter().map(|kart| (kart, Ambience::OPEN));
             shadows.place(karts, headlights, &mut buffers);
+            shadows.seat(2);
             commands.spawn(shadows.scenery(&mut toys));
             commands.spawn((
                 lens(),
@@ -707,7 +756,7 @@ mod tests {
     }
 
     /// Materials without any grain.
-    fn smooth() -> Image {
+    pub(crate) fn smooth() -> Image {
         Image {
             texture_view_descriptor: Some(TextureViewDescriptor {
                 dimension: Some(TextureViewDimension::D2Array),
@@ -769,13 +818,16 @@ mod tests {
     fn each_kart_marks_its_own_cells() {
         let mut buffers = Assets::<ShaderBuffer>::default();
         let shadows = Shadows::new(
-            (Look::Night, &LIGHT, Handle::default()),
-            [
-                Plane3d::default().mesh().size(30.0, 30.0).into(),
-                Cuboid::from_length(1.0).into(),
-            ],
-            2,
-            &mut Assets::default(),
+            Casts::new(
+                Look::Night,
+                LIGHT,
+                [
+                    Plane3d::default().mesh().size(30.0, 30.0).into(),
+                    Cuboid::from_length(1.0).into(),
+                ],
+            ),
+            Handle::default(),
+            |_| Handle::default(),
             &mut Assets::default(),
             &mut buffers,
         );
@@ -891,10 +943,13 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<Assets<Toy>>();
         let shadows = Shadows::new(
-            (Look::Flat, &LIGHT, Handle::default()),
-            [(); 2].map(|()| Cuboid::from_length(1.0).into()),
-            1,
-            &mut Assets::default(),
+            Casts::new(
+                Look::Flat,
+                LIGHT,
+                [(); 2].map(|()| Cuboid::from_length(1.0).into()),
+            ),
+            Handle::default(),
+            |_| Handle::default(),
             &mut Assets::default(),
             &mut Assets::default(),
         );
