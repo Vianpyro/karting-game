@@ -11,13 +11,13 @@ const GAP: f32 = 6.0;
 
 /// A race of bots already under way. The same seed always gives the same one.
 #[derive(Clone, Debug)]
-pub struct Demo {
+pub(crate) struct Demo {
     race: Race,
     styles: Styles,
 }
 
 impl Demo {
-    pub fn drawn(track: Arc<Track>, seed: u16) -> Self {
+    pub(crate) fn drawn(track: Arc<Track>, seed: u16) -> Self {
         let places = places(&track, seed);
         let mut demo = Self {
             race: Race::new(track, GridSize::FULL, Tuning::default()),
@@ -35,11 +35,11 @@ impl Demo {
         demo
     }
 
-    pub fn race(&self) -> &Race {
+    pub(crate) fn race(&self) -> &Race {
         &self.race
     }
 
-    pub fn step(&mut self) -> Vec<Event> {
+    pub(crate) fn step(&mut self) -> Vec<Event> {
         let inputs = self.styles.complete(&self.race, &[]);
         self.race.step(|kart| inputs[kart.index()])
     }

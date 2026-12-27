@@ -5,6 +5,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
+use director::Mount;
 use sim::{Body, KartId};
 
 use crate::Screen;
@@ -21,8 +22,6 @@ use crate::sunlight::{self, Shadows};
 use crate::table::Table;
 use crate::{engine, scenery};
 
-const BACK: f32 = 5.4;
-const ABOVE: f32 = 2.5;
 const AHEAD: f32 = 4.0;
 /// How quickly the camera comes behind the kart, per second.
 const SWING: f32 = 5.0;
@@ -84,20 +83,27 @@ pub struct View {
     pub(crate) rank: usize,
 }
 
-/// A camera behind a kart.
+/// A camera that follows a kart.
 #[derive(Component)]
 pub(crate) struct Chase {
     kart: KartId,
+    from: director::View,
     heading: f32,
     /// From 0 to 1, how much of a boost the field of view shows.
     rush: f32,
 }
 
 impl Chase {
+    /// As its player sees it.
     pub(crate) fn behind(kart: KartId, body: &Body) -> Self {
+        Self::from(director::View::Carried(Mount::Behind), kart, body)
+    }
+
+    pub(crate) fn from(view: director::View, kart: KartId, body: &Body) -> Self {
         Self {
             kart,
-            heading: body.heading,
+            from: view,
+            heading: course(body),
             rush: 0.0,
         }
     }
@@ -179,6 +185,15 @@ fn lay_out(mut views: Query<(&View, &mut Camera)>) {
     }
 }
 
+/// A drifting kart faces the inside of the turn, while the player looks where it goes.
+fn course(body: &Body) -> f32 {
+    if body.speed() > MOVING {
+        body.velocity.x.atan2(-body.velocity.z)
+    } else {
+        body.heading
+    }
+}
+
 fn follow(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
@@ -193,19 +208,23 @@ fn follow(
         let Some((_, kart, body)) = found.into_iter().find(|(id, ..)| *id == view.kart) else {
             continue;
         };
-        // A drifting kart faces the inside of the turn, while the player looks where it goes.
-        let wanted = if body.speed() > MOVING {
-            body.velocity.x.atan2(-body.velocity.z)
-        } else {
-            body.heading
-        };
-        let away = (wanted - view.heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        let away = (course(&body) - view.heading + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
         view.heading += away * settle(SWING);
 
         let forward = Vec3::new(view.heading.sin(), 0.0, -view.heading.cos());
-        *at = Transform::from_translation(body.position - forward * BACK + Vec3::Y * ABOVE)
-            .looking_at(body.position + forward * AHEAD + Vec3::Y * 0.6, Vec3::Y);
+        let eye = view.from.eye(body.position, forward);
+        let middle = director::middle(body.position);
+        if view.from != director::View::Carried(Mount::Behind) {
+            *at = Transform::from_translation(eye).looking_at(middle, Vec3::Y);
+            if let Projection::Perspective(lens) = &mut *projection {
+                let across = view.from.field(eye.distance(middle));
+                lens.fov = 2.0 * ((0.5 * across).tan() / lens.aspect_ratio).atan();
+            }
+            continue;
+        }
+        *at = Transform::from_translation(eye).looking_at(middle + forward * AHEAD, Vec3::Y);
         if let Projection::Perspective(lens) = &mut *projection {
             let rush = if kart.is_boosted(now) { 1.0 } else { 0.0 };
             view.rush += (rush - view.rush) * settle(4.0);

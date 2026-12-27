@@ -8,7 +8,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
-use sim::{GridSize, KartId};
+
+use director::Shot;
+use sim::{Body, GridSize, KartId};
 
 use super::demo::{Demo, Running, Seeds};
 use super::{Build, Entrance, Front, Tile, shown};
@@ -23,8 +25,8 @@ use crate::set::Stage;
 use crate::settings::{Focus, Previews, Settings};
 use crate::views::{Arrange, Chase, lens};
 
-/// On a tile, before its race starts.
-const PATIENCE: Duration = Duration::from_millis(500);
+/// While the picture of a tile gives way to its race, which already plays.
+const FADE: Duration = Duration::from_millis(250);
 /// Pictures drawn in a row with nothing missing, before one is kept.
 const POSES: u32 = 3;
 /// Around a card, for its shadow.
@@ -66,8 +68,7 @@ struct Paper;
 /// Films the race of the tile that plays.
 #[derive(Component)]
 struct Onlooker {
-    /// Those it has followed.
-    cuts: u32,
+    shot: Shot,
 }
 
 /// Poses for the picture of a tile.
@@ -78,35 +79,36 @@ struct Photographer;
 pub(crate) enum Preview {
     #[default]
     Still,
-    Waiting {
-        tile: Tile,
-        since: Duration,
-    },
     Playing {
         tile: Tile,
+        since: Duration,
     },
 }
 
 impl Preview {
     fn next(self, chosen: Option<Tile>, is_ready: bool, now: Duration) -> Self {
         match (self, chosen) {
-            (_, None) => Self::Still,
-            (Self::Playing { tile }, Some(chosen)) if tile == chosen && is_ready => self,
-            (Self::Waiting { tile, since }, Some(chosen)) if tile == chosen => {
-                if is_ready && now.saturating_sub(since) >= PATIENCE {
-                    Self::Playing { tile }
-                } else {
-                    self
-                }
-            }
-            (_, Some(tile)) => Self::Waiting { tile, since: now },
+            (Self::Playing { tile, .. }, Some(chosen)) if tile == chosen && is_ready => self,
+            (_, Some(tile)) if is_ready => Self::Playing { tile, since: now },
+            _ => Self::Still,
         }
     }
 
     fn tile(self) -> Option<Tile> {
         match self {
-            Self::Playing { tile } => Some(tile),
-            Self::Still | Self::Waiting { .. } => None,
+            Self::Playing { tile, .. } => Some(tile),
+            Self::Still => None,
+        }
+    }
+
+    /// How much of the picture of a tile is still seen over its race, from 1 to 0.
+    fn cover(self, over: Tile, now: Duration) -> f32 {
+        match self {
+            Self::Playing { tile, since } if tile == over => {
+                let done = now.saturating_sub(since).div_duration_f32(FADE).min(1.0);
+                1.0 - done * done * (3.0 - 2.0 * done)
+            }
+            _ => 1.0,
         }
     }
 
@@ -189,15 +191,29 @@ fn play(
     }
 }
 
-/// Each tile shows another kart of the same race.
-fn posing(running: &Running, tile: Tile) -> Option<KartId> {
+/// Each tile shows another kart of the same race. The first one shows how its race begins, so that
+/// nothing jumps when it does.
+fn posing(running: &Running, tile: Tile) -> Option<Chase> {
+    let shot = running.shot();
     let ahead = match tile {
         Tile::Play | Tile::Settings => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
     };
     let grid = GridSize::FULL;
-    grid.kart((running.kart().index() + ahead) % grid.get())
+    let kart = grid.kart((shot.kart.index() + ahead) % grid.get())?;
+    let body = body_of(running, kart)?;
+    Some(if ahead == 0 {
+        Chase::from(shot.view, kart, &body)
+    } else {
+        Chase::behind(kart, &body)
+    })
+}
+
+fn body_of(running: &Running, kart: KartId) -> Option<Body> {
+    let bodies = running.between(1.0);
+    let found = bodies.into_iter().find(|(id, ..)| *id == kart);
+    found.map(|(.., body)| body)
 }
 
 fn pose(
@@ -225,15 +241,11 @@ fn pose(
             let (Some(scene), Some(running)) = (scene, demo.running()) else {
                 return;
             };
-            let bodies = running.between(1.0);
             let mut taken = Vec::new();
             for (Shows(tile), node) in &holes {
                 let size = node.size().as_uvec2();
-                let kart = posing(running, *tile);
-                let found = bodies.iter().find(|(id, ..)| Some(*id) == kart);
-                let Some((kart, _, body)) = found.filter(|_| size.min_element() > 0) else {
-                    continue;
-                };
+                let chase = posing(running, *tile).filter(|_| size.min_element() > 0);
+                let Some(chase) = chase else { continue };
                 // The format of most windows. Another one only takes longer.
                 let format = TextureFormat::Bgra8UnormSrgb;
                 let picture = images.add(Image::new_target_texture(size.x, size.y, format, None));
@@ -242,14 +254,20 @@ fn pose(
                     Photographer,
                     Direct,
                     lens(),
-                    Chase::behind(*kart, body),
+                    chase,
                     RenderTarget::from(picture.clone()),
                     Camera {
                         order: -2,
                         ..default()
                     },
                 ));
-                taken.push((*tile, faded.add(Faded { picture })));
+                taken.push((
+                    *tile,
+                    faded.add(Faded {
+                        picture,
+                        cover: 1.0,
+                    }),
+                ));
             }
             if taken.is_empty() {
                 return;
@@ -355,15 +373,14 @@ fn film(
         physical_size: place.size(),
         ..default()
     };
-    let bodies = running.between(1.0);
-    let Some((kart, _, body)) = bodies.iter().find(|(kart, ..)| *kart == running.kart()) else {
+    let shot = running.shot();
+    let Some(body) = body_of(running, shot.kart) else {
         return;
     };
-    let cuts = running.cuts();
     if let Ok((_, mut onlooker, mut chase, mut camera)) = camera.single_mut() {
-        if onlooker.cuts != cuts {
-            onlooker.cuts = cuts;
-            *chase = Chase::behind(*kart, body);
+        if onlooker.shot != shot {
+            onlooker.shot = shot;
+            *chase = Chase::from(shot.view, shot.kart, &body);
         }
         if camera.physical_viewport_rect() != Some(place) {
             camera.viewport = Some(viewport);
@@ -372,10 +389,10 @@ fn film(
     }
     commands.spawn((
         DespawnOnExit(Screen::Lobby),
-        Onlooker { cuts },
+        Onlooker { shot },
         Direct,
         lens(),
-        Chase::behind(*kart, body),
+        Chase::from(shot.view, shot.kart, &body),
         Camera {
             order: -1,
             viewport: Some(viewport),
@@ -441,6 +458,8 @@ fn prepare(
 
 fn hang(
     (stills, opening, settings): (Res<Stills>, Res<Opening>, Res<Settings>),
+    (preview, time): (Res<Preview>, Res<Time<Real>>),
+    mut faded: ResMut<Assets<Faded>>,
     mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor)>,
     mut layers: Query<&mut Visibility>,
     mut pictures: Query<&mut MaterialNode<Faded>, With<Picture>>,
@@ -449,6 +468,13 @@ fn hang(
     for (hole, Shows(tile), inside, mut bottom) in &mut holes {
         let is_open = opening.is_through(hole);
         let still = stills.of(*tile);
+        let cover = preview.cover(*tile, time.elapsed());
+        if let Some(still) = still
+            && faded.get(still).is_some_and(|faded| faded.cover != cover)
+            && let Some(mut faded) = faded.get_mut(still)
+        {
+            faded.cover = cover;
+        }
         bottom.set_if_neq(BackgroundColor(if is_open {
             Color::NONE
         } else {
@@ -459,7 +485,7 @@ fn hang(
                 if let Some(still) = still {
                     picture.set_if_neq(MaterialNode(still.clone()));
                 }
-                still.is_some() && !is_open
+                still.is_some() && (!is_open || cover > 0.0)
             } else if drawings.contains(*layer) {
                 !is_open
             } else {
@@ -626,52 +652,43 @@ mod tests {
     }
 
     #[test]
-    fn a_tile_waits_for_a_moment_and_for_its_race() {
+    fn a_tile_plays_at_once_when_its_race_is_there() {
         let at = Duration::from_millis;
         let join = Tile::Online(Entrance::Join);
-        let waiting = |tile, since| Preview::Waiting {
+        let playing = |tile, since| Preview::Playing {
             tile,
             since: at(since),
         };
-        let playing = Preview::Playing { tile: join };
-        for (before, chosen, is_ready, now, after) in [
-            (Preview::Still, Some(join), true, 100, waiting(join, 100)),
+        for (before, chosen, is_ready, after) in [
+            (Preview::Still, Some(join), true, playing(join, 900)),
+            (Preview::Still, Some(join), false, Preview::Still),
+            (playing(join, 100), Some(join), true, playing(join, 100)),
+            (playing(join, 100), Some(join), false, Preview::Still),
             (
-                waiting(join, 100),
-                Some(join),
-                true,
-                599,
-                waiting(join, 100),
-            ),
-            (waiting(join, 100), Some(join), true, 600, playing),
-            (
-                waiting(join, 100),
-                Some(join),
-                false,
-                900,
-                waiting(join, 100),
-            ),
-            (
-                waiting(join, 100),
+                playing(join, 100),
                 Some(Tile::Play),
                 true,
-                700,
-                waiting(Tile::Play, 700),
+                playing(Tile::Play, 900),
             ),
-            (playing, Some(join), true, 900, playing),
-            (playing, Some(join), false, 900, waiting(join, 900)),
-            (
-                playing,
-                Some(Tile::Play),
-                true,
-                900,
-                waiting(Tile::Play, 900),
-            ),
-            (playing, None, true, 900, Preview::Still),
+            (playing(join, 100), None, true, Preview::Still),
         ] {
-            let what = format!("{before:?} at {now} with {chosen:?}");
-            assert_eq!(before.next(chosen, is_ready, at(now)), after, "{what}");
+            let what = format!("{before:?} with {chosen:?}");
+            assert_eq!(before.next(chosen, is_ready, at(900)), after, "{what}");
         }
+    }
+
+    #[test]
+    fn the_picture_of_a_tile_fades_over_its_race() {
+        let at = Duration::from_millis;
+        let preview = Preview::Playing {
+            tile: Tile::Play,
+            since: at(1000),
+        };
+        let cover = |now| preview.cover(Tile::Play, at(now));
+        assert_eq!([1000, 1125, 1250, 9000].map(cover), [1.0, 0.5, 0.0, 0.0]);
+        assert!(cover(1050) > 0.85 && cover(1200) < 0.15);
+        assert_eq!(preview.cover(Tile::Settings, at(9000)), 1.0);
+        assert_eq!(Preview::Still.cover(Tile::Play, at(9000)), 1.0);
     }
 
     fn check_one_hole_opens(theme: Theme) {
@@ -694,9 +711,10 @@ mod tests {
 
         let join = Tile::Online(Entrance::Join);
         choose_tile(&mut app, join);
-        pass(&mut app, Duration::from_millis(100));
+        app.update();
         let seen = snap(&mut app);
-        assert!(!app.world().resource::<Preview>().is_playing());
+        let playing = app.world().resource::<Preview>().tile();
+        assert_eq!(playing, Some(join), "it waits");
         let joined = hole(&mut app, join);
         pass(&mut app, Duration::from_secs(1));
         let last = snap(&mut app);
@@ -723,9 +741,7 @@ mod tests {
     fn the_race_stops_when_nobody_can_see_it() {
         let mut app = menu_of(Theme::Light, |_| {});
         let before = ticks(&app);
-        pass(&mut app, Duration::from_millis(300));
-        assert_eq!(ticks(&app), before, "the tile was only just chosen");
-        pass(&mut app, Duration::from_secs(1));
+        pass(&mut app, Duration::from_millis(100));
         let played = ticks(&app);
         assert!(played > before);
 

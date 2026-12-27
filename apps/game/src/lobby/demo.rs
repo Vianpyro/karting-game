@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
-use director::{Director, Shot};
+use director::{Film, Shot};
 use sim::{Body, Kart, KartId, Race};
 use sound::Space;
 use track::{Track, TrackError};
@@ -33,7 +33,7 @@ pub(crate) enum Demo {
     Empty,
     Drawing {
         source: Arc<str>,
-        work: Task<Result<(Arc<Road>, Take), TrackError>>,
+        work: Task<Result<(Arc<Road>, Film), TrackError>>,
     },
     Running(Box<Running>),
     /// No race can be driven on this track. Whoever starts one is told why.
@@ -43,23 +43,14 @@ pub(crate) enum Demo {
 pub(crate) struct Running {
     source: Arc<str>,
     road: Arc<Road>,
-    take: Take,
+    film: Film,
     /// Shown from the first cut after this one ends.
-    next: Task<Take>,
-    cuts: u32,
+    next: Task<Film>,
 }
 
 pub(crate) struct Road {
     track: Arc<Track>,
     space: Space,
-}
-
-/// One race, and how it is shown.
-pub(crate) struct Take {
-    demo: director::Demo,
-    previous: Race,
-    director: Director,
-    shot: Shot,
 }
 
 impl Road {
@@ -70,100 +61,59 @@ impl Road {
             .hit(from, away.normalize_or(Vec3::Y), reach)
             .is_none()
     }
-}
 
-impl Take {
-    fn drawn(road: &Road, seed: u16) -> Self {
-        let mut demo = director::Demo::drawn(road.track.clone(), seed);
-        let mut director = Director::new(Vec::new());
-        let mut events = Vec::new();
-        loop {
-            let previous = demo.race().clone();
-            events.clear();
-            events.extend(demo.step());
-            let shot = director.watch(demo.race(), &events, |from, to| road.is_clear(from, to));
-            if let Some(shot) = shot {
-                return Self {
-                    demo,
-                    previous,
-                    director,
-                    shot,
-                };
-            }
-        }
-    }
-
-    fn is_over(&self) -> bool {
-        let mut karts = self.demo.race().karts();
-        karts.any(|(_, kart)| kart.finished().is_some())
+    fn film(&self, seed: u16) -> Film {
+        Film::new(self.track.clone(), seed, |from, to| self.is_clear(from, to))
     }
 }
 
 impl Running {
-    fn draw(road: &Arc<Road>, seeds: &mut Seeds) -> Task<Take> {
+    fn draw(road: &Arc<Road>, seeds: &mut Seeds) -> Task<Film> {
         let (road, seed) = (road.clone(), seeds.draw());
-        AsyncComputeTaskPool::get_or_init(default).spawn(async move { Take::drawn(&road, seed) })
+        AsyncComputeTaskPool::get_or_init(default).spawn(async move { road.film(seed) })
     }
 
     pub(super) fn step(&mut self, seeds: &mut Seeds) {
-        let take = &mut self.take;
-        take.previous.clone_from(take.demo.race());
-        let events = take.demo.step();
         let road = &self.road;
-        let is_clear = |from, to| road.is_clear(from, to);
-        let shot = take.director.watch(take.demo.race(), &events, is_clear);
-        self.show(shot);
-        if take_ends(&self.take, shot) && self.next.is_finished() {
+        self.film.step(|from, to| road.is_clear(from, to));
+        if self.has_just_cut() && self.is_over() && self.next.is_finished() {
             let next = Self::draw(&self.road, seeds);
-            self.take = block_on(std::mem::replace(&mut self.next, next));
-            self.cuts += 1;
+            self.film = block_on(std::mem::replace(&mut self.next, next));
         }
+    }
+
+    fn is_over(&self) -> bool {
+        let mut karts = self.race().karts();
+        karts.any(|(_, kart)| kart.finished().is_some())
+    }
+
+    fn has_just_cut(&self) -> bool {
+        self.shot().since == self.race().tick()
     }
 
     /// Shows something else at once, for another tile.
     pub(super) fn cut(&mut self) {
-        let take = &mut self.take;
-        take.director.cut();
-        let road = &self.road;
-        let is_clear = |from, to| road.is_clear(from, to);
-        let shot = take.director.watch(take.demo.race(), &[], is_clear);
-        self.show(shot);
-    }
-
-    fn show(&mut self, shot: Option<Shot>) {
-        let Some(shot) = shot else { return };
-        let last = self.take.shot;
-        if (shot.kart, shot.view, shot.since) != (last.kart, last.view, last.since) {
-            self.cuts += 1;
+        if !self.has_just_cut() {
+            let road = &self.road;
+            self.film.cut(|from, to| road.is_clear(from, to));
         }
-        self.take.shot = shot;
     }
 
     pub(crate) fn race(&self) -> &Race {
-        self.take.demo.race()
+        self.film.race()
     }
 
-    pub(super) fn kart(&self) -> KartId {
-        self.take.shot.kart
-    }
-
-    /// Changes each time that the camera jumps.
-    pub(super) fn cuts(&self) -> u32 {
-        self.cuts
+    pub(super) fn shot(&self) -> Shot {
+        self.film.shot()
     }
 
     /// As in [`crate::race::Driving::between`].
     pub(crate) fn between(&self, t: f32) -> Vec<(KartId, &Kart, Body)> {
-        let pairs = self.take.previous.karts().zip(self.race().karts());
+        let pairs = self.film.previous().karts().zip(self.race().karts());
         pairs
             .map(|((_, from), (id, to))| (id, to, from.body().towards(to.body(), t)))
             .collect()
     }
-}
-
-/// Whether the shot that begins is the first one since a kart finished.
-fn take_ends(take: &Take, shot: Option<Shot>) -> bool {
-    shot.is_some_and(|shot| shot.since == take.demo.race().tick()) && take.is_over()
 }
 
 impl Demo {
@@ -198,20 +148,19 @@ impl Demo {
                 let track = Arc::new(Track::parse(&file)?);
                 let space = Space::new(shapes::solids(&track));
                 let road = Arc::new(Road { track, space });
-                let take = Take::drawn(&road, seed);
-                Ok((road, take))
+                let film = road.film(seed);
+                Ok((road, film))
             };
             let work = AsyncComputeTaskPool::get_or_init(default).spawn(draw);
             *self = Self::Drawing { source, work };
         }
         *self = match std::mem::take(self) {
             Self::Drawing { source, work } if work.is_finished() => match block_on(work) {
-                Ok((road, take)) => Self::Running(Box::new(Running {
+                Ok((road, film)) => Self::Running(Box::new(Running {
                     next: Running::draw(&road, seeds),
                     source,
                     road,
-                    take,
-                    cuts: 0,
+                    film,
                 })),
                 Err(e) => {
                     error!("no race can be shown on the track: {e}");
@@ -258,18 +207,16 @@ mod tests {
         }
         let mut cuts = 0;
         loop {
-            let was_over = running.take.is_over();
-            let (before, last) = (running.race().tick(), running.cuts());
+            let was_over = running.is_over();
+            let before = running.race().tick();
             running.step(&mut seeds);
-            cuts += u32::from(running.cuts() > last);
             if running.race().tick() < before {
-                assert!(was_over || cuts > 0);
-                assert!(!running.take.is_over());
+                assert!(!running.is_over());
                 break;
             }
-            let has_cut = running.cuts() > last;
+            cuts += u32::from(running.has_just_cut());
             assert!(
-                !(was_over && has_cut),
+                !(was_over && running.has_just_cut()),
                 "a cut stayed on a race that is over"
             );
         }
@@ -277,16 +224,16 @@ mod tests {
     }
 
     #[test]
-    fn another_tile_shows_another_kart() {
+    fn another_tile_shows_another_shot_unless_this_one_only_begins() {
         let mut demo = asked(HOUSE);
         let running = demo.running_mut().unwrap();
-        for _ in 0..600 {
-            running.step(&mut Seeds(5));
-        }
-        let (kart, cuts) = (running.kart(), running.cuts());
+        let first = running.shot();
         running.cut();
-        assert_ne!(running.kart(), kart);
-        assert_eq!(running.cuts(), cuts + 1);
+        assert_eq!(running.shot(), first);
+        running.step(&mut Seeds(5));
+        running.cut();
+        let next = running.shot();
+        assert_ne!((next.kart, next.view), (first.kart, first.view));
     }
 
     #[test]

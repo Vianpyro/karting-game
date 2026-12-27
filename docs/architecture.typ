@@ -32,7 +32,7 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`input`, `track`],
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see (#adr("0022")).], [`input`, `sim`, `track`],
-  [`crates/director`], [Chooses which kart and which camera show a race that nobody drives.], [`bots`, `sim`, `track`; `shapes` and `sound` for its tests],
+  [`crates/director`], [Films a race that nobody drives, simulated a few seconds ahead of what is shown.], [`bots`, `sim`, `track`; `shapes` and `sound` for its tests],
   [`crates/session`], [Lobby, seats, cup, points (#adr("0008")).], [`input`, `sim`, `track`],
   [`crates/shapes`], [The solid shapes of the scenery, once for the eye, the ear and the cameras (#adr("0025")).], [`sound`, `track`],
   [`crates/sound`], [Computes what a race sounds like, without a sound card (#adr("0024"), #adr("0025")).], [none],
@@ -277,7 +277,7 @@ The gates applied to every change are in #adr("0016"). Each component is tested 
 - `sim`: recorded races compared by state hash, and scenarios for each item and each motion.
 - `session`: random sequences of joins, losses and returns across a full cup.
 - `protocol`: round trips, fuzzing, and the same test vectors read by Rust and TypeScript.
-- `director`: the rhythm of its shots over 24 races drawn from fixed seeds.
+- `director`: the rhythm of its shots over 12 races drawn from fixed seeds.
 - `authority` and prediction: bots on several stations over a simulated network that delays, loses and reorders packets.
 - `apps/game`: pictures compared with reference ones, and frame times measured on the reference machine and on the target PC of #adr("0019") at each milestone.
 - `apps/controller`: Chromium and WebKit in CI, and a real iPhone at each milestone.

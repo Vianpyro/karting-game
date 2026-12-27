@@ -49,6 +49,9 @@ pub(crate) struct Faded {
     #[texture(0)]
     #[sampler(1)]
     pub(crate) picture: Handle<Image>,
+    /// How much it hides what is below it, from 0 to 1.
+    #[uniform(2)]
+    pub(crate) cover: f32,
 }
 
 impl UiMaterial for Faded {

@@ -6,7 +6,7 @@
 
 === Context
 
-The menu is made of cardboard tiles, and the owner wants the game itself to be seen through them. A tile shows a still picture of a race, and that race starts to play once the tile has been chosen for half a second. When a player starts a race, the picture will later grow until it fills the screen.
+The menu is made of cardboard tiles, and the owner wants the game itself to be seen through them. A tile shows a still picture of a race, and that race starts to play as soon as the tile is chosen, without a wait that anyone could notice. When a player starts a race, the picture will later grow until it fills the screen.
 
 === Options considered
 
@@ -25,7 +25,9 @@ The race is drawn in the window, in the part that the tile covers. A shader of t
 
 The race behind the menu is a resource of its own, `Demo`. It is never `Driving`, which the sounds, the phones, the recording, Discord and the debug mode follow as a real race. The systems that place karts, shadows and cameras read either one through the type `Seen`, which holds one race at most.
 
-`crates/director` chooses the kart that is followed. Ten bots drive, from places and at speeds drawn at random. When a kart has finished, the next cut goes to a new race, which was prepared on another thread.
+The race of the picture is the one that plays, so it starts from the picture itself. The picture then fades out over the race in a quarter of a second. Nothing waits for the fade, which only covers the first frames.
+
+`crates/director` chooses the shots. Ten bots drive, from places and at speeds drawn at random. Nobody plays this race, so it is simulated three and a half seconds ahead of what is shown, and the director knows what is about to happen. No camera has a place of its own in a track. For each shot, the director tries cameras around every kart and beside the road it is going to take, and scores them on the karts and the actions they will really show, walls included. A kart or a kind of camera that has just been seen counts less. When a kart has finished, the next cut goes to a new race, which was prepared on another thread.
 
 The still pictures are taken once when the set of #adr("0028") is ready, and again when the set or the size of the window changes. Each one has the size of its hole. The drawings of the track are seen until then.
 
