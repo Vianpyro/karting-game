@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use protocol::pairing::{Pass, Token};
+use protocol::pairing::{Pass, ServerNumber, Token};
 use protocol::race::{decode, encode};
 use protocol::relay::{RelayTicket, Relayed, session_asked, session_described};
 use quinn::udp::Transmit;
@@ -34,11 +34,12 @@ const LOOKUP_PATIENCE: Duration = Duration::from_secs(2);
 /// A phone checks its connection every few seconds.
 const SILENCE: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct Relay {
     state: Arc<Mutex<State>>,
     public: Arc<str>,
     certificate: Arc<[u8]>,
+    number: ServerNumber,
 }
 
 #[derive(Debug, Default)]
@@ -66,11 +67,12 @@ struct Sender {
 }
 
 impl Relay {
-    pub(super) fn new(public: &str, certificate: &[u8]) -> Self {
+    pub(super) fn new(public: &str, certificate: &[u8], number: ServerNumber) -> Self {
         Self {
             state: Arc::default(),
             public: public.into(),
             certificate: certificate.into(),
+            number,
         }
     }
 
@@ -88,7 +90,7 @@ impl Relay {
     pub(super) fn open(&self, station: Token, public: Option<SocketAddr>) -> Option<RelayTicket> {
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).ok()?;
-        let pass = Pass::new(bytes);
+        let pass = Pass::from_server(self.number, bytes);
         let entry = Station {
             pass,
             connection: None,
@@ -101,6 +103,13 @@ impl Relay {
             certificate: self.certificate.to_vec(),
             pass,
         })
+    }
+
+    /// Those that wrote lately.
+    pub(super) fn phones(&self, now: Instant) -> usize {
+        let state = self.lock();
+        let heard = state.phones.values().map(|phone| phone.heard);
+        heard.filter(|at| now.duration_since(*at) < SILENCE).count()
     }
 
     pub(super) fn close(&self, station: Token) {
@@ -248,11 +257,12 @@ impl State {
 mod tests {
     use super::*;
 
+    const NUMBER: ServerNumber = ServerNumber::new([1; 2]);
     const ANNE: Token = Token::new([1; 16]);
     const BOB: Token = Token::new([2; 16]);
 
     fn relay() -> Relay {
-        let relay = Relay::new("karts.example:53281", &[1]);
+        let relay = Relay::new("karts.example:53281", &[1], NUMBER);
         for station in [ANNE, BOB] {
             let ticket = relay.open(station, None).unwrap();
             assert_eq!(ticket.address, "karts.example:53281");
@@ -283,9 +293,9 @@ mod tests {
 
     #[tokio::test]
     async fn phones_are_given_an_address_in_place_of_the_name() {
-        let address = Relay::new("localhost:5000", &[]).address().await;
+        let address = Relay::new("localhost:5000", &[], NUMBER).address().await;
         assert_eq!(address, Some(([127, 0, 0, 1], 5000).into()));
-        assert_eq!(Relay::new("", &[]).address().await, None);
+        assert_eq!(Relay::new("", &[], NUMBER).address().await, None);
     }
 
     #[test]

@@ -5,12 +5,14 @@ use std::time::Duration;
 
 use authority::Room;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket};
-use protocol::pairing::Pass;
-use tokio::sync::mpsc;
+use protocol::pairing::{Pass, ServerNumber};
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tracing::info;
 
+use super::handover::{Departure, MovedRoom};
 use super::room::{self, Notice};
+use crate::front::frame::Place;
 
 const MAX_ROOMS: usize = 32;
 /// Tickets given and not yet used.
@@ -27,6 +29,8 @@ pub(super) struct Rooms {
     public: Arc<str>,
     certificate: Arc<[u8]>,
     track: Arc<str>,
+    number: ServerNumber,
+    place: watch::Receiver<Place>,
 }
 
 #[derive(Debug)]
@@ -39,7 +43,13 @@ struct State {
 
 impl Rooms {
     /// Stations reach them at `public`, where `certificate` is shown.
-    pub(super) fn new(public: &str, track: String, certificate: &[u8]) -> io::Result<Self> {
+    pub(super) fn new(
+        public: &str,
+        track: String,
+        certificate: &[u8],
+        number: ServerNumber,
+        place: watch::Receiver<Place>,
+    ) -> io::Result<Self> {
         Room::new(&track).map_err(io::Error::other)?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
@@ -51,6 +61,8 @@ impl Rooms {
             public: public.into(),
             certificate: certificate.into(),
             track: track.into(),
+            number,
+            place,
         })
     }
 
@@ -83,7 +95,22 @@ impl Rooms {
 
     fn create(&self) -> Result<RoomCode, EntryRefusal> {
         let code = RoomCode::new(random()?);
-        let room = Room::new(&self.track).map_err(|_| EntryRefusal::Busy)?;
+        self.open(code, Room::new(&self.track).ok())?;
+        Ok(code)
+    }
+
+    /// Goes on with the room of a server that leaves. False when there is no place for it.
+    pub(super) fn take(&self, moved: &MovedRoom) -> bool {
+        // The other server may not have heard the first answer.
+        if self.lock().rooms.contains_key(&moved.code) {
+            return true;
+        }
+        let room = Room::moved(&self.track, moved.grid, &moved.stations);
+        self.open(moved.code, room.ok()).is_ok()
+    }
+
+    fn open(&self, code: RoomCode, room: Option<Room>) -> Result<(), EntryRefusal> {
+        let room = room.ok_or(EntryRefusal::Busy)?;
         let (notices, incoming) = mpsc::channel(room::QUEUE);
         let count = {
             let mut state = self.lock();
@@ -96,16 +123,17 @@ impl Rooms {
         info!(rooms = count, "a room opened");
         let rooms = self.clone();
         tokio::spawn(async move {
-            room::run(room, incoming).await;
+            let departure = Departure::new(code, rooms.place.clone());
+            room::run(room, incoming, departure).await;
             let mut state = rooms.lock();
             state.rooms.remove(&code);
             info!(rooms = state.rooms.len(), "a room closed");
         });
-        Ok(code)
+        Ok(())
     }
 
     fn ticket(&self, code: RoomCode, now: Instant) -> Result<Ticket, EntryRefusal> {
-        let pass = Pass::new(random()?);
+        let pass = Pass::from_server(self.number, random()?);
         let mut state = self.lock();
         state.passes.retain(|_, (_, until)| now < *until);
         if state.passes.len() >= MAX_PASSES {
@@ -149,7 +177,9 @@ mod tests {
 
     fn rooms() -> Rooms {
         let track = include_str!("../../../../tracks/house.toml");
-        Rooms::new("karts.example:53281", track.into(), &[]).unwrap()
+        let (number, place) = (ServerNumber::new([1; 2]), Place::Newest { elders: vec![] });
+        let place = watch::channel(place).1;
+        Rooms::new("karts.example:53281", track.into(), &[], number, place).unwrap()
     }
 
     fn ticket(reply: RoomReply) -> Ticket {
