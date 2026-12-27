@@ -18,7 +18,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args().skip(1);
     let server = arguments.next().unwrap_or_default();
     let entry = match arguments.next() {
-        Some(code) => RoomRequest::Join { code: code.parse()? },
+        Some(code) => RoomRequest::Join {
+            code: code.parse()?,
+        },
         None => RoomRequest::Create,
     };
     let online = Online::open(&server, entry)?;
