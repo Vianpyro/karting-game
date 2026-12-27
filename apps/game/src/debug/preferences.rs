@@ -6,6 +6,7 @@ use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
 use super::tool::{Kind, Profile, Tool};
+use super::value::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shown {
@@ -65,6 +66,8 @@ pub struct Preferences {
     /// In the order of [`Tool::ALL`].
     looks: Vec<Look>,
     pub views: Views,
+    /// Always on screen, in this order and once each.
+    pins: Vec<Value>,
 }
 
 impl Default for Preferences {
@@ -75,12 +78,13 @@ impl Default for Preferences {
                 Kind::Drawing(color) => color,
                 Kind::Window => [255; 3],
             },
-            key: Some(tool.describe().key),
+            key: tool.describe().key,
             at: None,
         };
         let mut all = Self {
             looks: Tool::ALL.iter().map(look).collect(),
             views: Views::default(),
+            pins: Vec::new(),
         };
         all.apply(Profile::General);
         all
@@ -94,6 +98,19 @@ impl Preferences {
 
     pub fn look_mut(&mut self, tool: Tool) -> &mut Look {
         &mut self.looks[tool as usize]
+    }
+
+    pub fn pins(&self) -> &[Value] {
+        &self.pins
+    }
+
+    /// A new one comes last.
+    pub fn toggle_pin(&mut self, value: Value) {
+        let before = self.pins.len();
+        self.pins.retain(|pinned| *pinned != value);
+        if self.pins.len() == before {
+            self.pins.push(value);
+        }
     }
 
     pub fn is_visible(&self, tool: Tool, mode: Mode) -> bool {
@@ -153,17 +170,23 @@ impl Preferences {
         };
         toml::to_string(&File {
             views: self.views,
+            pins: self.pins.iter().map(|pin| pin.id().to_owned()).collect(),
             tools: Tool::ALL.iter().map(saved).collect(),
         })
     }
 
-    /// Tools this build does not have are ignored, and those the file does not have stay hidden.
+    /// Tools and values this build does not have are ignored, and those the file does not have stay hidden.
     pub fn from_text(text: &str) -> Result<Self, toml::de::Error> {
         let file: File = toml::from_str(text)?;
         let mut all = Self {
             views: file.views,
             ..Self::default()
         };
+        for pin in file.pins.iter().filter_map(|id| Value::find(id)) {
+            if !all.pins.contains(&pin) {
+                all.pins.push(pin);
+            }
+        }
         for tool in Tool::ALL {
             all.look_mut(*tool).shown = Shown::Never;
         }
@@ -181,7 +204,7 @@ impl Preferences {
                 look.color = color;
             }
             let wanted = saved.key.filter(char::is_ascii_lowercase);
-            for key in wanted.into_iter().chain([tool.describe().key]) {
+            for key in wanted.into_iter().chain(tool.describe().key) {
                 if all.look(tool).key.is_none() {
                     // The first of two tools with one key gets it.
                     let _ = all.set_key(tool, key);
@@ -196,6 +219,8 @@ impl Preferences {
 struct File {
     #[serde(rename = "vues", default)]
     views: Views,
+    #[serde(rename = "epingles", default)]
+    pins: Vec<String>,
     #[serde(rename = "outils", default)]
     tools: BTreeMap<String, Saved>,
 }
@@ -254,10 +279,23 @@ mod tests {
     }
 
     #[test]
+    fn pins_keep_their_order() {
+        let mut all = Preferences::default();
+        for value in [Value::Ping, Value::FrameRate, Value::Speed, Value::Ping] {
+            all.toggle_pin(value);
+        }
+        assert_eq!(all.pins(), [Value::FrameRate, Value::Speed]);
+        all.apply(Profile::Performance);
+        assert_eq!(all.pins().len(), 2, "a profile is about tools");
+    }
+
+    #[test]
     fn preferences_are_read_back() -> Result<(), Box<dyn std::error::Error>> {
         let mut all = Preferences::default();
         all.apply(Profile::Driving);
         all.views = Views::Inspected;
+        all.toggle_pin(Value::Ping);
+        all.toggle_pin(Value::FrameRate);
         let look = all.look_mut(Tool::Forces);
         look.color = [1, 2, 254];
         look.at = Some([12.0, 40.5]);
@@ -281,6 +319,7 @@ mod tests {
     fn a_strange_file_is_read_as_well_as_possible() -> Result<(), toml::de::Error> {
         let all = Preferences::from_text(
             r##"
+            epingles = ["ping", "disparue", "fps", "ping"]
             [outils.disparu]
             affichage = "toujours"
             [outils.kart]
@@ -293,6 +332,7 @@ mod tests {
             touche = "b"
             "##,
         )?;
+        assert_eq!(all.pins(), [Value::Ping, Value::FrameRate]);
         let kart = all.look(Tool::Kart);
         assert_eq!(
             (kart.shown, kart.key, kart.at),

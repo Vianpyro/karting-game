@@ -57,12 +57,12 @@ pub struct Description {
     pub category: Category,
     pub kind: Kind,
     pub accuracy: Accuracy,
-    /// Pressed while F3 is held.
-    pub key: char,
+    /// Pressed while F3 is held. The letters are all taken, so a new tool has none.
+    pub key: Option<char>,
 }
 
 macro_rules! tools {
-    ($($(#[$cfg:meta])* $tool:ident = $id:literal, $key:literal, $category:ident, $kind:expr, $accuracy:expr, $name:literal, $help:literal;)*) => {
+    ($($(#[$cfg:meta])* $tool:ident = $id:literal, $key:expr, $category:ident, $kind:expr, $accuracy:expr, $name:literal, $help:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Tool {
             $($(#[$cfg])* $tool,)*
@@ -92,66 +92,70 @@ use Accuracy::{Estimate, Exact};
 use Kind::{Drawing, Window};
 
 tools! {
-    Race = "course", 'r', Race, Window, Exact, "Course",
+    Race = "course", Some('r'), Race, Window, Exact, "Course",
         "Horloge, tick, classement, joueurs et commandes reçues.";
-    Kart = "kart", 'k', Race, Window, Exact, "Kart inspecté",
+    Kart = "kart", Some('k'), Race, Window, Exact, "Kart inspecté",
         "Tout ce que la simulation sait d'un kart. Un clic dans une vue choisit le kart.";
-    Telemetry = "telemetrie", 't', Race, Window, Exact, "Télémétrie",
+    Telemetry = "telemetrie", Some('t'), Race, Window, Exact, "Télémétrie",
         "Vitesse, direction, glisse et dérapage au cours du temps, et comparaison de deux tours.";
-    Events = "evenements", 'e', Race, Window, Exact, "Événements",
+    Events = "evenements", Some('e'), Race, Window, Exact, "Événements",
         "Boosts, dérapages, contacts, chutes, tours et arrivées.";
 
-    Colliders = "collisions", 'c', Space, Drawing([255, 90, 90]), Exact, "Volumes de collision",
+    Colliders = "collisions", Some('c'), Space, Drawing([255, 90, 90]), Exact, "Volumes de collision",
         "Les sphères utilisées par la simulation. Les modèles 3D ne comptent pas.";
-    Edges = "bords", 'b', Space, Drawing([255, 220, 60]), Exact, "Bords de la route",
+    Edges = "bords", Some('b'), Space, Drawing([255, 220, 60]), Exact, "Bords de la route",
         "Bord de la route, puis bord de l'accotement. Au-delà, le kart tombe.";
-    CentreLine = "axe", 'a', Space, Drawing([120, 200, 255]), Exact, "Ligne centrale",
+    CentreLine = "axe", Some('a'), Space, Drawing([120, 200, 255]), Exact, "Ligne centrale",
         "Les échantillons de la piste, avec la distance tous les 25 m.";
-    Surface = "surface", 'u', Space, Drawing([170, 255, 170]), Exact, "Axes de la surface",
+    Surface = "surface", Some('u'), Space, Drawing([170, 255, 170]), Exact, "Axes de la surface",
         "Avant, droite et normale de la route sous chaque kart.";
-    Grid = "grille", 'g', Space, Drawing([255, 255, 255]), Exact, "Grille et ligne de départ",
+    Grid = "grille", Some('g'), Space, Drawing([255, 255, 255]), Exact, "Grille et ligne de départ",
         "Les dix places de départ et la ligne qui compte les tours.";
-    Pads = "bandes", 'p', Space, Drawing([255, 180, 40]), Exact, "Bandes de boost",
+    Pads = "bandes", Some('p'), Space, Drawing([255, 180, 40]), Exact, "Bandes de boost",
         "Portée réelle de chaque bande, mesurée depuis le centre du kart.";
-    Boxes = "caisses", 'x', Space, Drawing([220, 140, 255]), Exact, "Caisses d'objets",
+    Boxes = "caisses", Some('x'), Space, Drawing([220, 140, 255]), Exact, "Caisses d'objets",
         "Emplacements prévus. Les objets n'existent pas encore.";
-    FallLimit = "chute", 'h', Space, Drawing([255, 60, 160]), Exact, "Limite de chute",
+    FallLimit = "chute", Some('h'), Space, Drawing([255, 60, 160]), Exact, "Limite de chute",
         "Hauteur sous la route à laquelle un kart est remis en piste.";
-    Distances = "distances", 'd', Space, Drawing([240, 240, 160]), Exact, "Distances",
+    Distances = "distances", Some('d'), Space, Drawing([240, 240, 160]), Exact, "Distances",
         "Du kart inspecté aux autres, en ligne droite.";
 
-    Velocity = "vitesse", 'v', Physics, Drawing([90, 220, 255]), Exact, "Vitesse",
+    Velocity = "vitesse", Some('v'), Physics, Drawing([90, 220, 255]), Exact, "Vitesse",
         "Vecteur vitesse et direction du kart. 1 m tracé pour 5 m/s.";
-    Forces = "forces", 'f', Physics, Drawing([255, 150, 60]), Exact, "Forces",
+    Forces = "forces", Some('f'), Physics, Drawing([255, 150, 60]), Exact, "Forces",
         "Moteur ou frein, adhérence et gravité du prochain tick. 1 m tracé pour 10 m/s².";
-    Contacts = "contacts", 'o', Physics, Drawing([255, 40, 40]), Exact, "Contacts",
+    Contacts = "contacts", Some('o'), Physics, Drawing([255, 40, 40]), Exact, "Contacts",
         "Chocs entre karts de la dernière seconde, avec leur normale.";
-    Ticks = "ticks", 'i', Physics, Drawing([200, 200, 200]), Exact, "Ticks et interpolation",
+    Ticks = "ticks", Some('i'), Physics, Drawing([200, 200, 200]), Exact, "Ticks et interpolation",
         "Les deux états de la simulation entre lesquels l'image est calculée.";
-    Trail = "trace", 'j', Physics, Drawing([120, 255, 200]), Exact, "Trajectoire suivie",
+    Trail = "trace", Some('j'), Physics, Drawing([120, 255, 200]), Exact, "Trajectoire suivie",
         "Les dix dernières secondes du kart inspecté.";
-    Prediction = "prevision", 'n', Physics, Drawing([200, 130, 255]),
+    Prediction = "prevision", Some('n'), Physics, Drawing([200, 130, 255]),
         Estimate("suppose que chacun garde ses commandes actuelles"), "Trajectoire prévue",
         "Position du kart inspecté pendant la prochaine seconde.";
 
-    Performance = "performances", 'm', Machine, Window,
+    Network = "reseau", None, Machine, Window,
+        Estimate("les pertes et les débits sont ceux des cinq dernières secondes"),
+        "Réseau", "Ping, pertes, débits, avance sur le serveur et téléphones.";
+    Performance = "performances", Some('m'), Machine, Window,
         Estimate("le temps d'image comprend l'attente de l'écran, et le coût du mode debug exclut le dessin de ses fenêtres"),
-        "Performances", "Temps par image et par étape, ticks, mémoire et coût du mode debug.";
-    Logs = "journal", 'l', Machine, Window, Exact, "Journal",
+        "Performances",
+        "Temps par image et par étape, ticks, températures, mémoire et coût du mode debug.";
+    Logs = "journal", Some('l'), Machine, Window, Exact, "Journal",
         "Messages, avertissements et erreurs du programme, regroupés.";
-    Console = "console", 'y', Machine, Window, Exact, "Console",
+    Console = "console", Some('y'), Machine, Window, Exact, "Console",
         "Commandes au clavier. « aide » donne la liste.";
-    Report = "rapport", 'z', Machine, Window, Exact, "Rapport",
+    Report = "rapport", Some('z'), Machine, Window, Exact, "Rapport",
         "Enregistre un diagnostic à joindre à un signalement.";
 
     #[cfg(feature = "workshop")]
-    Time = "temps", 's', Workshop, Window, Exact, "Temps",
+    Time = "temps", Some('s'), Workshop, Window, Exact, "Temps",
         "Pause, pas à pas, vitesse et retour en arrière.";
     #[cfg(feature = "workshop")]
-    Tuning = "reglages", 'q', Workshop, Window, Exact, "Réglages de conduite",
+    Tuning = "reglages", Some('q'), Workshop, Window, Exact, "Réglages de conduite",
         "Modifie la conduite en roulant. Rien n'est gardé sans export.";
     #[cfg(feature = "workshop")]
-    Picture = "image", 'w', Workshop, Window, Exact, "Image",
+    Picture = "image", Some('w'), Workshop, Window, Exact, "Image",
         "Fil de fer, profondeur, normales, bords de l'interface, caméra libre et temps graphique.";
 }
 
@@ -249,9 +253,10 @@ mod tests {
             let about = tool.describe();
             assert_eq!(Tool::find(about.id), Some(*tool));
             assert!(about.id.chars().all(|c| c.is_ascii_lowercase()));
-            assert!(about.key.is_ascii_lowercase());
+            let Some(key) = about.key else { continue };
+            assert!(key.is_ascii_lowercase());
             for other in &Tool::ALL[..index] {
-                assert_ne!(other.describe().key, about.key, "{}", about.id);
+                assert_ne!(other.describe().key, Some(key), "{}", about.id);
             }
         }
         assert_eq!(Tool::find("rien"), None);

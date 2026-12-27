@@ -94,6 +94,17 @@ impl Prediction {
         self.pending.len() >= MAX_LEAD
     }
 
+    /// The ticks run that the server has not confirmed yet.
+    pub fn lead(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// How far from its real place a kart of this station is shown, in metres.
+    pub fn correction(&self) -> f32 {
+        let errors = self.errors[self.karts.clone()].iter();
+        errors.map(|e| e.position.length()).fold(0.0, f32::max)
+    }
+
     /// How fast the ticks have to follow each other, 1.0 being real time.
     pub fn speed(&self) -> f64 {
         self.pace.speed()
@@ -281,6 +292,7 @@ mod tests {
     #[test]
     fn a_station_waits_for_a_silent_server() {
         let mut prediction = prediction(MAX_LEAD);
+        assert_eq!(prediction.lead(), MAX_LEAD);
         assert_eq!(prediction.drive(&[Some(GO)]), Progress::Waiting);
         prediction.receive(&state(&after(1), 0)).unwrap();
         assert_ne!(prediction.drive(&[Some(GO)]), Progress::Waiting);
@@ -351,6 +363,8 @@ mod tests {
             body.position - kart.body().position
         };
         assert!(error(&prediction).distance(-by) < 1e-4);
+        assert!((prediction.correction() - 3.0).abs() < 1e-4);
+        assert_eq!(prediction.lead(), 0);
         for left in [0.8, 0.64, 0.512] {
             prediction.drive(&[Some(GO)]);
             assert!(error(&prediction).distance(-by * left) < 1e-4);
