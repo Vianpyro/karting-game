@@ -1,10 +1,10 @@
 [profile.default]
 slow-timeout = { period = "30s", terminate-after = 1 }
 
-# They compile every shader on a software renderer.
+# They compile every shader on a software renderer, which takes two minutes on a slow runner.
 [[profile.default.overrides]]
 filter = "package(game) & test(/^direct::tests::|a_prepared_race_looks|a_ready_race_has|the_menu_hides/)"
-slow-timeout = { period = "120s", terminate-after = 1 }
+slow-timeout = { period = "240s", terminate-after = 1 }
 
 # They watch whole races, and the CI measures the coverage without optimising.
 [[profile.default.overrides]]
