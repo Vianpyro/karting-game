@@ -284,6 +284,7 @@ pub(crate) mod tests {
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
 
+    use bevy::app::PluginGroupBuilder;
     use bevy::camera::Viewport;
     use bevy::diagnostic::DiagnosticsStore;
     use bevy::gilrs::GilrsPlugin;
@@ -314,7 +315,7 @@ pub(crate) mod tests {
     /// A pipeline can ask for another one a few frames later.
     const QUIET: usize = 3;
     /// Only ends a test that is stuck: Windows takes over a minute in the CI.
-    const PATIENCE: Duration = Duration::from_secs(300);
+    pub(crate) const PATIENCE: Duration = Duration::from_secs(300);
     /// Copying a picture can round a channel.
     const ROUNDING: u8 = 1;
 
@@ -388,39 +389,42 @@ pub(crate) mod tests {
             .expect("the frame is drawn");
     }
 
+    /// These plugins, without a window on the screen.
+    pub(crate) fn unseen(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+        plugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    resolution: (SIDE, SIDE).into(),
+                    ..default()
+                }),
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .set(RenderPlugin {
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
+            .disable::<GilrsPlugin>()
+            .disable::<LogPlugin>()
+            .disable::<WinitPlugin>()
+            .disable::<PipelinedRenderingPlugin>()
+    }
+
     pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
         let mut app = App::new();
         let plugins = match way {
             Way::Bevy => DefaultPlugins.build(),
             Way::Unmarked | Way::Direct => engine::plugins(),
         };
-        app.add_plugins(
-            plugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        resolution: (SIDE, SIDE).into(),
-                        ..default()
-                    }),
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                })
-                .set(RenderPlugin {
-                    synchronous_pipeline_compilation: true,
-                    ..default()
-                })
-                .disable::<GilrsPlugin>()
-                .disable::<LogPlugin>()
-                .disable::<WinitPlugin>()
-                .disable::<PipelinedRenderingPlugin>(),
-        )
-        .add_plugins((
-            RenderDiagnosticsPlugin,
-            sunlight::plugin,
-            ExtractResourcePlugin::<Shown>::default(),
-        ))
-        .insert_resource(ClearColor(CLEAR))
-        .init_resource::<Read>()
-        .add_systems(Update, turn.run_if(resource_exists::<Started>));
+        app.add_plugins(unseen(plugins))
+            .add_plugins((
+                RenderDiagnosticsPlugin,
+                sunlight::plugin,
+                ExtractResourcePlugin::<Shown>::default(),
+            ))
+            .insert_resource(ClearColor(CLEAR))
+            .init_resource::<Read>()
+            .add_systems(Update, turn.run_if(resource_exists::<Started>));
         app.sub_app_mut(RenderApp)
             .add_systems(ExtractSchedule, open_window.before(extract_cameras))
             .add_systems(

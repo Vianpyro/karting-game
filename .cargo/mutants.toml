@@ -26,7 +26,9 @@ exclude_re = [
   'replace \+ with - in getting_through',
   # What the materials look like is judged by eye.
   "in Matter::(grain|metres)|replace Matter::(grain|metres)",
-  "replace \\| .* in grains",
+  "replace \\| .* in blank",
+  # How many threads share the work only changes how long it takes.
+  "matter\\.rs:.*replace - with . in square",
   # Sorting the lamps by square only saves time, and larger squares find the same ones.
   'ambience\.rs:.*(replace / with \* in square|replace square)',
   # Any large angle between two rays spreads them.
