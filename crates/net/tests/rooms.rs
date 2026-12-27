@@ -15,7 +15,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
 use sim::{GridSize, Race, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UdpSocket;
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
 use track::Track;
 
@@ -295,4 +295,35 @@ async fn a_flood_does_not_disturb_a_race() {
     let moved = distances(&stations[0].1);
     assert!(moved[0] > 10.0, "{moved:?}");
     assert!(matches!(online.link(), Link::Open { .. }));
+}
+
+/// None when the server does not say.
+async fn open_rooms(server: &str, headers: &str) -> Option<u64> {
+    let address = server.strip_prefix("http://").unwrap();
+    let mut socket = TcpStream::connect(address).await.unwrap();
+    let request =
+        format!("GET /status HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n{headers}\r\n");
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).await.unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    let status: serde_json::Value = match head.split(' ').nth(1) {
+        Some("200") => serde_json::from_str(body).unwrap(),
+        Some("404") => return None,
+        _ => panic!("the server answers otherwise"),
+    };
+    status["rooms"].as_u64()
+}
+
+#[tokio::test]
+async fn only_its_own_machine_learns_how_many_rooms_are_open() {
+    let server = start_server().await;
+    assert_eq!(open_rooms(&server, "").await, Some(0));
+    let (first, _) = host(&server, 1).await;
+    let _second = host(&server, 1).await;
+    drop(first);
+    let open = open_rooms(&server, "").await;
+    assert_eq!(open, Some(2), "a room waits for its players");
+    let proxied = open_rooms(&server, "x-real-ip: 192.0.2.1\r\n").await;
+    assert_eq!(proxied, None);
 }
