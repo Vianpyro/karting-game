@@ -61,8 +61,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (join.run_if(in_state(Screen::Lobby)), act)
+                (join, act)
                     .chain()
+                    .run_if(in_state(Screen::Lobby))
                     .before(Follow),
                 (
                     measure,
@@ -272,9 +273,10 @@ fn act(
     mut station: Station,
     mut was_refused: Local<bool>,
 ) {
-    let events = events.read(&mut hands);
-    if *station.screen.get() != Screen::Lobby {
-        return;
+    let mut events = events.read(&mut hands);
+    // What was pressed in the race that ends means nothing here.
+    if station.screen.is_changed() {
+        events.clear();
     }
     let now = time.elapsed();
     let mut shown = front.clone();

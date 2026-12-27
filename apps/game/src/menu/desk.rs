@@ -37,6 +37,11 @@ pub(crate) enum Desk {
     Open(Row),
 }
 
+/// The menu is there, or the settings over a race. The frame that closes them counts too.
+pub(crate) fn is_seen(screen: Res<State<Screen>>, desk: Res<Desk>) -> bool {
+    *screen.get() == Screen::Lobby || *desk != Desk::Closed || desk.is_changed()
+}
+
 /// The line that is chosen, in the menu or over a race.
 #[derive(SystemParam)]
 pub(crate) struct Chosen<'w> {
@@ -333,6 +338,34 @@ mod tests {
         assert_eq!(desk(&app), Desk::Open(Page::Sound.first()));
         click(&mut app, volume, volume);
         assert_eq!(desk(&app), Desk::Open(Row::Volume));
+    }
+
+    #[test]
+    fn a_race_has_nothing_of_the_menu_until_its_settings_open() {
+        let mut app = game();
+        app.init_resource::<Seen>()
+            .add_systems(Update, |mut seen: ResMut<Seen>| seen.0 = false)
+            .add_systems(PostUpdate, see.run_if(is_seen));
+        let mut is_seen_after = |key| {
+            press(&mut app, key);
+            app.world().resource::<Seen>().0
+        };
+        is_seen_after(KeyCode::F24);
+        assert!(!is_seen_after(KeyCode::F24));
+        assert!(is_seen_after(KeyCode::F1));
+        assert!(is_seen_after(KeyCode::F24));
+        assert!(is_seen_after(KeyCode::Escape), "they are taken away");
+        assert!(!is_seen_after(KeyCode::F24));
+        app.insert_state(Screen::Lobby);
+        app.update();
+        assert!(app.world().resource::<Seen>().0);
+    }
+
+    #[derive(Default, Resource)]
+    struct Seen(bool);
+
+    fn see(mut seen: ResMut<Seen>) {
+        seen.0 = true;
     }
 
     #[test]
