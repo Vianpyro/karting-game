@@ -53,8 +53,8 @@ impl Mount {
         match self {
             Self::Behind => Vec3::new(-5.4, 0.0, 2.5),
             Self::Ahead => Vec3::new(5.0, 1.0, 1.4),
-            Self::Left => Vec3::new(1.5, -4.2, 1.2),
-            Self::Right => Vec3::new(1.5, 4.2, 1.2),
+            Self::Left => Vec3::new(1.8, -5.4, 1.6),
+            Self::Right => Vec3::new(1.8, 5.4, 1.6),
             Self::Above => Vec3::new(-5.0, 2.0, 8.0),
         }
     }
@@ -147,7 +147,8 @@ mod tests {
             assert!(from(Mount::Ahead, forward).dot(forward) > 4.0);
             assert!(from(Mount::Left, forward).dot(right) < -4.0);
             assert!(from(Mount::Right, forward).dot(right) > 4.0);
-            assert!(from(Mount::Above, forward).y > 7.0);
+            let above = from(Mount::Above, forward);
+            assert!(above.y > 7.0 && above.dot(forward) < -4.0);
         }
     }
 

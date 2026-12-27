@@ -43,8 +43,8 @@ impl Worth {
         self.lasts == 0
     }
 
-    fn lasts_long_enough(self) -> bool {
-        self.lasts > LEAST_MOMENTS
+    fn may_begin(self, more_than: f32) -> bool {
+        self.lasts > LEAST_MOMENTS && self.total > more_than
     }
 }
 
@@ -119,7 +119,7 @@ impl<'a> Prospects<'a> {
             .chain(self.stands.iter().copied())
             .filter(|(kart, view)| last.is_none_or(|last| self.may_follow(&last, *view, *kart)))
             .map(|(kart, view)| (self.worth(view, kart, &open), view, kart))
-            .filter(|(hope, ..)| hope.lasts_long_enough() && hope.total > more_than)
+            .filter(|(hope, ..)| hope.may_begin(more_than))
             .collect();
         hopes.sort_by(|(a, ..), (b, ..)| b.total.total_cmp(&a.total));
 
@@ -131,7 +131,7 @@ impl<'a> Prospects<'a> {
                 break;
             }
             let worth = self.worth(view, kart, is_clear);
-            if worth.lasts_long_enough() && worth.total > bar {
+            if worth.may_begin(bar) {
                 best = Some((view, kart));
                 bar = worth.total;
             }
@@ -299,7 +299,9 @@ mod tests {
     fn what_is_going_to_happen_counts_up_to_a_limit() {
         let mut moments = film(|_| [20.0]);
         let quiet = worth(&moments, BEHIND, 0).total;
-        for (at, more) in [(1, 0.0), (2, 1.0), (1 + MOMENTS * STRIDE, 2.0)] {
+        let last = 1 + MOMENTS * STRIDE;
+        // The first moment ends with tick 1, and the second one with tick 31.
+        for (at, more) in [(1, 0.0), (2, 1.0), (1 + STRIDE, 2.0), (last, 3.0)] {
             moments[at].actions[0] = 1.0;
             let total = worth(&moments, BEHIND, 0).total;
             assert!((total - quiet - more).abs() < 1e-4, "{at}: {total}");
@@ -358,6 +360,65 @@ mod tests {
         // It goes out of reach.
         let gone = worth(&fast, standing(&fast, -20.0, 8.0), 0);
         assert!((1..=MOMENTS).contains(&gone.lasts), "{gone:?}");
+    }
+
+    #[test]
+    fn a_shot_that_would_end_too_soon_does_not_begin() {
+        let still = film(|_| [20.0]);
+        assert!(!worth(&still, BEHIND, 0).is_lost());
+        assert!(worth(&still, standing(&still, 20.0, 56.0), 0).is_lost());
+        let fallen = film(|n| [if n > 2 * STRIDE { 80.0 } else { 20.0 }]);
+        let prospects = Prospects::of(&fallen, &Memory::default());
+        assert_eq!(prospects.best(None, 0.0, &OPEN), None);
+    }
+
+    #[test]
+    fn a_kart_is_worth_more_near_another() {
+        let moments = film(|_| [20.0, 26.0, 100.0]);
+        let glimpse = Glimpse::of(&moments, 1);
+        let gap = glimpse.places[0].distance(glimpse.places[1]);
+        let near = PRESENCE + (-gap / COMPANY).exp();
+        assert!((glimpse.presence[0] - near).abs() < 1e-6);
+        assert!((glimpse.presence[1] - near).abs() < 1e-6);
+        assert!((glimpse.presence[2] - PRESENCE).abs() < 0.01);
+    }
+
+    #[test]
+    fn cameras_stand_where_the_kart_is_going_to_be() {
+        let moments = film(|n| [20.0 + 0.2 * n as f32]);
+        let track = moments[0].race.track();
+        let mut expected = Vec::new();
+        for tick in [151, 301, 421] {
+            let road = track.at(20.0 + 0.2 * tick as f32);
+            expected.extend(Stand::ALL.iter().flat_map(|stand| stand.places(&road)));
+        }
+        let stands = stands(&moments);
+        assert_eq!(stands.len(), expected.len());
+        for ((id, view), place) in stands.into_iter().zip(expected) {
+            assert_eq!(id, kart(0));
+            assert!(view.eye(Vec3::ZERO, Vec3::X).distance(place) < 0.02);
+        }
+    }
+
+    #[test]
+    fn a_shot_spoiled_by_a_wall_gives_way_to_a_better_one() {
+        let moments = film(|_| [20.0, 32.0, 26.0]);
+        let prospects = Prospects::of(&moments, &Memory::default());
+        let hidden = middle(prospects.glimpses[0].places[2]);
+        let is_clear = |middle: Vec3, _: Vec3| middle.distance(hidden) > 0.1;
+        let (view, at) = prospects.best(None, 0.0, &is_clear).unwrap();
+        let most = prospects.worth(view, at, &is_clear).total;
+        let hoped = prospects.best(None, 0.0, &OPEN).unwrap();
+        assert_ne!(hoped, (view, at), "the wall changes nothing here");
+        let karts = moments[0].race.grid().karts();
+        let carried = karts.flat_map(|at| Mount::ALL.map(|mount| (at, View::Carried(mount))));
+        for (at, view) in carried.chain(prospects.stands.iter().copied()) {
+            let worth = prospects.worth(view, at, &is_clear);
+            assert!(
+                worth.total <= most || worth.lasts <= LEAST_MOMENTS,
+                "{view:?}"
+            );
+        }
     }
 
     #[test]
