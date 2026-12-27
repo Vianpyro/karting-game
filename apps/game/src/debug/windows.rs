@@ -389,7 +389,9 @@ fn race(
                     ui.monospace(format!("{:.1}", kart.body().speed()));
                     let local = id.index().checked_sub(driving.views().start);
                     let player = local.and_then(|place| players.iter().nth(place));
-                    ui.label(player.map_or("aucun", |p| p.controller(Language::French.texts())));
+                    ui.label(
+                        player.map_or("aucun", |p| p.controller(&Language::French.texts().lobby)),
+                    );
                     let input = input_of(&driving, &inputs, id);
                     ui.monospace(facts::asked(input));
                     ui.end_row();

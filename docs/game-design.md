@@ -40,6 +40,10 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
+The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.
+
+Every action of the menu can be reached with the keyboard, a gamepad or the mouse. On a gamepad, the code of a room is chosen in a grid of letters. Leaving the game takes an answer, or the key that asked held for one second. Each press is answered in the next image and by a short sound of wood and cardboard.
+
 The game prepares the race behind the menu. A start asked before it is ready is kept, and the menu says that the engines are warming up (ADR-0028).
 
 ## Language and settings
@@ -54,7 +58,7 @@ Each player can hold a button to see the standings in their view, E or right Ctr
 
 F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
-F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The menus also slow down after a minute without a key, a button or the mouse. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
+F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
 
 Page Up and Page Down change the volume. On the page of the sound, each part of it has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
 
@@ -149,7 +153,7 @@ Each step ends with a stop for review.
    - 4c. The game plays online, with any mix of screens. *Done, to be tried between two houses.*
 5. Full race: roads that split and shortcuts, bots, every layout, disconnection. *Stop: an evening with six players.*
    - 5a. Roads that split (ADR-0021).
-   - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The arrows choose the size of the grid in the lobby.
+   - 5b. Bots and stand-ins for silent players (ADR-0022). *Done, to be judged by racing them.* The menu chooses the size of the grid.
 6. Items with their sounds, and music.
 7. The house track with its final models.
 8. The other three tracks, podium, balancing and releases for the three systems. *Stop: a race with ten players.*

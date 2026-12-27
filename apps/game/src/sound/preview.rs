@@ -1,8 +1,8 @@
-//! A kart to listen to while the sound is set, when no race can be heard.
+//! What to listen to while the sound is set, when no race can be heard.
 
 use bevy::math::Vec3;
 use sound::{
-    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Layer, Place, ROAD, Scene, Taste, Whose,
+    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Layer, Place, ROAD, Scene, Taste, Touch, Whose,
 };
 
 use crate::settings::Row;
@@ -51,7 +51,7 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
     let own = match row {
         Row::Layer(layer) => match layer {
             Layer::OwnEngine | Layer::Tone | Layer::Life => accelerating,
-            Layer::OtherEngines | Layer::Countdown => own,
+            Layer::Menu | Layer::OtherEngines | Layer::Countdown => own,
             Layer::Rolling | Layer::Grains if t > TURN / 2.0 => Kart {
                 on: &GRAVEL,
                 ..driving
@@ -71,7 +71,9 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
         _ => accelerating,
     };
     let mut karts = [None; KARTS];
-    karts[0] = Some(own);
+    if row != Row::Layer(Layer::Menu) {
+        karts[0] = Some(own);
+    }
     if matches!(row, Row::Layer(Layer::OtherEngines)) || !matches!(row, Row::Layer(_)) {
         karts[1] = Some(passing);
     }
@@ -83,7 +85,7 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
     let cues = script(row).iter().filter(|(at, _)| is_now(*at));
     let cues = cues.map(|(_, effect)| Cue {
         kart: match effect {
-            Effect::Count | Effect::Go => None,
+            Effect::Count | Effect::Go | Effect::Menu(_) => None,
             _ => Some(0),
         },
         effect: *effect,
@@ -100,6 +102,15 @@ pub(super) fn scene(row: Row, from: f32, to: f32, volume: f32, taste: Taste) -> 
 /// When things happen to the kart.
 fn script(row: Row) -> &'static [(f32, Effect)] {
     match row {
+        Row::Layer(Layer::Menu) => &[
+            (0.4, Effect::Menu(Touch::Move)),
+            (0.7, Effect::Menu(Touch::Move)),
+            (1.0, Effect::Menu(Touch::Move)),
+            (1.6, Effect::Menu(Touch::Press)),
+            (2.8, Effect::Menu(Touch::Back)),
+            (3.8, Effect::Menu(Touch::Refused)),
+            (4.8, Effect::Menu(Touch::Start)),
+        ],
         Row::Layer(Layer::Boosts) => &[(0.5, Effect::Boost(0.6)), (3.0, Effect::Boost(1.4))],
         Row::Layer(Layer::Impacts) => &[
             (0.5, Effect::Hit(0.4)),

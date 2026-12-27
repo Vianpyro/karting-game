@@ -9,7 +9,7 @@ use track::GRID_PLACES;
 use crate::devices::{Acceleration, Device, Devices};
 use crate::paint::PLAYERS;
 use crate::phones::Phones;
-use crate::texts::Texts;
+use crate::texts::LobbyTexts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalPlayer {
@@ -23,7 +23,7 @@ pub enum LocalPlayer {
 
 impl LocalPlayer {
     /// What this player holds.
-    pub fn controller(&self, texts: &Texts) -> &'static str {
+    pub fn controller(&self, texts: &LobbyTexts) -> &'static str {
         match self {
             Self::Holding { device, .. } => (texts.device)(*device),
             Self::Phone(_) => texts.phone,

@@ -1,7 +1,7 @@
 //! The map of a track, seen from above.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::math::{Vec3Swizzles, ivec2, vec2};
+use bevy::math::{Vec3Swizzles, ivec2, vec2, vec3};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use track::{Sample, Spot, Track};
@@ -75,6 +75,12 @@ impl Chart {
 
     fn pixel(&self, point: Vec3) -> Vec2 {
         (point.xz() - self.corner) * self.scale
+    }
+
+    /// The part of the picture that shows this part of the ground.
+    pub(crate) fn part(&self, from: Vec2, to: Vec2) -> Rect {
+        let [from, to] = [from, to].map(|at| self.pixel(vec3(at.x, 0.0, at.y)));
+        Rect::from_corners(from, to).intersect(Rect::from_corners(Vec2::ZERO, self.size))
     }
 
     pub(crate) fn draw(&self, track: &Track) -> Image {
@@ -156,6 +162,19 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_the_ground_is_cut_by_the_edges_of_the_map() {
+        let chart = Chart {
+            corner: vec2(-10.0, 20.0),
+            scale: 2.0,
+            size: vec2(100.0, 80.0),
+        };
+        let inside = chart.part(vec2(0.0, 30.0), vec2(5.0, 40.0));
+        assert_eq!(inside, Rect::new(20.0, 20.0, 30.0, 40.0));
+        let across = chart.part(vec2(-50.0, 50.0), vec2(0.0, 90.0));
+        assert_eq!(across, Rect::new(0.0, 60.0, 20.0, 80.0));
+    }
+
+    #[test]
     fn a_stamp_is_a_smooth_disc_cut_by_the_edges() {
         let size = vec2(24.0, 16.0);
         let stamps = [
@@ -222,6 +241,15 @@ mod tests {
             assert_eq!(color(&chart, &image, line), ink);
         }
         assert_eq!(color(&chart, &image, track.at(6.0).position), paper);
+    }
+
+    #[test]
+    fn a_part_stays_in_the_picture() {
+        let chart = Chart::of(&Track::parse(HOUSE).unwrap());
+        let middle = chart.part(Vec2::ZERO, vec2(20.0, 10.0));
+        assert!((middle.size() - vec2(20.0, 10.0) * chart.scale).length() < 0.01);
+        let whole = chart.part(Vec2::splat(-1e4), Vec2::splat(1e4));
+        assert_eq!(whole, Rect::from_corners(Vec2::ZERO, chart.size));
     }
 
     #[test]

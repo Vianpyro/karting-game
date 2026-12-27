@@ -15,7 +15,7 @@ use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 use sim::GridSize;
 use track::GRID_PLACES;
 
-const HOUSE: &str = include_str!("../../../tracks/house.toml");
+pub(crate) const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// Nobody else enters the room of a station.
 const KEY: StationKey = StationKey::new([0; 16]);
 

@@ -130,6 +130,7 @@ impl From<Levels> for BTreeMap<String, u8> {
 
 fn name(layer: Layer) -> &'static str {
     match layer {
+        Layer::Menu => "menu",
         Layer::OwnEngine => "own_engine",
         Layer::OtherEngines => "other_engines",
         Layer::Rolling => "rolling",
@@ -160,8 +161,8 @@ impl Preset {
     pub fn levels(self) -> Levels {
         Levels(match self {
             Self::Tuned => return Levels::default(),
-            Self::Calm => [8, 5, 9, 6, 7, 7, 6, 8, 8, 8, 7, 7].map(Level),
-            Self::Engines => [13, 12, 6, 5, 8, 9, 8, 10, 10, 10, 11, 13].map(Level),
+            Self::Calm => [8, 8, 5, 9, 6, 7, 7, 6, 8, 8, 8, 7, 7].map(Level),
+            Self::Engines => [10, 13, 12, 6, 5, 8, 9, 8, 10, 10, 10, 11, 13].map(Level),
         })
     }
 

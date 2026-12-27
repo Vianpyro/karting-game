@@ -1,0 +1,384 @@
+//! The first screen: play here, go online, change the settings.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use protocol::room::{RoomView, StageView};
+
+use super::front::{Goal, Room};
+use super::hands::Target;
+use super::{Entrance, Format, Place, Tile, code, shown};
+use crate::cardboard::{self, Across, Drawing, Kit, Lift, Marked, Sticker};
+use crate::set::Stage;
+use crate::settings::Settings;
+use crate::table::{Standing, Table, players};
+use crate::texts::{Texts, Wait};
+
+const PLAY: Goal = Goal::Tile(Tile::Play);
+const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
+const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
+const SETTINGS: Goal = Goal::Tile(Tile::Settings);
+
+/// A card that leans while one of these is chosen.
+#[derive(Component)]
+#[require(Lift, UiTransform, ZIndex)]
+pub(super) struct Leans(pub(super) &'static [Goal]);
+
+/// What changes on the tiles.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(super) enum Part {
+    /// Has the shape of the window, which it will grow into.
+    Opening,
+    Title,
+    Grid,
+    /// The buttons that change the grid.
+    Resize,
+    Warming,
+    Halves,
+    NoServer,
+    /// The room, instead of the halves.
+    Room,
+    Code,
+    Wait,
+    Screens,
+}
+
+const PADDING: f32 = 2.4;
+
+pub(super) fn spawn(kit: &Kit, place: &mut ChildSpawnerCommands, format: Format, texts: &Texts) {
+    let (direction, play) = match format {
+        Format::Tall => (FlexDirection::Column, 0.42),
+        Format::Square => (FlexDirection::Row, 1.12),
+        Format::Wide => (FlexDirection::Row, 1.7),
+    };
+    let share = |grow: f32| Node {
+        flex_direction: FlexDirection::Column,
+        flex_grow: grow,
+        flex_basis: vmin(0),
+        min_width: vmin(0),
+        min_height: vmin(0),
+        ..default()
+    };
+    let online = match format {
+        Format::Tall => 2.1,
+        Format::Square | Format::Wide => 1.25,
+    };
+    let gap = vmin(3.4);
+    let home = Node {
+        flex_direction: direction,
+        column_gap: gap,
+        row_gap: gap,
+        ..cardboard::whole()
+    };
+    let column = Node {
+        row_gap: gap,
+        ..share(1.0)
+    };
+    let padded = |grow| Node {
+        padding: UiRect::all(vmin(PADDING)),
+        ..share(grow)
+    };
+    let titled = |card: &mut ChildSpawnerCommands, title: &str, size, parts: Option<Part>| {
+        let node = Node {
+            position_type: PositionType::Absolute,
+            left: vmin(3.4),
+            top: vmin(2.6),
+            ..default()
+        };
+        match parts {
+            Some(part) => kit.sticker(card, title, size, (node, part)),
+            None => kit.sticker(card, title, size, node),
+        }
+    };
+    let texts = &texts.lobby;
+    place.spawn(home).with_children(|home| {
+        kit.card(home, padded(play), (Target(PLAY), Leans(&[PLAY])), |card| {
+            self::play(kit, card, format, texts.warming_up);
+            titled(card, texts.play, title_size(format), Some(Part::Title));
+            kit.mark(card, &[PLAY], Marked::Card);
+        });
+        home.spawn(column).with_children(|column| {
+            kit.card(column, share(online), Leans(&[CREATE, JOIN]), |card| {
+                let whole = Node {
+                    padding: UiRect::all(vmin(PADDING)),
+                    column_gap: vmin(1.6),
+                    ..cardboard::whole()
+                };
+                card.spawn((Part::Halves, whole.clone(), Visibility::Hidden))
+                    .with_children(|halves| {
+                        self::halves(kit, halves, format, [texts.create, texts.join]);
+                        self::plate(kit, halves, texts.no_server);
+                        titled(halves, texts.online, small_title(format), None);
+                    });
+                let node = Node {
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..whole
+                };
+                card.spawn((Part::Room, node, Target(CREATE), Visibility::Hidden))
+                    .with_children(|card| {
+                        self::away(kit, card, format, texts.room, texts.leave_room);
+                        kit.mark(card, &[CREATE, JOIN], Marked::Card);
+                    });
+            });
+            let parts = (Target(SETTINGS), Leans(&[SETTINGS]));
+            kit.card(column, padded(1.0), parts, |card| {
+                kit.hole(card, share(1.0), Drawing::Corner, (), |_| {});
+                titled(card, texts.settings, small_title(format), None);
+                kit.mark(card, &[SETTINGS], Marked::Card);
+            });
+        });
+    });
+}
+
+/// Of the two tiles on the side.
+fn small_title(format: Format) -> f32 {
+    match format {
+        Format::Wide | Format::Square => 5.4,
+        Format::Tall => 4.4,
+    }
+}
+
+fn title_size(format: Format) -> f32 {
+    match format {
+        Format::Wide => 7.6,
+        Format::Square | Format::Tall => 5.0,
+    }
+}
+
+fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, warming: &str) {
+    let hole = match format {
+        Format::Tall => Node {
+            flex_grow: 1.0,
+            flex_basis: vmin(0),
+            ..default()
+        },
+        Format::Square | Format::Wide => Node {
+            width: percent(100),
+            aspect_ratio: Some(16.0 / 9.0),
+            flex_shrink: 0.0,
+            ..default()
+        },
+    };
+    kit.hole(card, hole, Drawing::Whole, Part::Opening, |hole| {
+        let below = Node {
+            top: auto(),
+            bottom: vmin(2.5),
+            justify_content: JustifyContent::Center,
+            ..cardboard::whole()
+        };
+        hole.spawn((below, Part::Warming, Visibility::Hidden))
+            .with_children(|below| kit.sticker(below, warming, 3.8, ()));
+    });
+    let foot = Node {
+        flex_grow: match format {
+            Format::Tall => 0.0,
+            Format::Square | Format::Wide => 1.0,
+        },
+        align_items: AlignItems::Center,
+        column_gap: vmin(1.4),
+        margin: UiRect::top(vmin(1.6)),
+        ..default()
+    };
+    card.spawn(foot).with_children(|foot| {
+        let grows = Node {
+            flex_grow: 1.0,
+            flex_basis: vmin(0),
+            min_width: vmin(0),
+            ..default()
+        };
+        let size = match format {
+            Format::Square => 2.7,
+            Format::Tall | Format::Wide => 3.4,
+        };
+        foot.spawn((Part::Grid, kit.text("", size), grows));
+        for (label, more) in [("−", -1), ("+", 1)] {
+            kit.button(foot, label, Goal::Karts(more), Part::Resize);
+        }
+    });
+}
+
+fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: [&str; 2]) {
+    let size = match format {
+        Format::Square | Format::Tall => 2.9,
+        Format::Wide => 3.8,
+    };
+    let bottom = match format {
+        Format::Tall => 0.7,
+        Format::Square | Format::Wide => 1.8,
+    };
+    let across = match format {
+        Format::Tall => Across::Width,
+        Format::Square | Format::Wide => Across::Height,
+    };
+    let halves = [
+        (CREATE, Drawing::Start(across)),
+        (JOIN, Drawing::Bends(across)),
+    ];
+    for ((goal, drawing), title) in halves.into_iter().zip(titles) {
+        let half = Node {
+            flex_grow: 1.0,
+            flex_basis: vmin(0),
+            ..default()
+        };
+        kit.hole(parent, half, drawing, Target(goal), |half| {
+            let below = Node {
+                top: auto(),
+                bottom: vmin(bottom),
+                justify_content: JustifyContent::Center,
+                ..cardboard::whole()
+            };
+            half.spawn(below)
+                .with_children(|below| kit.sticker(below, title, size, ()));
+            kit.mark(half, &[goal], Marked::Hole);
+        });
+    }
+}
+
+/// Tells over both halves why neither can be pressed.
+fn plate(kit: &Kit, parent: &mut ChildSpawnerCommands, words: &str) {
+    let node = Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..cardboard::whole()
+    };
+    let plate = Node {
+        padding: UiRect::axes(vmin(1.7), vmin(0.75)),
+        border_radius: BorderRadius::all(vmin(1)),
+        ..default()
+    };
+    let paper = BackgroundColor(kit.palette().paper);
+    parent
+        .spawn((Part::NoServer, node, Visibility::Hidden))
+        .with_children(|node| {
+            node.spawn((plate, paper))
+                .with_child(kit.ink(words, 3.0, crate::paint::INK));
+        });
+}
+
+fn away(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, title: &str, leave: &str) {
+    let head = Node {
+        flex_direction: match format {
+            Format::Tall => FlexDirection::Row,
+            Format::Square | Format::Wide => FlexDirection::Column,
+        },
+        column_gap: vmin(3),
+        row_gap: vmin(1.4),
+        ..default()
+    };
+    card.spawn(head).with_children(|head| {
+        kit.sticker(head, title, small_title(format), ());
+        head.spawn((Part::Code, Node::default()))
+            .with_children(|place| code::cells(kit, place, code::Cells::Room, format));
+    });
+    card.spawn((Part::Wait, kit.text("", 2.8)));
+    let row = Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
+        ..default()
+    };
+    card.spawn(row).with_children(|row| {
+        row.spawn((Part::Screens, kit.text("", 2.8)));
+        kit.button(row, leave, CREATE, ());
+    });
+}
+
+/// The hole through which the race is seen has the shape of the whole screen.
+pub(super) fn shape(
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut parts: Query<(&Part, &mut Node)>,
+) {
+    let Ok(window) = window.single() else { return };
+    let size = window.size();
+    let ratio = Some(size.x / size.y);
+    for (_, mut node) in parts.iter_mut().filter(|(part, _)| **part == Part::Opening) {
+        if node.aspect_ratio.is_some() && node.aspect_ratio != ratio {
+            node.aspect_ratio = ratio;
+        }
+    }
+}
+
+pub(super) fn tell(
+    place: Place,
+    stage: Option<Res<Stage>>,
+    settings: Res<Settings>,
+    mut parts: Query<(&Part, &mut Visibility)>,
+    mut titles: Query<(&Part, &mut Sticker)>,
+) {
+    let texts = &settings.texts().lobby;
+    let room = place.room();
+    for (part, mut visibility) in &mut parts {
+        visibility.set_if_neq(shown(match part {
+            Part::Warming => stage
+                .as_ref()
+                .is_some_and(|stage| stage.holds_back(&place.table)),
+            Part::Halves => matches!(room, Room::Stranded | Room::Home),
+            Part::NoServer => room == Room::Stranded,
+            Part::Room => matches!(room, Room::Host | Room::Guest | Room::Refused),
+            Part::Resize => !matches!(room, Room::Guest | Room::Refused),
+            _ => continue,
+        }));
+    }
+    let title = match room {
+        Room::Stranded | Room::Home | Room::Refused => texts.play,
+        Room::Host => texts.start,
+        Room::Guest => texts.waiting,
+    };
+    for (_, mut sticker) in titles.iter_mut().filter(|(part, _)| **part == Part::Title) {
+        if sticker.0 != title {
+            sticker.0 = title.into();
+        }
+    }
+}
+
+pub(super) fn tell_room(
+    table: Res<Table>,
+    settings: Res<Settings>,
+    mut lines: Query<(&Part, &mut Text)>,
+    mut places: Query<(&Part, &mut Node)>,
+) {
+    let texts = settings.texts();
+    let view = table.view();
+    let grid = view.map_or(String::new(), |view| {
+        let karts = view.grid.get();
+        // One press is enough to play, so there is always a player.
+        (texts.grid)(karts, karts.saturating_sub(players(view).max(1)))
+    });
+    for (part, mut line) in &mut lines {
+        let told = match part {
+            Part::Grid => grid.clone(),
+            Part::Wait => standing(&table, texts).into(),
+            Part::Screens => match (table.standing(), view) {
+                (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.stations.len()),
+                _ => String::new(),
+            },
+            _ => continue,
+        };
+        line.set_if_neq(Text(told));
+    }
+    let display = match table.standing() {
+        Standing::In(_) => Display::Flex,
+        _ => Display::None,
+    };
+    for (_, mut node) in places.iter_mut().filter(|(part, _)| **part == Part::Code) {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+fn standing(table: &Table, texts: &Texts) -> &'static str {
+    let texts = &texts.lobby;
+    match table.standing() {
+        Standing::Home => "",
+        Standing::Connecting => texts.entering,
+        Standing::In(_) => (texts.wait)(match table.view() {
+            Some(RoomView {
+                stage: StageView::Race(_),
+                ..
+            }) => Wait::ForTheNextRace,
+            _ if table.is_host() => Wait::ForThisScreen,
+            _ => Wait::ForTheFirstScreen,
+        }),
+        Standing::Refused(reason) => (texts.refused)(reason),
+    }
+}

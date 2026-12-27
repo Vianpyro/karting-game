@@ -5,12 +5,17 @@ mod label;
 mod output;
 mod preview;
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 use sim::Event;
-use sound::{Answer, Layer, SINGLE, Scene, Space, Starter, TWIN, Tracer};
+use sound::{
+    Answer, Cue, Effect, KARTS, Layer, SINGLE, Scene, Space, Starter, TWIN, Touch, Tracer,
+};
 
 use crate::Screen;
-use crate::menu::{Desk, Page};
+use crate::lobby::{Build, Touched};
+use crate::menu::{Chosen, Desk, Page};
 use crate::pace::Attention;
 use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
@@ -25,6 +30,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Settings>()
         .init_resource::<Desk>()
         .init_resource::<Cards>()
+        .add_message::<Touched>()
         .add_plugins(label::plugin)
         .add_systems(
             OnEnter(Screen::Race),
@@ -45,8 +51,9 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 look_for_cards,
-                (keep_card, listen)
+                (keep_card, listen, knock)
                     .chain()
+                    .after(Build)
                     .run_if(resource_exists::<Output>),
             ),
         );
@@ -175,7 +182,7 @@ struct Preview {
 }
 
 fn listen(
-    desk: Res<Desk>,
+    chosen: Chosen,
     screen: Res<State<Screen>>,
     output: Res<Output>,
     settings: Res<Settings>,
@@ -183,8 +190,8 @@ fn listen(
     time: Res<Time<Real>>,
     mut preview: Local<Option<Preview>>,
 ) {
-    let row = match (*desk, screen.get()) {
-        (Desk::Open(row), Screen::Lobby) if Page::of(row) == Page::Sound => row,
+    let row = match (chosen.row(), screen.get()) {
+        (Some(row), Screen::Lobby) if Page::of(row) == Page::Sound => row,
         _ => {
             *preview = None;
             return;
@@ -214,4 +221,54 @@ fn listen(
     let taste = settings.levels.taste();
     let scene = preview::scene(row, from, playing.at, volume, taste);
     playing.speaker.tell(scene);
+}
+
+/// Moves closer than this would rattle.
+const BETWEEN_MOVES: Duration = Duration::from_millis(60);
+
+/// The speaker stays for the race, where the last sound of the menu ends.
+#[derive(Default)]
+struct Knocks {
+    speaker: Option<Speaker>,
+    last_move: Duration,
+}
+
+fn knock(
+    mut touched: MessageReader<Touched>,
+    screen: Res<State<Screen>>,
+    output: Res<Output>,
+    settings: Res<Settings>,
+    attention: Attention,
+    time: Res<Time<Real>>,
+    mut knocks: Local<Knocks>,
+) {
+    if output.is_changed() {
+        knocks.speaker = None;
+    }
+    let mut touches: Vec<_> = touched.read().map(|Touched(touch)| *touch).collect();
+    if touches.is_empty() && *screen.get() != Screen::Lobby {
+        return;
+    }
+    let now = time.elapsed();
+    touches.retain(|touch| {
+        let is_kept = *touch != Touch::Move || now >= knocks.last_move + BETWEEN_MOVES;
+        if is_kept && *touch == Touch::Move {
+            knocks.last_move = now;
+        }
+        is_kept
+    });
+    let speaker = knocks.speaker.get_or_insert_with(|| output.play(&[], None));
+    speaker.tell(Scene {
+        views: 1,
+        karts: [None; KARTS],
+        cues: touches
+            .into_iter()
+            .map(|touch| Cue {
+                kart: None,
+                effect: Effect::Menu(touch),
+            })
+            .collect(),
+        volume: settings.gain(attention.focus()),
+        taste: settings.levels.taste(),
+    });
 }

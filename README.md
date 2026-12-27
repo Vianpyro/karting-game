@@ -34,7 +34,7 @@ The lobby then shows a QR code. Phones reach the game directly over the local ne
 
 The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`. The server looks that name up for the phones, so it needs a DNS that gives its public address.
 
-With `KARTING_SERVER` set, F2 in the lobby opens a room and shows its code. F4 joins the room of a friend, whose code is then typed. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
+With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
 
 ## Documentation
 

@@ -27,6 +27,23 @@ pub struct RoomCode([u8; CODE_BYTES]);
 pub struct RoomCodeError;
 
 impl RoomCode {
+    /// How many letters and digits are typed.
+    pub const LENGTH: usize = CODE_DIGITS;
+    pub const DIGITS: &[u8; 32] = DIGITS;
+
+    /// The digit of a code that this letter stands for, once the case and letters taken for a digit
+    /// are forgiven.
+    pub fn digit(letter: char) -> Option<char> {
+        let letter = match letter.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            other => other,
+        };
+        DIGITS
+            .contains(&u8::try_from(letter).ok()?)
+            .then_some(letter)
+    }
+
     /// `bytes` come from a cryptographic generator.
     pub const fn new(bytes: [u8; CODE_BYTES]) -> Self {
         Self(bytes)
@@ -62,12 +79,8 @@ impl FromStr for RoomCode {
         let mut bits = 0_u64;
         let mut count = 0;
         for letter in text.chars().filter(|c| *c != '-' && !c.is_whitespace()) {
-            let letter = match letter.to_ascii_uppercase() {
-                'O' => '0',
-                'I' | 'L' => '1',
-                other => other,
-            };
-            let digit = DIGITS.iter().position(|d| char::from(*d) == letter);
+            let letter = Self::digit(letter);
+            let digit = DIGITS.iter().position(|d| Some(char::from(*d)) == letter);
             count += 1;
             if count > CODE_DIGITS {
                 return Err(RoomCodeError);

@@ -1,33 +1,56 @@
-//! Which line of the settings is chosen, and the keys that move there.
+//! Which line of the settings is chosen, and the keys that move there during a race.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use sound::Layer;
 
-use crate::lobby::CodeField;
+use crate::Screen;
+use crate::lobby::{Front, Goal, Pointer};
 use crate::settings::{Moment, Row, Settings};
 use crate::sound::Cards;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Desk>()
         .init_resource::<Cards>()
+        .add_systems(OnExit(Screen::Race), |mut desk: ResMut<Desk>| {
+            *desk = Desk::Closed
+        })
         .add_systems(
             PreUpdate,
-            press.after(InputSystems).run_if(not(code_is_typed)),
+            press.after(InputSystems).run_if(in_state(Screen::Race)),
+        )
+        .add_systems(
+            Update,
+            click
+                .run_if(in_state(Screen::Race))
+                .run_if(resource_exists::<ButtonInput<MouseButton>>),
         );
 }
 
-/// The code of a room takes the keys first.
-fn code_is_typed(field: Option<Res<CodeField>>) -> bool {
-    field.is_some_and(|field| matches!(*field, CodeField::Typing(_)))
-}
-
+/// The settings over a race. The menu shows them in its own place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
 pub(crate) enum Desk {
     #[default]
     Closed,
     /// On this line.
     Open(Row),
+}
+
+/// The line that is chosen, in the menu or over a race.
+#[derive(SystemParam)]
+pub(crate) struct Chosen<'w> {
+    desk: Res<'w, Desk>,
+    front: Option<Res<'w, Front>>,
+}
+
+impl Chosen<'_> {
+    pub(crate) fn row(&self) -> Option<Row> {
+        match (&*self.desk, self.front.as_deref()) {
+            (Desk::Open(row), _) | (Desk::Closed, Some(Front::Settings(row))) => Some(*row),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,21 +109,20 @@ impl Page {
         }
     }
 
-    fn other(self) -> Self {
+    pub(crate) fn other(self) -> Self {
         match self {
             Self::Game => Self::Sound,
             Self::Sound => Self::Game,
         }
     }
 
-    /// Opens on its first line.
-    pub(crate) const fn open(self) -> Desk {
-        Desk::Open(self.rows()[0])
+    pub(crate) const fn first(self) -> Row {
+        self.rows()[0]
     }
 }
 
-/// What the keys of the lobby and of the race would also answer to.
-const TAKEN: [KeyCode; 9] = [
+/// What the keys of the race would also answer to.
+const TAKEN: [KeyCode; 7] = [
     KeyCode::ArrowUp,
     KeyCode::ArrowDown,
     KeyCode::ArrowLeft,
@@ -108,8 +130,6 @@ const TAKEN: [KeyCode; 9] = [
     KeyCode::Enter,
     KeyCode::Escape,
     KeyCode::Tab,
-    KeyCode::F2,
-    KeyCode::F4,
 ];
 
 fn press(
@@ -120,7 +140,7 @@ fn press(
 ) {
     let Desk::Open(row) = *desk else {
         if keys.just_pressed(KeyCode::F1) {
-            *desk = Page::Game.open();
+            *desk = Desk::Open(Page::Game.first());
         }
         return;
     };
@@ -128,11 +148,11 @@ fn press(
     if pressed(KeyCode::F1) || pressed(KeyCode::Escape) {
         *desk = Desk::Closed;
     } else if pressed(KeyCode::ArrowUp) {
-        *desk = Desk::Open(beside(row, -1));
+        *desk = Desk::Open(row.beside(-1));
     } else if pressed(KeyCode::ArrowDown) {
-        *desk = Desk::Open(beside(row, 1));
+        *desk = Desk::Open(row.beside(1));
     } else if pressed(KeyCode::Tab) {
-        *desk = Page::of(row).other().open();
+        *desk = Desk::Open(Page::of(row).other().first());
     } else if pressed(KeyCode::ArrowLeft) {
         settings.turn(row, -1, cards.all());
     } else if pressed(KeyCode::ArrowRight) {
@@ -142,22 +162,55 @@ fn press(
     TAKEN.into_iter().for_each(|key| keys.reset(key));
 }
 
-/// Some lines further down on the same page, in a circle.
-fn beside(row: Row, lines: isize) -> Row {
-    let rows = Page::of(row).rows();
-    let at = rows.iter().position(|other| *other == row).unwrap_or(0);
-    rows[at.wrapping_add_signed(lines).wrapping_add(rows.len()) % rows.len()]
+/// Acts when the button is let go where it was pressed.
+fn click(
+    buttons: Res<ButtonInput<MouseButton>>,
+    pointer: Pointer,
+    cards: Res<Cards>,
+    mut from: Local<Option<Goal>>,
+    mut desk: ResMut<Desk>,
+    mut settings: ResMut<Settings>,
+) {
+    if *desk == Desk::Closed {
+        *from = None;
+    } else if buttons.just_pressed(MouseButton::Left) {
+        *from = pointer.goal();
+    } else if buttons.just_released(MouseButton::Left) {
+        let pressed = from.take();
+        match pointer.goal().filter(|goal| pressed == Some(*goal)) {
+            Some(Goal::Page(page)) => *desk = Desk::Open(page.first()),
+            Some(Goal::Row(row)) => {
+                *desk = Desk::Open(row);
+                if !row.has_slider() {
+                    settings.turn(row, 1, cards.all());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Row {
+    /// Some lines further down on the same page, in a circle.
+    pub(crate) fn beside(self, lines: isize) -> Self {
+        let rows = Page::of(self).rows();
+        let at = rows.iter().position(|other| *other == self).unwrap_or(0);
+        rows[at.wrapping_add_signed(lines).wrapping_add(rows.len()) % rows.len()]
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::state::app::StatesPlugin;
+
     use super::*;
 
     fn game() -> App {
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
+        app.add_plugins(StatesPlugin)
+            .insert_state(Screen::Race)
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Settings>()
-            .init_resource::<CodeField>()
             .add_plugins(plugin);
         app
     }
@@ -180,7 +233,7 @@ mod tests {
         let mut app = game();
         assert!(
             press(&mut app, KeyCode::ArrowDown),
-            "the lobby has the arrows"
+            "the race has the arrows"
         );
         assert_eq!(desk(&app), Desk::Closed);
         press(&mut app, KeyCode::F1);
@@ -198,7 +251,7 @@ mod tests {
         press(&mut app, KeyCode::ArrowRight);
         press(&mut app, KeyCode::ArrowLeft);
         let levels = app.world().resource::<Settings>().levels;
-        assert_eq!(levels.percent(Layer::OwnEngine), 110);
+        assert_eq!(levels.percent(Layer::Menu), 110);
         assert!(!press(&mut app, KeyCode::Escape), "the race goes on");
         assert_eq!(desk(&app), Desk::Closed);
         assert!(press(&mut app, KeyCode::Escape));
@@ -213,10 +266,11 @@ mod tests {
     }
 
     #[test]
-    fn the_code_of_a_room_keeps_the_keys() {
+    fn the_menu_has_its_own_keys() {
         let mut app = game();
-        app.insert_resource(CodeField::Typing(String::new()));
-        press(&mut app, KeyCode::F1);
+        app.insert_state(Screen::Lobby);
+        app.update();
+        assert!(press(&mut app, KeyCode::F1));
         assert_eq!(desk(&app), Desk::Closed);
     }
 }

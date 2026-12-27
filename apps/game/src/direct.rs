@@ -391,10 +391,14 @@ pub(crate) mod tests {
 
     /// These plugins, without a window on the screen.
     pub(crate) fn unseen(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+        unseen_of(UVec2::splat(SIDE), plugins)
+    }
+
+    fn unseen_of(size: UVec2, plugins: PluginGroupBuilder) -> PluginGroupBuilder {
         plugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    resolution: (SIDE, SIDE).into(),
+                    resolution: size.into(),
                     ..default()
                 }),
                 exit_condition: ExitCondition::DontExit,
@@ -434,8 +438,13 @@ pub(crate) mod tests {
 
     /// A game whose window is a picture.
     pub(crate) fn studio(plugins: PluginGroupBuilder) -> App {
+        studio_of(UVec2::splat(SIDE), plugins)
+    }
+
+    /// The width is a multiple of [`SIDE`].
+    pub(crate) fn studio_of(size: UVec2, plugins: PluginGroupBuilder) -> App {
         let mut app = App::new();
-        app.add_plugins(unseen(plugins))
+        app.add_plugins(unseen_of(size, plugins))
             .add_plugins((
                 RenderDiagnosticsPlugin,
                 ExtractResourcePlugin::<Shown>::default(),
@@ -452,7 +461,8 @@ pub(crate) mod tests {
                     .before(prepare_windows),
             );
         // The format of most windows, while Bevy draws in another one.
-        let mut shown = Image::new_target_texture(SIDE, SIDE, TextureFormat::Bgra8UnormSrgb, None);
+        let mut shown =
+            Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
         shown.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let world = app.world_mut();
         let shown = world.resource_mut::<Assets<Image>>().add(shown);
@@ -462,7 +472,6 @@ pub(crate) mod tests {
 
     /// What the window of a [`studio`] shows once everything is there.
     pub(crate) fn develop(app: &mut App) -> Shot {
-        let shown = app.world().resource::<Shown>().0.clone();
         let start = Instant::now();
         let mut quiet = 0;
         while quiet < QUIET {
@@ -476,17 +485,7 @@ pub(crate) mod tests {
         for _ in 0..TURNS {
             draw(app);
         }
-        app.world_mut().spawn(Readback::texture(shown)).observe(
-            |read: On<ReadbackComplete>, mut first: ResMut<Read>| {
-                if first.0.is_empty() {
-                    first.0.clone_from(&read.data);
-                }
-            },
-        );
-        while app.world().resource::<Read>().0.is_empty() {
-            assert!(start.elapsed() < PATIENCE, "the picture is not read back");
-            draw(app);
-        }
+        let pixels = snap(app);
         let times = app.world().resource::<DiagnosticsStore>();
         let is_timed = |pass: &str| {
             let path = format!("render/{pass}/elapsed_cpu");
@@ -494,10 +493,28 @@ pub(crate) mod tests {
         };
         let mut passes = vec!["main_opaque_pass_3d", "views", "ui", "upscaling"];
         passes.retain(|pass| is_timed(pass));
-        Shot {
-            pixels: app.world().resource::<Read>().0.clone(),
-            passes,
+        Shot { pixels, passes }
+    }
+
+    /// The very next frame.
+    pub(crate) fn snap(app: &mut App) -> Vec<u8> {
+        let start = Instant::now();
+        let world = app.world_mut();
+        world.resource_mut::<Read>().0.clear();
+        let shown = world.resource::<Shown>().0.clone();
+        let mut reader = world.spawn(Readback::texture(shown));
+        reader.observe(|read: On<ReadbackComplete>, mut first: ResMut<Read>| {
+            if first.0.is_empty() {
+                first.0.clone_from(&read.data);
+            }
+        });
+        let reader = reader.id();
+        while app.world().resource::<Read>().0.is_empty() {
+            assert!(start.elapsed() < PATIENCE, "the picture is not read back");
+            draw(app);
         }
+        app.world_mut().despawn(reader);
+        app.world().resource::<Read>().0.clone()
     }
 
     #[track_caller]

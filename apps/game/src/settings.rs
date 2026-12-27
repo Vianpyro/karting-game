@@ -144,6 +144,13 @@ pub enum Row {
     Layer(Layer),
 }
 
+impl Row {
+    /// The others are choices.
+    pub(crate) fn has_slider(self) -> bool {
+        matches!(self, Self::Volume | Self::Layer(_))
+    }
+}
+
 impl Settings {
     /// One step up or down. The cards are those plugged in now.
     pub fn turn(&mut self, row: Row, by: i8, cards: &[Card]) {

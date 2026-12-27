@@ -8,6 +8,8 @@ use crate::signal::pace;
 /// A part of the sound that can be changed apart from the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
+    /// The answers of the menu.
+    Menu,
     OwnEngine,
     OtherEngines,
     Rolling,
@@ -27,7 +29,8 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
+        Self::Menu,
         Self::OwnEngine,
         Self::OtherEngines,
         Self::Rolling,
@@ -48,6 +51,7 @@ impl Layer {
             Effect::Hit(_) | Effect::Landing | Effect::Fall | Effect::Return => Self::Impacts,
             Effect::Count | Effect::Go => Self::Countdown,
             Effect::Lap | Effect::LastLap | Effect::Finish(_) => Self::Laps,
+            Effect::Menu(_) => Self::Menu,
         }
     }
 }
