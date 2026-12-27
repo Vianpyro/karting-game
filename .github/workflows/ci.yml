@@ -223,7 +223,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -253,7 +253,7 @@ jobs:
           git diff "$BASE" HEAD -- '*.rs' > target/changed.diff
           if [ -s target/changed.diff ]; then
             # A crate without the feature would not build, and its mutants would count as unviable.
-            run() { cargo mutants "$@" --in-diff target/changed.diff --shard "$SHARD/6" --test-tool nextest --output target; }
+            run() { cargo mutants "$@" --in-diff target/changed.diff --shard "$SHARD/10" --test-tool nextest --output target; }
             run --workspace --exclude 'apps/game/**'
             run --package game --features workshop
           fi
