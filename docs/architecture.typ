@@ -193,7 +193,7 @@ The page removes the addresses of the phone from its offer. The station answers 
 
 The answer also holds the address of the relay (#adr("0026")). The browser uses it when the direct road fails. The phone then writes to the UDP port of the races, and the server passes its packets on to the station, still encrypted, over a QUIC connection that the station keeps open. A sender that has named no known session is ignored.
 
-A connection has three data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. An older page does not open it, and an older game ignores it.
+A connection has four data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. `menu` is reliable and goes both ways. The game says on it whether its station may start a race, and the phone asks for one. The station ignores what a phone asks while its menu is closed. An older page does not open these last two, and an older game ignores them.
 
 == Inputs and states
 

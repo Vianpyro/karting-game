@@ -1,3 +1,5 @@
+import type { Ask } from "./generated/Ask";
+import type { Menu } from "./generated/Menu";
 import type { PairReply } from "./generated/PairReply";
 import type { PairRequest } from "./generated/PairRequest";
 import type { Refusal } from "./generated/Refusal";
@@ -13,7 +15,9 @@ const RETRIES = 5;
 export type Trouble = Refusal | "server" | "network";
 
 export type LinkState =
-  { type: "connecting" } | { type: "open"; seat: Seat } | { type: "failed"; trouble: Trouble };
+  | { type: "connecting" }
+  | { type: "open"; seat: Seat; menu: Menu }
+  | { type: "failed"; trouble: Trouble };
 
 class Failure extends Error {
   constructor(readonly trouble: Trouble) {
@@ -27,6 +31,7 @@ const FINAL: ReadonlySet<Trouble> = new Set(["unknownStation", "stationFull", "m
 /** The connection of this phone to its station, opened again when it is lost. */
 export class Link {
   #drive: RTCDataChannel | undefined;
+  #menu: RTCDataChannel | undefined;
   #peer: RTCPeerConnection | undefined;
   /** What fails after a new start belongs to the past. */
   #attempt = 0;
@@ -56,6 +61,10 @@ export class Link {
     }
   }
 
+  ask(ask: Ask): void {
+    if (this.#menu?.readyState === "open") this.#menu.send(JSON.stringify(ask));
+  }
+
   async #connect(attempt: number, retries: number): Promise<void> {
     this.#peer?.close();
     this.show({ type: "connecting" });
@@ -80,22 +89,28 @@ export class Link {
     const drive = peer.createDataChannel("drive", { ordered: false, maxRetransmits: 0 });
     // The game may speak on these before this side is done connecting, and nobody would repeat it.
     let seat: Seat = { type: "waiting" };
+    let menu: Menu = "closed";
+    const show = () => this.show({ type: "open", seat, menu });
     const read = <T>(label: string, use: (message: T) => void) => {
-      peer.createDataChannel(label).onmessage = async ({
-        data,
-      }: MessageEvent<string | Blob | ArrayBuffer>) => {
+      const channel = peer.createDataChannel(label);
+      channel.onmessage = async ({ data }: MessageEvent<string | Blob | ArrayBuffer>) => {
         const text = typeof data === "string" ? data : await new Response(data).text();
         if (attempt === this.#attempt && peer.connectionState !== "closed") {
           use(JSON.parse(text) as T);
         }
       };
+      return channel;
     };
     read<Seat>("seat", (given) => {
       seat = given;
-      if (this.#drive === drive) this.show({ type: "open", seat });
+      if (this.#drive === drive) show();
     });
-    // An older game ignores this channel.
+    // An older game ignores these channels.
     read<Standings>("standings", this.tell);
+    this.#menu = read<Menu>("menu", (given) => {
+      menu = given;
+      if (this.#drive === drive) show();
+    });
     await peer.setLocalDescription();
     // The station learns the address of the phone from its first datagram. The server need not.
     const offer = (peer.localDescription?.sdp ?? "").replace(/^a=(candidate|end-of).*\r\n/gm, "");
@@ -111,7 +126,7 @@ export class Link {
     }
 
     this.#drive = drive;
-    this.show({ type: "open", seat });
+    show();
     const lost = () => {
       if (attempt === this.#attempt && this.#drive === drive) {
         this.#drive = undefined;

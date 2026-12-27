@@ -21,6 +21,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowCloseRequested};
 use protocol::invitation::RoomRequest;
+use protocol::pairing;
 use sound::Touch;
 
 use crate::Screen;
@@ -87,7 +88,22 @@ pub fn plugin(app: &mut App) {
                     .run_if(in_state(Screen::Lobby)),
             )
                 .run_if(resource_exists::<Table>),
+        )
+        .add_systems(
+            Update,
+            tell_phones
+                .after(act)
+                .run_if(resource_exists::<Phones>.and_then(resource_exists::<Table>)),
         );
+}
+
+fn tell_phones(phones: Res<Phones>, screen: Res<State<Screen>>, place: Place) {
+    let may_start = *screen.get() == Screen::Lobby && place.room() != Room::Guest;
+    phones.0.show(if may_start {
+        pairing::Menu::Open
+    } else {
+        pairing::Menu::Closed
+    });
 }
 
 /// The menu as it is written now. What fills it comes after.
@@ -274,6 +290,7 @@ fn act(
     mut hands: ResMut<Hands>,
     mut front: ResMut<Front>,
     mut station: Station,
+    phones: Option<Res<Phones>>,
     mut was_refused: Local<bool>,
 ) {
     let mut events = events.read(&mut hands);
@@ -290,6 +307,9 @@ fn act(
     }
     if let Some(act) = hands.again(&shown, now) {
         station.answer(act, &mut shown, &hands, now);
+    }
+    if phones.is_some_and(|phones| phones.0.take_start()) {
+        station.answer(Act::Start, &mut shown, &hands, now);
     }
     if let Some(order) = shown.wait(now) {
         station.obey(order, hands.device());

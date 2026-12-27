@@ -3,12 +3,13 @@
 //! `station <server> [relayed]` prints the invitation, then the input of the first phone when it changes.
 //! With `relayed`, phones cannot reach it directly.
 //! That phone is second in a race of two karts, which it finishes when it brakes.
+//! The menu is open until a phone starts a race.
 
 use std::time::Duration;
 
 use input::{Button, Pedal};
 use net::station::{Invitation, Phones, Reach, StationError};
-use protocol::pairing::{Line, Seat, Standings};
+use protocol::pairing::{Line, Menu, Seat, Standings};
 
 fn main() -> Result<(), StationError> {
     let server = std::env::args().nth(1).unwrap_or_default();
@@ -19,6 +20,7 @@ fn main() -> Result<(), StationError> {
     let phones = Phones::open_on(&server, reach)?;
     let (mut invitation, mut input) = (Invitation::Unavailable, None);
     let mut time = None;
+    phones.show(Menu::Open);
     loop {
         let now = phones.invitation();
         if invitation != now {
@@ -26,6 +28,10 @@ fn main() -> Result<(), StationError> {
                 println!("{address}");
             }
             invitation = now;
+        }
+        if phones.take_start() {
+            println!("start");
+            phones.show(Menu::Closed);
         }
         if let Some(phone) = phones.connected().first() {
             let seat = Seat::Playing {

@@ -9,8 +9,9 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
-use net::testing::start_server;
+use net::testing::{FakePhone, open_station, start_server};
 use protocol::invitation::RoomRequest;
+use protocol::pairing::{Menu, PhoneKey};
 
 use super::front::{Goal, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
@@ -22,6 +23,7 @@ use crate::choice::{Offer, Steps};
 use crate::devices::{Device, Half};
 use crate::direct::tests::{develop, snap, studio_of};
 use crate::menu::Page;
+use crate::phones::{self, Phones};
 use crate::players::LocalPlayers;
 use crate::settings::{Settings, Theme};
 use crate::table::{Server, Standing, Table};
@@ -39,7 +41,7 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(Settings::in_language(language).in_theme(theme))
         .insert_resource(Server("http://127.0.0.1:9".into()))
-        .add_plugins((race::plugin, plugin, menu::plugin));
+        .add_plugins((race::plugin, plugin, menu::plugin, phones::plugin));
     app.finish();
     app.cleanup();
     app.update();
@@ -576,4 +578,53 @@ fn the_arrows_of_the_pages_are_beside_the_title() {
         assert!((at.min - vec2(x, 16.7)).abs().max_element() < 0.2, "{at:?}");
         assert!(arrows.next().is_none());
     }
+}
+
+async fn play(app: &mut App, phone: &mut FakePhone, what: &str, is_done: impl Fn(&App) -> bool) {
+    let start = Instant::now();
+    while !is_done(app) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        app.update();
+        phone.run(Duration::from_millis(10)).await;
+    }
+    app.update();
+    phone.run(Duration::from_millis(100)).await;
+}
+
+#[tokio::test]
+async fn a_phone_starts_the_race_of_a_station_that_may() {
+    let server = start_server().await;
+    let (phones, token) = open_station(&server).await;
+    let mut phone = FakePhone::join(&server, token, PhoneKey::new([7; 16])).await;
+    phone.open().await;
+    let mut app = game(UVec2::new(576, 1024), Language::English, Theme::Light);
+    app.insert_resource(Phones(phones));
+    let has_player = |app: &App| app.world().resource::<LocalPlayers>().len() == 1;
+    play(&mut app, &mut phone, "the phone joins", has_player).await;
+    assert_eq!(phone.menus.last(), Some(&Menu::Open));
+
+    let server = Server(server);
+    let mut host = Table::new(app.world().resource::<Offer>()).unwrap();
+    host.go(&server, RoomRequest::Create).unwrap();
+    let code = loop {
+        phone.run(Duration::from_millis(10)).await;
+        match host.standing() {
+            Standing::In(code) => break code,
+            Standing::Connecting => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut table = app.world_mut().resource_mut::<Table>();
+    table.go(&server, RoomRequest::Join { code }).unwrap();
+    play(&mut app, &mut phone, "the room opens", has_settled).await;
+    assert_eq!(phone.menus.last(), Some(&Menu::Closed), "a guest");
+
+    app.world_mut().resource_mut::<Table>().go_home();
+    app.update();
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phone.menus.last(), Some(&Menu::Open));
+    phone.start();
+    let races = |app: &App| *app.world().resource::<State<Screen>>().get() == Screen::Race;
+    play(&mut app, &mut phone, "the race starts", races).await;
+    assert_eq!(phone.menus.last(), Some(&Menu::Closed), "in a race");
 }

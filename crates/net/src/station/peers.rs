@@ -5,7 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use protocol::pairing::{PairReply, PhoneKey, Refusal, Seat, Standings};
+use protocol::pairing::{Ask, Menu, PairReply, PhoneKey, Refusal, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use str0m::change::SdpOffer;
 use str0m::channel::ChannelId;
@@ -24,6 +24,7 @@ use super::{MAX_PHONES, Phone, Reach, Road, Shared};
 const DRIVE: &str = "drive";
 const SEAT: &str = "seat";
 const STANDINGS: &str = "standings";
+const MENU: &str = "menu";
 
 /// How often a phone is checked. str0m still waits 15 s after the last sign of one that vanished.
 const CHECK: Duration = Duration::from_secs(1);
@@ -48,6 +49,9 @@ struct Peer {
     /// Absent from an older page.
     standings_channel: Option<ChannelId>,
     told: Option<Arc<Standings>>,
+    /// Absent from an older page.
+    menu_channel: Option<ChannelId>,
+    menu: Option<Menu>,
 }
 
 pub(super) struct Datagram {
@@ -314,6 +318,8 @@ impl Peer {
             shown: None,
             standings_channel: None,
             told: None,
+            menu_channel: None,
+            menu: None,
         };
         Ok((peer, answer))
     }
@@ -327,6 +333,7 @@ impl Peer {
     ) -> Result<Instant, PeerError> {
         self.show_seat(key, shared)?;
         self.tell_standings(shared)?;
+        self.show_menu(shared)?;
         loop {
             match self.rtc.poll_output()? {
                 Output::Timeout(at) => {
@@ -370,8 +377,17 @@ impl Peer {
                     self.standings_channel = Some(id);
                     self.tell_standings(shared)?;
                 }
+                MENU => {
+                    self.menu_channel = Some(id);
+                    self.show_menu(shared)?;
+                }
                 _ => {}
             },
+            Event::ChannelData(message) if Some(message.id) == self.menu_channel => {
+                if let Ok(Ask::Start) = serde_json::from_slice(&message.data) {
+                    shared.ask_start();
+                }
+            }
             Event::ChannelData(message) => {
                 if let Ok(packet) = DrivePacket::decode(&message.data) {
                     shared.receive(key, packet, self.road, now);
@@ -399,6 +415,21 @@ impl Peer {
             && channel.write(false, &text)?
         {
             self.told = Some(standings);
+        }
+        Ok(())
+    }
+
+    fn show_menu(&mut self, shared: &Shared) -> Result<(), PeerError> {
+        let menu = shared.lock().start.menu();
+        if self.menu == Some(menu) {
+            return Ok(());
+        }
+        let channel = self.menu_channel.and_then(|id| self.rtc.channel(id));
+        if let Some(mut channel) = channel
+            && let Ok(text) = serde_json::to_vec(&menu)
+            && channel.write(false, &text)?
+        {
+            self.menu = Some(menu);
         }
         Ok(())
     }

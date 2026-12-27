@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use input::{Button, DriveInput};
-use protocol::pairing::{PhoneKey, Seat, Standings};
+use protocol::pairing::{Menu, PhoneKey, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use thiserror::Error;
 use tokio::net::TcpStream;
@@ -75,7 +75,7 @@ pub struct Phones {
 #[derive(Debug)]
 struct Shared {
     state: Mutex<State>,
-    /// A seat or the standings have changed, or the station closes.
+    /// A seat, the standings or the menu have changed, or the station closes.
     changed: Notify,
 }
 
@@ -85,7 +85,26 @@ struct State {
     /// Only those whose channels are open.
     phones: BTreeMap<PhoneKey, Phone>,
     standings: Arc<Standings>,
+    start: Start,
     closing: bool,
+}
+
+/// Whether the phones may start a race.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Start {
+    Refused,
+    Allowed,
+    /// By a phone, and the game does not know yet.
+    Asked,
+}
+
+impl Start {
+    fn menu(self) -> Menu {
+        match self {
+            Self::Refused => Menu::Closed,
+            Self::Allowed | Self::Asked => Menu::Open,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -116,6 +135,13 @@ impl Shared {
             phone.road = road;
         }
     }
+
+    fn ask_start(&self) {
+        let mut state = self.lock();
+        if state.start == Start::Allowed {
+            state.start = Start::Asked;
+        }
+    }
 }
 
 impl Phones {
@@ -131,6 +157,7 @@ impl Phones {
                 invitation: Invitation::Unavailable,
                 phones: BTreeMap::new(),
                 standings: Arc::default(),
+                start: Start::Refused,
                 closing: false,
             }),
             changed: Notify::new(),
@@ -208,6 +235,28 @@ impl Phones {
             state.standings = Arc::new(standings);
             self.shared.changed.notify_one();
         }
+    }
+
+    /// Tells every phone whether it may start a race. What was asked of a menu is lost with it.
+    pub fn show(&self, menu: Menu) {
+        let mut state = self.shared.lock();
+        if state.start.menu() != menu {
+            state.start = match menu {
+                Menu::Closed => Start::Refused,
+                Menu::Open => Start::Allowed,
+            };
+            self.shared.changed.notify_one();
+        }
+    }
+
+    /// Whether a phone asked for a race since the last call.
+    pub fn take_start(&self) -> bool {
+        let start = &mut self.shared.lock().start;
+        let is_asked = *start == Start::Asked;
+        if is_asked {
+            *start = Start::Allowed;
+        }
+        is_asked
     }
 }
 

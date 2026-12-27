@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use input::{Button, Pedal, Steer, Throw};
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, Token};
+use protocol::pairing::{
+    Ask, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, Token,
+};
 use protocol::phone::{DrivePacket, Sequence};
 use str0m::change::SdpAnswer;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
@@ -234,10 +236,12 @@ pub struct FakePhone {
     socket: UdpSocket,
     drive: ChannelId,
     told: ChannelId,
+    menu: ChannelId,
     pub open: bool,
     pub hellos: usize,
     pub seats: Vec<Seat>,
     pub standings: Vec<Standings>,
+    pub menus: Vec<Menu>,
 }
 
 /// The message that starts the encryption, sent again after a second without an answer.
@@ -259,6 +263,7 @@ impl FakePhone {
         });
         change.add_channel("seat".into());
         let told = change.add_channel("standings".into());
+        let menu = change.add_channel("menu".into());
         let (offer, pending) = change.apply().unwrap();
         // The page hides the addresses of the phone in the same way.
         let offer: String = offer
@@ -283,10 +288,12 @@ impl FakePhone {
             socket,
             drive,
             told,
+            menu,
             open: false,
             hellos: 0,
             seats: Vec::new(),
             standings: Vec::new(),
+            menus: Vec::new(),
         }
     }
 
@@ -307,6 +314,10 @@ impl FakePhone {
                     Output::Event(Event::ChannelData(message)) if message.id == self.told => {
                         let standings = serde_json::from_slice(&message.data).unwrap();
                         self.standings.push(standings);
+                    }
+                    Output::Event(Event::ChannelData(message)) if message.id == self.menu => {
+                        self.menus
+                            .push(serde_json::from_slice(&message.data).unwrap());
                     }
                     Output::Event(Event::ChannelData(message)) => {
                         self.seats
@@ -348,6 +359,12 @@ impl FakePhone {
     pub async fn leave(mut self) {
         self.rtc.close().unwrap();
         self.run(Duration::from_millis(100)).await;
+    }
+
+    pub fn start(&mut self) {
+        let mut channel = self.rtc.channel(self.menu).unwrap();
+        let text = serde_json::to_vec(&Ask::Start).unwrap();
+        assert!(channel.write(false, &text).unwrap());
     }
 
     pub fn send(&mut self, sequence: u16, item_uses: u8) {
