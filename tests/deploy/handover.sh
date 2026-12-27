@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Replaces a server by another during a race, with the files that a host uses.
+# Replaces a server by another during a race, with the files that a host takes from the new image.
 # bash tests/deploy/handover.sh <old image> <new image> target/debug/examples/racer
 set -euo pipefail
 
 old_image=$1
 new_image=$2
 racer=$(realpath "$3")
-update=$(realpath "$(dirname "$0")/../../deploy/update.sh")
 folder=$(mktemp -d)
+update=$folder/deploy/update.sh
 export COMPOSE_PROJECT_NAME=karting-handover KARTING_PULL=never
 export KARTING_WEB=127.0.0.1:18080 KARTING_UDP=127.0.0.1:53391 KARTING_PLAY=127.0.0.1:53391
 export KARTING_ORIGIN=https://karts.example KARTING_IMAGE=$old_image
@@ -70,6 +70,7 @@ goes_on() {
   ! grep -q connecting <(tail -n +2 "$folder/$1.log") || fail "$1: the race was cut"
 }
 
+docker run --rm --network none "$new_image" tar -C /srv -c deploy | tar -x -C "$folder"
 bash "$update"
 play racing
 exec 5> "$folder/racing"
