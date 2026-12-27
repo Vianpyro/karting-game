@@ -26,6 +26,13 @@ pub(crate) struct Chart {
     size: Vec2,
 }
 
+/// The map of the prepared race.
+#[derive(Resource)]
+pub(crate) struct Map {
+    pub(crate) chart: Chart,
+    pub(crate) picture: Handle<Image>,
+}
+
 /// The roads that players are told about.
 fn announced(track: &Track) -> impl Iterator<Item = &[Sample]> {
     let forks = track.openings().zip(track.forks());

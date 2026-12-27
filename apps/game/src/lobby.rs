@@ -6,6 +6,7 @@ use protocol::room::{RoomView, StageView};
 
 use crate::Screen;
 use crate::devices::{Devices, Half};
+use crate::direct::Direct;
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
@@ -224,7 +225,8 @@ fn describe(table: &Table, texts: &Texts) -> String {
 }
 
 fn open(mut commands: Commands) {
-    commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, Camera2d));
+    let camera = (Camera2d, Msaa::Off, Direct);
+    commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, camera));
 }
 
 /// Writes the texts, and again when the language or the theme changes.
