@@ -1,4 +1,4 @@
-use protocol::pairing::{PairReply, PairRequest, PhoneKey, SecretError, Token};
+use protocol::pairing::{PairReply, PairRequest, Pass, PhoneKey, SecretError, ServerNumber, Token};
 
 #[test]
 fn a_secret_is_written_in_hexadecimal() {
@@ -44,4 +44,16 @@ fn messages_have_the_form_the_page_expects() {
     let refused = r#"{"type":"refused","reason":"unknownStation"}"#;
     let read: PairReply = serde_json::from_str(refused).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), refused);
+}
+
+#[test]
+fn a_pass_tells_which_server_gave_it() {
+    let number = ServerNumber::new([7, 9]);
+    let pass = Pass::from_server(number, [1; 16]);
+    assert_eq!(pass.server(), number);
+    let mut bytes = [1; 16];
+    number.mark(&mut bytes);
+    assert_eq!(pass, Pass::new(bytes));
+    assert_eq!(ServerNumber::read(&bytes), Some(number));
+    assert_eq!(ServerNumber::read(&[7]), None);
 }

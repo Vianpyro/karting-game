@@ -203,3 +203,31 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     assert!(speeds[0] < 0.0, "a player is obeyed");
     assert!(speeds[1..].iter().all(|speed| *speed > 15.0), "{speeds:?}");
 }
+
+#[test]
+fn a_room_goes_on_elsewhere_with_its_host_and_its_grid() {
+    let (mut old, ids) = room(&[1, 2]);
+    old.receive(ids[0], Grid(grid(5))).unwrap();
+    let keys: Vec<_> = old.stations().collect();
+    assert_eq!(keys, [key(0), key(1)]);
+
+    let mut new = Room::moved(HOUSE, old.grid(), &keys).unwrap();
+    assert!(new.is_in_lobby());
+    let second = new.enter(key(1)).unwrap();
+    let first = new.enter(key(0)).unwrap();
+    let view = new.view(second).unwrap();
+    assert_eq!((view.host, view.you, view.grid.get()), (0, 1, 5));
+    new.receive(first, Players(1)).unwrap();
+    new.receive(first, Start).unwrap();
+    assert!(!new.is_in_lobby());
+}
+
+#[test]
+fn a_race_is_on_until_its_last_player_finishes() {
+    let (mut room, ids) = room(&[1]);
+    assert!(!room.is_racing());
+    room.receive(ids[0], Start).unwrap();
+    assert!(room.is_racing());
+    room.receive(ids[0], BackToLobby).unwrap();
+    assert!(!room.is_racing());
+}

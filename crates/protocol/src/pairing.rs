@@ -99,6 +99,43 @@ secret!(
     Pass
 );
 
+const NUMBER_BYTES: usize = 2;
+
+/// Tells apart the servers that run at the same time behind one address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ServerNumber([u8; NUMBER_BYTES]);
+
+impl ServerNumber {
+    pub const fn new(bytes: [u8; NUMBER_BYTES]) -> Self {
+        Self(bytes)
+    }
+
+    /// The server that `bytes` start with, in a pass or in the identifier of a connection.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        bytes.first_chunk().copied().map(Self)
+    }
+
+    /// Writes itself at the start of `bytes`.
+    pub fn mark(self, bytes: &mut [u8]) {
+        for (byte, mine) in bytes.iter_mut().zip(self.0) {
+            *byte = mine;
+        }
+    }
+}
+
+impl Pass {
+    /// `bytes` come from a cryptographic generator. The pass tells which server gave it.
+    pub fn from_server(number: ServerNumber, mut bytes: [u8; SECRET_BYTES]) -> Self {
+        number.mark(&mut bytes);
+        Self(bytes)
+    }
+
+    pub fn server(&self) -> ServerNumber {
+        let [first, second, ..] = self.0;
+        ServerNumber([first, second])
+    }
+}
+
 /// The only message of a phone to the server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
