@@ -2,14 +2,14 @@
 //! the sizes it announces, only from the bytes it holds.
 
 use input::{Button, DriveInput, Pedal, Steer, Throw};
-use sim::{Fingerprint, GridSize, KNOBS, KartId, Tuning, TuningError, Values};
+use sim::{Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values, Vehicle};
 use thiserror::Error;
 use track::{Track, TrackError};
 
 use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
-const FORMAT: u16 = 1;
+const FORMAT: u16 = 2;
 const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 
@@ -39,6 +39,7 @@ impl Recording {
         put_length(&mut out, self.setup.source().len());
         out.extend(self.setup.source().bytes());
         out.push(self.setup.grid().get() as u8);
+        out.extend(self.setup.vehicles().iter().map(|vehicle| *vehicle as u8));
         put_tuning(&mut out, self.setup.tuning());
         put_length(&mut out, self.len());
         put_length(&mut out, self.interventions.len());
@@ -79,7 +80,9 @@ impl Recording {
         let source = std::str::from_utf8(reader.slice(length)?)
             .map_err(|_| DecodeError::Invalid("track text"))?;
         let grid = GridSize::new(reader.byte()?.into()).ok_or(DecodeError::Invalid("grid"))?;
-        let setup = Setup::new(source, grid, reader.tuning()?)?;
+        let vehicles: Result<Vec<_>, _> = (0..grid.get()).map(|_| reader.vehicle()).collect();
+        let vehicles = Grid::try_from(vehicles?).map_err(|_| DecodeError::Invalid("grid"))?;
+        let setup = Setup::new(source, vehicles, reader.tuning()?)?;
 
         let ticks = reader.length(MAX_TICKS, "duration")?;
         let changes = reader.length(usize::MAX, "number of changes")?;
@@ -181,6 +184,11 @@ impl<'a> Reader<'a> {
             (knob.set)(&mut values, self.float()?);
         }
         Ok(Tuning::new(values)?)
+    }
+
+    fn vehicle(&mut self) -> Result<Vehicle, DecodeError> {
+        let vehicle = Vehicle::ALL.get(usize::from(self.byte()?));
+        vehicle.copied().ok_or(DecodeError::Invalid("vehicle"))
     }
 
     fn input(&mut self) -> Result<DriveInput, DecodeError> {

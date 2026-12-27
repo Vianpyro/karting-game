@@ -34,7 +34,7 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     if kart.finished().is_some() {
         return DriveInput::default();
     }
-    let tuning = race.tuning();
+    let tuning = race.tuning_of(id);
     if let Motion::OnGrid { .. } = kart.motion() {
         return reflex::start(-race.clock(), style.reaction, tuning);
     }

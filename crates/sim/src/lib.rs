@@ -7,6 +7,7 @@ mod race;
 mod snapshot;
 mod time;
 mod tuning;
+mod vehicle;
 
 pub use event::{BoostCause, Event, KartEvent};
 pub use fingerprint::Fingerprint;
@@ -15,3 +16,4 @@ pub use race::{GridSize, GridSizeError, KartId, LAPS, Race};
 pub use snapshot::{Snapshot, SnapshotError};
 pub use time::{TICKS_PER_SECOND, Tick};
 pub use tuning::{KART_RADIUS, KNOBS, Knob, ROAD_THICKNESS, Tuning, TuningError, Unit, Values};
+pub use vehicle::{Character, Grid, Quality, Vehicle};

@@ -1,7 +1,7 @@
 //! What a station and the server say to each other on the reliable stream of a room.
 
 use serde::{Deserialize, Serialize};
-use sim::GridSize;
+use sim::{Grid, GridSize, Vehicle};
 
 use crate::invitation::EntryRefusal;
 use crate::pairing::{Pass, StationKey};
@@ -24,10 +24,10 @@ pub enum ServerMessage {
     Refused(EntryRefusal),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StationMessage {
-    /// How many people play on this station.
-    Players(u8),
+    /// What each person who plays on this station drives.
+    Players(Vec<Vehicle>),
     /// Only the host is listened to, here and below. Bots drive the karts that no player has.
     Grid(GridSize),
     /// Also races again once a race is over.
@@ -59,7 +59,7 @@ pub struct RaceView {
     pub id: RaceId,
     /// The track file.
     pub track: String,
-    pub grid: GridSize,
+    pub grid: Grid,
     /// The first kart of the station, and how many follow. None for one that came too late.
     pub first: u8,
     pub karts: u8,

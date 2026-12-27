@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use input::DriveInput;
-use sim::{Event, Fingerprint, GridSize, KartId, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Event, Fingerprint, Grid, GridSize, KartId, Race, TICKS_PER_SECOND, Tuning, Vehicle};
 use track::{Track, TrackError};
 
 /// Half an hour. What comes after is raced but not recorded.
@@ -16,16 +16,16 @@ pub(crate) const SECOND: usize = TICKS_PER_SECOND as usize;
 pub struct Setup {
     source: Arc<str>,
     track: Arc<Track>,
-    grid: GridSize,
+    grid: Grid,
     tuning: Tuning,
 }
 
 impl Setup {
-    pub fn new(source: &str, grid: GridSize, tuning: Tuning) -> Result<Self, TrackError> {
+    pub fn new(source: &str, grid: impl Into<Grid>, tuning: Tuning) -> Result<Self, TrackError> {
         Ok(Self {
             source: source.into(),
             track: Arc::new(Track::parse(source)?),
-            grid,
+            grid: grid.into(),
             tuning,
         })
     }
@@ -39,7 +39,11 @@ impl Setup {
     }
 
     pub fn grid(&self) -> GridSize {
-        self.grid
+        self.grid.size()
+    }
+
+    pub fn vehicles(&self) -> &[Vehicle] {
+        self.grid.vehicles()
     }
 
     pub fn tuning(&self) -> &Tuning {
@@ -48,7 +52,7 @@ impl Setup {
 
     /// At its start.
     pub fn race(&self) -> Race {
-        Race::new(self.track.clone(), self.grid, self.tuning)
+        Race::new(self.track.clone(), self.grid.clone(), self.tuning)
     }
 }
 
@@ -109,7 +113,7 @@ impl Recording {
         if self.len() >= MAX_TICKS {
             return;
         }
-        let karts = 0..self.setup.grid.get();
+        let karts = 0..self.setup.grid().get();
         let input = |kart| inputs.get(kart).copied().unwrap_or_default();
         self.inputs.extend(karts.map(input));
         if self.len().is_multiple_of(SECOND) {
@@ -123,7 +127,7 @@ impl Recording {
 
     /// In ticks.
     pub fn len(&self) -> usize {
-        self.inputs.len() / self.setup.grid.get()
+        self.inputs.len() / self.setup.grid().get()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -132,7 +136,7 @@ impl Recording {
 
     /// Of each kart during a tick, or nothing after the end.
     pub fn inputs(&self, tick: usize) -> &[DriveInput] {
-        let karts = self.setup.grid.get();
+        let karts = self.setup.grid().get();
         self.inputs
             .get(tick * karts..(tick + 1) * karts)
             .unwrap_or_default()
@@ -151,7 +155,7 @@ impl Recording {
 
     /// Forgets what happened from this tick on.
     pub(crate) fn truncate(&mut self, tick: usize) {
-        self.inputs.truncate(tick * self.setup.grid.get());
+        self.inputs.truncate(tick * self.setup.grid().get());
         let kept = self.interventions.partition_point(|(at, _)| *at < tick);
         self.interventions.truncate(kept);
         self.checkpoints.truncate(tick / SECOND);

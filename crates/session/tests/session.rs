@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{HOUSE, advance, grid, session};
+use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
 use session::{MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
 use sim::GridSize;
@@ -13,7 +13,7 @@ fn the_host_chooses_the_grid_and_players_always_have_a_place() {
     let mut session = session();
     let [host, other] = [2, 3].map(|players| {
         let station = session.join().unwrap();
-        session.bring(station, players);
+        session.bring(station, crew(players));
         station
     });
     assert_eq!(session.grid(), GridSize::FULL);
@@ -32,7 +32,7 @@ fn the_host_chooses_the_grid_and_players_always_have_a_place() {
 fn nobody_waits_for_the_bots() {
     let mut session = session();
     let host = session.join().unwrap();
-    session.bring(host, 2);
+    session.bring(host, crew(2));
     session.resize(host, grid(3)).unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     let racing = session.racing_mut().unwrap();
@@ -54,7 +54,7 @@ fn a_race_needs_a_player() {
         Err(Refusal::NoPlayer)
     );
     assert!(matches!(session.stage(), Stage::Lobby));
-    session.bring(host, 1);
+    session.bring(host, crew(1));
     session.start(host, NextPlayers::Rotate).unwrap();
     assert!(matches!(session.stage(), Stage::Race(_)));
 }
@@ -73,7 +73,7 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
     let mut session = session();
     let [host, away, idle] = [1, 2, 0].map(|players| {
         let station = session.join().unwrap();
-        session.bring(station, players);
+        session.bring(station, crew(players));
         station
     });
     session.start(host, NextPlayers::Rotate).unwrap();
@@ -113,7 +113,7 @@ fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
 fn a_station_lost_in_the_lobby_leaves_the_others() {
     let mut session = session();
     let [first, second] = [(); 2].map(|()| session.join().unwrap());
-    session.bring(second, 1);
+    session.bring(second, crew(1));
     session.lose(first);
     assert!(!session.has(first));
     assert_eq!(session.host(), Some(second));
@@ -127,7 +127,7 @@ fn a_station_lost_in_the_lobby_leaves_the_others() {
 fn a_race_is_over_a_while_after_the_first_finish() {
     let mut session = session();
     let host = session.join().unwrap();
-    session.bring(host, 2);
+    session.bring(host, crew(2));
     session.start(host, NextPlayers::Rotate).unwrap();
     let racing = session.racing_mut().unwrap();
     let mut finished = None;
@@ -198,7 +198,7 @@ proptest! {
                 Action::Lose(s) => at(s).into_iter().for_each(|s| session.lose(s)),
                 Action::ComeBack(s) => { at(s).map(|s| session.come_back(s)); }
                 Action::Dismiss(s) => at(s).into_iter().for_each(|s| session.dismiss(s)),
-                Action::Bring(s, n) => at(s).into_iter().for_each(|s| session.bring(s, n)),
+                Action::Bring(s, n) => at(s).into_iter().for_each(|s| session.bring(s, crew(n))),
                 Action::Resize(s, n) => { at(s).map(|s| session.resize(s, grid(n))); }
                 Action::OpenQueue(s) => { at(s).map(|s| session.open_queue(s)); }
                 Action::CloseQueue(s) => { at(s).map(|s| session.close_queue(s)); }
@@ -237,4 +237,33 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn players_race_with_what_they_chose() {
+    use sim::Vehicle::{Clockwork, Racer, Soapbox, Tractor};
+    let mut session = session();
+    let [host, idle, other] = [vec![Racer, Tractor], vec![], vec![Racer]].map(|crew| {
+        let station = session.join().unwrap();
+        session.bring(station, crew);
+        station
+    });
+    session.resize(host, grid(4)).unwrap();
+    session.start(host, NextPlayers::Rotate).unwrap();
+    let racing = session.racing_mut().unwrap();
+    let last = sim::Vehicle::of_place(3);
+    assert_eq!(
+        racing.race().vehicles().vehicles(),
+        [Racer, Tractor, Racer, last]
+    );
+
+    while !racing.is_over() {
+        advance(racing, 3);
+    }
+    session.bring(host, vec![Soapbox]);
+    session.lose(idle);
+    session.bring(other, vec![Clockwork]);
+    session.start(host, NextPlayers::Rotate).unwrap();
+    let race = session.racing_mut().unwrap().race();
+    assert_eq!(race.vehicles().vehicles()[..2], [Soapbox, Clockwork]);
 }

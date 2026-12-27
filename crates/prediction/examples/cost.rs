@@ -11,7 +11,7 @@ use prediction::Prediction;
 use protocol::pairing::StationKey;
 use protocol::race::MAX_LEAD;
 use protocol::room::{StageView, StationMessage};
-use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning};
+use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Vehicle};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -64,27 +64,24 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     show(
         "a state received, 29 ticks replayed",
-        replays(KARTS, &track, grid)?,
+        replays(KARTS, &track)?,
     );
-    show("the same with nine bots", replays(1, &track, grid)?);
+    show("the same with nine bots", replays(1, &track)?);
     Ok(())
 }
 
 /// Plays a race where this many players share a station, and bots drive the other karts.
-fn replays(
-    players: u8,
-    track: &Arc<Track>,
-    grid: GridSize,
-) -> Result<Vec<Duration>, Box<dyn Error>> {
+fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Error>> {
     let ticks = SECONDS * TICKS_PER_SECOND as usize;
     let mut room = Room::new(HOUSE)?;
     let station = room.enter(StationKey::new([0; 16]))?;
-    room.receive(station, StationMessage::Players(players))?;
+    let crew = vec![Vehicle::Clockwork; players.into()];
+    room.receive(station, StationMessage::Players(crew))?;
     room.receive(station, StationMessage::Start)?;
     let Some(StageView::Race(view)) = room.view(station).map(|view| view.stage) else {
         return Err("the race is on".into());
     };
-    let race = Race::new(track.clone(), grid, Tuning::default());
+    let race = Race::new(track.clone(), view.grid, Tuning::default());
     let mut prediction = Prediction::new(view.id, race, 0..players.into());
     let mut costs = Vec::with_capacity(ticks);
     for tick in 0..ticks {

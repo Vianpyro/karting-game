@@ -76,7 +76,7 @@ impl<'a> Road<'a> {
     }
 
     fn fastest(&self) -> f32 {
-        let tuning = self.race.tuning();
+        let tuning = self.race.tuning_of(self.id);
         let grip = tuning.drift_turn + tuning.drift_range / 2.0;
         let mut from = self.here.forward;
         let mut sharpest = f32::EPSILON;

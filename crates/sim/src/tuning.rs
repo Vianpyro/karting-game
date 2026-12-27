@@ -163,6 +163,18 @@ pub enum TuningError {
 pub struct Tuning(Values);
 
 impl Tuning {
+    /// The closest values that each knob allows. Their order is up to the caller.
+    pub(crate) fn within(mut values: Values) -> Self {
+        for knob in KNOBS {
+            let value = (knob.get)(&values);
+            (knob.set)(
+                &mut values,
+                value.clamp(*knob.range.start(), *knob.range.end()),
+            );
+        }
+        Self(values)
+    }
+
     pub fn new(values: Values) -> Result<Self, TuningError> {
         for knob in KNOBS {
             let value = (knob.get)(&values);

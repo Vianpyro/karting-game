@@ -13,6 +13,7 @@ use crate::kart::{Forces, Kart, Moment};
 use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
 use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
+use crate::vehicle::Grid;
 
 pub const LAPS: i32 = 3;
 
@@ -74,19 +75,26 @@ impl KartId {
 #[derive(Clone, Debug)]
 pub struct Race {
     track: Arc<Track>,
+    grid: Grid,
+    /// Before the character of each vehicle.
     tuning: Tuning,
+    /// What each kart drives with.
+    suited: Vec<Tuning>,
     tick: Tick,
     karts: Vec<Kart>,
 }
 
 impl Race {
-    pub fn new(track: Arc<Track>, size: GridSize, tuning: Tuning) -> Self {
-        let karts = track.grid()[..size.0]
+    pub fn new(track: Arc<Track>, grid: impl Into<Grid>, tuning: Tuning) -> Self {
+        let grid = grid.into();
+        let karts = track.grid()[..grid.size().0]
             .iter()
             .map(|spot| Kart::on_grid(spot, &track))
             .collect();
         Self {
             track,
+            suited: suited(&grid, &tuning),
+            grid,
             tuning,
             tick: Tick::default(),
             karts,
@@ -95,21 +103,21 @@ impl Race {
 
     /// The same track, grid and tuning, from the countdown.
     pub fn again(&self) -> Self {
-        Self::new(self.track.clone(), self.grid(), self.tuning)
+        Self::new(self.track.clone(), self.grid.clone(), self.tuning)
     }
 
     /// Asks for the input of each kart, then moves them all by one tick. A kart that has finished
     /// is not asked, and coasts.
     pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) -> Vec<Event> {
         let mut events = Vec::new();
-        let moment = Moment {
-            track: &self.track,
-            tuning: &self.tuning,
-            start: START,
-            now: self.tick,
-        };
-        for (index, kart) in self.karts.iter_mut().enumerate() {
+        for (index, (kart, tuning)) in self.karts.iter_mut().zip(&self.suited).enumerate() {
             let id = KartId(index);
+            let moment = Moment {
+                track: &self.track,
+                tuning,
+                start: START,
+                now: self.tick,
+            };
             let input = match kart.finished {
                 Some(_) => DriveInput::default(),
                 None => input(id),
@@ -141,7 +149,7 @@ impl Race {
             input,
             Moment {
                 track: &self.track,
-                tuning: &self.tuning,
+                tuning: self.tuning_of(id),
                 start: START,
                 now: self.tick,
             },
@@ -150,6 +158,7 @@ impl Race {
 
     /// Drives on with other values.
     pub fn retune(&mut self, tuning: Tuning) {
+        self.suited = suited(&self.grid, &tuning);
         self.tuning = tuning;
     }
 
@@ -183,12 +192,22 @@ impl Race {
         Ok(())
     }
 
+    /// The one that every vehicle starts from.
     pub fn tuning(&self) -> &Tuning {
         &self.tuning
     }
 
+    /// The one that a kart drives with.
+    pub fn tuning_of(&self, id: KartId) -> &Tuning {
+        self.suited.get(id.0).unwrap_or(&self.tuning)
+    }
+
     pub fn grid(&self) -> GridSize {
-        GridSize(self.karts.len())
+        self.grid.size()
+    }
+
+    pub fn vehicles(&self) -> &Grid {
+        &self.grid
     }
 
     pub fn kart(&self, id: KartId) -> Option<&Kart> {
@@ -243,6 +262,13 @@ impl Race {
         });
         ranking.into_iter().map(|(id, _)| id).collect()
     }
+}
+
+fn suited(grid: &Grid, tuning: &Tuning) -> Vec<Tuning> {
+    let characters = grid.vehicles().iter().map(|vehicle| vehicle.character());
+    characters
+        .map(|character| tuning.suited(character))
+        .collect()
 }
 
 /// Karts are balls of equal weight.
