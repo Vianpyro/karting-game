@@ -167,6 +167,8 @@ mod tests {
     use input::{Button, DriveInput, Pedal, Steer};
     use sim::{GridSize, Tuning};
 
+    use crate::style::Styles;
+
     use super::*;
 
     const RADIUS: f32 = 50.0;
@@ -198,7 +200,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let style = Style {
             lane,
             pace: 0.9,
-            ..Style::of(id)
+            ..Styles::of_the_grid().of(id)
         };
         Road {
             speed,
@@ -373,13 +375,13 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let (way, [leaves, joins]) = race.track().openings().next().unwrap();
         assert_eq!(way, fork);
         assert!((59.0..61.0).contains(leaves.start()) && (159.0..161.0).contains(joins.end()));
-        let takes = |id: &KartId| Style::of(*id).takes(0, 0);
+        let takes = |id: &KartId| Styles::of_the_grid().of(*id).takes(0, 0);
         let taker = race.grid().karts().find(takes).unwrap();
         let other = race.grid().karts().find(|id| !takes(id)).unwrap();
         let mut seen = |id: KartId, from: f32, metres: f32| {
             race.place(id, from);
             let kart = race.kart(id).unwrap();
-            let spot = way_on(race.track(), kart, Style::of(id), metres);
+            let spot = way_on(race.track(), kart, Styles::of_the_grid().of(id), metres);
             assert_eq!(spot.distance, from + metres);
             spot.way
         };

@@ -1,13 +1,13 @@
-//! What the scenery is made of, once for the eye and for the ear.
+//! What the scenery is made of, once for the eye, the ear and the cameras.
 
-use bevy::prelude::*;
+use glam::{Mat3, Quat, Vec3, Vec3Swizzles};
 use sound::Solid;
 use track::{Sample, TUNNEL_SIDE, Track, VERGE};
 
 /// The height of the floor of the house.
-pub(crate) const FLOOR: f32 = -7.0;
+pub const FLOOR: f32 = -7.0;
 /// How thick a road is.
-pub(crate) const SLAB: f32 = 0.6;
+pub const SLAB: f32 = 0.6;
 /// Between the road of a tunnel and its roof. The camera is 2.5 m above the kart.
 const HEADROOM: f32 = 6.0;
 
@@ -16,16 +16,16 @@ const PIECE: usize = 8;
 
 /// What a solid stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// With its number, from the start line on.
     Toy(usize),
     Tunnel,
     Wall,
 }
 
-pub(crate) struct Block {
-    pub(crate) solid: Solid,
-    pub(crate) kind: Kind,
+pub struct Block {
+    pub solid: Solid,
+    pub kind: Kind,
 }
 
 /// Large toys on the floor, which give the eye something to measure speed against.
@@ -54,7 +54,7 @@ fn toys(track: &Track) -> impl Iterator<Item = Block> {
 }
 
 /// Everything that stands beside the road or over it.
-pub(crate) fn blocks(track: &Track) -> impl Iterator<Item = Block> {
+pub fn blocks(track: &Track) -> impl Iterator<Item = Block> {
     let built: Vec<_> = tunnels(track).chain(walls(track)).collect();
     let toys: Vec<_> = toys(track)
         .filter(|toy| {
@@ -136,7 +136,7 @@ fn upright(
 }
 
 /// Everything a sound meets.
-pub(crate) fn solids(track: &Track) -> Vec<Solid> {
+pub fn solids(track: &Track) -> Vec<Solid> {
     let lap = track.samples();
     let end = [lap[lap.len() - 1], lap[0]];
     let roads = track.forks().chain([lap, &end]).flat_map(pieces);

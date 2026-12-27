@@ -1,7 +1,7 @@
 profile = "mutants"
 exclude_re = [
   # On measured distances, speeds and times, "<" and "<=" differ only when two floats are exactly equal.
-  "(crates/(bots|net|sound|track|sim)|apps/game)/.*replace [<>] with [<>]=",
+  "(crates/(bots|director|net|shapes|sound|track|sim)|apps/game)/.*replace [<>] with [<>]=",
   # SIDE_CLEARANCE is twice a verge of 2 m, and 2 + 2 is 2 * 2. Only constants have no function name.
   'crates/track/src/track\.rs:\d+:\d+: replace \* with \+$',
   # How much of the lap counts as beside the mouth of a fork. Both leave room on any lap whose turns
@@ -10,7 +10,7 @@ exclude_re = [
   # Only names what a debugger of the graphics card shows.
   "replace <impl AsBindGroup for .*>::label",
   # The differences between bots are drawn from these numbers, and any other draw would do.
-  'replace [-+*/^<>|&]+ with .* in (share|Style::takes)',
+  'replace [-+*/^<>|&]+ with .* in (share|Style::takes|draw)',
   # The values of a kart are drawn from these numbers too.
   "replace \\* with / in Traits::draw",
   # A sound turned upside down is the same to the ear.
@@ -21,7 +21,7 @@ exclude_re = [
   # Dividing by 1 or -1 is multiplying by it.
   "replace \\* with / in Solid::crossed",
   # Any sample of a piece of road tells its width and its slope.
-  'shapes\.rs:.*replace / with % in pieces',
+  'shapes/src/lib\.rs:.*replace / with % in pieces',
   # The eight ways around a wall are the same in a mirror.
   'replace \+ with - in getting_through',
   # What the materials look like is judged by eye.
