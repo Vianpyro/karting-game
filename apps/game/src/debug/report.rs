@@ -5,9 +5,9 @@ use std::net::{IpAddr, SocketAddr};
 use serde::Serialize;
 use sim::{KNOBS, Tuning};
 
-use super::facts::Fact;
 use super::journal::{Book, Events, tell};
 use super::metrics::{Metrics, Phase};
+use super::value::Fact;
 use crate::race::Driving;
 
 /// Shown before anything is written.
@@ -60,7 +60,13 @@ struct RaceState {
     altered_by_hand: bool,
     fingerprint: String,
     tuning: Vec<(&'static str, f32)>,
-    karts: Vec<Vec<Fact>>,
+    karts: Vec<Vec<Line>>,
+}
+
+#[derive(Serialize)]
+struct Line {
+    name: &'static str,
+    value: String,
 }
 
 #[derive(Serialize)]
@@ -142,7 +148,14 @@ pub fn write(
             tuning: values(race.tuning()),
             karts: race
                 .karts()
-                .map(|(id, _)| super::facts::of(driving, id, None))
+                .map(|(id, _)| {
+                    let facts = super::facts::of(driving, id, None).into_iter();
+                    let line = |fact: Fact| Line {
+                        name: fact.value.name(),
+                        value: fact.text,
+                    };
+                    facts.map(line).collect()
+                })
                 .collect(),
         }
     });

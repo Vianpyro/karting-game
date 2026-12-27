@@ -231,6 +231,15 @@ impl Driving {
         }
     }
 
+    /// None when no room decides the race.
+    pub(crate) fn prediction(&self) -> Option<&Prediction> {
+        match &self.activity {
+            Activity::Race(live) => Some(&live.prediction),
+            #[cfg(any(test, feature = "workshop"))]
+            Activity::Workshop(_) => None,
+        }
+    }
+
     /// The race of the room that is shown, if it is one.
     pub fn id(&self) -> Option<RaceId> {
         match &self.activity {

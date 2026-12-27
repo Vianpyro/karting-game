@@ -4,7 +4,7 @@ members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crate
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
-version = "0.13.0"
+version = "0.13.1"
 edition = "2024"
 rust-version = "1.101.0"
 publish = false
@@ -35,6 +35,8 @@ glam = "0.33.12"
 if-addrs = "0.16.0"
 futures-util = { version = "0.3.31", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
+# Loads the library of the driver at run time, so nothing is needed without an NVIDIA card.
+nvml-wrapper = "0.13.0"
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 proptest = "1.12.0"
 qrcodegen = "1.8.0"

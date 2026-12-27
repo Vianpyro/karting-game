@@ -11,7 +11,7 @@ Work follows the order given by the [game design](docs/game-design.md). Today on
 nix develop -c cargo run --release -p game --bin karting
 ```
 
-F3 opens the debug mode, and F3 with a letter shows one of its tools. Its reports hold the race, the last messages and the description of the computer, but no name or address. A development build can also pause, go back, move karts and tune the driving:
+F3 opens the debug mode, and F3 with a letter shows one of its tools. A pin beside a value, such as the frame rate or the ping, keeps it on screen once the debug mode is closed. Its reports hold the race, the last messages and the description of the computer, but no name or address. A development build can also pause, go back, move karts and tune the driving:
 
 ```sh
 nix develop -c cargo run --release -p game --bin karting --features workshop

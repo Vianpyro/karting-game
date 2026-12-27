@@ -7,7 +7,7 @@ use authority::{Room, StationId};
 use bevy::prelude::*;
 use input::DriveInput;
 use net::station::StationError;
-use net::station::online::{Link, Online};
+use net::station::online::{Link, Online, Traffic};
 use prediction::{Prediction, Progress};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
@@ -97,6 +97,11 @@ impl Table {
             Some(Link::Open { code, .. }) => Standing::In(code),
             Some(Link::Refused(reason)) => Standing::Refused(reason),
         }
+    }
+
+    /// None without a connection to the server.
+    pub(crate) fn traffic(&self) -> Option<Traffic> {
+        self.away.as_ref()?.traffic()
     }
 
     pub fn is_home(&self) -> bool {

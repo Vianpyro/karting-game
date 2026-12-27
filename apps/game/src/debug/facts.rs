@@ -1,19 +1,13 @@
 //! The state of one kart, in words.
 
 use input::{Button, DriveInput, Pedal};
-use serde::Serialize;
 use sim::{Boost, Kart, KartId, Motion, Race, Side, TICKS_PER_SECOND};
 use track::VERGE;
 use track::Way;
 
 use super::telemetry::slip;
+use super::value::{Fact, Value};
 use crate::race::Driving;
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Fact {
-    pub name: &'static str,
-    pub value: String,
-}
 
 pub fn motion(kart: &Kart, race: &Race) -> String {
     match kart.motion() {
@@ -55,26 +49,26 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
     let place = track.place(body.position, progress.spot());
     let road = track.at(place.spot());
     let mut facts = Vec::new();
-    let mut add = |name, value| facts.push(Fact { name, value });
+    let mut add = |value, text| facts.push(Fact { value, text });
     let [x, y, z] = body.position.to_array();
-    add("Position", format!("{x:.2}  {y:.2}  {z:.2} m"));
+    add(Value::Position, format!("{x:.2}  {y:.2}  {z:.2} m"));
     let facing = body.heading.to_degrees().rem_euclid(360.0);
-    add("Cap", format!("{facing:.1}°"));
-    add("Vitesse", format!("{:.2} m/s", body.speed()));
+    add(Value::Heading, format!("{facing:.1}°"));
+    add(Value::Speed, format!("{:.2} m/s", body.speed()));
     let [x, y, z] = body.velocity.to_array();
-    add("Vecteur vitesse", format!("{x:.2}  {y:.2}  {z:.2} m/s"));
+    add(Value::Velocity, format!("{x:.2}  {y:.2}  {z:.2} m/s"));
     if let Some(before) = driving.previous().kart(id) {
         let change = (body.velocity - before.body().velocity) * TICKS_PER_SECOND as f32;
-        add("Accélération", format!("{:.1} m/s²", change.length()));
+        add(Value::Acceleration, format!("{:.1} m/s²", change.length()));
     }
-    add("Angle de glisse", format!("{:.1}°", slip(body)));
-    add("État", motion(kart, race));
+    add(Value::Slip, format!("{:.1}°", slip(body)));
+    add(Value::Motion, motion(kart, race));
     add(
-        "Boost restant",
+        Value::Boost,
         format!("{:.2} s", kart.boost_left(race.tick())),
     );
     add(
-        "Tour et distance",
+        Value::Progress,
         format!(
             "{} · {:.1} / {:.1} m{}",
             progress.laps + 1,
@@ -89,25 +83,25 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
     let edge = place.offset.abs() - road.half_width;
     let ground = ground(edge);
     add(
-        "Écart au centre",
+        Value::Offset,
         format!("{:+.2} / {:.2} m, {ground}", place.offset, road.half_width),
     );
-    add("Hauteur", format!("{:+.3} m", place.height));
+    add(Value::Height, format!("{:+.3} m", place.height));
     if let Some(input) = input {
-        add("Commandes", asked(input));
+        add(Value::Asked, asked(input));
         if let Some(forces) = race.forces(id, input) {
             add(
-                "Forces",
+                Value::Forces,
                 format!(
                     "moteur {:+.1}, adhérence {:+.1}, gravité {:+.1} m/s²",
                     forces.push, forces.grip, forces.gravity
                 ),
             );
-            add("Vitesse visée", format!("{:.1} m/s", forces.target));
+            add(Value::Target, format!("{:.1} m/s", forces.target));
         }
     }
     if let Some(time) = race.time_of(kart) {
-        add("Arrivée", format!("{time:.3} s"));
+        add(Value::Finish, format!("{time:.3} s"));
     }
     facts
 }
@@ -145,9 +139,9 @@ mod tests {
 
     use super::*;
 
-    fn value(facts: &[Fact], name: &str) -> String {
-        let found = facts.iter().find(|f| f.name == name);
-        found.map(|f| f.value.clone()).unwrap_or_default()
+    fn text(facts: &[Fact], value: Value) -> String {
+        let found = facts.iter().find(|f| f.value == value);
+        found.map(|f| f.text.clone()).unwrap_or_default()
     }
 
     #[test]
@@ -170,11 +164,11 @@ mod tests {
             },
         );
         assert_eq!(
-            value(&waiting, "État"),
+            text(&waiting, Value::Motion),
             "sur la grille, dérapage tenu depuis 0.50 s"
         );
-        assert_eq!(value(&waiting, "Forces"), "");
-        assert_eq!(value(&waiting, "Accélération"), "0.0 m/s²");
+        assert_eq!(text(&waiting, Value::Forces), "");
+        assert_eq!(text(&waiting, Value::Acceleration), "0.0 m/s²");
         let going = drive(
             420,
             DriveInput {
@@ -183,10 +177,10 @@ mod tests {
                 ..DriveInput::default()
             },
         );
-        assert_eq!(value(&going, "État"), "roule");
-        assert_eq!(value(&going, "Vitesse visée"), "25.0 m/s");
-        assert!(value(&going, "Commandes").starts_with("direction +0.02, accélère"));
-        assert!(value(&going, "Écart au centre").ends_with("route"));
+        assert_eq!(text(&going, Value::Motion), "roule");
+        assert_eq!(text(&going, Value::Target), "25.0 m/s");
+        assert!(text(&going, Value::Asked).starts_with("direction +0.02, accélère"));
+        assert!(text(&going, Value::Offset).ends_with("route"));
         assert!(of(&driving, id, None).len() < going.len());
     }
 
@@ -211,7 +205,7 @@ mod tests {
         let speed = |race: &Race| race.karts().next().unwrap().1.body().speed();
         let gained = (speed(driving.race()) - speed(driving.previous())) * 120.0;
         let id = driving.race().karts().next().unwrap().0;
-        let told = value(&of(&driving, id, None), "Accélération");
+        let told = text(&of(&driving, id, None), Value::Acceleration);
         let told: f32 = told.split(' ').next().unwrap().parse().unwrap();
         assert!(
             gained > 5.0 && (told - gained).abs() < 0.5,

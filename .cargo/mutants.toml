@@ -37,6 +37,8 @@ exclude_re = [
   "in (toys|are_close)|replace toys",
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
+  # Needs an NVIDIA card.
+  "nvidia::(open|heat)",
   # Truncating at the end removes nothing.
   "replace < with <= in Timeline::drive",
   # Chooses between adding a tick and reading the race again, which give the same samples.
@@ -66,5 +68,5 @@ exclude_globs = [
   "apps/game/src/sound/{label,output,preview}.rs",
   # Recipes, judged by ear.
   "crates/sound/src/{ears,effect,engine,room,wheels}.rs",
-  "apps/game/src/debug/{draw,mod,plot,windows,workshop_windows}.rs",
+  "apps/game/src/debug/{draw,mod,pins,plot,windows,workshop_windows}.rs",
 ]

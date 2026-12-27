@@ -1,5 +1,7 @@
 //! The debug mode, through the same keys and commands as a person, without a window.
 
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,13 +18,19 @@ use game::debug::files::Folders;
 use game::debug::journal::Events;
 use game::debug::metrics::Metrics;
 use game::debug::preferences::{Mode, Preferences, Shown};
+use game::debug::readings::Readings;
+use game::debug::sensors::Sensors;
 use game::debug::telemetry::Telemetry;
 use game::debug::tool::Tool;
+use game::debug::value::{Source, Value};
 use game::devices::{Device, Half};
 use game::players::LocalPlayers;
 use game::race::Driving;
 use game::settings;
+use game::table::{Server, Standing, Table};
 use game::{Screen, race};
+use net::testing::start_server;
+use protocol::invitation::RoomRequest;
 use replay::{Recording, Timeline};
 use sim::Fingerprint;
 
@@ -74,6 +82,28 @@ impl Station {
         self.go_to(Screen::Race);
         self.key(KeyCode::KeyW, "w", ButtonState::Pressed);
         self.key(KeyCode::ArrowUp, "", ButtonState::Pressed);
+    }
+
+    /// In real time, on a server of its own.
+    async fn race_online(&mut self) {
+        let server = Server(start_server().await);
+        let mut table = self.app.world_mut().resource_mut::<Table>();
+        table.go(&server, RoomRequest::Create).unwrap();
+        self.app.insert_resource(server);
+        let is_in = |world: &World| matches!(world.resource::<Table>().standing(), Standing::In(_));
+        self.wait_for(is_in).await;
+        self.app.world_mut().resource_mut::<Table>().start();
+        self.wait_for(World::contains_resource::<Driving>).await;
+    }
+
+    async fn wait_for(&mut self, reached: impl Fn(&World) -> bool) {
+        for _ in 0..400 {
+            if reached(self.app.world()) {
+                return;
+            }
+            self.frames(1);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
     }
 
     fn go_to(&mut self, screen: Screen) {
@@ -238,6 +268,98 @@ fn frames_are_measured_during_a_race_only() {
 }
 
 #[test]
+fn pinned_values_are_read_while_the_debug_mode_is_closed() {
+    let mut station = Station::new("pins");
+    let read = |s: &Station, value| {
+        let readings = s.app.world().resource::<Readings>();
+        readings.get(value).map(str::to_owned)
+    };
+    let reads_heat = |s: &Station| s.app.world().resource::<Sensors>().is_reading();
+    station.frames(40);
+    for source in Source::ALL {
+        let readings = station.app.world().resource::<Readings>();
+        assert!(readings.of(source).is_empty(), "nobody looks at it");
+    }
+    assert!(!reads_heat(&station));
+
+    station.ask("epingler fps");
+    assert_eq!(station.last_reply(), "FPS : épinglé.");
+    station.ask("epingler vitesse");
+    station.frames(40);
+    assert_eq!(station.mode(), Mode::Closed);
+    assert_eq!(read(&station, Value::FrameRate).as_deref(), Some("40"));
+    assert!(reads_heat(&station));
+    assert_eq!(read(&station, Value::Speed), None, "there is no race");
+    station.race();
+    station.frames(200);
+    let speed = read(&station, Value::Speed).unwrap();
+    assert!(speed.ends_with(" m/s") && speed != "0.00 m/s", "{speed}");
+    assert_eq!(read(&station, Value::Average), None);
+
+    station.ask("epingler fps");
+    assert_eq!(station.last_reply(), "FPS : plus épinglé.");
+    station.frames(1);
+    assert_eq!(read(&station, Value::FrameRate), None);
+    assert!(!reads_heat(&station), "its thread has nothing to do");
+}
+
+#[test]
+fn values_change_ten_times_per_second_at_most() {
+    let mut station = Station::racing("pace");
+    station.ask("epingler horloge");
+    let mut read = Vec::new();
+    for _ in 0..40 {
+        station.frames(1);
+        let readings = station.app.world().resource::<Readings>();
+        read.push(readings.get(Value::Clock).map(str::to_owned));
+    }
+    read.dedup();
+    assert!((9..=12).contains(&read.len()), "{read:?} in one second");
+}
+
+#[test]
+fn an_open_window_reads_its_values() {
+    let mut station = Station::racing("windows");
+    for tool in [Tool::Race, Tool::Kart, Tool::Performance, Tool::Network] {
+        station.tell(Command::Show(tool, Shown::Always));
+    }
+    station.frames(10);
+    let readings = station.app.world().resource::<Readings>();
+    for source in Source::ALL {
+        assert!(!readings.of(source).is_empty(), "{}", source.name());
+        for fact in readings.of(source) {
+            assert_eq!(fact.value.source(), source, "{}", fact.value.name());
+        }
+    }
+    assert_eq!(readings.get(Value::Ping), None, "the race is not online");
+}
+
+#[tokio::test]
+async fn the_connection_to_a_server_is_measured() {
+    let mut station = Station::racing("network");
+    station.go_to(Screen::Lobby);
+    station.ask("epingler ping");
+    station.race_online().await;
+    let states = |world: &World| {
+        let states = world.resource::<Readings>().get(Value::States);
+        states.is_some_and(|states| states != "0 /s")
+    };
+    station.wait_for(states).await;
+    let readings = station.app.world().resource::<Readings>();
+    let read = |value| readings.get(value).unwrap_or_default();
+    assert!(read(Value::Ping).ends_with(" ms"), "{readings:?}");
+    assert_ne!(read(Value::Received), "0 kbit/s");
+    assert!(read(Value::Lead).ends_with(" ticks)"), "{readings:?}");
+    assert_eq!(read(Value::Room), "en ligne");
+    assert!(read(Value::Server).starts_with("http://"));
+
+    station.app.world_mut().resource_mut::<Table>().go_home();
+    station.frames(10);
+    let readings = station.app.world().resource::<Readings>();
+    assert_eq!(readings.get(Value::Ping), None);
+}
+
+#[test]
 fn the_path_is_gathered_while_it_is_shown() {
     let mut station = Station::racing("trail");
     let gathered = |s: &Station| s.app.world().resource::<Telemetry>().samples().len();
@@ -331,9 +453,6 @@ mod workshop {
     use game::debug::command::Action;
     use game::debug::workshop::{Bench, MOST_BYTES, Source};
     use game::settings::Settings;
-    use game::table::{Server, Standing, Table};
-    use net::testing::start_server;
-    use protocol::invitation::RoomRequest;
     use sim::Tuning;
 
     use super::*;
@@ -580,27 +699,7 @@ mod workshop {
         let mut station = at(300, "elsewhere");
         station.ask("regler grip 4");
         station.go_to(Screen::Lobby);
-        let server = Server(start_server().await);
-        let mut table = station.app.world_mut().resource_mut::<Table>();
-        table.go(&server, RoomRequest::Create).unwrap();
-        for _ in 0..400 {
-            if matches!(
-                station.app.world().resource::<Table>().standing(),
-                Standing::In(_)
-            ) {
-                break;
-            }
-            station.frames(1);
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        station.app.world_mut().resource_mut::<Table>().start();
-        for _ in 0..400 {
-            if station.app.world().contains_resource::<Driving>() {
-                break;
-            }
-            station.frames(1);
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        station.race_online().await;
         assert!(station.driving().recording().is_none());
         station.tell(Command::Act(Action::Pause));
         assert!(station.last_reply().starts_with("Le serveur décide"));

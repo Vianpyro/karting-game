@@ -2,8 +2,6 @@
 
 use bevy::camera::CameraOutputMode;
 use bevy::camera::visibility::RenderLayers;
-use bevy::diagnostic::{DiagnosticsStore, SystemInformationDiagnosticsPlugin as Sysinfo};
-use bevy::ecs::entity::Entities;
 use bevy::ecs::system::SystemParam;
 use bevy::log::Level;
 use bevy::prelude::*;
@@ -21,12 +19,14 @@ use super::control::{FirstLayout, Inspected, ReadKeys, Replies, budget};
 use super::facts;
 use super::files::Folders;
 use super::journal::{Events, Logs, concerns, tell};
-use super::metrics::{Cost, Metrics, Phase};
+use super::metrics::{Cost, Metrics};
 use super::plot::{BLUE, Curve, GREEN, ORANGE, Plot};
 use super::preferences::{Mode, Preferences, Shown, Views};
+use super::readings::Readings;
 use super::report::CONTENTS;
 use super::telemetry::{Sample, Telemetry, gained};
 use super::tool::{Accuracy, Category, Kind, Profile, Tool};
+use super::value::{Fact, Source, Value};
 use crate::pace::Pace;
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Inputs, input_of};
@@ -56,6 +56,7 @@ pub(super) fn plugin(app: &mut App) {
                 kart.run_if(visible(Tool::Kart)),
                 telemetry.run_if(visible(Tool::Telemetry)),
                 events.run_if(visible(Tool::Events)),
+                network.run_if(visible(Tool::Network)),
                 performance.run_if(visible(Tool::Performance)),
                 logs.run_if(visible(Tool::Logs)),
                 console.run_if(visible(Tool::Console)),
@@ -109,7 +110,41 @@ fn keep_screen(
 pub(super) struct Panel<'w, 's> {
     contexts: EguiContexts<'w, 's>,
     preferences: ResMut<'w, Preferences>,
+    readings: Res<'w, Readings>,
     cost: Res<'w, Cost>,
+}
+
+/// Shows the values of a window, which can be pinned there.
+struct Sheet<'w> {
+    readings: Res<'w, Readings>,
+    pins: Vec<Value>,
+    toggled: Option<Value>,
+}
+
+impl Sheet<'_> {
+    fn show(&mut self, ui: &mut Ui, source: Source) {
+        let grid = egui::Grid::new(source.name())
+            .num_columns(3)
+            .min_col_width(0.0)
+            .striped(true);
+        grid.show(ui, |ui| {
+            for fact in self.readings.of(source) {
+                if pin(ui, self.pins.contains(&fact.value), "") {
+                    self.toggled = Some(fact.value);
+                }
+                line(ui, fact.value.name(), &fact.text);
+                ui.end_row();
+            }
+        });
+    }
+}
+
+/// True when it is clicked.
+fn pin(ui: &mut Ui, pinned: bool, name: &str) -> bool {
+    let text = RichText::new(format!("📌{name}"));
+    ui.selectable_label(pinned, if pinned { text } else { text.weak() })
+        .on_hover_text("Garder à l'écran en tout temps")
+        .clicked()
 }
 
 /// The pass when a window last appeared for the first time, forgotten with the interface.
@@ -154,6 +189,19 @@ impl Panel<'_, '_> {
             .filter(|r| r.dragged() || r.drag_stopped())
         {
             self.preferences.look_mut(tool).at = Some(moved.rect.min.into());
+        }
+        Ok(())
+    }
+
+    fn sheet(&mut self, tool: Tool, width: f32, add: impl FnOnce(&mut Ui, &mut Sheet)) -> Result {
+        let mut sheet = Sheet {
+            readings: Res::clone(&self.readings),
+            pins: self.preferences.pins().to_vec(),
+            toggled: None,
+        };
+        self.window(tool, width, |ui| add(ui, &mut sheet))?;
+        if let Some(value) = sheet.toggled {
+            self.preferences.toggle_pin(value);
         }
         Ok(())
     }
@@ -235,6 +283,7 @@ fn menu(
                             }
                         });
                 }
+                pin_list(ui, &mut preferences, &search.text);
                 if !search.text.trim().is_empty() {
                     ui.separator();
                     for line in super::command::help(&search.text) {
@@ -251,6 +300,34 @@ fn menu(
             }
         });
     Ok(())
+}
+
+/// Every value that can be pinned, those of closed windows included.
+fn pin_list(ui: &mut Ui, preferences: &mut ResMut<Preferences>, search: &str) {
+    let found: Vec<_> = Value::ALL.iter().filter(|v| v.matches(search)).collect();
+    if found.is_empty() {
+        return;
+    }
+    let is_searching = !search.trim().is_empty();
+    egui::CollapsingHeader::new("Valeurs épinglées")
+        .open(is_searching.then_some(true))
+        .show(ui, |ui| {
+            for source in Source::ALL {
+                let mut values = found.iter().filter(|v| v.source() == source).peekable();
+                if values.peek().is_none() {
+                    continue;
+                }
+                ui.weak(source.name());
+                ui.horizontal_wrapped(|ui| {
+                    for value in values {
+                        let pinned = preferences.pins().contains(value);
+                        if pin(ui, pinned, &format!(" {}", value.name())) {
+                            preferences.toggle_pin(**value);
+                        }
+                    }
+                });
+            }
+        });
 }
 
 fn tool_line(
@@ -318,21 +395,25 @@ fn tool_line(
 }
 
 /// Two columns of names and values, copied by a click.
+#[cfg(feature = "workshop")]
 pub(super) fn table(ui: &mut Ui, id: &str, lines: impl IntoIterator<Item = (String, String)>) {
     egui::Grid::new(id)
         .num_columns(2)
         .striped(true)
         .show(ui, |ui| {
             for (name, value) in lines {
-                ui.label(name);
-                let cell =
-                    egui::Label::new(RichText::new(&value).monospace()).sense(egui::Sense::click());
-                if ui.add(cell).on_hover_text("Cliquer pour copier").clicked() {
-                    ui.ctx().copy_text(value);
-                }
+                line(ui, &name, &value);
                 ui.end_row();
             }
         });
+}
+
+fn line(ui: &mut Ui, name: &str, value: &str) {
+    ui.label(name);
+    let cell = egui::Label::new(RichText::new(value).monospace()).sense(egui::Sense::click());
+    if ui.add(cell).on_hover_text("Cliquer pour copier").clicked() {
+        ui.ctx().copy_text(value.to_owned());
+    }
 }
 
 fn race(
@@ -342,32 +423,13 @@ fn race(
     inputs: Res<Inputs>,
     mut inspected: ResMut<Inspected>,
 ) -> Result {
-    panel.window(Tool::Race, 380.0, |ui| {
+    panel.sheet(Tool::Race, 380.0, |ui, sheet| {
         let Some(driving) = driving else {
             ui.label("Aucune course. Les joueurs se préparent.");
             return;
         };
         let race = driving.race();
-        let recorded = driving.recording().map_or(0, |r| r.len());
-        let changes = driving.recording().map_or(0, |r| r.interventions().len());
-        table(
-            ui,
-            "course",
-            [
-                ("Horloge", format!("{:.3} s", race.clock())),
-                ("Tick", format!("{} / {recorded}", driving.tick())),
-                (
-                    "Piste",
-                    format!("{}, {:.1} m", race.track().theme(), race.track().length()),
-                ),
-                (
-                    "Empreinte",
-                    format!("{:016x}", race.fingerprint().to_bits()),
-                ),
-                ("Changements à la main", changes.to_string()),
-            ]
-            .map(|(name, value)| (name.into(), value)),
-        );
+        sheet.show(ui, Source::Race);
         ui.separator();
         let current = inspected.among(race);
         egui::Grid::new("classement")
@@ -400,32 +462,24 @@ fn race(
     })
 }
 
-fn kart(
-    mut panel: Panel,
-    driving: Option<Res<Driving>>,
-    inputs: Res<Inputs>,
-    inspected: Res<Inspected>,
-) -> Result {
-    panel.window(Tool::Kart, 360.0, |ui| {
-        let Some((driving, id)) = driving
-            .as_deref()
-            .and_then(|d| Some((d, inspected.among(d.race())?)))
-        else {
+fn kart(mut panel: Panel) -> Result {
+    panel.sheet(Tool::Kart, 360.0, |ui, sheet| {
+        let facts = sheet.readings.of(Source::Kart);
+        if facts.is_empty() {
             ui.label("Aucune course.");
             return;
-        };
-        ui.strong(format!("Kart {}", id.index() + 1));
-        let input = input_of(driving, &inputs, id);
-        let facts = facts::of(driving, id, Some(input));
-        if ui.small_button("Copier tout").clicked() {
-            let lines = facts.iter().map(|f| format!("{} : {}\n", f.name, f.value));
-            ui.ctx().copy_text(lines.collect());
         }
-        table(
-            ui,
-            "kart",
-            facts.into_iter().map(|f| (f.name.into(), f.value)),
-        );
+        if ui.small_button("Copier tout").clicked() {
+            let line = |f: &Fact| format!("{} : {}\n", f.value.name(), f.text);
+            ui.ctx().copy_text(facts.iter().map(line).collect());
+        }
+        sheet.show(ui, Source::Kart);
+    })
+}
+
+fn network(mut panel: Panel) -> Result {
+    panel.sheet(Tool::Network, 360.0, |ui, sheet| {
+        sheet.show(ui, Source::Network)
     })
 }
 
@@ -678,40 +732,23 @@ fn long_list<T>(ui: &mut Ui, lines: &[T], mut show: impl FnMut(&mut Ui, &T)) {
         });
 }
 
-/// Seconds between two readings of the numbers, which could not be read any faster.
-const REFRESH: f32 = 0.1;
-
 #[derive(SystemParam)]
 struct Timing<'w> {
     metrics: Res<'w, Metrics>,
     pace: Res<'w, Pace>,
 }
 
-#[derive(SystemParam)]
-struct Memory<'w> {
-    entities: &'w Entities,
-    meshes: Res<'w, Assets<Mesh>>,
-    images: Res<'w, Assets<Image>>,
-    diagnostics: Res<'w, DiagnosticsStore>,
-}
-
 fn performance(
     mut panel: Panel,
     Timing { metrics, pace }: Timing,
     driving: Option<Res<Driving>>,
-    time: Res<Time<Real>>,
-    memory: Memory,
     mut commands: MessageWriter<Command>,
-    mut read: Local<(f32, Option<super::metrics::Summary>)>,
 ) -> Result {
-    let now = time.elapsed_secs();
-    if read.1.is_none() || now - read.0 > REFRESH {
-        *read = (now, metrics.summary());
-    }
-    let summary = read.1;
-    panel.window(Tool::Performance, 460.0, |ui| {
-        let (Some(summary), Some(driving)) = (summary, driving) else {
-            ui.label("Mesures prises pendant une course seulement.");
+    panel.sheet(Tool::Performance, 460.0, |ui, sheet| {
+        sheet.show(ui, Source::Computer);
+        ui.separator();
+        let Some(driving) = driving.filter(|_| metrics.last().is_some()) else {
+            ui.label("Le reste est mesuré pendant une course seulement.");
             return;
         };
         let goal = budget(driving.views().len(), &pace);
@@ -734,47 +771,7 @@ fn performance(
                 points: &times,
             }],
         );
-        let ms = |value: f32| format!("{value:.2} ms");
-        let rate = |value: f32| format!("{value:.2} ms  ({:.0} images/s)", 1e3 / value);
-        let used = memory
-            .diagnostics
-            .get(&Sysinfo::PROCESS_MEM_USAGE)
-            .and_then(|d| d.value());
-        let mut lines = vec![
-            ("Moyenne".to_owned(), rate(summary.average)),
-            ("Médiane".into(), rate(summary.median)),
-            ("99e centile".into(), rate(summary.slowest_1)),
-            ("99,9e centile".into(), rate(summary.slowest_01)),
-            ("Plus longue".into(), ms(summary.longest)),
-            ("Mode debug".into(), ms(summary.debug)),
-        ];
-        let phases = Phase::ALL.map(|p| (p.name().into(), ms(summary.phases[p as usize])));
-        lines.extend(phases);
-        lines.extend([
-            ("Ticks par image".into(), format!("{:.2}", summary.ticks)),
-            (
-                "Course non simulée".into(),
-                format!("{:.2} s", metrics.dropped),
-            ),
-            (
-                format!("Images au-delà de {goal:.2} ms"),
-                metrics.slow_count.to_string(),
-            ),
-            (
-                "Mémoire du jeu".into(),
-                used.map_or("en attente".into(), |m| format!("{m:.2} Gio")),
-            ),
-            (
-                "Entités, maillages, images".into(),
-                format!(
-                    "{}, {}, {}",
-                    memory.entities.count_spawned(),
-                    memory.meshes.len(),
-                    memory.images.len()
-                ),
-            ),
-        ]);
-        table(ui, "mesures", lines);
+        sheet.show(ui, Source::Performance);
         if ui.button("Remettre à zéro").clicked() {
             commands.write(Command::ClearMetrics);
         }
