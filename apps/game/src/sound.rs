@@ -45,7 +45,7 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 look_for_cards,
-                (change_card.run_if(resource_changed::<Settings>), listen)
+                (keep_card, listen)
                     .chain()
                     .run_if(resource_exists::<Output>),
             ),
@@ -100,17 +100,22 @@ fn start(mut commands: Commands, output: Res<Output>, driving: Res<Driving>) {
     commands.insert_resource(Playing::new(&output, &driving));
 }
 
-fn change_card(
+/// Opens the chosen card, and plays the race on it once it is there.
+fn keep_card(
     settings: Res<Settings>,
     driving: Option<Res<Driving>>,
     mut output: ResMut<Output>,
     playing: Option<ResMut<Playing>>,
 ) {
     let chosen = settings.card.as_ref();
-    if output.is_for(chosen) {
+    if !output.is_for(chosen) {
+        *output = Output::open(chosen);
+    }
+    // Looking at the card must not count as a change, or the preview would start again.
+    if !output.bypass_change_detection().settles() {
         return;
     }
-    *output = Output::open(chosen);
+    output.set_changed();
     if let (Some(mut playing), Some(driving)) = (playing, driving) {
         *playing = Playing::new(&output, &driving);
     }

@@ -1,5 +1,6 @@
 //! Bevy as the game uses it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, mpsc};
 use std::time::Duration;
 
@@ -11,7 +12,10 @@ use bevy::pbr::PbrPlugin;
 use bevy::post_process::PostProcessPlugin;
 use bevy::prelude::*;
 use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
-use bevy::render::{ExtractSchedule, RenderApp, RenderStartup, init_gpu_resource};
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{
+    ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource,
+};
 use bevy::sprite_render::{SpriteAssetEvents, SpriteRenderPlugin, extract_sprite_events};
 use bevy::tasks::{AsyncComputeTaskPool, TaskPool};
 
@@ -38,6 +42,7 @@ pub fn plugins() -> PluginGroupBuilder {
         .disable::<SpriteRenderPlugin>()
         .add(ChangedImages)
         .add(PlacedByProcessor)
+        .add(FirstPicture)
         .add(OneByOne)
 }
 
@@ -63,6 +68,36 @@ fn is_free(pool: &TaskPool, limit: Duration) -> bool {
         .detach();
     }
     freed.recv_timeout(limit).is_ok()
+}
+
+/// Whether a picture was drawn with nothing missing. Bevy leaves out what still waits for its
+/// pipeline.
+#[derive(Clone, Default, Resource)]
+pub(crate) struct Complete(Arc<AtomicBool>);
+
+/// Runs a system once the first screen is complete.
+pub(crate) fn first_screen_is_drawn(complete: Option<Res<Complete>>) -> bool {
+    complete.is_some_and(|complete| complete.0.load(Ordering::Relaxed))
+}
+
+struct FirstPicture;
+
+impl Plugin for FirstPicture {
+    fn build(&self, app: &mut App) {
+        let complete = Complete::default();
+        app.insert_resource(complete.clone());
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render
+                .insert_resource(complete)
+                .add_systems(Render, watch.after(RenderSystems::Render));
+        }
+    }
+}
+
+fn watch(complete: Res<Complete>, pipelines: Res<PipelineCache>) {
+    let drawn =
+        pipelines.pipelines().next().is_some() && pipelines.waiting_pipelines().next().is_none();
+    complete.0.fetch_or(drawn, Ordering::Relaxed);
 }
 
 /// The only part of the drawing of sprites that the interface needs.
@@ -128,12 +163,16 @@ fn run_one_by_one(world: &mut World) {
 mod tests {
     use std::collections::HashSet;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread::{self, ThreadId};
+    use std::time::Instant;
 
+    use bevy::camera::RenderTarget;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::render::render_resource::TextureFormat;
     use bevy::tasks::TaskPoolBuilder;
 
     use super::*;
+    use crate::direct::tests::{PATIENCE, unseen};
 
     #[derive(Default, Resource)]
     struct Seen(Mutex<HashSet<ThreadId>>);
@@ -153,6 +192,31 @@ mod tests {
         app.update();
         let seen = app.world().resource::<Seen>().0.lock().unwrap();
         assert_eq!(*seen, HashSet::from([thread::current().id()]));
+    }
+
+    #[test]
+    fn the_first_screen_is_drawn_once_its_pipelines_are_there() {
+        let mut app = App::new();
+        app.add_plugins(unseen(plugins()));
+        app.finish();
+        app.cleanup();
+        let is_drawn = |app: &mut App| {
+            let world = app.world_mut();
+            world.run_system_once(first_screen_is_drawn).unwrap()
+        };
+        let render = app.sub_app_mut(RenderApp).world_mut();
+        render.run_system_once(watch).unwrap();
+        assert!(!is_drawn(&mut app));
+
+        let picture = Image::new_target_texture(8, 8, TextureFormat::Rgba8UnormSrgb, None);
+        let world = app.world_mut();
+        let picture = world.resource_mut::<Assets<Image>>().add(picture);
+        world.spawn((Camera3d::default(), RenderTarget::Image(picture.into())));
+        let start = Instant::now();
+        while !is_drawn(&mut app) {
+            assert!(start.elapsed() < PATIENCE, "the screen is never complete");
+            app.update();
+        }
     }
 
     #[test]

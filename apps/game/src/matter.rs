@@ -1,18 +1,27 @@
-//! What things are made of. Each material has a small texture that repeats, computed when the game
-//! starts.
+//! What things are made of. Each material has a small texture that repeats, computed once the
+//! first screen is there.
 
 mod noise;
 
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
+use std::{iter, mem};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
-    Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
-    TextureViewDescriptor, TextureViewDimension,
+    Extent3d, Origin3d, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+    TextureViewDimension,
 };
+use bevy::render::renderer::RenderQueue;
+use bevy::render::texture::GpuImage;
+use bevy::render::{Render, RenderApp, RenderSystems};
 
+use crate::engine;
 use noise::{cells, fbm};
 
 /// In pixels.
@@ -202,12 +211,13 @@ fn bake(side: usize, metres: f32, grain: impl Fn(Vec2) -> Grain + Sync) -> Vec<u
     }
 }
 
-/// Every place of a square, row after row, shared between the cores.
+/// Every place of a square, row after row, shared between all the cores but one. That one
+/// is left to the menu.
 fn square<T: Send>(side: usize, place: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
     /// A thread costs more than it saves below this.
     const FEWEST: usize = 64;
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    let share = side.div_ceil(threads).max(FEWEST);
+    let threads = thread::available_parallelism().map_or(1, |cores| cores.get() - 1);
+    let share = side.div_ceil(threads.max(1)).max(FEWEST);
     let place = &place;
     let rows = |from: usize| {
         let rows = from..(from + share).min(side);
@@ -260,10 +270,10 @@ impl Texel {
     }
 }
 
-fn grains(side: usize) -> Image {
-    let layers = Matter::GRAINED.map(|matter| matter.layer(side));
+/// Holds every layer, but nothing yet in them.
+fn blank(side: usize) -> Image {
     Image {
-        data: Some(layers.concat()),
+        data: None,
         texture_descriptor: TextureDescriptor {
             label: Some("grains"),
             size: Extent3d {
@@ -296,41 +306,254 @@ fn grains(side: usize) -> Image {
     }
 }
 
-/// The textures, computed beside the first screens.
-#[derive(Resource)]
-pub enum Grains {
-    Coming(Option<JoinHandle<Image>>),
-    Ready(Handle<Image>),
+/// A layer, as [`bake`] gives it.
+struct Layer {
+    rank: u32,
+    pixels: Vec<u8>,
 }
 
-impl Default for Grains {
-    fn default() -> Self {
-        let work = thread::Builder::new()
-            .name("grains".into())
-            .spawn(|| grains(SIDE));
-        Self::Coming(work.inspect_err(|e| warn!("the textures wait: {e}")).ok())
+/// The layers on their way to the graphics card.
+#[derive(Resource)]
+struct Arrivals {
+    image: AssetId<Image>,
+    layers: SyncCell<Receiver<Layer>>,
+}
+
+/// The textures, computed behind the first screen. Each one goes to the graphics card alone, or
+/// that frame would be a long one.
+#[derive(Resource)]
+pub struct Grains {
+    image: Handle<Image>,
+    side: usize,
+    work: Work,
+}
+
+enum Work {
+    Later(Sender<Layer>),
+    Going(JoinHandle<()>),
+    Done,
+}
+
+pub fn plugin(app: &mut App) {
+    let (sender, layers) = channel();
+    let image = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(blank(SIDE));
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render
+            .insert_resource(Arrivals {
+                image: image.id(),
+                layers: SyncCell::new(layers),
+            })
+            .add_systems(Render, receive.in_set(RenderSystems::PrepareResources));
     }
+    app.insert_resource(Grains {
+        image,
+        side: SIDE,
+        work: Work::Later(sender),
+    })
+    .add_systems(
+        Update,
+        (|mut grains: ResMut<Grains>| grains.start())
+            .run_if(engine::first_screen_is_drawn.and_then(run_once)),
+    );
 }
 
 impl Grains {
-    /// Waits for them if they are still coming.
-    pub fn get(&mut self, images: &mut Assets<Image>) -> Handle<Image> {
-        if let Self::Coming(work) = self {
-            let done = work.take().and_then(|work| work.join().ok());
-            *self = Self::Ready(images.add(done.unwrap_or_else(|| grains(SIDE))));
+    pub(crate) fn start(&mut self) {
+        let side = self.side;
+        self.work = match mem::replace(&mut self.work, Work::Done) {
+            Work::Later(sender) => {
+                let work = move || {
+                    for matter in Matter::GRAINED {
+                        // Nobody listens in a game that draws nothing.
+                        let _ = sender.send(Layer {
+                            rank: matter as u32,
+                            pixels: matter.layer(side),
+                        });
+                    }
+                };
+                let thread = thread::Builder::new().name("grains".into());
+                match thread.spawn(work.clone()) {
+                    Ok(work) => Work::Going(work),
+                    Err(e) => {
+                        warn!("the game waits for the textures: {e}");
+                        work();
+                        Work::Done
+                    }
+                }
+            }
+            work => work,
+        };
+    }
+
+    /// Waits for the textures if they are still coming.
+    pub fn get(&mut self) -> Handle<Image> {
+        self.start();
+        if let Work::Going(work) = mem::replace(&mut self.work, Work::Done)
+            && work.join().is_err()
+        {
+            error!("some textures are missing");
         }
-        match self {
-            Self::Ready(image) => image.clone(),
-            Self::Coming(_) => Handle::default(),
+        self.image.clone()
+    }
+}
+
+fn receive(
+    mut arrivals: ResMut<Arrivals>,
+    images: Res<RenderAssets<GpuImage>>,
+    queue: Res<RenderQueue>,
+) {
+    let Some(image) = images.get(arrivals.image) else {
+        return;
+    };
+    for layer in arrivals.layers.get().try_iter() {
+        let mut rest = layer.pixels.as_slice();
+        for (level, side) in copies(SIDE).enumerate() {
+            let (pixels, smaller) = rest.split_at(4 * side * side);
+            rest = smaller;
+            let side = side as u32;
+            queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &image.texture,
+                    mip_level: level as u32,
+                    origin: Origin3d {
+                        z: layer.rank,
+                        ..default()
+                    },
+                    aspect: TextureAspect::All,
+                },
+                pixels,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * side),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
     }
+}
+
+/// The side of a layer, then of each smaller copy.
+fn copies(side: usize) -> impl Iterator<Item = usize> {
+    iter::successors(Some(side), |side| (*side > 1).then_some(side / 2))
 }
 
 #[cfg(test)]
 mod tests {
     use std::f32::consts::TAU;
 
+    use bevy::render::render_resource::{
+        BufferDescriptor, BufferUsages, CommandEncoderDescriptor, MapMode, PollType,
+        TexelCopyBufferInfo,
+    };
+    use bevy::render::renderer::RenderDevice;
+
     use super::*;
+    use crate::direct::tests::unseen;
+
+    #[test]
+    fn who_needs_the_textures_waits_for_all_of_them() {
+        let (sender, layers) = channel();
+        let mut grains = Grains {
+            image: Handle::default(),
+            side: 16,
+            work: Work::Later(sender),
+        };
+        for _ in 0..2 {
+            grains.get();
+        }
+        let ranks: Vec<_> = layers.try_iter().map(|layer| layer.rank).collect();
+        assert_eq!(ranks, (0..12).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_layer_reaches_its_place_on_the_graphics_card() {
+        const RANK: u32 = 3;
+        let mut app = App::new();
+        app.add_plugins((unseen(engine::plugins()), plugin));
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        let grains = world.resource::<Grains>();
+        let image = grains.image.id();
+        let Work::Later(sender) = &grains.work else {
+            panic!("the textures do not wait for the first screen");
+        };
+        let mark = |level: usize, n: usize| (n % 251) as u8 ^ level as u8;
+        let pixels = copies(SIDE)
+            .enumerate()
+            .flat_map(|(level, side)| (0..4 * side * side).map(move |n| mark(level, n)));
+        let layer = Layer {
+            rank: RANK,
+            pixels: pixels.collect(),
+        };
+        sender.send(layer).unwrap();
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let mut texture = images.get_mut(image).unwrap();
+        texture.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        drop(texture);
+        app.update();
+
+        let world = app.sub_app(RenderApp).world();
+        let device = world.resource::<RenderDevice>();
+        let images = world.resource::<RenderAssets<GpuImage>>();
+        let texture = &images.get(image).unwrap().texture;
+        for (level, side) in copies(SIDE).enumerate() {
+            let wide = (4 * side).next_multiple_of(256);
+            let size = Extent3d {
+                width: side as u32,
+                height: side as u32,
+                depth_or_array_layers: 2,
+            };
+            let buffer = device.create_buffer(&BufferDescriptor {
+                label: None,
+                size: (2 * wide * side) as u64,
+                usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut commands = device.create_command_encoder(&CommandEncoderDescriptor::default());
+            commands.copy_texture_to_buffer(
+                TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level as u32,
+                    origin: Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: RANK,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(wide as u32),
+                        rows_per_image: Some(side as u32),
+                    },
+                },
+                size,
+            );
+            world.resource::<RenderQueue>().submit([commands.finish()]);
+            buffer
+                .slice(..)
+                .map_async(MapMode::Read, |read| read.unwrap());
+            device.poll(PollType::wait_indefinitely()).unwrap();
+            let read = buffer.slice(..).get_mapped_range().unwrap();
+            let (there, next) = read.split_at(wide * side);
+            for (y, row) in there.chunks(wide).enumerate() {
+                let sent = (0..4 * side).map(|x| mark(level, y * 4 * side + x));
+                assert!(row[..4 * side].iter().copied().eq(sent), "{level} {y}");
+            }
+            assert!(next.iter().all(|byte| *byte == 0), "{level}");
+        }
+    }
 
     #[test]
     fn each_material_has_its_own_layer_and_its_smaller_copies() {
@@ -343,14 +566,15 @@ mod tests {
     }
 
     #[test]
-    fn every_layer_has_all_its_copies() {
-        let image = grains(16);
+    fn the_texture_has_room_for_every_layer_and_its_copies() {
+        let image = blank(16);
         let size = image.texture_descriptor.size;
         assert_eq!((size.width, size.height), (16, 16));
         assert_eq!(size.depth_or_array_layers, 12);
         assert_eq!(image.texture_descriptor.mip_level_count, 5);
-        assert_eq!(image.data.map(|data| data.len()), Some(12 * 341 * 4));
+        assert_eq!(copies(16).collect::<Vec<_>>(), [16, 8, 4, 2, 1]);
         assert_eq!(image.asset_usage, RenderAssetUsages::RENDER_WORLD);
+        assert!(image.data.is_none());
         let view = image
             .texture_view_descriptor
             .and_then(|view| view.dimension);
@@ -359,7 +583,7 @@ mod tests {
 
     #[test]
     fn textures_repeat_and_stay_smooth_from_afar() {
-        let ImageSampler::Descriptor(sampler) = grains(1).sampler else {
+        let ImageSampler::Descriptor(sampler) = blank(1).sampler else {
             panic!("the sampler of the engine does not repeat");
         };
         for mode in [sampler.address_mode_u, sampler.address_mode_v] {

@@ -73,23 +73,39 @@ fn is_a_card(id: &str) -> bool {
 #[derive(Resource)]
 pub struct Output {
     chosen: Option<Card>,
-    /// None without a sound card, and the game goes on in silence.
-    sink: Option<MixerDeviceSink>,
+    sink: Sink,
+}
+
+enum Sink {
+    /// The system takes a moment to give a card.
+    Opening(Task<Option<MixerDeviceSink>>),
+    Open(MixerDeviceSink),
+    /// There is no card, and the game goes on in silence.
+    Missing,
 }
 
 impl Output {
     pub fn open(chosen: Option<&Card>) -> Self {
-        let sink = open(chosen).or_else(|e| {
-            let Some(card) = chosen else { return Err(e) };
-            warn!("{} cannot play, the system chooses: {e}", card.name);
-            open(None)
-        });
+        let chosen = chosen.cloned();
+        let card = chosen.clone();
+        // On Windows, the thread that opens a card must outlive it. Those of the pool never end.
+        let work = IoTaskPool::get().spawn(async move { open_or_replace(card.as_ref()) });
         Self {
-            chosen: chosen.cloned(),
-            sink: sink
-                .inspect_err(|e| warn!("there will be no sound: {e}"))
-                .ok(),
+            chosen,
+            sink: Sink::Opening(work),
         }
+    }
+
+    /// Whether the system just gave the card, or said that there is none.
+    pub(super) fn settles(&mut self) -> bool {
+        let Sink::Opening(work) = &mut self.sink else {
+            return false;
+        };
+        let Some(sink) = check_ready(work) else {
+            return false;
+        };
+        self.sink = sink.map_or(Sink::Missing, Sink::Open);
+        true
     }
 
     pub(super) fn is_for(&self, chosen: Option<&Card>) -> bool {
@@ -98,7 +114,7 @@ impl Output {
 
     pub(super) fn play(&self, starters: &[Starter], rays: Option<Receiver<Acoustics>>) -> Speaker {
         let (scenes, news) = sync_channel(WAITING);
-        if let Some(sink) = &self.sink {
+        if let Sink::Open(sink) = &self.sink {
             sink.mixer().add(Stream {
                 mixer: Mixer::new(starters),
                 news,
@@ -109,6 +125,16 @@ impl Output {
         }
         Speaker(scenes)
     }
+}
+
+fn open_or_replace(chosen: Option<&Card>) -> Option<MixerDeviceSink> {
+    let sink = open(chosen).or_else(|e| {
+        let Some(card) = chosen else { return Err(e) };
+        warn!("{} cannot play, the system chooses: {e}", card.name);
+        open(None)
+    });
+    sink.inspect_err(|e| warn!("there will be no sound: {e}"))
+        .ok()
 }
 
 fn open(chosen: Option<&Card>) -> Result<MixerDeviceSink, DeviceSinkError> {
@@ -197,5 +223,33 @@ impl Source for Stream {
 
     fn total_duration(&self) -> Option<Duration> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+
+    use bevy::tasks::TaskPool;
+
+    use super::*;
+
+    #[test]
+    fn a_card_settles_once_the_system_answers() {
+        let (answer, answered) = channel();
+        let work = IoTaskPool::get_or_init(TaskPool::new)
+            .spawn(async move { answered.recv().unwrap_or_default() });
+        let mut output = Output {
+            chosen: None,
+            sink: Sink::Opening(work),
+        };
+        assert!(!output.settles());
+        answer.send(None).unwrap();
+        while !output.settles() {
+            thread::yield_now();
+        }
+        assert!(matches!(output.sink, Sink::Missing));
+        assert!(!output.settles());
     }
 }
