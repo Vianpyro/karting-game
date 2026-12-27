@@ -43,6 +43,8 @@ exclude_re = [
   "in Telemetry::follow",
   # Changes the computer that runs the tests. The one of Windows has a test there.
   'launch\.rs:.*(in|replace) register',
+  # Another way to write the same value.
+  "replace <impl UdpPoller for Writable>::poll_writable",
   # Only differs on the exact tick after 30 minutes.
   "replace > with == in Shop<'_>::act",
 ]

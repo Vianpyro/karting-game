@@ -15,7 +15,9 @@ on:
       - apps/server/**
       - apps/game/assets/fonts/**
       - crates/**
+      - deploy/**
       - rust-toolchain.toml
+      - tests/deploy/**
       - tracks/**
   workflow_dispatch:
 
@@ -63,6 +65,12 @@ jobs:
           done
           docker logs server
           exit 1
+
+      # The published image has no front yet, so the new one replaces itself.
+      - name: Replace a server during a race
+        run: |
+          cargo build --locked -p net --features station --example racer
+          bash tests/deploy/handover.sh "$IMAGE:$VERSION" "$IMAGE:$VERSION" target/debug/examples/racer
 
       - name: Publish
         if: inputs.version

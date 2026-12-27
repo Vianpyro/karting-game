@@ -1,8 +1,9 @@
 //! Messages on a reliable QUIC stream: their length in four bytes, then their content.
 
+use protocol::pairing::ServerNumber;
 use protocol::race::{decode, encode};
 use protocol::room::MAX_MESSAGE;
-use quinn::{RecvStream, SendStream};
+use quinn::{ConnectionId, RecvStream, SendStream};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -12,6 +13,18 @@ pub(crate) const ALPN: &[u8] = b"karting";
 pub(crate) const RELAY_ALPN: &[u8] = b"karting-relay";
 /// The only name on the certificate of the server.
 pub(crate) const NAME: &str = "karting";
+
+/// Every connection has identifiers of this size, so that who reads a packet knows where it ends.
+pub(crate) const ID_LENGTH: usize = 8;
+
+/// An identifier that no one can guess, but whose server anyone can read.
+pub(crate) fn connection_id(server: ServerNumber) -> ConnectionId {
+    let mut id = [0; ID_LENGTH];
+    // Without randomness, the handshake that follows fails anyway.
+    let _ = getrandom::fill(&mut id);
+    server.mark(&mut id);
+    ConnectionId::new(&id)
+}
 
 pub(crate) async fn send(stream: &mut SendStream, message: &impl Serialize) -> Option<()> {
     let content = encode(message);

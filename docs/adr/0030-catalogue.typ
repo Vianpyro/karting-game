@@ -1,6 +1,6 @@
 #import "../template.typ": adr, validation
 
-== ADR-0029: A catalogue names the cups and their tracks <adr-0029>
+== ADR-0030: A catalogue names the cups and their tracks <adr-0030>
 
 *Status:* accepted on 2026-12-27.
 

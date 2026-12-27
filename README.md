@@ -36,6 +36,17 @@ The same server runs the races. Stations reach it over UDP on port 53281, which 
 
 With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
 
+### A server of your own
+
+[`deploy/compose.yaml`](deploy/compose.yaml) runs the server so that a new version can replace it during races. Copy the `deploy` folder, and put the public address in a `.env` file beside it. The reverse proxy then forwards HTTPS to port 8080 of the same machine.
+
+```sh
+echo 'KARTING_ORIGIN=https://karts.example' > deploy/.env
+bash deploy/update.sh
+```
+
+Run `update.sh` again for each new version. New rooms open on the new server at once, and waiting rooms move there with their code. The old server ends its races, for 15 minutes at most, and is then removed. A plain `docker compose up` may replace both at once, which cuts every race.
+
 ## Documentation
 
 Published at <https://vianpyro.github.io/karting-game/>.
@@ -53,6 +64,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | `apps/game` | The game, built with Bevy |
 | `apps/controller` | The phone page, in TypeScript |
 | `apps/server` | The server, and its container |
+| `deploy/` | What a host needs to run the server and replace it |
 | `crates/` | Libraries, which do not depend on the game engine |
 | `tracks/` | One file per track |
 | `fuzz/` | Fuzz targets of the decoders |

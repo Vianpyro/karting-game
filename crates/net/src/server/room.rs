@@ -8,13 +8,17 @@ use protocol::room::{RoomView, ServerMessage, StationMessage};
 use quinn::{Connection, VarInt};
 use session::StationId;
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{MissedTickBehavior, interval, timeout};
+use tokio::time::{Instant, MissedTickBehavior, interval};
 use tracing::debug;
+
+use super::handover::Departure;
 
 /// Two datagrams of each station.
 pub(super) const QUEUE: usize = 64;
 /// How long a room waits for someone.
 pub(super) const EMPTY_LIFE: Duration = Duration::from_secs(600);
+/// How often a room checks whether it has to end.
+const CHECK: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / sim::TICKS_PER_SECOND as u64);
 
 #[derive(Debug)]
@@ -44,26 +48,49 @@ struct Guest {
     told: Option<RoomView>,
 }
 
-/// Ends when nobody has been there for a while.
-pub(super) async fn run(mut room: Room, mut notices: mpsc::Receiver<Notice>) {
+/// Ends when nobody has been there for a while, or when the room has moved to another server.
+pub(super) async fn run(
+    mut room: Room,
+    mut notices: mpsc::Receiver<Notice>,
+    mut departure: Departure,
+) {
     let mut guests: Vec<Guest> = Vec::new();
-    while let Ok(Some(notice)) = timeout(EMPTY_LIFE, notices.recv()).await {
-        receive(&mut room, &mut guests, notice);
-        let mut clock = interval(TICK);
-        clock.set_missed_tick_behavior(MissedTickBehavior::Burst);
-        let mut even = false;
-        while !guests.is_empty() {
-            tokio::select! {
-                notice = notices.recv() => match notice {
-                    Some(notice) => receive(&mut room, &mut guests, notice),
-                    None => return,
-                },
-                _ = clock.tick() => {
-                    room.tick();
-                    even = !even;
-                    if even {
-                        send_states(&room, &guests);
+    let mut empty_since = Instant::now();
+    let mut check = interval(CHECK);
+    check.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut clock = interval(TICK);
+    clock.set_missed_tick_behavior(MissedTickBehavior::Burst);
+    let mut even = false;
+    loop {
+        tokio::select! {
+            notice = notices.recv() => {
+                let Some(notice) = notice else {
+                    return;
+                };
+                let was_empty = guests.is_empty();
+                receive(&mut room, &mut guests, notice, departure.is_near());
+                if was_empty {
+                    clock.reset_immediately();
+                } else if guests.is_empty() {
+                    empty_since = Instant::now();
+                }
+            }
+            _ = clock.tick(), if !guests.is_empty() => {
+                room.tick();
+                even = !even;
+                if even {
+                    send_states(&room, &guests);
+                }
+            }
+            _ = check.tick() => {
+                if guests.is_empty() && empty_since.elapsed() >= EMPTY_LIFE {
+                    return;
+                }
+                if departure.has_left(&room).await {
+                    for guest in guests {
+                        guest.connection.close(VarInt::from_u32(0), &[]);
                     }
+                    return;
                 }
             }
         }
@@ -79,7 +106,7 @@ fn send_states(room: &Room, guests: &[Guest]) {
     }
 }
 
-fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice) {
+fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving: bool) {
     match notice {
         Notice::Inputs { station, inputs } => {
             room.drive(station, &inputs);
@@ -107,6 +134,10 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice) {
             let _ = reply.send(entered);
         }
         Notice::Message { station, message } => {
+            let message = match message {
+                StationMessage::Start => started(is_leaving, room.is_racing()),
+                message => message,
+            };
             if let Err(refusal) = room.receive(station, message) {
                 debug!(%refusal, "a station asked for what it may not");
             }
@@ -119,6 +150,15 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice) {
         }
     }
     tell(room, guests);
+}
+
+/// What a start asks for. The next race is for the newest server, where the lobby goes at once.
+fn started(is_leaving: bool, is_racing: bool) -> StationMessage {
+    if is_leaving && !is_racing {
+        StationMessage::BackToLobby
+    } else {
+        StationMessage::Start
+    }
 }
 
 /// Sends the room to every station that sees it otherwise.
@@ -134,5 +174,18 @@ fn tell(room: &Room, guests: &mut [Guest]) {
                 guest.connection.close(VarInt::from_u32(0), &[]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_race_starts_on_a_server_that_leaves() {
+        assert_eq!(started(false, false), StationMessage::Start);
+        assert_eq!(started(true, false), StationMessage::BackToLobby);
+        // Refused by the room, since a race is on.
+        assert_eq!(started(true, true), StationMessage::Start);
     }
 }
