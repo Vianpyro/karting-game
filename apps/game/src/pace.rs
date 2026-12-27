@@ -4,8 +4,10 @@ use std::num::NonZero;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bevy::ecs::schedule::ScheduleLabel;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::render::pipelined_rendering::RenderExtractApp;
 use bevy::window::{Monitor, OnMonitor, PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
 
@@ -16,9 +18,9 @@ use crate::settings::{Focus, Moment, Rate, Settings};
 /// game beside that of the screen then makes some refreshes show two frames, and others none.
 const SCREEN_LEADS: bool = cfg!(target_os = "macos");
 
-/// Frames that wait for the screen. With a single one, macOS has two pictures to share between the
-/// game and the screen, and a full screen that sets the rhythm shows every other refresh only.
-pub const QUEUED: Option<NonZero<u32>> = NonZero::new(if SCREEN_LEADS { 2 } else { 1 });
+/// Frames that wait for the screen. With a single one, the game and the screen share two pictures. A
+/// full screen of macOS then shows every other refresh only, and a compositor makes the game wait.
+pub const QUEUED: Option<NonZero<u32>> = NonZero::new(2);
 
 pub fn plugin(app: &mut App) {
     // Bevy would hold its own rate in the background, and wake up early at each event.
@@ -26,12 +28,22 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Settings>()
         .init_resource::<Pace>()
         .add_systems(Update, synchronise)
-        .add_systems(Last, wait.in_set(Wait));
+        .add_systems(Rest, wait);
+    // In `Last`, the wait would hold back a picture that is ready, and the keys it answers.
+    if let Some(renderer) = app.get_sub_app_mut(RenderExtractApp) {
+        let mut hand_over = renderer.take_extract();
+        renderer.set_extract(move |game, renderer| {
+            if let Some(hand_over) = &mut hand_over {
+                hand_over(game, renderer);
+            }
+            game.run_schedule(Rest);
+        });
+    }
 }
 
-/// The wait at the end of a frame.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
-pub struct Wait;
+/// What is left of a frame once its picture is handed over to the renderer.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, ScheduleLabel)]
+struct Rest;
 
 /// Whether the player is in the game or in another window.
 #[derive(SystemParam)]
@@ -122,6 +134,7 @@ fn wait(
 
 #[cfg(test)]
 mod tests {
+    use bevy::app::SubApp;
     use bevy::state::app::StatesPlugin;
 
     use super::*;
@@ -144,8 +157,16 @@ mod tests {
         assert_eq!(pace.period(), Duration::ZERO);
     }
 
+    #[derive(Resource)]
+    struct HandedOver(Instant);
+
     fn game(focused: bool) -> App {
         let mut app = App::new();
+        let mut renderer = SubApp::new();
+        renderer.set_extract(|game, _| {
+            game.insert_resource(HandedOver(Instant::now()));
+        });
+        app.insert_sub_app(RenderExtractApp, renderer);
         app.add_plugins((StatesPlugin, plugin))
             .init_state::<Screen>();
         let monitor = Monitor {
@@ -219,5 +240,18 @@ mod tests {
         // A lower limit stays exact.
         assert_eq!(held_back(SLOWER, AutoVsync, PERIOD), SLOWER);
         assert_eq!(held_back(Duration::ZERO, AutoVsync, PERIOD), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_picture_is_handed_over_before_the_wait() {
+        let mut app = game(false);
+        app.update();
+        app.update();
+        let HandedOver(at) = *app.world().resource();
+        assert!(
+            at.elapsed() >= Duration::from_millis(50),
+            "{:?}",
+            at.elapsed()
+        );
     }
 }

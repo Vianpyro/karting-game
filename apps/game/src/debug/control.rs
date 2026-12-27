@@ -25,7 +25,7 @@ use super::report::{self, Machine};
 use super::telemetry::Telemetry;
 use super::tool::Tool;
 use crate::Screen;
-use crate::pace::{Pace, Wait};
+use crate::pace::Pace;
 use crate::race::{Advance, Driving, Happened, Show};
 
 /// Reads the shortcuts, before a text field takes the keys.
@@ -76,7 +76,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(FixedUpdate, (note, follow).in_set(Follow))
         .add_systems(Update, obey.in_set(Obey))
         .add_systems(PostUpdate, end(Phase::Game).before(FirstLayout))
-        .add_systems(Last, (save, end(Phase::After)).chain().before(Wait))
+        .add_systems(Last, (save, end(Phase::After)).chain())
         .add_systems(OnEnter(Screen::Race), forget_race.in_set(Show));
     // Uses a thread of its own once per second.
     if !app.is_plugin_added::<Sysinfo>() {
