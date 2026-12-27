@@ -70,8 +70,13 @@ async fn carry(
     received: &mpsc::Sender<Datagram>,
 ) -> Result<(), Failure> {
     let opening = async {
-        let (endpoint, connection) =
-            connect(&ticket.address, &ticket.certificate, RELAY_ALPN).await?;
+        let (endpoint, connection) = connect(
+            &ticket.address,
+            &ticket.certificate,
+            ticket.pass,
+            RELAY_ALPN,
+        )
+        .await?;
         let (mut sender, mut receiver) = connection.open_bi().await?;
         let accepted = async {
             wire::send(&mut sender, &ticket.pass).await?;
@@ -120,7 +125,7 @@ mod tests {
             panic!("a station is welcomed first");
         };
         let name = format!("localhost:{}", address.port());
-        let connecting = connect(&name, &ticket.certificate, RELAY_ALPN);
+        let connecting = connect(&name, &ticket.certificate, ticket.pass, RELAY_ALPN);
         let (_endpoint, connection) = timeout(Duration::from_secs(2), connecting)
             .await
             .unwrap()

@@ -10,6 +10,7 @@ use protocol::race::{Inputs, RaceId, State};
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 pub use session::StationId;
 use session::{NextPlayers, Racing, Refusal, Session, Stage};
+use sim::GridSize;
 use track::{Track, TrackError};
 
 use line::Line;
@@ -41,6 +42,45 @@ impl Room {
             race: RaceId::default(),
             applied: Vec::new(),
         })
+    }
+
+    /// The room that another server left with `grid` and the keys of `stations`.
+    pub fn moved(
+        source: &str,
+        grid: GridSize,
+        stations: &[StationKey],
+    ) -> Result<Self, TrackError> {
+        let mut room = Self::new(source)?;
+        let track = Arc::new(Track::parse(source)?);
+        let (session, expected) = Session::moved(track, grid, stations.len());
+        room.session = session;
+        let guests = stations.iter().zip(expected);
+        room.guests = guests
+            .map(|(key, station)| Guest {
+                key: *key,
+                station,
+                line: Line::default(),
+            })
+            .collect();
+        Ok(room)
+    }
+
+    /// Its stations, those expected back included, in the order of their arrival.
+    pub fn stations(&self) -> impl Iterator<Item = StationKey> {
+        self.guests.iter().map(|g| g.key)
+    }
+
+    pub fn grid(&self) -> GridSize {
+        self.session.grid()
+    }
+
+    /// False once only the results are left to see.
+    pub fn is_racing(&self) -> bool {
+        matches!(self.session.stage(), Stage::Race(racing) if !racing.is_over())
+    }
+
+    pub fn is_in_lobby(&self) -> bool {
+        matches!(self.session.stage(), Stage::Lobby)
     }
 
     /// A station whose key is known gets its karts back.

@@ -37,6 +37,11 @@ pub fn is_webrtc(packet: &[u8]) -> bool {
     packet.first().is_some_and(|first| *first < 64)
 }
 
+/// Tells a check of the road, in STUN, from what travels on it.
+pub fn is_check(packet: &[u8]) -> bool {
+    packet.first().is_some_and(|first| *first < 4)
+}
+
 /// The session of the station that a STUN request asks for.
 pub fn session_asked(packet: &[u8]) -> Option<&str> {
     let (header, mut attributes) = packet.split_at_checked(20)?;

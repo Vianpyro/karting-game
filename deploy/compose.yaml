@@ -1,0 +1,35 @@
+# The server at home, behind a reverse proxy that terminates HTTPS. `update.sh` starts it, and later
+# replaces it without cutting the races. KARTING_ORIGIN goes in a `.env` file beside this one.
+name: karting
+
+x-container: &container
+  image: ${KARTING_IMAGE:-ghcr.io/vianpyro/karting-server:latest}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Holds the ports. Replacing it cuts every race, so an update leaves it alone.
+  front:
+    <<: *container
+    command: [karting-server, front]
+    ports:
+      - "${KARTING_WEB:-127.0.0.1:8080}:8080"
+      - "${KARTING_UDP:-53281}:53281/udp"
+    networks: [default, servers]
+
+  # Several of them run while one replaces another.
+  server:
+    <<: *container
+    pull_policy: ${KARTING_PULL:-always}
+    environment:
+      KARTING_FRONT: front:53282
+      KARTING_ORIGIN: ${KARTING_ORIGIN:?the public address, such as https://karts.example}
+      # Only when stations reach the races at another address, such as play.karts.example:53281.
+      KARTING_PLAY:
+    networks: [servers]
+
+networks:
+  # Only for the front and its servers, which trust each other.
+  servers:

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{advance, grid, session};
+use common::{HOUSE, advance, grid, session};
 use proptest::prelude::*;
 use session::{MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
 use sim::GridSize;
@@ -91,6 +91,22 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
     session.back_to_lobby(host).unwrap();
     assert!(matches!(session.stage(), Stage::Lobby));
     assert!(!session.has(away));
+}
+
+#[test]
+fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
+    let (mut session, expected) = Session::moved(HOUSE.clone(), grid(3), 2);
+    assert!(session.is_empty());
+    let (first, second) = (expected[0], expected[1]);
+    assert!(session.come_back(second));
+    assert_eq!(session.host(), Some(second));
+    let stranger = session.join().unwrap();
+    assert!(session.come_back(first));
+    assert_eq!(session.host(), Some(first));
+    assert_eq!(session.grid().get(), 3);
+    assert!(![first, second].contains(&stranger));
+    session.lose(first);
+    assert_eq!(session.host(), Some(second));
 }
 
 #[test]
