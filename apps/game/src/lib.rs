@@ -28,7 +28,6 @@ pub mod race;
 mod scenery;
 mod set;
 pub mod settings;
-mod shapes;
 pub mod sound;
 pub mod sunlight;
 pub mod table;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/sim", "crates/sound", "crates/track"]
+members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crates/director", "crates/input", "crates/net", "crates/prediction", "crates/protocol", "crates/replay", "crates/session", "crates/shapes", "crates/sim", "crates/sound", "crates/track"]
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
@@ -19,6 +19,7 @@ prediction = { path = "crates/prediction" }
 protocol = { path = "crates/protocol" }
 replay = { path = "crates/replay" }
 session = { path = "crates/session" }
+shapes = { path = "crates/shapes" }
 sim = { path = "crates/sim" }
 sound = { path = "crates/sound" }
 track = { path = "crates/track" }
