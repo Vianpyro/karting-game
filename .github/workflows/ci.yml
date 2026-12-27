@@ -223,9 +223,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -252,10 +252,8 @@ jobs:
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD
           git diff "$BASE" HEAD -- '*.rs' > target/changed.diff
           if [ -s target/changed.diff ]; then
-            # A crate without the feature would not build, and its mutants would count as unviable.
-            run() { cargo mutants "$@" --in-diff target/changed.diff --shard "$SHARD/6" --test-tool nextest --output target; }
-            run --workspace --exclude 'apps/game/**'
-            run --package game --features workshop
+            # A mutant of the game takes a minute or more. They run twice a week, in nightly.yml.
+            cargo mutants --workspace --exclude 'apps/game/**' --in-diff target/changed.diff --shard "$SHARD/2" --test-tool nextest --output target
           fi
 
   docs:
