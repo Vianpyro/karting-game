@@ -42,7 +42,7 @@ A race is chosen in two steps, the mode then the cup. A step with a single choic
 
 The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
-The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The first two show a race of bots in still pictures, and the race plays in the tile that is chosen, unless the settings say otherwise (ADR-0030). The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.
+The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The first two show a race of bots in still pictures, and the race plays in the tile that is chosen, unless the settings say otherwise (ADR-0031). The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.
 
 Every action of the menu can be reached with the keyboard, a gamepad or the mouse. On a gamepad, the code of a room is chosen in a grid of letters. Leaving the game takes an answer, or the key that asked held for one second. Each press is answered in the next image and by a short sound of wood and cardboard.
 

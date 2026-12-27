@@ -1,6 +1,6 @@
 #import "../template.typ": adr, validation
 
-== ADR-0030: The tiles of the menu show a race <adr-0030>
+== ADR-0031: The tiles of the menu show a race <adr-0031>
 
 *Status:* accepted on 2026-12-27, to validate.
 
@@ -40,6 +40,6 @@ A line of the settings keeps the pictures still. The race also stops while anoth
 - Resizing the window takes the pictures again, and the drawings are seen in the meantime.
 - The two shaders repeat the shadow and the rounded corners of Bevy. A change of the cards has to be made there too.
 
-#validation("V-0030")[
+#validation("V-0031")[
   On the target PC, the menu keeps its 60 frames per second in 99 % of frames while a preview plays. The figures of V-0028 do not change by more than 5 %, except the time until the still pictures appear, which is measured.
 ]
