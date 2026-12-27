@@ -32,10 +32,13 @@ is_done() {
 }
 
 remove() {
-  docker stop "$1" > /dev/null
-  docker rm "$1" > /dev/null
+  docker rm --force "$1" > /dev/null
 }
 
+# Compose would start these again beside the new one, and the last to start gets the new rooms.
+for container in $(docker compose ps --all --quiet --status exited --status created --status dead server); do
+  remove "$container"
+done
 mapfile -t old < <(docker compose ps --quiet server)
 docker compose up --detach --no-recreate --no-deps front
 if [ ${#old[@]} -eq 0 ]; then

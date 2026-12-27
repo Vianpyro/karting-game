@@ -93,13 +93,23 @@ goes_on racing
 [ "$(seen waiting)" = "$lobby" ] || fail "the room did not stay"
 echo "ok    a server that does not start changes nothing"
 
+# As left by an update that was interrupted.
+in_project up --no-start --no-recreate --no-deps --scale server=2 server > "$folder/extra.log" 2>&1
+stopped=$(in_project ps --all --quiet --status created server)
+[ -n "$stopped" ] || fail "there is no stopped server"
 KARTING_IMAGE=$new_image bash "$update" > "$folder/update.log" 2>&1 &
 updating=$!
-for _ in $(seq 150); do
+# Docker may take long to create a container on a busy computer.
+until grep -q "new server is ready" "$folder/update.log"; do
+  kill -0 "$updating" 2> /dev/null || fail "the update stopped"
+  sleep 0.2
+done
+for _ in $(seq 25); do
   grep -q connecting <(tail -n +2 "$folder/waiting.log") && break
   sleep 0.2
 done
 grep -q connecting <(tail -n +2 "$folder/waiting.log") || fail "the room did not move"
+! docker inspect "$stopped" > /dev/null 2>&1 || fail "the stopped server is used again"
 wait_for waiting "$lobby"
 echo start >&6
 wait_for waiting 'race *'
