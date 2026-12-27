@@ -1,5 +1,6 @@
 //! Waits between two frames, to leave the rest of the computer to others.
 
+use std::num::NonZero;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -8,15 +9,23 @@ use bevy::input::gamepad::GamepadEvent;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
-use bevy::window::{CursorMoved, Monitor, OnMonitor, PrimaryWindow};
+use bevy::window::{CursorMoved, Monitor, OnMonitor, PresentMode, PrimaryWindow};
 use bevy::winit::WinitSettings;
 
 use crate::Screen;
 use crate::players::LocalPlayers;
-use crate::settings::{Focus, Moment, Settings};
+use crate::settings::{Focus, Moment, Rate, Settings};
 
 /// How long the menus wait for the player before they slow down.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// macOS shows a frame at the next refresh of the screen whatever the game asks. A clock of the
+/// game beside that of the screen then makes some refreshes show two frames, and others none.
+const SCREEN_LEADS: bool = cfg!(target_os = "macos");
+
+/// Frames that wait for the screen. With a single one, macOS has two pictures to share between the
+/// game and the screen, and a full screen that sets the rhythm shows every other refresh only.
+pub const QUEUED: Option<NonZero<u32>> = NonZero::new(if SCREEN_LEADS { 2 } else { 1 });
 
 pub fn plugin(app: &mut App) {
     // Bevy would hold its own rate in the background, and wake up early at each event.
@@ -29,6 +38,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<MouseButtonInput>()
         .add_message::<CursorMoved>()
         .add_message::<GamepadEvent>()
+        .add_systems(Update, synchronise)
         .add_systems(Last, (watch, wait).chain().in_set(Wait));
 }
 
@@ -109,6 +119,34 @@ impl Pace {
     }
 }
 
+/// How frames reach the screen, for the rate that the player chose for races.
+fn present_mode(race: Rate, screen_leads: bool) -> PresentMode {
+    match race {
+        Rate::Screen if screen_leads => PresentMode::AutoVsync,
+        _ => PresentMode::AutoNoVsync,
+    }
+}
+
+fn synchronise(settings: Res<Settings>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    let wanted = present_mode(settings.frames.rate(Moment::Race), SCREEN_LEADS);
+    for mut window in &mut windows {
+        // Any change makes Bevy look at the whole window again.
+        if window.present_mode != wanted {
+            window.present_mode = wanted;
+        }
+    }
+}
+
+/// How long a frame is held back, out of its period. A screen that sets the rhythm does the rest of
+/// the wait. The game still waits, since a hidden window has no rhythm.
+fn held_back(period: Duration, mode: PresentMode, refresh: Duration) -> Duration {
+    if mode == PresentMode::AutoVsync && period <= refresh {
+        period * 9 / 10
+    } else {
+        period
+    }
+}
+
 /// At the very end, so that the next frame starts with the latest keys.
 fn wait(
     settings: Res<Settings>,
@@ -116,14 +154,16 @@ fn wait(
     (last, time): (Res<LastSign>, Res<Time<Real>>),
     attention: Attention,
     monitors: Query<&Monitor>,
-    window: Query<&OnMonitor, With<PrimaryWindow>>,
+    window: Query<(&Window, Option<&OnMonitor>), With<PrimaryWindow>>,
     mut pace: ResMut<Pace>,
 ) {
     let moment = match screen.get() {
         Screen::Lobby => Moment::Menus,
         Screen::Race => Moment::Race,
     };
-    let monitor = window.single().ok().and_then(|on| monitors.get(on.0).ok());
+    let window = window.single().ok();
+    let mode = window.map_or(PresentMode::AutoNoVsync, |(window, _)| window.present_mode);
+    let monitor = window.and_then(|(_, on)| monitors.get(on?.0).ok());
     let refresh = monitor.and_then(|monitor| monitor.refresh_rate_millihertz);
     let focus = if time.elapsed().saturating_sub(last.0) < PATIENCE {
         attention.focus()
@@ -131,7 +171,10 @@ fn wait(
         Focus::Elsewhere
     };
     let period = settings.frames.period(moment, focus, refresh);
-    thread::sleep(pace.wait(period, Instant::now()));
+    let held = held_back(period, mode, Rate::Screen.period(refresh));
+    let rest = pace.wait(held, Instant::now());
+    pace.period = period;
+    thread::sleep(rest);
 }
 
 #[cfg(test)]
@@ -202,6 +245,40 @@ mod tests {
             window.focused = false;
         }
         assert_eq!(period(&mut app), Duration::from_millis(100));
+    }
+
+    #[test]
+    fn the_screen_sets_the_rhythm_only_where_it_must() {
+        use PresentMode::{AutoNoVsync, AutoVsync};
+        let unlimited = Rate::Unlimited;
+        assert_eq!(present_mode(Rate::Screen, true), AutoVsync);
+        assert_eq!(present_mode(unlimited, true), AutoNoVsync);
+        for rate in [Rate::Screen, unlimited] {
+            assert_eq!(present_mode(rate, false), AutoNoVsync);
+        }
+        let mut app = game(true);
+        app.update();
+        let mut windows = app.world_mut().query::<&Window>();
+        for window in windows.iter(app.world()) {
+            assert_eq!(
+                window.present_mode,
+                present_mode(Rate::Screen, SCREEN_LEADS)
+            );
+        }
+    }
+
+    #[test]
+    fn a_frame_leaves_the_end_of_its_wait_to_the_screen() {
+        use PresentMode::{AutoNoVsync, AutoVsync};
+        const SLOWER: Duration = Duration::from_millis(100);
+        assert_eq!(
+            held_back(PERIOD, AutoVsync, PERIOD),
+            Duration::from_millis(9)
+        );
+        assert_eq!(held_back(PERIOD, AutoNoVsync, PERIOD), PERIOD);
+        // A lower limit stays exact.
+        assert_eq!(held_back(SLOWER, AutoVsync, PERIOD), SLOWER);
+        assert_eq!(held_back(Duration::ZERO, AutoVsync, PERIOD), Duration::ZERO);
     }
 
     #[test]
