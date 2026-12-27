@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use input::{DriveInput, Pedal};
 use net::station::StationError;
@@ -13,7 +13,7 @@ use net::testing::{ORIGIN, connect, play_socket, serve_for, start_server, until}
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
-use sim::{GridSize, Race, Tuning};
+use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
@@ -130,6 +130,22 @@ async fn a_television_and_two_computers_race_together() {
     drop(tv);
     let left = room(&first, "the television to leave", |r| r.stations == [1, 2]).await;
     assert_eq!((left.you, left.host), (0, 0));
+}
+
+// The server lets a bot drive for a player whom it does not hear, so their kart moves anyway.
+#[tokio::test]
+async fn the_server_hears_the_players_at_the_pace_of_the_race() {
+    let server = start_server().await;
+    let (online, _) = host(&server, 1).await;
+    let start = Instant::now();
+    online.start();
+    let race = room(&online, "the race", |r| race_of(r).is_some()).await;
+    drive(&mut [(&online, prediction(&race))], 1.0).await;
+    let state = until("a state", || online.take_state()).await;
+    let most = start.elapsed().as_secs_f32() * TICKS_PER_SECOND as f32 + 1.0;
+    let tick = state.snapshot.tick().count();
+    assert!(tick as f32 <= most, "tick {tick} instead of {most}");
+    assert_eq!(state.inputs[0], Some(GO).into());
 }
 
 /// The first byte that the server sent through the relay.
