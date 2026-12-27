@@ -235,7 +235,7 @@ impl Front {
             Self::Leaving {
                 answer: Answer::Holding(since),
                 ..
-            } => Some((now.saturating_sub(*since).as_secs_f32() / HOLD.as_secs_f32()).min(1.0)),
+            } => Some(now.saturating_sub(*since).div_duration_f32(HOLD).min(1.0)),
             _ => None,
         }
     }
