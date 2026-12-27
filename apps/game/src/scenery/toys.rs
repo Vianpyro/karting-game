@@ -213,3 +213,87 @@ impl Layer {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use bevy::mesh::VertexAttributeValues;
+
+    use super::*;
+    use crate::sunlight::positions;
+
+    fn toys() -> impl Iterator<Item = Toy> {
+        let all = Vehicle::ALL.iter().enumerate();
+        all.map(|(place, vehicle)| Toy::of(place, *vehicle, Look::Workshop))
+    }
+
+    fn layers() -> impl Iterator<Item = (Coat, &'static Layer)> {
+        toys().flat_map(|toy| {
+            let kart = toy.kart;
+            let shapes = [&kart.body, &kart.bonnet.shape, &PEG, &HATS[toy.place]];
+            let layers = shapes.into_iter().flat_map(|shape| shape.0);
+            layers.map(move |layer| (toy.coat(layer), layer))
+        })
+    }
+
+    fn bounds(mesh: &Mesh) -> (Vec3, Vec3) {
+        let points = positions(mesh).iter().map(|at| Vec3::from_array(*at));
+        let corners = points.map(|at| (at, at));
+        corners
+            .reduce(|(low, high), (a, b)| (low.min(a), high.max(b)))
+            .unwrap()
+    }
+
+    #[test]
+    fn creases_only_darken_a_coat() {
+        for (coat, layer) in layers() {
+            let mesh = layer.mesh(coat);
+            let Some(VertexAttributeValues::Float32x4(colors)) =
+                mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+            else {
+                panic!("no colour");
+            };
+            let coat = vertex_color(coat);
+            for color in colors {
+                let is_darker = (0..3).all(|n| (0.0..=coat[n] + 1e-6).contains(&color[n]));
+                assert!(is_darker && color[3] == coat[3], "{color:?} on {coat:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_material_has_its_real_size() {
+        for (coat, layer) in layers() {
+            let mesh = layer.mesh(coat);
+            let at = positions(&mesh);
+            let Some(VertexAttributeValues::Float32x2(on)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+            else {
+                panic!("no place on the material");
+            };
+            let corners: Vec<_> = mesh.indices().unwrap().iter().collect();
+            let mut sizes: Vec<_> = corners
+                .chunks(3)
+                .filter_map(|corner| {
+                    let [a, b] = [corner[0], corner[1]];
+                    let real = Vec3::from(at[a]).distance(at[b].into());
+                    let drawn = Vec2::from(on[a]).distance(on[b].into());
+                    (real > 1e-3).then_some(drawn * layer.matter.metres() / real)
+                })
+                .collect();
+            sizes.sort_by(f32::total_cmp);
+            let usual = sizes[sizes.len() / 2];
+            assert!((0.7..1.3).contains(&usual), "{:?}: {usual}", layer.matter);
+        }
+    }
+
+    #[test]
+    fn the_number_lies_on_the_bonnet() {
+        for toy in toys() {
+            let bonnet = &toy.kart.bonnet;
+            let (low, high) = bounds(&toy.mesh(&bonnet.shape).translated_by(bonnet.at));
+            let (lowest, highest) = bounds(&toy.shut());
+            let out = (low - lowest).max(highest - high);
+            assert!(out.max_element() < 0.05, "{out} out of the bonnet");
+        }
+    }
+}
