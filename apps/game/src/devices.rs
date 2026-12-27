@@ -200,3 +200,33 @@ impl Devices<'_, '_> {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    fn starts(key: Option<KeyCode>, button: Option<GamepadButton>) -> bool {
+        let mut world = World::new();
+        let mut keys = ButtonInput::default();
+        key.into_iter().for_each(|key| keys.press(key));
+        world.insert_resource(keys);
+        let mut pad = Gamepad::default();
+        if let Some(button) = button {
+            pad.digital_mut().press(button);
+        }
+        world.spawn(pad);
+        world
+            .run_system_once(|devices: Devices| devices.starting())
+            .unwrap()
+    }
+
+    #[test]
+    fn only_enter_and_start_ask_for_a_race() {
+        assert!(!starts(None, None));
+        assert!(!starts(Some(KeyCode::Space), Some(GamepadButton::South)));
+        assert!(starts(Some(KeyCode::Enter), None));
+        assert!(starts(None, Some(GamepadButton::Start)));
+    }
+}
