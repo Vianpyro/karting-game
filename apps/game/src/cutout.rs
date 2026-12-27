@@ -101,17 +101,59 @@ impl UiMaterial for Faded {
 
 #[cfg(test)]
 mod tests {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
     use super::*;
     use crate::direct::tests::{develop, snap, studio};
     use crate::engine;
 
-    #[test]
-    fn a_sheet_comes_and_goes_with_its_node() {
+    fn stage() -> App {
         let mut app = studio(engine::plugins());
         app.add_plugins(plugin);
         app.finish();
         app.cleanup();
         app.world_mut().spawn(Camera2d);
+        app
+    }
+
+    fn whole() -> Node {
+        Node {
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn a_picture_loses_some_of_its_colour_and_light() {
+        let mut app = stage();
+        let red = Image::new_fill(
+            Extent3d::default(),
+            TextureDimension::D2,
+            &[255, 0, 0, 255],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        let picture = app.world_mut().resource_mut::<Assets<Image>>().add(red);
+        let mut pictures = app.world_mut().resource_mut::<Assets<Faded>>();
+        let faded = pictures.add(Faded {
+            picture,
+            cover: 1.0,
+        });
+        app.world_mut().spawn((whole(), MaterialNode(faded)));
+        let pixels = develop(&mut app).pixels;
+        let middle = pixels.len() / 8 * 4;
+        let [blue, green, red] = [0, 1, 2].map(|channel| pixels[middle + channel]);
+        assert!((120..150).contains(&red), "{red}");
+        assert!((15..45).contains(&green), "{green}");
+        assert_eq!(blue, green);
+    }
+
+    #[test]
+    fn a_sheet_comes_and_goes_with_its_node() {
+        let mut app = stage();
         let empty = develop(&mut app).pixels;
         let mut sheets = app.world_mut().resource_mut::<Assets<Cutout>>();
         let sheet = sheets.add(Cutout {
@@ -121,13 +163,8 @@ mod tests {
                 ..default()
             },
         });
-        let whole = Node {
-            width: percent(100),
-            height: percent(100),
-            ..default()
-        };
         for time in ["first", "second"] {
-            let node = (whole.clone(), MaterialNode(sheet.clone()));
+            let node = (whole(), MaterialNode(sheet.clone()));
             let node = app.world_mut().spawn(node).id();
             assert_ne!(
                 develop(&mut app).pixels,
@@ -137,6 +174,9 @@ mod tests {
             app.world_mut().despawn(node);
             app.update();
             assert_eq!(snap(&mut app), empty, "the {time} one stays");
+            let render = app.sub_app_mut(RenderApp).world_mut();
+            let drawn = render.run_system_once(is_drawn::<Cutout>).unwrap();
+            assert!(!drawn, "it is prepared for nothing");
         }
     }
 }
