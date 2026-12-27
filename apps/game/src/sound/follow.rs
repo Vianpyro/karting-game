@@ -716,6 +716,11 @@ mod tests {
             panic!("nobody drives here");
         };
         assert!(less < 0.2 * level && less > 0.0, "{less} {level}");
+
+        let mut timeline = Timeline::new(setup(1));
+        (0..600).for_each(|_| _ = timeline.drive(&[AWAY], &[]));
+        let moving = filmed(timeline.race(), &camera)[0].unwrap();
+        assert!(moving.speed > 0.5 && moving.load > 0.3, "{moving:?}");
     }
 
     #[test]
