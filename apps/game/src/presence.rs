@@ -300,7 +300,7 @@ fn show(
     // Never waits for more than the answer: on Windows, nothing can be written meanwhile.
     loop {
         let (_, message) = discord.recv()?;
-        if message["evt"] == JOIN && message["cmd"] == "DISPATCH" {
+        if message["evt"] == JOIN {
             match message["data"]["secret"].as_str().map(str::parse) {
                 Some(Ok(code)) if door.send(code).is_ok() => {}
                 _ => debug!("an invitation leads nowhere"),

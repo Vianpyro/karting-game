@@ -2,20 +2,31 @@
 
 #[cfg(target_os = "linux")]
 pub(crate) fn register(application: &str) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind};
+    use std::io::ErrorKind;
 
     let folders = directories::BaseDirs::new().ok_or(ErrorKind::NotFound)?;
     let program = std::env::current_exe()?;
     let program = program.to_str().ok_or(ErrorKind::InvalidData)?;
     let folder = folders.data_dir().join("applications");
+    declare(application, program, &folder, "xdg-mime")
+}
+
+/// `chooser` makes the entry the one that opens the scheme.
+#[cfg(target_os = "linux")]
+fn declare(
+    application: &str,
+    program: &str,
+    folder: &std::path::Path,
+    chooser: &str,
+) -> std::io::Result<()> {
     let name = format!("discord-{application}.desktop");
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir_all(folder)?;
     std::fs::write(folder.join(&name), entry(application, program))?;
     let scheme = format!("x-scheme-handler/discord-{application}");
-    let mut command = std::process::Command::new("xdg-mime");
+    let mut command = std::process::Command::new(chooser);
     let status = command.args(["default", &name, &scheme]).status()?;
     if !status.success() {
-        return Err(Error::other(format!("xdg-mime: {status}")));
+        return Err(std::io::Error::other(format!("{chooser}: {status}")));
     }
     Ok(())
 }
@@ -94,6 +105,19 @@ mod tests {
         let plain = super::entry("12", "/opt/grand-petit-prix/grand-petit-prix");
         assert!(plain.contains("\nExec=/opt/grand-petit-prix/grand-petit-prix %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/discord-12;\n"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_desktop_is_told_how_to_start_the_game() {
+        let folder = std::env::temp_dir().join(format!("karting-launch-{}", std::process::id()));
+        let declare = |chooser| super::declare("12", "/opt/karting", &folder, chooser);
+        let (told, refused) = (declare("true"), declare("false"));
+        let entry = std::fs::read_to_string(folder.join("discord-12.desktop"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        told.unwrap();
+        assert!(refused.is_err());
+        assert_eq!(entry.unwrap(), super::entry("12", "/opt/karting"));
     }
 
     #[cfg(windows)]
