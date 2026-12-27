@@ -277,12 +277,12 @@ pub(crate) struct Visitor;
 
 /// In the kart, whatever the shape of the picture.
 fn eye(moment: Moment) -> Transform {
-    const CLOSER: f32 = 1.35;
+    const CLOSER: f32 = 1.18;
     /// The title of the tile is on the other side.
-    const ASIDE: Vec3 = Vec3::new(0.3, 0.0, 0.16);
+    const ASIDE: Vec3 = Vec3::new(0.5, 0.0, 0.27);
     let near = moment.risen();
     let near = near * near * (3.0 - 2.0 * near);
-    let target = ASIDE + Vec3::new(0.0, 0.85, -0.75).lerp(Vec3::new(0.0, 0.95, -0.95), near);
+    let target = ASIDE + Vec3::new(0.0, 1.02, -0.75).lerp(Vec3::new(0.0, 1.1, -0.9), near);
     let away = Vec3::new(1.9, 0.8, -3.5) / 1.0.lerp(CLOSER, near);
     Transform::from_translation(target + away).looking_at(target, Vec3::Y)
 }
@@ -679,7 +679,7 @@ mod tests {
     fn the_camera_comes_closer_and_keeps_the_kart_in_sight() {
         let far = |moment| eye(moment).translation.distance(NOSE);
         let open = Moment { age: 2.0, run: 2.0 };
-        assert!(far(open) < 0.85 * far(CLOSED));
+        assert!(far(open) < 0.9 * far(CLOSED));
         for (moment, ratio) in [(CLOSED, 0.6), (CLOSED, 1.0), (CLOSED, 2.4), (open, 0.8)] {
             let from_kart = eye(moment).to_matrix().inverse();
             let lens = PerspectiveProjection {
