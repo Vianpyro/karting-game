@@ -200,10 +200,16 @@ impl Row {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::math::DVec2;
     use bevy::state::app::StatesPlugin;
+    use bevy::ui::{ComputedStackIndex, UiGlobalTransform};
+    use bevy::window::PrimaryWindow;
 
     use super::*;
+    use crate::lobby::Target;
 
     fn game() -> App {
         let mut app = App::new();
@@ -272,5 +278,75 @@ mod tests {
         app.update();
         assert!(press(&mut app, KeyCode::F1));
         assert_eq!(desk(&app), Desk::Closed);
+    }
+
+    /// Presses the button of the mouse on something, and lets it go on something else.
+    fn click(app: &mut App, from: Goal, to: Goal) {
+        for (goal, is_down) in [(from, true), (to, false)] {
+            let world = app.world_mut();
+            let mut targets = world.query::<&mut Target>();
+            targets.single_mut(world).unwrap().0 = goal;
+            world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+            buttons.clear();
+            if is_down {
+                buttons.press(MouseButton::Left);
+            } else {
+                buttons.release(MouseButton::Left);
+            }
+            app.update();
+        }
+    }
+
+    #[test]
+    fn the_mouse_changes_the_line_or_the_page_it_is_let_go_on() {
+        let mut app = game();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        let mut window = Window::default();
+        window.set_physical_cursor_position(Some(DVec2::splat(9.0)));
+        app.world_mut().spawn((window, PrimaryWindow));
+        app.world_mut().spawn((
+            Target(Goal::Back),
+            ComputedNode {
+                size: Vec2::splat(100.0),
+                ..default()
+            },
+            UiGlobalTransform::default(),
+            InheritedVisibility::VISIBLE,
+            ComputedStackIndex::default(),
+        ));
+        let theme = |app: &App| app.world().resource::<Settings>().theme();
+        let [volume, dark] = [Row::Volume, Row::Theme].map(Goal::Row);
+        let before = theme(&app);
+
+        click(&mut app, dark, dark);
+        assert_eq!(desk(&app), Desk::Closed);
+        press(&mut app, KeyCode::F1);
+        click(&mut app, dark, volume);
+        assert_eq!(desk(&app), Desk::Open(Row::Language));
+        assert_eq!(theme(&app), before);
+        click(&mut app, dark, dark);
+        assert_eq!(desk(&app), Desk::Open(Row::Theme));
+        assert_ne!(theme(&app), before);
+        let page = Goal::Page(Page::Sound);
+        click(&mut app, page, page);
+        assert_eq!(desk(&app), Desk::Open(Page::Sound.first()));
+        click(&mut app, volume, volume);
+        assert_eq!(desk(&app), Desk::Open(Row::Volume));
+    }
+
+    #[test]
+    fn a_line_is_chosen_over_a_race_or_in_the_menu() {
+        let mut world = World::new();
+        let row = |world: &mut World| {
+            let row = |chosen: Chosen| chosen.row();
+            world.run_system_once(row).unwrap()
+        };
+        world.init_resource::<Desk>();
+        assert_eq!(row(&mut world), None);
+        world.insert_resource(Front::Settings(Row::Volume));
+        assert_eq!(row(&mut world), Some(Row::Volume));
+        world.insert_resource(Desk::Open(Row::Theme));
+        assert_eq!(row(&mut world), Some(Row::Theme));
     }
 }

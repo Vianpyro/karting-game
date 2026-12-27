@@ -424,6 +424,28 @@ mod tests {
     }
 
     #[test]
+    fn buttons_of_a_gamepad_mean_the_same_wherever_nothing_is_set() {
+        use GamepadButton::*;
+        let settings = Front::Settings(Row::Volume);
+        for (button, meant, in_settings) in [
+            (DPadLeft, Act::Move(Way::Left), Act::Move(Way::Left)),
+            (DPadRight, Act::Move(Way::Right), Act::Move(Way::Right)),
+            (DPadUp, Act::Move(Way::Up), Act::Move(Way::Up)),
+            (DPadDown, Act::Move(Way::Down), Act::Move(Way::Down)),
+            (South, Act::Press, Act::Press),
+            (East, Act::Back, Act::Back),
+            (West, Act::Erase, Act::Erase),
+            (Start, Act::Start, Act::Start),
+            (LeftTrigger2, Act::Karts(-1), Act::Page),
+            (RightTrigger2, Act::Karts(1), Act::Page),
+        ] {
+            assert_eq!(pad_act(button, &Front::default()), Some(meant));
+            assert_eq!(pad_act(button, &settings), Some(in_settings));
+        }
+        assert_eq!(pad_act(Mode, &settings), None);
+    }
+
+    #[test]
     fn a_key_repeated_by_the_system_is_ignored() {
         let mut hands = Hands::default();
         for (repeat, act) in [(false, Some(Act::Press)), (true, None)] {
