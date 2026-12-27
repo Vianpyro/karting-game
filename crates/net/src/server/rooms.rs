@@ -58,6 +58,11 @@ impl Rooms {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Those that everyone left are counted until they close.
+    pub(super) fn count(&self) -> usize {
+        self.lock().rooms.len()
+    }
+
     pub(super) fn invite(&self, request: RoomRequest, now: Instant) -> RoomReply {
         let given = match request {
             RoomRequest::Create => self.create(),

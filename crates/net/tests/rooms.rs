@@ -15,7 +15,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
 use sim::{GridSize, Race, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UdpSocket;
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
 use track::Track;
 
@@ -295,4 +295,33 @@ async fn a_flood_does_not_disturb_a_race() {
     let moved = distances(&stations[0].1);
     assert!(moved[0] > 10.0, "{moved:?}");
     assert!(matches!(online.link(), Link::Open { .. }));
+}
+
+/// The whole answer, headers included.
+async fn get(server: &str, path: &str, headers: &str) -> String {
+    let address = server.strip_prefix("http://").unwrap();
+    let mut socket = TcpStream::connect(address).await.unwrap();
+    let request =
+        format!("GET {path} HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n{headers}\r\n");
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).await.unwrap();
+    answer
+}
+
+#[tokio::test]
+async fn only_its_own_machine_learns_how_many_rooms_are_open() {
+    let server = start_server().await;
+    let status = get(&server, "/status", "").await;
+    assert!(status.ends_with(r#"{"rooms":0}"#), "{status}");
+    let (first, _) = host(&server, 1).await;
+    let _second = host(&server, 1).await;
+    drop(first);
+    let status = get(&server, "/status", "").await;
+    assert!(
+        status.ends_with(r#"{"rooms":2}"#),
+        "a room waits for its players: {status}"
+    );
+    let proxied = get(&server, "/status", "x-real-ip: 192.0.2.1\r\n").await;
+    assert!(proxied.starts_with("HTTP/1.1 404"), "{proxied}");
 }
