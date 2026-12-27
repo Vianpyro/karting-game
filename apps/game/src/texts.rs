@@ -12,7 +12,7 @@ use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
     BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
-    Rate, Row, Theme,
+    Rate, Row, SeenSounds, SoundShapes, Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -175,6 +175,8 @@ pub struct MenuTexts {
     pub(crate) detail: fn(Detail) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
+    pub seen_sounds: fn(SeenSounds) -> &'static str,
+    pub sound_shapes: fn(SoundShapes) -> &'static str,
     pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub rate: fn(Rate) -> String,
@@ -335,6 +337,8 @@ static ENGLISH: Texts = Texts {
             Row::Detail => "Picture",
             Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
+            Row::SeenSounds => "Sounds shown as dots",
+            Row::SoundShapes => "Shapes of these dots",
             Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Frames(Moment::Menus) => "Frames in the menus",
@@ -384,6 +388,15 @@ static ENGLISH: Texts = Texts {
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Hidden",
             InputDisplay::Shown => "Shown",
+        },
+        seen_sounds: |shown| match shown {
+            SeenSounds::Off => "Off",
+            SeenSounds::All => "Of every kart",
+            SeenSounds::OutOfSight => "Of karts out of sight",
+        },
+        sound_shapes: |shapes| match shapes {
+            SoundShapes::Round => "All round",
+            SoundShapes::OnePerSound => "One per sound",
         },
         previews: |previews| match previews {
             Previews::Moving => "On",
@@ -545,6 +558,8 @@ static FRENCH: Texts = Texts {
             Row::Detail => "Image",
             Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
+            Row::SeenSounds => "Sons montrés par des points",
+            Row::SoundShapes => "Formes de ces points",
             Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Frames(Moment::Menus) => "Images dans les menus",
@@ -594,6 +609,15 @@ static FRENCH: Texts = Texts {
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Cachées",
             InputDisplay::Shown => "Montrées",
+        },
+        seen_sounds: |shown| match shown {
+            SeenSounds::Off => "Non",
+            SeenSounds::All => "De tous les karts",
+            SeenSounds::OutOfSight => "Des karts hors de vue",
+        },
+        sound_shapes: |shapes| match shapes {
+            SoundShapes::Round => "Toujours rondes",
+            SoundShapes::OnePerSound => "Une par son",
         },
         previews: |previews| match previews {
             Previews::Moving => "Oui",

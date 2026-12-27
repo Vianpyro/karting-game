@@ -41,6 +41,8 @@ exclude_re = [
   "nvidia::(open|heat)",
   # Truncating at the end removes nothing.
   "replace < with <= in Timeline::drive",
+  # Where the markers go is tested, and how they look is judged by eye.
+  'seen_sounds/edge\.rs:.*(in|replace) (spawn|point|plugin)\b',
   # Chooses between adding a tick and reading the race again, which give the same samples.
   "in Telemetry::follow",
   # Changes the computer that runs the tests. The one of Windows has a test there.

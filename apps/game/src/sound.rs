@@ -21,6 +21,7 @@ use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
 use crate::views::View;
 use follow::{Follower, Watcher, karts, whereabouts};
+pub(crate) use follow::{HEIGHT, TOUCH};
 pub(crate) use output::Cards;
 pub use output::Output;
 use output::{Speaker, look_for_cards};

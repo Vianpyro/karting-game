@@ -4,6 +4,7 @@ mod card;
 mod frames;
 mod levels;
 mod picture;
+mod seen;
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,7 @@ pub use card::Card;
 pub use frames::{Focus, Frames, Moment, Rate};
 pub use levels::{Levels, Preset, Volume};
 pub use picture::{Detail, Headlights, Look};
+pub use seen::{SeenSounds, SoundShapes};
 
 use crate::choice::Choice;
 use crate::files;
@@ -141,6 +143,8 @@ pub struct Settings {
     pub detail: Detail,
     pub headlights: Headlights,
     pub inputs: InputDisplay,
+    pub seen_sounds: SeenSounds,
+    pub sound_shapes: SoundShapes,
     pub previews: Previews,
     pub discord: DiscordStatus,
     pub frames: Frames,
@@ -164,6 +168,13 @@ fn known<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Choice>, D::Error>
     })
 }
 
+/// The choice some places after this one, in a circle.
+fn turned<T: Copy + PartialEq>(all: &[T], now: T, by: i8) -> T {
+    let at = all.iter().position(|other| *other == now).unwrap_or(0);
+    let next = at as isize + isize::from(by);
+    all[next.rem_euclid(all.len() as isize) as usize]
+}
+
 /// A line of the screen of the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -172,6 +183,8 @@ pub enum Row {
     Detail,
     Headlights,
     Inputs,
+    SeenSounds,
+    SoundShapes,
     Previews,
     Discord,
     Frames(Moment),
@@ -196,8 +209,10 @@ impl Settings {
             Row::Language => self.language = Some(self.language().next()),
             Row::Theme => self.theme = Some(self.theme().other()),
             Row::Detail => self.detail = self.detail.other(),
-            Row::Headlights => self.headlights = self.headlights.turn(by),
+            Row::Headlights => self.headlights = turned(&Headlights::ALL, self.headlights, by),
             Row::Inputs => self.inputs = self.inputs.other(),
+            Row::SeenSounds => self.seen_sounds = turned(&SeenSounds::ALL, self.seen_sounds, by),
+            Row::SoundShapes => self.sound_shapes = self.sound_shapes.other(),
             Row::Previews => self.previews = self.previews.other(),
             Row::Discord => self.discord = self.discord.other(),
             Row::Frames(moment) => self.frames.turn(moment, by),
@@ -490,6 +505,23 @@ mod tests {
     }
 
     #[test]
+    fn choices_turn_in_a_circle() {
+        use Headlights::{Auto, Everywhere, Off, Road};
+        let turn = |now, by| turned(&Headlights::ALL, now, by);
+        assert_eq!(
+            [turn(Everywhere, -1), turn(Auto, 1), turn(Road, 1)],
+            [Auto, Everywhere, Off]
+        );
+        let mut settings = Settings::default();
+        let seen = [1, 1, 1, -1].map(|by| {
+            settings.turn(Row::SeenSounds, by, &[]);
+            settings.seen_sounds
+        });
+        use SeenSounds::{All, OutOfSight};
+        assert_eq!(seen, [All, OutOfSight, SeenSounds::Off, OutOfSight]);
+    }
+
+    #[test]
     fn sliders_put_a_line_where_they_are() {
         let mut settings = Settings::default();
         settings.put(Row::Volume, 0.32);
@@ -534,6 +566,8 @@ mod tests {
             Row::Detail,
             Row::Headlights,
             Row::Inputs,
+            Row::SeenSounds,
+            Row::SoundShapes,
             Row::Previews,
             Row::Discord,
             Row::Frames(Moment::Menus),

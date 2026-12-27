@@ -56,13 +56,7 @@ pub enum Headlights {
 }
 
 impl Headlights {
-    const ALL: [Self; 4] = [Self::Everywhere, Self::Road, Self::Off, Self::Auto];
-
-    pub(super) fn turn(self, by: i8) -> Self {
-        let at = Self::ALL.iter().position(|other| *other == self);
-        let next = at.unwrap_or(0) as isize + isize::from(by);
-        Self::ALL[next.rem_euclid(Self::ALL.len() as isize) as usize]
-    }
+    pub(super) const ALL: [Self; 4] = [Self::Everywhere, Self::Road, Self::Off, Self::Auto];
 }
 
 #[cfg(test)]
@@ -77,12 +71,5 @@ mod tests {
             assert_eq!(Look::of(theme, Detail::Plain), Look::Flat);
         }
         assert_eq!(Detail::Plain.other().other(), Detail::Plain);
-    }
-
-    #[test]
-    fn the_headlights_turn_in_a_circle() {
-        assert_eq!(Headlights::Everywhere.turn(-1), Headlights::Auto);
-        assert_eq!(Headlights::Auto.turn(1), Headlights::Everywhere);
-        assert_eq!(Headlights::Road.turn(1), Headlights::Off);
     }
 }

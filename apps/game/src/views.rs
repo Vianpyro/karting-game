@@ -1,6 +1,7 @@
 //! One chase camera per local player.
 
 use bevy::camera::Viewport;
+use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
@@ -109,6 +110,11 @@ impl Chase {
     }
 }
 
+/// What only the view of this rank shows. The first layer is for everyone.
+pub(crate) const fn layer_of(rank: usize) -> usize {
+    rank + 1
+}
+
 /// Places the karts and the cameras. Whatever chooses the race on screen comes before.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
 pub(crate) struct Arrange;
@@ -141,6 +147,7 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
             Chase::behind(kart, state.body()),
             Direct,
             lens(),
+            RenderLayers::from_layers(&[0, layer_of(rank)]),
             Camera {
                 order: rank as isize,
                 ..default()
@@ -156,6 +163,7 @@ pub(crate) fn rehearsal() -> impl Bundle {
     (
         Direct,
         lens(),
+        RenderLayers::from_layers(&[0, layer_of(0)]),
         Camera {
             order: -1,
             ..default()

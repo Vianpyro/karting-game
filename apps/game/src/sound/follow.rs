@@ -25,8 +25,10 @@ const LEAP: u32 = 60;
 /// A boost that gains less is the same one.
 const NEW_BOOST: f32 = 0.1;
 /// Slower contacts are karts that lean on each other, in metres per second.
-const TOUCH: f32 = 1.0;
+pub(crate) const TOUCH: f32 = 1.0;
 const HARDEST: f32 = 10.0;
+/// The engine and the driver, above the ground.
+pub(crate) const HEIGHT: Vec3 = Vec3::new(0.0, 0.8, 0.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Noise {
@@ -249,8 +251,6 @@ pub(super) fn karts(driving: &Driving, watcher: Watcher) -> [Option<Kart>; KARTS
 
 /// Where the rays start and what they look for.
 pub(super) fn whereabouts(driving: &Driving) -> Whereabouts {
-    /// The engine and the driver, above the ground.
-    const HEIGHT: Vec3 = Vec3::new(0.0, 0.8, 0.0);
     let (race, views) = (driving.race(), driving.views());
     let players = race.karts().skip(views.start).take(views.len());
     let listeners: Vec<_> = players

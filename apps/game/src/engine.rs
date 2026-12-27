@@ -180,6 +180,7 @@ fn run_one_by_one(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::mem::ManuallyDrop;
     use std::sync::Mutex;
     use std::thread::{self, ThreadId};
     use std::time::Instant;
@@ -258,7 +259,8 @@ mod tests {
 
     #[test]
     fn closing_does_not_wait_for_ever() {
-        let pool = TaskPoolBuilder::new().num_threads(2).build();
+        // Dropped, it could end one thread while the other still waits for it.
+        let pool = ManuallyDrop::new(TaskPoolBuilder::new().num_threads(2).build());
         let (end, ended) = mpsc::channel::<()>();
         pool.spawn(async move {
             let _ = ended.recv();
