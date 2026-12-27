@@ -16,15 +16,15 @@ const PARTS: Duration = Duration::from_millis(220);
 const STOPS: Duration = Duration::from_millis(80);
 const RADIUS: f32 = 0.8;
 
-const FOLDS: [Color; 4] = [
+pub(super) const FOLDS: [Color; 4] = [
     Color::srgb_u8(150, 28, 30),
     Color::srgb_u8(178, 38, 36),
     Color::srgb_u8(204, 54, 44),
     Color::srgb_u8(178, 38, 36),
 ];
-const FRINGE: Color = Color::srgb_u8(236, 184, 72);
-const SLATS: [Color; 2] = [Color::srgb_u8(134, 146, 160), Color::srgb_u8(116, 128, 143)];
-const HANDLE: Color = Color::srgb_u8(74, 84, 98);
+pub(super) const FRINGE: Color = Color::srgb_u8(236, 184, 72);
+pub(super) const SLATS: [Color; 2] = [Color::srgb_u8(134, 146, 160), Color::srgb_u8(116, 128, 143)];
+pub(super) const HANDLE: Color = Color::srgb_u8(74, 84, 98);
 
 #[derive(Component)]
 pub(super) enum Curtain {

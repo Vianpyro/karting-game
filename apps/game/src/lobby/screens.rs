@@ -12,10 +12,11 @@ use bevy::window::PrimaryWindow;
 use net::testing::start_server;
 use protocol::invitation::RoomRequest;
 
-use super::front::Goal;
+use super::front::{Goal, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
 use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
+use crate::cardboard::EDGE;
 use crate::choice::tests::offer_of;
 use crate::choice::{Offer, Steps};
 use crate::devices::{Device, Half};
@@ -350,5 +351,209 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
     ];
     for goal in wanted.into_iter().chain(rows.map(Goal::Row)).chain(letters) {
         assert!(reached.contains(&goal), "{goal:?}");
+    }
+}
+
+type Pieces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        Option<&'static Text>,
+        Has<BackgroundGradient>,
+    ),
+>;
+
+/// Where the texts and the holes below a target are, from its corner, in hundredths of the smaller
+/// side of the window. The holes have no name.
+fn laid(
+    In(from): In<Goal>,
+    targets: Query<(Entity, &Target)>,
+    (pieces, children): (Pieces, Query<&Children>),
+    window: Single<&Window>,
+) -> Vec<(String, Rect)> {
+    let unit = window.physical_size().min_element() as f32 / 100.0;
+    let (card, _) = targets.iter().find(|(_, target)| target.0 == from).unwrap();
+    let (node, at, ..) = pieces.get(card).unwrap();
+    let (back, corner) = (at.affine().inverse(), 0.5 * node.size());
+    let mut found: Vec<(String, Rect)> = Vec::new();
+    let below = children.iter_descendants_depth_first(card);
+    for (node, at, text, is_hole) in below.filter_map(|id| pieces.get(id).ok()) {
+        if text.is_none() && !is_hole {
+            continue;
+        }
+        let middle = back.transform_point2(at.translation) + corner;
+        let place = Rect::from_center_size(middle / unit, node.size() / unit);
+        let name = text.map(|text| text.0.clone()).unwrap_or_default();
+        // The letters of a sticker lie on their own shadow.
+        found.pop_if(|(last, _)| !name.is_empty() && *last == name);
+        found.push((name, place));
+    }
+    found
+}
+
+/// The size of a card, then where what it holds begins, and how large the holes are.
+fn check_card(app: &mut App, card: Card, wanted: &[(&str, [f32; 4])]) {
+    let world = app.world_mut();
+    let found = world.run_system_once_with(laid, Goal::Card(card)).unwrap();
+    let names = |all: Vec<&str>| all.join("|");
+    assert_eq!(
+        names(found.iter().map(|(name, _)| name.as_str()).collect()),
+        names(wanted.iter().map(|(name, _)| *name).collect())
+    );
+    for ((name, place), (_, wanted)) in found.iter().zip(wanted) {
+        let size = if name.is_empty() {
+            place.size()
+        } else {
+            Vec2::ZERO
+        };
+        let place = [place.min.x, place.min.y, size.x, size.y];
+        let is_there = place.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.2);
+        assert!(
+            is_there,
+            "{name:?} of {card:?} is at {place:.2?}, not {wanted:?}"
+        );
+    }
+}
+
+fn choosing(cups: usize, size: UVec2, card: Card) -> App {
+    let offer = offer_of(cups, Steps::All);
+    let mut app = game_with(offer, size, Language::French, Theme::Light);
+    let then = Then::Tiles;
+    show(&mut app, Front::Choosing { card, then }, Hand::Keyboard);
+    app
+}
+
+const WIDE: UVec2 = UVec2::new(1600, 900);
+const SQUARE: UVec2 = UVec2::new(1000, 1000);
+const TALL: UVec2 = UVec2::new(900, 1600);
+
+#[test]
+fn a_cup_shows_its_name_above_its_maps_or_beside_them() {
+    let mut app = choosing(2, WIDE, Card::Cup(1));
+    let above = [
+        ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
+        ("1 piste", [2.4, 10.1, 0.0, 0.0]),
+        ("En chantier", [12.4, 10.2, 0.0, 0.0]),
+        ("", [2.4, 14.9, 28.7, 20.0]),
+        ("", [32.1, 14.9, 28.7, 20.0]),
+        ("", [2.4, 35.9, 28.7, 20.0]),
+        ("", [32.1, 35.9, 28.7, 20.0]),
+    ];
+    check_card(&mut app, Card::Cup(1), &above);
+    let mut app = choosing(4, WIDE, Card::Cup(1));
+    let beside = [
+        ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
+        ("1 piste", [2.4, 8.1, 0.0, 0.0]),
+        ("En chantier", [3.7, 12.1, 0.0, 0.0]),
+        ("", [20.8, 2.4, 19.5, 10.4]),
+        ("", [41.3, 2.4, 19.5, 10.4]),
+        ("", [20.8, 13.9, 19.5, 10.4]),
+        ("", [41.3, 13.9, 19.5, 10.4]),
+    ];
+    check_card(&mut app, Card::Cup(1), &beside);
+}
+
+#[test]
+fn a_cup_has_holes_for_the_maps_to_come() {
+    let mut app = choosing(6, TALL, Card::Cup(2));
+    let tall = [
+        ("Coupe 2", [2.4, 2.4, 0.0, 0.0]),
+        ("2 pistes", [2.4, 6.9, 0.0, 0.0]),
+        ("", [2.4, 11.6, 9.2, 13.6]),
+        ("", [12.7, 11.6, 9.2, 13.6]),
+        ("", [2.4, 26.1, 9.2, 13.6]),
+        ("", [12.7, 26.1, 9.2, 13.6]),
+    ];
+    check_card(&mut app, Card::Cup(2), &tall);
+}
+
+#[test]
+fn the_mode_shows_the_start_of_a_track_above_its_name() {
+    let mut app = choosing(2, WIDE, Card::Mode(0));
+    let wanted = [
+        ("", [2.4, 2.4, 73.1, 40.8]),
+        ("Grand Prix", [2.4, 44.6, 0.0, 0.0]),
+        ("Entre amis", [2.4, 52.6, 0.0, 0.0]),
+    ];
+    check_card(&mut app, Card::Mode(0), &wanted);
+}
+
+/// Where the targets are in the window, in the same unit.
+fn aims(
+    targets: Query<(
+        &Target,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+    )>,
+    window: Single<&Window>,
+) -> Vec<(Goal, Rect)> {
+    let unit = window.physical_size().min_element() as f32 / 100.0;
+    let seen = targets.iter().filter(|(.., shown)| shown.get());
+    seen.map(|(target, node, at, _)| {
+        let place = Rect::from_center_size(at.translation / unit, node.size() / unit);
+        (target.0, place)
+    })
+    .collect()
+}
+
+#[test]
+fn cards_are_of_one_size_and_equally_far_apart() {
+    for (cups, size, columns, wanted) in [
+        (1, WIDE, 1, [31.0, 25.0, 108.8, 83.3]),
+        (1, SQUARE, 1, [5.0, 25.0, 57.0, 83.3]),
+        (1, TALL, 1, [5.0, 25.0, 57.0, 161.1]),
+        (4, WIDE, 2, [5.0, 25.0, 68.2, 51.6]),
+        (5, WIDE, 3, [5.0, 25.0, 46.0, 51.6]),
+        (5, TALL, 2, [5.0, 25.0, 29.3, 66.9]),
+    ] {
+        let mut app = choosing(cups, size, Card::Cup(0));
+        let aims = app.world_mut().run_system_once(aims).unwrap();
+        let place = |at| {
+            let mut aims = aims.iter();
+            aims.find(|(goal, _)| *goal == Goal::Card(Card::Cup(at)))
+                .unwrap()
+                .1
+        };
+        let first = place(0);
+        let found = [first.min.x, first.min.y, first.max.x, first.max.y];
+        let is_there = found.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.2);
+        assert!(
+            is_there,
+            "{found:.2?}, not {wanted:?} with {cups} at {size}"
+        );
+        for at in 1..cups {
+            let from = vec2((at % columns) as f32, (at / columns) as f32);
+            // The edge of the cardboard is below a card.
+            let step = first.size() + vec2(3.4, 3.4 + EDGE);
+            let away = (place(at).center() - first.center() - from * step).abs();
+            assert!(
+                away.max_element() < 1.0,
+                "card {at} of {cups} is {away} away"
+            );
+            let size = (place(at).size() - first.size()).abs();
+            assert!(
+                size.max_element() < 0.3,
+                "card {at} of {cups} is larger by {size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_arrows_of_the_pages_are_beside_the_title() {
+    // The arrow that leads nowhere keeps its place.
+    for (card, way, x) in [(0, Way::Right, 40.6), (6, Way::Left, 33.1)] {
+        let mut app = choosing(7, WIDE, Card::Cup(card));
+        let aims = app.world_mut().run_system_once(aims).unwrap();
+        let mut arrows = aims
+            .iter()
+            .filter(|(goal, _)| matches!(goal, Goal::Leaf(_)));
+        let (goal, at) = arrows.next().unwrap();
+        assert_eq!(*goal, Goal::Leaf(way));
+        assert!((at.min - vec2(x, 16.7)).abs().max_element() < 0.2, "{at:?}");
+        assert!(arrows.next().is_none());
     }
 }

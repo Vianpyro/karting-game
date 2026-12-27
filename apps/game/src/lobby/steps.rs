@@ -130,7 +130,7 @@ fn cards(
                 }
                 // The last line is as wide as the others.
                 for _ in cards.len()..line {
-                    row.spawn(share());
+                    row.spawn(node.clone());
                 }
             });
         }

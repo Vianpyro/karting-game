@@ -974,6 +974,147 @@ mod tests {
         assert_eq!(curtains(&mut app), 3);
     }
 
+    /// Where a part of a curtain is, from the corner of its hole, in shares of its size.
+    #[derive(Debug)]
+    struct Part {
+        place: Rect,
+        color: Color,
+        /// From the upper left one, clockwise.
+        round: [bool; 4],
+    }
+
+    /// What the curtain of a tile draws, from back to front, and the size of a pixel.
+    fn parts(app: &mut App, tile: Tile) -> (Vec<Part>, f32) {
+        let world = app.world_mut();
+        let mut holes = world.query::<(&Shows, &Children)>();
+        let (_, inside) = holes
+            .iter(world)
+            .find(|(shows, _)| shows.0 == tile)
+            .unwrap();
+        let mut curtains = inside.iter();
+        let curtain = curtains.find(|id| world.get::<curtain::Curtain>(*id).is_some());
+        let curtain = curtain.unwrap();
+        assert!(
+            world.get::<ZIndex>(curtain).unwrap().0 < 0,
+            "it hides the title"
+        );
+        let mut children = world.query::<&Children>();
+        let mut nodes =
+            world.query::<(&ComputedNode, &UiGlobalTransform, Option<&BackgroundColor>)>();
+        let (whole, at, _) = nodes.get(world, curtain).unwrap();
+        let (size, back) = (whole.size(), at.affine().inverse());
+        let below = children.query(world);
+        let below: Vec<_> = below.iter_descendants_depth_first(curtain).collect();
+        let parts = below.into_iter().filter_map(|id| {
+            let (node, at, color) = nodes.get(world, id).unwrap();
+            let middle = back.transform_point2(at.translation) / size + 0.5;
+            let radii = node.border_radius;
+            let round = [
+                radii.top_left,
+                radii.top_right,
+                radii.bottom_right,
+                radii.bottom_left,
+            ];
+            Some(Part {
+                place: Rect::from_center_size(middle, node.size() / size),
+                color: color
+                    .map(|color| color.0)
+                    .filter(|color| *color != Color::NONE)?,
+                round: round.map(|radius| radius.max_element() > 0.0),
+            })
+        });
+        (parts.collect(), 1.0 / size.min_element())
+    }
+
+    fn check_parts(app: &mut App, tile: Tile, wanted: &[Part]) {
+        let (parts, pixel) = parts(app, tile);
+        assert_eq!(parts.len(), wanted.len(), "{tile:?}");
+        for (n, (part, wanted)) in parts.iter().zip(wanted).enumerate() {
+            let what = format!("{n} of {tile:?}: {part:?}, not {wanted:?}");
+            let away = |a: Vec2, b: Vec2| (a - b).abs().max_element();
+            assert!(
+                away(part.place.min, wanted.place.min) < 2.0 * pixel,
+                "{what}"
+            );
+            assert!(
+                away(part.place.max, wanted.place.max) < 2.0 * pixel,
+                "{what}"
+            );
+            assert_eq!(
+                (part.color, part.round),
+                (wanted.color, wanted.round),
+                "{what}"
+            );
+        }
+    }
+
+    /// The pieces of a sheet of this many columns and rows, round at the corners of the hole only.
+    fn pieces(sheet: Rect, count: UVec2, color: impl Fn(UVec2) -> Color) -> Vec<Part> {
+        let round = |place: Rect| {
+            let [left, top] = [place.min.x, place.min.y].map(|side| side < 1e-3);
+            let [right, bottom] = [place.max.x, place.max.y].map(|side| side > 1.0 - 1e-3);
+            [top && left, top && right, bottom && right, bottom && left]
+        };
+        let size = sheet.size() / count.as_vec2();
+        let at = (0..count.y).flat_map(|y| (0..count.x).map(move |x| uvec2(x, y)));
+        at.map(|at| {
+            let from = sheet.min + at.as_vec2() * size;
+            let place = Rect::from_corners(from, from + size);
+            Part {
+                place,
+                color: color(at),
+                round: round(place),
+            }
+        })
+        .collect()
+    }
+
+    #[test]
+    fn each_curtain_covers_its_hole() {
+        use crate::paint::{INK, PAPER};
+        use curtain::{FOLDS, FRINGE, HANDLE, SLATS};
+        let mut app = begun(Theme::Light, |_| {});
+        app.update();
+        app.update();
+        let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
+
+        let height = hole_height(&mut app, Tile::Play);
+        let mut cloth = Vec::new();
+        for (from, to) in [(0.0, 0.505), (0.495, 1.0)] {
+            let half = Rect::new(from, 0.0, to, 1.0);
+            cloth.extend(pieces(half, UVec2::ONE, |_| FOLDS[1]));
+            cloth.extend(pieces(half, uvec2(11, 1), |at| FOLDS[at.x as usize % 4]));
+            let unit = SIZE.y as f32 / 100.0 / height;
+            let fringe = Rect::new(from, 1.0 - 1.8 * unit, to, 1.0 - unit);
+            cloth.extend(pieces(fringe, UVec2::ONE, |_| FRINGE));
+        }
+        check_parts(&mut app, Tile::Play, &cloth);
+
+        let mut shutter = pieces(whole, UVec2::ONE, |_| SLATS[1]);
+        shutter.extend(pieces(whole, uvec2(1, 10), |at| match at.y {
+            9 => HANDLE,
+            y => SLATS[y as usize % 2],
+        }));
+        check_parts(&mut app, Tile::Online(Entrance::Create), &shutter);
+
+        let mut flag = pieces(whole, UVec2::ONE, |_| PAPER);
+        flag.extend(pieces(whole, uvec2(5, 7), |at| {
+            if (at.x + at.y).is_multiple_of(2) {
+                INK
+            } else {
+                PAPER
+            }
+        }));
+        check_parts(&mut app, Tile::Online(Entrance::Join), &flag);
+    }
+
+    fn hole_height(app: &mut App, tile: Tile) -> f32 {
+        let world = app.world_mut();
+        let mut holes = world.query::<(&Shows, &ComputedNode)>();
+        let mut holes = holes.iter(world);
+        holes.find(|(shows, _)| shows.0 == tile).unwrap().1.size().y
+    }
+
     #[test]
     fn curtains_open_on_the_pictures_once() {
         let mut app = curtained(Theme::Light, |_| {});
