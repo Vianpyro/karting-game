@@ -292,6 +292,7 @@ mod tests {
     #[test]
     fn a_station_waits_for_a_silent_server() {
         let mut prediction = prediction(MAX_LEAD);
+        assert_eq!(prediction.lead(), MAX_LEAD);
         assert_eq!(prediction.drive(&[Some(GO)]), Progress::Waiting);
         prediction.receive(&state(&after(1), 0)).unwrap();
         assert_ne!(prediction.drive(&[Some(GO)]), Progress::Waiting);
