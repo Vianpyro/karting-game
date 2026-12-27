@@ -11,7 +11,7 @@ use protocol::room::RaceView;
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Recording, Setup};
-use sim::{Body, Event, Kart, KartId, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Body, Event, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tuning};
 
 use crate::Screen;
 use crate::devices::Devices;
@@ -225,6 +225,11 @@ impl Driving {
             Activity::Workshop(_) => None,
         }
     }
+}
+
+/// The lap a kart is in, from 1.
+pub(crate) fn lap_of(kart: &Kart) -> i32 {
+    (kart.progress().laps + 1).clamp(1, LAPS)
 }
 
 #[cfg(any(test, feature = "workshop"))]
