@@ -4,8 +4,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use input::{Button, DriveInput, Pedal, Steer};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Half {
+    #[default]
     Left,
     Right,
 }
@@ -138,7 +139,33 @@ impl Devices<'_, '_> {
     }
 
     pub fn starting(&self) -> bool {
-        self.keys.just_pressed(KeyCode::Enter) || self.any_pad_just_pressed(GamepadButton::Start)
+        self.starter(Half::default()).is_some()
+    }
+
+    /// What asks for the race. Enter belongs to no half, so the keyboard answers with this one.
+    pub fn starter(&self, half: Half) -> Option<Device> {
+        let pads = self.pads.iter();
+        let mut pads = pads.filter(|(_, pad)| pad.just_pressed(GamepadButton::Start));
+        let keyboard = self.keys.just_pressed(KeyCode::Enter);
+        keyboard
+            .then_some(Device::Keyboard(half))
+            .or_else(|| pads.next().map(|(pad, _)| Device::Gamepad(pad)))
+    }
+
+    /// The half of the keyboard with a key that has just been pressed.
+    pub fn moving(&self) -> Option<Half> {
+        [Half::Left, Half::Right].into_iter().find(|half| {
+            let Keys {
+                accelerate,
+                brake,
+                left,
+                right,
+                drift,
+                option,
+            } = half.keys();
+            self.keys
+                .any_just_pressed([accelerate, brake, left, right, drift, option])
+        })
     }
 
     /// How many karts are added to the next race, or removed from it.
