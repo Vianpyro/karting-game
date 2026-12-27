@@ -26,6 +26,8 @@ use crate::texts::Language;
 pub(crate) const APPLICATION: &str = "1586493058403274882";
 /// The name of the picture in that application.
 const LOGO: &str = "logo";
+/// For a friend without the game. Discord refuses a button beside an invitation, but not a link.
+const DOWNLOAD: &str = "https://github.com/Vianpyro/karting-game/releases/latest";
 
 /// Said by Discord when the player accepts an invitation.
 const JOIN: &str = "ACTIVITY_JOIN";
@@ -280,8 +282,9 @@ fn show(
     let texts = status.language.texts();
     let mut activity = Activity::new()
         .details((texts.presence)(status.doing))
+        .details_url(DOWNLOAD)
         .timestamps(Timestamps::new().start(since))
-        .assets(Assets::new().large_image(LOGO));
+        .assets(Assets::new().large_image(LOGO).large_url(DOWNLOAD));
     if let Some(course) = status.doing.course() {
         activity = activity.state((texts.course)(course));
     }
@@ -395,6 +398,8 @@ mod tests {
                 let activity = &message["args"]["activity"];
                 assert!(activity["timestamps"]["start"].as_i64() > Some(1_700_000_000));
                 assert_eq!(activity["assets"]["large_image"], LOGO);
+                assert_eq!(activity["assets"]["large_url"], DOWNLOAD);
+                assert_eq!(activity["details_url"], DOWNLOAD);
                 self.activities.lock().unwrap().push(activity.clone());
                 let lines = ["details", "state"].map(|line| activity[line].as_str());
                 let lines: Vec<_> = lines.into_iter().flatten().collect();

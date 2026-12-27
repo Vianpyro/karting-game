@@ -58,7 +58,7 @@ Page Up and Page Down change the volume. On the page of the sound, each part of 
 
 When Discord runs on the same computer, it shows the game on the profile of the player, with the time since the game was opened and whether they are in the lobby or in a race, and with how many players. In a race it adds the lap and the place of the best placed player of the screen, a few seconds late. A line of the settings turns it off, and the game then does not talk to Discord.
 
-In a room of the server that has a place left, the player can invite friends from Discord. A friend who accepts arrives in the room a few seconds later, even from a race, without typing the code. Others can ask to come, and the player accepts them or not. Discord receives the code for this but never shows it, since it would let anyone in. It also starts the game of a friend who has closed it, once that copy has been opened before.
+In a room of the server that has a place left, the player can invite friends from Discord. A friend who accepts arrives in the room a few seconds later, even from a race, without typing the code. Others can ask to come, and the player accepts them or not. Discord receives the code for this but never shows it, since it would let anyone in. It also starts the game of a friend who has closed it, once that copy has been opened before. A friend without the game finds it behind the text and the picture of the status, which lead to the latest release.
 
 ## Driving
 
