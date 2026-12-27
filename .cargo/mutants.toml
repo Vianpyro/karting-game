@@ -41,6 +41,8 @@ exclude_re = [
   "replace < with <= in Timeline::drive",
   # Chooses between adding a tick and reading the race again, which give the same samples.
   "in Telemetry::follow",
+  # Changes the computer that runs the tests. The one of Windows has a test there.
+  'launch\.rs:.*(in|replace) register',
   # Only differs on the exact tick after 30 minutes.
   "replace > with == in Shop<'_>::act",
 ]
