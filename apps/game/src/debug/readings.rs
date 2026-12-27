@@ -140,6 +140,20 @@ fn known(text: Option<String>) -> String {
     text.unwrap_or_else(|| "indisponible".into())
 }
 
+fn lead(ticks: usize) -> String {
+    let time = 1e3 * ticks as f32 / TICKS_PER_SECOND as f32;
+    format!("{time:.0} ms ({ticks} ticks)")
+}
+
+fn shared_out(roads: impl Iterator<Item = Road>) -> String {
+    let (direct, relayed): (Vec<_>, Vec<_>) = roads.partition(|road| *road == Road::Direct);
+    format!(
+        "{} en direct, {} par le serveur",
+        direct.len(),
+        relayed.len()
+    )
+}
+
 impl Origins<'_> {
     fn race(&self) -> Vec<Fact> {
         let Some(driving) = self.driving.as_deref() else {
@@ -269,9 +283,8 @@ impl Origins<'_> {
                 ]);
                 if let Some(prediction) = self.driving.as_deref().and_then(Driving::prediction) {
                     let ticks = prediction.lead();
-                    let lead = 1e3 * ticks as f32 / TICKS_PER_SECOND as f32;
                     facts.extend([
-                        fact(Value::Lead, format!("{lead:.0} ms ({ticks} ticks)")),
+                        fact(Value::Lead, lead(ticks)),
                         fact(
                             Value::Correction,
                             format!("{:.0} cm", prediction.correction() * 100.0),
@@ -294,15 +307,7 @@ impl Origins<'_> {
         if let Some(phones) = self.phones.as_deref() {
             let connected = phones.0.connected();
             let roads = connected.iter().filter_map(|phone| phones.0.road(*phone));
-            let (direct, relayed): (Vec<_>, Vec<_>) = roads.partition(|r| *r == Road::Direct);
-            facts.push(fact(
-                Value::Phones,
-                format!(
-                    "{} en direct, {} par le serveur",
-                    direct.len(),
-                    relayed.len()
-                ),
-            ));
+            facts.push(fact(Value::Phones, shared_out(roads)));
         }
         facts
     }
@@ -368,6 +373,18 @@ mod tests {
             states_received: sent * 2,
             ..Traffic::default()
         }
+    }
+
+    #[test]
+    fn values_are_told_in_words() {
+        assert_eq!(known(None), "indisponible");
+        assert_eq!(known(Some("61 °C".into())), "61 °C");
+        assert_eq!(lead(6), "50 ms (6 ticks)");
+        let roads = [Road::Direct, Road::Relayed, Road::Direct];
+        assert_eq!(
+            shared_out(roads.into_iter()),
+            "2 en direct, 1 par le serveur"
+        );
     }
 
     #[test]

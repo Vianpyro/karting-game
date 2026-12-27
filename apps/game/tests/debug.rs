@@ -304,6 +304,20 @@ fn pinned_values_are_read_while_the_debug_mode_is_closed() {
 }
 
 #[test]
+fn values_change_ten_times_per_second_at_most() {
+    let mut station = Station::racing("pace");
+    station.ask("epingler horloge");
+    let mut read = Vec::new();
+    for _ in 0..40 {
+        station.frames(1);
+        let readings = station.app.world().resource::<Readings>();
+        read.push(readings.get(Value::Clock).map(str::to_owned));
+    }
+    read.dedup();
+    assert!((9..=12).contains(&read.len()), "{read:?} in one second");
+}
+
+#[test]
 fn an_open_window_reads_its_values() {
     let mut station = Station::racing("windows");
     for tool in [Tool::Race, Tool::Kart, Tool::Performance, Tool::Network] {
