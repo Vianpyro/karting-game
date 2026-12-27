@@ -19,8 +19,8 @@ use crate::chart::{Chart, Map};
 use crate::dress::{BULB, Coat, Dress, HEADLIGHT, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
+use crate::on_screen::OnScreen;
 use crate::paint::PLAYERS;
-use crate::race::Driving;
 use crate::settings::{Look, Settings};
 use crate::sunlight::{Casts, Shadows, Toy};
 use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
@@ -289,8 +289,9 @@ impl Shapes {
 }
 
 /// Every place of the grid has a kart, and those that do not race are hidden.
-pub(crate) fn seat_karts(driving: Res<Driving>, mut models: Query<(&Model, &mut Visibility)>) {
-    let karts = driving.race().grid().get();
+pub(crate) fn seat_karts(on_screen: OnScreen, mut models: Query<(&Model, &mut Visibility)>) {
+    let Some(seen) = on_screen.seen() else { return };
+    let karts = seen.race().grid().get();
     for (model, mut shown) in &mut models {
         shown.set_if_neq(if model.0 < karts {
             Visibility::Inherited
@@ -301,7 +302,7 @@ pub(crate) fn seat_karts(driving: Res<Driving>, mut models: Query<(&Model, &mut 
 }
 
 pub(crate) fn move_karts(
-    driving: Res<Driving>,
+    on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     paints: Res<SparkPaints>,
     mut models: Query<(&Model, &mut Transform)>,
@@ -312,8 +313,9 @@ pub(crate) fn move_karts(
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
-    let race = driving.race();
-    for (id, kart, body) in driving.between(fixed.overstep_fraction()) {
+    let Some(seen) = on_screen.seen() else { return };
+    let race = seen.race();
+    for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
         let up = race.track().at(kart.progress().distance).up();
         for (_, mut at) in models.iter_mut().filter(|(model, _)| model.0 == id.index()) {
             *at = Transform::from_translation(body.position)
@@ -350,12 +352,13 @@ pub(crate) fn move_karts(
 /// Tells the shadows where [`move_karts`] put the karts.
 pub(crate) fn move_shadows(
     shadows: Res<Shadows>,
-    (driving, places): (Res<Driving>, Res<Places>),
+    (on_screen, places): (OnScreen, Res<Places>),
     (settings, dimmer): (Res<Settings>, Res<Dimmer>),
     models: Query<(&Model, &Transform)>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
-    let race = driving.race();
+    let Some(seen) = on_screen.seen() else { return };
+    let race = seen.race();
     let length = race.track().length();
     let karts = race.karts().filter_map(|(id, kart)| {
         let (_, at) = models.iter().find(|(model, _)| model.0 == id.index())?;

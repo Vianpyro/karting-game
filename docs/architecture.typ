@@ -28,7 +28,7 @@ This document describes the structure. The reasons are in the decision records, 
   stroke: 0.5pt,
   [*Component*], [*Responsibility*], [*May depend on*],
   [`crates/input`], [What a driver can ask of a kart.], [none],
-  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005"), #adr("0021")).], [none],
+  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005"), #adr("0021")). Lists the cups (#adr("0030")).], [none],
   [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`input`, `track`],
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see (#adr("0022")).], [`input`, `sim`, `track`],
@@ -40,11 +40,11 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
   [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013"), #adr("0026")). Its server half gives each room of `authority` its sockets and its clock. Its front holds the ports while a new server replaces another (#adr("0029")).], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
-  [`apps/server`], [The settings of the server and of the front, as a container for the home server.], [`net`],
+  [`apps/server`], [The settings of the server and of the front, as a container for the home server.], [`net`, `track`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
   [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
-  [`tracks/`], [One TOML file per track.], [none],
+  [`tracks/`], [One TOML file per track, and the catalogue of the cups.], [none],
 )
 
 A crate is created with its first working code. `tests/architecture/boundaries.sh` reads the crate graph and fails on any dependency missing from this table. Bevy and the library that opens the sound card may appear in `apps/game` only, and the network libraries in `crates/net` only.
@@ -215,7 +215,7 @@ Each pair of programs has tagged unions, one for each direction, defined in `cra
 
 The network, the sound and the loading of files run on their own threads and exchange messages with the game through bounded channels. A full channel drops driving input, and closes the connection that filled it with other messages. The inputs of phones are the exception. Their thread keeps the newest packet of each phone, and the game takes it at each tick, because a queue would only add delay.
 
-What a race is drawn from is prepared behind the menu, on the threads of Bevy for long work, and kept from one race to the next (#adr("0028")). A camera draws it below the menu until all its shaders are compiled.
+What a race is drawn from is prepared behind the menu, on the threads of Bevy for long work, and kept from one race to the next (#adr("0028")). A camera draws it below the menu until all its shaders are compiled. The tiles then show a race of bots in it, which is never the race of a player (#adr("0031")).
 
 The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to fifteen per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock runs up to 10 % faster or slower so that its inputs reach the server two ticks before they are needed. The worst moment of each half second decides, and a station that is late hurries at once.
 

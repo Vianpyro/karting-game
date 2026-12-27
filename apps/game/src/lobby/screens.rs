@@ -15,7 +15,9 @@ use protocol::invitation::RoomRequest;
 use super::front::Goal;
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
-use super::{Answer, Draft, Entrance, Front, Tile, plugin};
+use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
+use crate::choice::tests::offer_of;
+use crate::choice::{Offer, Steps};
 use crate::devices::{Device, Half};
 use crate::direct::tests::{develop, snap, studio_of};
 use crate::menu::Page;
@@ -26,8 +28,13 @@ use crate::texts::Language;
 use crate::{Screen, engine, menu, race};
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
+    game_with(offer_of(1, Steps::OnlyChoices), size, language, theme)
+}
+
+fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App {
     let mut app = studio_of(size, engine::plugins());
     app.init_state::<Screen>()
+        .insert_resource(offer)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(Settings::in_language(language).in_theme(theme))
         .insert_resource(Server("http://127.0.0.1:9".into()))
@@ -138,6 +145,53 @@ fn check(app: &mut App, on: &str) {
             assert!(is_free, "{other:?} is over {text:?} on {on}");
         }
     }
+}
+
+/// The steps with every number of cards that changes how they are arranged.
+fn check_steps(size: UVec2) {
+    for (cups, language) in [
+        (1, Language::French),
+        (2, Language::English),
+        (4, Language::French),
+        (6, Language::French),
+        (7, Language::English),
+    ] {
+        let offer = offer_of(cups, Steps::All);
+        let mut app = game_with(offer, size, language, Theme::Light);
+        crowd(&mut app);
+        let last = Card::Cup(cups - 1);
+        let steps = [Card::Mode(0), Card::Cup(0), last].map(|card| Front::Choosing {
+            card,
+            then: Then::Tiles,
+        });
+        for front in [Front::default()].into_iter().chain(steps) {
+            show(&mut app, front.clone(), Hand::Keyboard);
+            check(
+                &mut app,
+                &format!("{front:?} of {cups} at {size}, {language:?}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart() {
+    check_steps(UVec2::new(1920, 1080));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_an_old_shape() {
+    check_steps(UVec2::new(1024, 768));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_a_square_window() {
+    check_steps(UVec2::new(1024, 1024));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_a_tall_window() {
+    check_steps(UVec2::new(576, 1024));
 }
 
 /// The tile of the room, from the server that has it or that refuses.

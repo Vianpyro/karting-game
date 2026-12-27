@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
-use serde::{Deserialize, Serialize};
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer, Serialize};
 use sound::Layer;
 
 pub use card::Card;
@@ -18,6 +19,7 @@ pub use frames::{Focus, Frames, Moment, Rate};
 pub use levels::{Levels, Preset, Volume};
 pub use picture::{Detail, Headlights, Look};
 
+use crate::choice::Choice;
 use crate::files;
 use crate::texts::{Language, Texts};
 
@@ -34,6 +36,24 @@ impl InputDisplay {
         match self {
             Self::Hidden => Self::Shown,
             Self::Shown => Self::Hidden,
+        }
+    }
+}
+
+/// Whether the race behind the menu plays in the tile that is chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Previews {
+    #[default]
+    Moving,
+    Still,
+}
+
+impl Previews {
+    fn other(self) -> Self {
+        match self {
+            Self::Moving => Self::Still,
+            Self::Still => Self::Moving,
         }
     }
 }
@@ -110,6 +130,9 @@ struct System {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// What was raced last. One that this version does not know counts as none.
+    #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
+    pub(crate) last: Option<Choice>,
     /// None follows the system, like the theme.
     language: Option<Language>,
     theme: Option<Theme>,
@@ -118,6 +141,7 @@ pub struct Settings {
     pub detail: Detail,
     pub headlights: Headlights,
     pub inputs: InputDisplay,
+    pub previews: Previews,
     pub discord: DiscordStatus,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
@@ -125,6 +149,19 @@ pub struct Settings {
     pub card: Option<Card>,
     pub volume: Volume,
     pub levels: Levels,
+}
+
+fn known<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Choice>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Last {
+        Known(Choice),
+        Unknown(IgnoredAny),
+    }
+    Ok(match Last::deserialize(from)? {
+        Last::Known(choice) => Some(choice),
+        Last::Unknown(_) => None,
+    })
 }
 
 /// A line of the screen of the settings.
@@ -135,6 +172,7 @@ pub enum Row {
     Detail,
     Headlights,
     Inputs,
+    Previews,
     Discord,
     Frames(Moment),
     BackgroundSound,
@@ -160,6 +198,7 @@ impl Settings {
             Row::Detail => self.detail = self.detail.other(),
             Row::Headlights => self.headlights = self.headlights.turn(by),
             Row::Inputs => self.inputs = self.inputs.other(),
+            Row::Previews => self.previews = self.previews.other(),
             Row::Discord => self.discord = self.discord.other(),
             Row::Frames(moment) => self.frames.turn(moment, by),
             Row::BackgroundSound => self.background_sound = self.background_sound.other(),
@@ -323,6 +362,34 @@ fn save(settings: Res<Settings>, file: Res<SettingsFile>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::choice::Steps;
+    use crate::choice::tests::offer_of;
+
+    #[test]
+    fn the_last_race_is_kept_and_one_from_elsewhere_changes_nothing_else() {
+        let file = Temporary::new("last-race");
+        let mut offer = offer_of(3, Steps::OnlyChoices);
+        offer.choose(2);
+        let settings = Settings {
+            last: Some(offer.choice()),
+            ..Settings::in_language(Language::French)
+        };
+        settings.write(&file.0).unwrap();
+        assert_eq!(Settings::read(&file.0), settings);
+        let text = std::fs::read_to_string(&file.0).unwrap();
+        assert!(
+            text.contains("mode = \"grand-prix\"\ncup = \"c2\""),
+            "{text}"
+        );
+
+        let later = text.replace("grand-prix", "campaign");
+        std::fs::write(&file.0, later).unwrap();
+        let unknown = Settings {
+            last: None,
+            ..settings
+        };
+        assert_eq!(Settings::read(&file.0), unknown);
+    }
 
     struct Temporary(PathBuf);
 
@@ -467,6 +534,7 @@ mod tests {
             Row::Detail,
             Row::Headlights,
             Row::Inputs,
+            Row::Previews,
             Row::Discord,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),

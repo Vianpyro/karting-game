@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use net::front::Front;
 use net::server::{Access, Config, Play, serve};
 use tokio::net::TcpListener;
+use track::{Catalog, Drafts};
 
 /// Where races are played.
 const PLAY: &str = "0.0.0.0:53281";
@@ -69,10 +70,11 @@ async fn run_server() -> Result<(), String> {
             Access::Port(bound("KARTING_PLAY_LISTEN", PLAY, socket).await?)
         }
     };
+    let catalog = Catalog::of_the_game(Drafts::Left).map_err(|e| e.to_string())?;
     let play = Play {
         access,
         public: variable("KARTING_PLAY").unwrap_or(format!("{host}:53281")),
-        track: include_str!("../../../tracks/house.toml").into(),
+        track: catalog.first().first().source.clone(),
     };
     let config = Config {
         play,

@@ -2,13 +2,17 @@
 //! stay beside whatever takes the place of the tiles.
 
 mod code;
+mod curtain;
+pub(crate) mod demo;
 mod front;
 mod hands;
 mod help;
 mod leave;
 mod people;
+pub(crate) mod preview;
 #[cfg(test)]
 mod screens;
+mod steps;
 mod tiles;
 
 use std::time::Duration;
@@ -20,7 +24,8 @@ use protocol::invitation::RoomRequest;
 use sound::Touch;
 
 use crate::Screen;
-use crate::cardboard::{self, Lift, Mark, Pace, Workbench};
+use crate::cardboard::{self, Lift, Mark, Pace, Sheet, Workbench};
+use crate::choice::{self, Offer};
 use crate::devices::{Device, Devices};
 use crate::direct::Direct;
 use crate::menu::{self, Page};
@@ -33,13 +38,15 @@ use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
 pub(crate) use front::Goal;
-use front::{Act, Around, Columns, Order, Room};
-pub use front::{Answer, Draft, Entrance, Front, Tile};
+use front::{Act, Around, Columns, LEAF, Offered, Order, Room, can_change};
+pub use front::{Answer, Card, Draft, Entrance, Front, Then, Tile};
 use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(cardboard::plugin)
+    // The maps of its tracks are drawn from the start.
+    choice::read_catalogue(app);
+    app.add_plugins((cardboard::plugin, preview::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -146,6 +153,7 @@ struct Station<'w, 's> {
     players: ResMut<'w, LocalPlayers>,
     settings: ResMut<'w, Settings>,
     server: Option<Res<'w, Server>>,
+    offer: ResMut<'w, Offer>,
     cards: Res<'w, Cards>,
     window: Query<'w, 's, Entity, With<PrimaryWindow>>,
     closing: MessageWriter<'w, WindowCloseRequested>,
@@ -159,6 +167,7 @@ impl Station<'_, '_> {
     fn answer(&mut self, act: Act, shown: &mut Front, hands: &Hands, now: Duration) {
         let around = Around {
             room: self.room(),
+            offered: offered(&self.offer),
             columns: self.format.columns(),
             now,
         };
@@ -185,11 +194,24 @@ impl Station<'_, '_> {
                 if self.room() == Room::Refused {
                     self.table.go_home();
                 }
+                let choice = Some(self.offer.choice());
+                if self.table.is_home() && self.settings.last != choice {
+                    self.settings.last = choice;
+                }
                 if self.players.is_empty() {
                     self.players.toggle(device);
                 }
                 self.table.bring(self.players.len());
                 self.table.start();
+            }
+            Order::Choose(cup, then) => {
+                self.offer.choose(cup);
+                if let Err(e) = self.table.choose(&self.offer.track().source) {
+                    error!("the track cannot be used: {e}");
+                }
+                if then == Then::Race {
+                    self.obey(Order::Start, device);
+                }
             }
             Order::Karts(more) => {
                 self.table.resize(more);
@@ -214,11 +236,25 @@ impl Station<'_, '_> {
 struct Place<'w> {
     table: Res<'w, Table>,
     server: Option<Res<'w, Server>>,
+    offer: Res<'w, Offer>,
 }
 
 impl Place<'_> {
+    fn can_change(&self) -> bool {
+        can_change(self.room(), offered(&self.offer))
+    }
+
     fn room(&self) -> Room {
         room(&self.table, self.server.as_deref())
+    }
+}
+
+fn offered(offer: &Offer) -> Offered {
+    Offered {
+        steps: offer.steps,
+        modes: 1,
+        cups: offer.cups().count(),
+        cup: offer.chosen(),
     }
 }
 
@@ -281,23 +317,38 @@ enum View {
     /// A code, from a grid of letters.
     Grid,
     Leaving,
+    Modes,
+    /// Some of the cups.
+    Cups(usize),
 }
 
 impl View {
     /// The first one to build comes last.
-    const ALL: [Self; 6] = [
-        Self::Grid,
-        Self::Typing,
-        Self::Leaving,
-        Self::Page(Page::Sound),
-        Self::Page(Page::Game),
-        Self::Tiles,
-    ];
+    fn all(offered: Offered) -> Vec<Self> {
+        let leaves = offered.cups.div_ceil(LEAF);
+        let steps = offered.seen().flat_map(|step| match step {
+            Card::Mode(_) => vec![Self::Modes],
+            Card::Cup(_) => (0..leaves).map(Self::Cups).collect(),
+        });
+        let others = [
+            Self::Grid,
+            Self::Typing,
+            Self::Leaving,
+            Self::Page(Page::Sound),
+            Self::Page(Page::Game),
+            Self::Tiles,
+        ];
+        steps.chain(others).collect()
+    }
 
     fn of(front: &Front, hand: Hand) -> Self {
         match (front, hand) {
             (Front::Tiles(_), _) => Self::Tiles,
             (Front::Settings(row), _) => Self::Page(Page::of(*row)),
+            (Front::Choosing { card, .. }, _) => match card {
+                Card::Mode(_) => Self::Modes,
+                Card::Cup(_) => Self::Cups(card.leaf()),
+            },
             (Front::Code(_), Hand::Gamepad(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
@@ -350,7 +401,12 @@ fn open(mut commands: Commands) {
 
 /// What the menu was written for.
 #[derive(Component, PartialEq)]
-struct Written(Language, Theme, Format);
+struct Written {
+    language: Language,
+    theme: Theme,
+    format: Format,
+    cup: usize,
+}
 
 /// Holds the views, and knows those that are not there yet.
 #[derive(Component)]
@@ -359,11 +415,17 @@ struct Zone(Vec<View>);
 fn write(
     mut commands: Commands,
     bench: Workbench,
+    offer: Res<Offer>,
     format: Res<Format>,
     written: Query<(Entity, &Written)>,
 ) {
     let settings = &bench.settings;
-    let now = Written(settings.language(), settings.theme(), *format);
+    let now = Written {
+        language: settings.language(),
+        theme: settings.theme(),
+        format: *format,
+        cup: offer.chosen(),
+    };
     if written.iter().any(|(_, before)| *before == now) {
         return;
     }
@@ -390,6 +452,7 @@ fn write(
         DespawnOnExit(Screen::Lobby),
         now,
         cardboard::whole(),
+        Sheet::Ground,
         ground,
     );
     let size = match *format {
@@ -402,7 +465,7 @@ fn write(
             TextLayout::no_wrap(),
             title,
         ));
-        menu.spawn((Zone(View::ALL.into()), zone));
+        menu.spawn((Zone(View::all(offered(&offer))), zone));
         people::spawn(&kit, menu, texts);
         help::spawn(menu);
         kit.band(menu);
@@ -413,6 +476,7 @@ fn write(
 fn furnish(
     mut commands: Commands,
     bench: Workbench,
+    offer: Res<Offer>,
     front: Res<Front>,
     hands: Res<Hands>,
     format: Res<Format>,
@@ -427,7 +491,8 @@ fn furnish(
     };
     let Some(view) = next else { return };
     let kit = bench.kit();
-    let texts = bench.settings.texts();
+    let language = bench.settings.language();
+    let texts = language.texts();
     let place = Node {
         flex_direction: FlexDirection::Column,
         row_gap: vmin(2.4),
@@ -436,11 +501,13 @@ fn furnish(
     commands.entity(entity).with_children(|zone| {
         let mut place = zone.spawn((view, place, Visibility::Hidden));
         place.with_children(|place| match view {
-            View::Tiles => tiles::spawn(&kit, place, *format, texts),
+            View::Tiles => tiles::spawn(&kit, place, *format, &offer, language),
             View::Page(page) => menu::sheet(&kit, place, page, *format, texts),
             View::Typing => code::typing(&kit, place, *format, texts),
             View::Grid => code::grid(&kit, place, *format, texts),
             View::Leaving => leave::spawn(&kit, place, *format, texts),
+            View::Modes => steps::modes(&kit, place, *format, &texts.lobby),
+            View::Cups(leaf) => steps::cups(&kit, place, *format, &offer, leaf, language),
         });
     });
 }

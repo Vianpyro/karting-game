@@ -6,12 +6,14 @@ use protocol::room::{RoomView, StageView};
 
 use super::front::{Goal, Room};
 use super::hands::Target;
-use super::{Entrance, Format, Place, Tile, code, shown};
-use crate::cardboard::{self, Across, Drawing, Kit, Lift, Marked, Sticker};
+use super::preview::Shows;
+use super::{Entrance, Format, Place, Tile, code, offered, shown};
+use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
+use crate::choice::Offer;
 use crate::set::Stage;
 use crate::settings::Settings;
 use crate::table::{Standing, Table, players};
-use crate::texts::{Texts, Wait};
+use crate::texts::{Language, LobbyTexts, Texts, Wait};
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
@@ -21,7 +23,7 @@ const SETTINGS: Goal = Goal::Tile(Tile::Settings);
 /// A card that leans while one of these is chosen.
 #[derive(Component)]
 #[require(Lift, UiTransform, ZIndex)]
-pub(super) struct Leans(pub(super) &'static [Goal]);
+pub(super) struct Leans(pub(super) Vec<Goal>);
 
 /// What changes on the tiles.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub(super) enum Part {
     Grid,
     /// The buttons that change the grid.
     Resize,
+    /// What the race is, and the button that changes it.
+    Choice,
     Warming,
     Halves,
     NoServer,
@@ -44,7 +48,13 @@ pub(super) enum Part {
 
 const PADDING: f32 = 2.4;
 
-pub(super) fn spawn(kit: &Kit, place: &mut ChildSpawnerCommands, format: Format, texts: &Texts) {
+pub(super) fn spawn(
+    kit: &Kit,
+    place: &mut ChildSpawnerCommands,
+    format: Format,
+    offer: &Offer,
+    language: Language,
+) {
     let (direction, play) = match format {
         Format::Tall => (FlexDirection::Column, 0.42),
         Format::Square => (FlexDirection::Row, 1.12),
@@ -89,15 +99,21 @@ pub(super) fn spawn(kit: &Kit, place: &mut ChildSpawnerCommands, format: Format,
             None => kit.sticker(card, title, size, node),
         }
     };
-    let texts = &texts.lobby;
+    let texts = &language.texts().lobby;
     place.spawn(home).with_children(|home| {
-        kit.card(home, padded(play), (Target(PLAY), Leans(&[PLAY])), |card| {
-            self::play(kit, card, format, texts.warming_up);
-            titled(card, texts.play, title_size(format), Some(Part::Title));
-            kit.mark(card, &[PLAY], Marked::Card);
-        });
+        kit.card(
+            home,
+            padded(play),
+            (Target(PLAY), Leans(vec![PLAY])),
+            |card| {
+                self::play(kit, card, format, texts);
+                choice(kit, card, format, offer, language);
+                titled(card, texts.play, title_size(format), Some(Part::Title));
+                kit.mark(card, &[PLAY], Marked::Card);
+            },
+        );
         home.spawn(column).with_children(|column| {
-            kit.card(column, share(online), Leans(&[CREATE, JOIN]), |card| {
+            kit.card(column, share(online), Leans(vec![CREATE, JOIN]), |card| {
                 let whole = Node {
                     padding: UiRect::all(vmin(PADDING)),
                     column_gap: vmin(1.6),
@@ -120,7 +136,7 @@ pub(super) fn spawn(kit: &Kit, place: &mut ChildSpawnerCommands, format: Format,
                         kit.mark(card, &[CREATE, JOIN], Marked::Card);
                     });
             });
-            let parts = (Target(SETTINGS), Leans(&[SETTINGS]));
+            let parts = (Target(SETTINGS), Leans(vec![SETTINGS]));
             kit.card(column, padded(1.0), parts, |card| {
                 kit.hole(card, share(1.0), Drawing::Corner, (), |_| {});
                 titled(card, texts.settings, small_title(format), None);
@@ -145,7 +161,41 @@ fn title_size(format: Format) -> f32 {
     }
 }
 
-fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, warming: &str) {
+/// Only where another race can be chosen.
+fn choice(
+    kit: &Kit,
+    card: &mut ChildSpawnerCommands,
+    format: Format,
+    offer: &Offer,
+    language: Language,
+) {
+    if !offered(offer).has_choices() {
+        return;
+    }
+    let texts = &language.texts().lobby;
+    let row = Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
+        column_gap: vmin(1.4),
+        margin: UiRect::top(vmin(1.2)),
+        ..default()
+    };
+    let size = match format {
+        Format::Square => 2.7,
+        Format::Tall | Format::Wide => 3.4,
+    };
+    let name = language.of(&offer.cup().name);
+    let race = match format {
+        Format::Square => name.to_owned(),
+        Format::Tall | Format::Wide => format!("{}, {name}", texts.grand_prix),
+    };
+    card.spawn((Part::Choice, row)).with_children(|row| {
+        row.spawn(kit.text(race, size));
+        kit.button(row, texts.change, Goal::Change, ());
+    });
+}
+
+fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &LobbyTexts) {
     let hole = match format {
         Format::Tall => Node {
             flex_grow: 1.0,
@@ -159,16 +209,22 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, warming: &st
             ..default()
         },
     };
-    kit.hole(card, hole, Drawing::Whole, Part::Opening, |hole| {
-        let below = Node {
-            top: auto(),
-            bottom: vmin(2.5),
-            justify_content: JustifyContent::Center,
-            ..cardboard::whole()
-        };
-        hole.spawn((below, Part::Warming, Visibility::Hidden))
-            .with_children(|below| kit.sticker(below, warming, 3.8, ()));
-    });
+    kit.hole(
+        card,
+        hole,
+        None,
+        (Part::Opening, Shows(Tile::Play)),
+        |hole| {
+            let below = Node {
+                top: auto(),
+                bottom: vmin(2.5),
+                justify_content: JustifyContent::Center,
+                ..cardboard::whole()
+            };
+            hole.spawn((below, Part::Warming, Visibility::Hidden))
+                .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
+        },
+    );
     let foot = Node {
         flex_grow: match format {
             Format::Tall => 0.0,
@@ -206,21 +262,16 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
         Format::Tall => 0.7,
         Format::Square | Format::Wide => 1.8,
     };
-    let across = match format {
-        Format::Tall => Across::Width,
-        Format::Square | Format::Wide => Across::Height,
-    };
-    let halves = [
-        (CREATE, Drawing::Start(across)),
-        (JOIN, Drawing::Bends(across)),
-    ];
-    for ((goal, drawing), title) in halves.into_iter().zip(titles) {
+    let entrances = [Entrance::Create, Entrance::Join];
+    for (entrance, title) in entrances.into_iter().zip(titles) {
+        let tile = Tile::Online(entrance);
+        let goal = Goal::Tile(tile);
         let half = Node {
             flex_grow: 1.0,
             flex_basis: vmin(0),
             ..default()
         };
-        kit.hole(parent, half, drawing, Target(goal), |half| {
+        kit.hole(parent, half, None, (Target(goal), Shows(tile)), |half| {
             let below = Node {
                 top: auto(),
                 bottom: vmin(bottom),
@@ -314,6 +365,7 @@ pub(super) fn tell(
             Part::Halves => matches!(room, Room::Stranded | Room::Home),
             Part::NoServer => room == Room::Stranded,
             Part::Room => matches!(room, Room::Host | Room::Guest | Room::Refused),
+            Part::Choice => place.can_change(),
             Part::Resize => !matches!(room, Room::Guest | Room::Refused),
             _ => continue,
         }));

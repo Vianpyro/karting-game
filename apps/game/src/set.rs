@@ -9,6 +9,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use track::{GRID_PLACES, Track, TrackError};
 
 use crate::engine::Pictures;
+use crate::on_screen::OnScreen;
 use crate::race::Driving;
 use crate::scenery::{Plan, Shapes, Stock};
 use crate::settings::{Look, Settings};
@@ -87,6 +88,14 @@ impl Stage {
 
     fn is_settled(&self) -> bool {
         matches!(self, Self::Empty | Self::Ready { .. } | Self::Unusable(_))
+    }
+
+    /// The set, and the track file it was made from.
+    pub(crate) fn ready(&self) -> Option<(Entity, &str)> {
+        match self {
+            Self::Ready { key, set } => Some((*set, &key.track)),
+            _ => None,
+        }
     }
 
     /// Whether the race of the room has to wait for its set.
@@ -215,16 +224,16 @@ pub(crate) fn complete(mut builder: Builder, driving: Res<Driving>) {
     builder.finish();
 }
 
-/// Shows the set during a race, and all of it to the camera that rehearses.
+/// Shows the set with the race that is on screen, and all of it to the camera that rehearses.
 pub(crate) fn unveil(
     stage: Res<Stage>,
-    driving: Option<Res<Driving>>,
+    on_screen: OnScreen,
     shadows: Option<ResMut<Shadows>>,
     mut sets: Query<&mut Visibility>,
 ) {
     let Some(set) = stage.set() else { return };
-    let karts = match driving {
-        Some(driving) => driving.race().grid().get(),
+    let karts = match on_screen.seen() {
+        Some(seen) => seen.race().grid().get(),
         None if stage.is_rehearsed() => GRID_PLACES,
         None => 0,
     };
@@ -258,8 +267,11 @@ mod tests {
     use protocol::room::StageView;
 
     use super::*;
+    use crate::choice::Steps;
+    use crate::choice::tests::offer_of;
     use crate::devices::{Device, Half};
     use crate::direct::tests::{Shot, compare, develop, studio};
+    use crate::lobby::preview::Stills;
     use crate::matter::Grains;
     use crate::players::LocalPlayers;
     use crate::scenery::{Flame, Model, Spark, seat_karts};
@@ -280,7 +292,7 @@ mod tests {
         world.init_resource::<Settings>();
         world.init_resource::<Stage>();
         world.insert_resource(grains);
-        world.insert_resource(Table::new().unwrap());
+        world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap());
         look(&mut world, Look::Flat);
         world
     }
@@ -668,6 +680,12 @@ mod tests {
         const FRAME: Duration = Duration::from_millis(250);
         let mut app = game(look);
         rehearse(&mut app);
+        // The tiles have their own shaders, which come right after.
+        let start = Instant::now();
+        while !app.world().resource::<Stills>().are_taken() {
+            assert!(start.elapsed() < PATIENCE, "no picture is taken");
+            app.update();
+        }
         let ready = pipelines(&app).len();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
         let mut seen = [false; 2];

@@ -5,13 +5,14 @@ use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
 use sim::LAPS;
 use sound::Layer;
+use track::Name;
 
 use crate::devices::{Device, Half};
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
-    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Rate, Row,
-    Theme,
+    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
+    Rate, Row, Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -24,6 +25,14 @@ pub enum Language {
 }
 
 impl Language {
+    /// What something is called in this language.
+    pub(crate) fn of(self, name: &Name) -> &str {
+        match self {
+            Self::English => &name.en,
+            Self::French => &name.fr,
+        }
+    }
+
     /// The first language the system asks for that the game speaks.
     pub fn preferred(tags: impl IntoIterator<Item = String>) -> Self {
         let known = |tag: String| match tag.split(['-', '_', '.']).next() {
@@ -86,6 +95,14 @@ pub struct LobbyTexts {
     pub leave_room: &'static str,
     pub code: &'static str,
     pub type_code: &'static str,
+    pub change: &'static str,
+    /// Over the step where the mode is chosen.
+    pub mode: &'static str,
+    pub grand_prix: &'static str,
+    pub about_grand_prix: &'static str,
+    pub tracks: fn(usize) -> String,
+    /// On what players do not have yet.
+    pub draft: &'static str,
     pub leave_game: &'static str,
     pub stay: &'static str,
     pub leave: &'static str,
@@ -127,6 +144,7 @@ pub enum Hint {
     Play,
     PlayTogether,
     HostStarts,
+    ChangeRace,
     Create,
     Join,
     NoServer,
@@ -157,6 +175,7 @@ pub struct MenuTexts {
     pub(crate) detail: fn(Detail) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
+    pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
@@ -244,6 +263,15 @@ static ENGLISH: Texts = Texts {
         code: "Code of the room",
         type_code: "Type the eight characters. The game enters with the last one.",
         leave_game: "Leave the game?",
+        change: "Change",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Among friends",
+        tracks: |tracks| match tracks {
+            1 => "1 track".into(),
+            _ => format!("{tracks} tracks"),
+        },
+        draft: "Draft",
         stay: "Stay",
         leave: "Leave",
         scan: "Scan with a phone, or press",
@@ -277,6 +305,7 @@ static ENGLISH: Texts = Texts {
             Hint::Play => "Starts a race on this screen",
             Hint::PlayTogether => "Starts the race for the whole room",
             Hint::HostStarts => "The first screen starts the race",
+            Hint::ChangeRace => "Change",
             Hint::Create => "Opens a room for your friends, each at home",
             Hint::Join => "Enters the room of a friend with its code",
             Hint::NoServer => "The server cannot be reached",
@@ -306,6 +335,7 @@ static ENGLISH: Texts = Texts {
             Row::Detail => "Picture",
             Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
+            Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
@@ -354,6 +384,10 @@ static ENGLISH: Texts = Texts {
         inputs: |inputs| match inputs {
             InputDisplay::Hidden => "Hidden",
             InputDisplay::Shown => "Shown",
+        },
+        previews: |previews| match previews {
+            Previews::Moving => "On",
+            Previews::Still => "Off",
         },
         discord: |status| match status {
             DiscordStatus::Shown => "Shown",
@@ -439,6 +473,15 @@ static FRENCH: Texts = Texts {
         code: "Code du salon",
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
         leave_game: "Quitter le jeu ?",
+        change: "Changer",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Entre amis",
+        tracks: |tracks| match tracks {
+            1 => "1 piste".into(),
+            _ => format!("{tracks} pistes"),
+        },
+        draft: "En chantier",
         stay: "Rester",
         leave: "Quitter",
         scan: "Scannez avec un téléphone, ou appuyez sur",
@@ -472,6 +515,7 @@ static FRENCH: Texts = Texts {
             Hint::Play => "Lance une course sur cet écran",
             Hint::PlayTogether => "Lance la course pour tout le salon",
             Hint::HostStarts => "Le premier écran lance la course",
+            Hint::ChangeRace => "Changer",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
             Hint::Join => "Entre dans le salon d'un ami avec son code",
             Hint::NoServer => "Le serveur est injoignable",
@@ -501,6 +545,7 @@ static FRENCH: Texts = Texts {
             Row::Detail => "Image",
             Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
+            Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
@@ -550,6 +595,10 @@ static FRENCH: Texts = Texts {
             InputDisplay::Hidden => "Cachées",
             InputDisplay::Shown => "Montrées",
         },
+        previews: |previews| match previews {
+            Previews::Moving => "Oui",
+            Previews::Still => "Non",
+        },
         discord: |status| match status {
             DiscordStatus::Shown => "Affiché",
             DiscordStatus::Hidden => "Masqué",
@@ -591,6 +640,19 @@ mod tests {
         let screens = |texts: &Texts| [1, 2].map(texts.lobby.screens);
         assert_eq!(screens(&ENGLISH), ["1 screen", "2 screens"]);
         assert_eq!(screens(&FRENCH), ["1 écran", "2 écrans"]);
+        let tracks = |texts: &Texts| [1, 2].map(texts.lobby.tracks);
+        assert_eq!(tracks(&ENGLISH), ["1 track", "2 tracks"]);
+        assert_eq!(tracks(&FRENCH), ["1 piste", "2 pistes"]);
+    }
+
+    #[test]
+    fn a_track_has_a_name_in_each_language() {
+        let name = Name {
+            en: "The house".into(),
+            fr: "La maison".into(),
+        };
+        let names = [Language::English, Language::French].map(|language| language.of(&name));
+        assert_eq!(names, ["The house", "La maison"]);
     }
 
     #[test]

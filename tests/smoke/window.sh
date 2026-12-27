@@ -79,7 +79,15 @@ help_and_report() {
   write "$EMPTY" aide
   report
 }
-# The first key takes the keyboard back from the console.
+# The first key takes the keyboard back from the console. Then come the mode, the cup and the start.
+start_and_report() {
+  press Escape
+  press space
+  press Return
+  press Return
+  press Return
+  report
+}
 leave_and_report() {
   press Escape
   press Escape
@@ -103,10 +111,7 @@ wait_for "F3 and a letter show a tool in the lobby" kart_is_shown
 before=0
 until_done "the console writes a report in the lobby" in_lobby help_and_report
 
-press Escape
-press space
-press Return
-until_done "the console writes a report of the race" in_race report
+until_done "the console writes a report of the race" in_race start_and_report
 
 before=$(($(files rapport.json) - $(files course.kart)))
 until_done "the debug mode stays open back in the lobby" in_lobby leave_and_report
