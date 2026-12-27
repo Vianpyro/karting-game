@@ -424,6 +424,28 @@ mod tests {
     }
 
     #[test]
+    fn buttons_of_a_gamepad_mean_the_same_wherever_nothing_is_set() {
+        use GamepadButton::*;
+        let settings = Front::Settings(Row::Volume);
+        for (button, meant, in_settings) in [
+            (DPadLeft, Act::Move(Way::Left), Act::Move(Way::Left)),
+            (DPadRight, Act::Move(Way::Right), Act::Move(Way::Right)),
+            (DPadUp, Act::Move(Way::Up), Act::Move(Way::Up)),
+            (DPadDown, Act::Move(Way::Down), Act::Move(Way::Down)),
+            (South, Act::Press, Act::Press),
+            (East, Act::Back, Act::Back),
+            (West, Act::Erase, Act::Erase),
+            (Start, Act::Start, Act::Start),
+            (LeftTrigger2, Act::Karts(-1), Act::Page),
+            (RightTrigger2, Act::Karts(1), Act::Page),
+        ] {
+            assert_eq!(pad_act(button, &Front::default()), Some(meant));
+            assert_eq!(pad_act(button, &settings), Some(in_settings));
+        }
+        assert_eq!(pad_act(Mode, &settings), None);
+    }
+
+    #[test]
     fn a_key_repeated_by_the_system_is_ignored() {
         let mut hands = Hands::default();
         for (repeat, act) in [(false, Some(Act::Press)), (true, None)] {
@@ -488,17 +510,34 @@ mod tests {
             position: Vec2::ZERO,
             delta: None,
         });
-        for button in [MouseButton::Right, MouseButton::Left] {
-            for state in [ButtonState::Pressed, ButtonState::Released] {
-                world.write_message(MouseButtonInput {
-                    button,
-                    state,
-                    window,
-                });
-            }
+        for (button, state) in [
+            (MouseButton::Right, ButtonState::Pressed),
+            (MouseButton::Left, ButtonState::Pressed),
+            (MouseButton::Left, ButtonState::Released),
+        ] {
+            world.write_message(MouseButtonInput {
+                button,
+                state,
+                window,
+            });
         }
         world.write_message(KeyboardFocusLost);
         assert_eq!(read(&mut world), ["point", "down", "up", "lost"]);
+    }
+
+    #[test]
+    fn the_half_of_the_keyboard_used_last_is_kept() {
+        let mut world = house();
+        for (key, half) in [(KeyCode::ArrowUp, Half::Right), (KeyCode::KeyW, Half::Left)] {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            world.insert_resource(keys);
+            read(&mut world);
+            assert_eq!(world.resource::<Hands>().half, half);
+            world.insert_resource(ButtonInput::<KeyCode>::default());
+            read(&mut world);
+            assert_eq!(world.resource::<Hands>().half, half);
+        }
     }
 
     #[test]
