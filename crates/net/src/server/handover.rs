@@ -27,8 +27,8 @@ use crate::front::frame::Place;
 const VERSION: u8 = 1;
 /// Longer than a station may take to answer a phone.
 const PATIENCE: Duration = Duration::from_secs(6);
-/// A room keeps its race for this long at most.
-const LAST_CALL: Duration = Duration::from_secs(15 * 60);
+/// A room keeps its race for 15 minutes at most.
+const LAST_CALL: Duration = Duration::from_secs(900);
 
 /// What is left of a room between two races.
 #[derive(Debug, Serialize, Deserialize)]
@@ -157,6 +157,18 @@ mod tests {
     use super::*;
 
     const TRACK: &str = include_str!("../../../../tracks/house.toml");
+
+    #[tokio::test]
+    async fn a_server_that_does_not_know_the_question_is_not_one_in_trouble() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let door = listener.local_addr().unwrap();
+        let trouble = get(async || axum::http::StatusCode::BAD_GATEWAY);
+        let app = Router::new().route("/trouble", trouble);
+        tokio::spawn(async { axum::serve(listener, app).await });
+        let ask = async |path| ask(door, path, String::new()).await;
+        assert_eq!(ask("/unknown").await, Answer::NotSpoken);
+        assert_eq!(ask("/trouble").await, Answer::OutOfReach);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_room_closes_after_the_last_call_even_when_nobody_takes_it() {

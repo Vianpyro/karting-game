@@ -135,10 +135,7 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving:
         }
         Notice::Message { station, message } => {
             let message = match message {
-                // The next race is for the newest server, where the lobby goes at once.
-                StationMessage::Start if is_leaving && !room.is_racing() => {
-                    StationMessage::BackToLobby
-                }
+                StationMessage::Start => started(is_leaving, room.is_racing()),
                 message => message,
             };
             if let Err(refusal) = room.receive(station, message) {
@@ -155,6 +152,15 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving:
     tell(room, guests);
 }
 
+/// What a start asks for. The next race is for the newest server, where the lobby goes at once.
+fn started(is_leaving: bool, is_racing: bool) -> StationMessage {
+    if is_leaving && !is_racing {
+        StationMessage::BackToLobby
+    } else {
+        StationMessage::Start
+    }
+}
+
 /// Sends the room to every station that sees it otherwise.
 fn tell(room: &Room, guests: &mut [Guest]) {
     for guest in guests {
@@ -168,5 +174,18 @@ fn tell(room: &Room, guests: &mut [Guest]) {
                 guest.connection.close(VarInt::from_u32(0), &[]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_race_starts_on_a_server_that_leaves() {
+        assert_eq!(started(false, false), StationMessage::Start);
+        assert_eq!(started(true, false), StationMessage::BackToLobby);
+        // Refused by the room, since a race is on.
+        assert_eq!(started(true, true), StationMessage::Start);
     }
 }

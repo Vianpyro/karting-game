@@ -249,6 +249,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_connection_keeps_an_identifier_that_names_its_server() {
+        let number = ServerNumber::new([7, 9]);
+        let mut identifiers = Identifiers(number);
+        let id = identifiers.generate_cid();
+        assert_eq!(id.len(), identifiers.cid_len());
+        assert_eq!(ServerNumber::read(&id), Some(number));
+        assert_ne!(id, identifiers.generate_cid());
+        assert_eq!(identifiers.cid_lifetime(), None);
+    }
+
+    #[test]
     fn a_rate_starts_again_each_second() {
         let mut rate = Rate::new(2);
         let now = rate.since;

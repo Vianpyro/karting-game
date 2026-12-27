@@ -12,7 +12,7 @@ use protocol::relay::is_webrtc;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout};
-use tracing::{info, warn};
+use tracing::warn;
 
 use frame::{Frame, announcement, note, packet, server_asked};
 use servers::Servers;
@@ -100,9 +100,6 @@ async fn outwards(back: &UdpSocket, play: &UdpSocket, servers: &Known) {
                     continue;
                 };
                 let place = with(servers, |servers| {
-                    if !servers.has(server) {
-                        info!(%server, "a server is ready");
-                    }
                     servers.hear(server, announcement, Instant::now())
                 });
                 let _ = back.send_to(&note(&place), server).await;

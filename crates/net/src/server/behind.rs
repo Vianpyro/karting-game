@@ -139,3 +139,15 @@ impl AsyncUdpSocket for Behind {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn quic_may_look_for_larger_packets() {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let place = watch::channel(Place::Newest { elders: vec![] }).0;
+        assert!(!Behind::new(socket, place).may_fragment());
+    }
+}
