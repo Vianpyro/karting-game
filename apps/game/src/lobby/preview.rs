@@ -841,16 +841,16 @@ mod tests {
         assert_eq!(curtains(&mut app), 3);
         let place = [Tile::Play, Tile::Online(Entrance::Create)].map(|tile| hole(&mut app, tile));
         let closed = snap(&mut app);
-        pass(&mut app, Duration::from_millis(300));
+        pass(&mut app, Duration::from_millis(350));
         let halfway = snap(&mut app);
-        pass(&mut app, Duration::from_millis(400));
+        pass(&mut app, Duration::from_millis(600));
         assert_eq!(curtains(&mut app), 0);
         let open = snap(&mut app);
         for place in place {
             let inside = |at| place.contains(at);
             let begun = changed(&closed, &halfway, inside);
-            assert!((0.2..0.8).contains(&begun), "{begun}");
-            assert!(changed(&halfway, &open, inside) > 0.2);
+            assert!((0.1..0.9).contains(&begun), "{begun}");
+            assert!(changed(&halfway, &open, inside) > 0.1);
         }
     }
 

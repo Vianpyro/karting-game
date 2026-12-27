@@ -10,6 +10,10 @@ use crate::paint::{INK, PAPER};
 use crate::settings::{Previews, Settings};
 
 const OPENS: Duration = Duration::from_millis(600);
+/// The curtains of a theatre first part this much, then stop before they open.
+const AJAR: f32 = 0.16;
+const PARTS: Duration = Duration::from_millis(220);
+const STOPS: Duration = Duration::from_millis(80);
 const RADIUS: f32 = 0.8;
 
 const FOLDS: [Color; 4] = [
@@ -29,14 +33,18 @@ pub(super) enum Curtain {
 }
 
 impl Curtain {
-    /// From 0 to 1, or nothing once it is open.
-    fn progress(&self, now: Duration) -> Option<f32> {
-        let Self::Opening { since } = self else {
-            return Some(0.0);
-        };
-        let done = now.saturating_sub(*since).div_duration_f32(OPENS);
-        (done < 1.0).then_some(done * done * (3.0 - 2.0 * done))
+    fn age(&self, now: Duration) -> Duration {
+        match self {
+            Self::Closed => Duration::ZERO,
+            Self::Opening { since } => now.saturating_sub(*since),
+        }
     }
+}
+
+/// From 0 to 1, slower at both ends.
+fn stroke(age: Duration, lasts: Duration) -> f32 {
+    let done = age.div_duration_f32(lasts).min(1.0);
+    done * done * (3.0 - 2.0 * done)
 }
 
 /// A part of a curtain, named after the side it leaves by.
@@ -50,6 +58,18 @@ pub(super) enum Leaf {
 }
 
 impl Leaf {
+    /// From 0 to 1, or nothing once it is out of the hole.
+    fn progress(self, age: Duration) -> Option<f32> {
+        let open = match self {
+            Self::Left | Self::Right => {
+                let rest = stroke(age.saturating_sub(PARTS + STOPS), OPENS);
+                AJAR * stroke(age, PARTS) + (1.0 - AJAR) * rest
+            }
+            Self::Top | Self::Bottom => stroke(age, OPENS),
+        };
+        (open < 1.0).then_some(open)
+    }
+
     fn moved(self, open: f32) -> UiTransform {
         // The folds of a cloth gather on their way.
         let width = match self {
@@ -204,15 +224,19 @@ pub(super) fn open(
         }
         let is_moving = settings.previews == Previews::Moving;
         let is_opening = matches!(*curtain, Curtain::Opening { .. });
-        let progress = curtain.progress(time.elapsed());
-        let Some(open) = progress.filter(|_| is_moving || !is_opening) else {
-            commands.entity(id).despawn();
-            continue;
-        };
+        let age = curtain.age(time.elapsed());
+        let mut is_open = is_opening && !is_moving;
         for leaf in inside {
-            if let Ok((leaf, mut place)) = leaves.get_mut(*leaf) {
-                place.set_if_neq(leaf.moved(open));
+            let Ok((leaf, mut place)) = leaves.get_mut(*leaf) else {
+                continue;
+            };
+            match leaf.progress(age) {
+                Some(open) => _ = place.set_if_neq(leaf.moved(open)),
+                None => is_open = true,
             }
+        }
+        if is_open {
+            commands.entity(id).despawn();
         }
     }
 }
@@ -250,12 +274,33 @@ mod tests {
     }
 
     #[test]
-    fn a_curtain_waits_then_opens_smoothly() {
+    fn a_curtain_waits_for_its_pictures() {
         let at = Duration::from_millis;
-        assert_eq!(Curtain::Closed.progress(at(9000)), Some(0.0));
+        assert_eq!(Curtain::Closed.age(at(9000)), Duration::ZERO);
         let opening = Curtain::Opening { since: at(1000) };
-        let open = |now| opening.progress(at(now));
-        assert_eq!([1000, 1300, 1600].map(open), [Some(0.0), Some(0.5), None]);
-        assert!(open(1060).is_some_and(|open| open < 0.05));
+        assert_eq!(
+            [900, 1000, 1300].map(|now| opening.age(at(now))),
+            [0, 0, 300].map(at)
+        );
+    }
+
+    #[test]
+    fn a_shutter_and_a_flag_leave_in_one_smooth_stroke() {
+        for leaf in [Leaf::Top, Leaf::Bottom] {
+            let open = |age| leaf.progress(Duration::from_millis(age));
+            assert_eq!([0, 300, 600].map(open), [Some(0.0), Some(0.5), None]);
+            assert!(open(60).is_some_and(|open| open < 0.05));
+        }
+    }
+
+    #[test]
+    fn a_theatre_curtain_parts_then_stops_then_opens() {
+        for leaf in [Leaf::Left, Leaf::Right] {
+            let open = |age| leaf.progress(Duration::from_millis(age));
+            let parted = [0, 110, 220, 260, 300].map(open);
+            assert_eq!(parted, [0.0, 0.08, 0.16, 0.16, 0.16].map(Some));
+            assert!(open(600).is_some_and(|open| (open - 0.58).abs() < 1e-5));
+            assert_eq!([899, 900].map(|age| open(age).is_some()), [true, false]);
+        }
     }
 }
