@@ -160,11 +160,11 @@ mod tests {
         chip("chips/hwmon0", "nvme", "38850")?;
         assert_eq!(processor(&root.join("chips")), None);
         chip("chips/hwmon1", "k10temp", "61250")?;
-        chip("devices/0000:01:00.0/hwmon/hwmon2", "amdgpu", "70000")?;
+        chip("devices/first/hwmon/hwmon2", "amdgpu", "70000")?;
         assert_eq!(processor(&root.join("chips")), Some(61.25));
         let devices = root.join("devices");
-        assert_eq!(graphics(&devices, "0000:01:00.0"), Some(70.0));
-        assert_eq!(graphics(&devices, "0000:02:00.0"), None);
+        assert_eq!(graphics(&devices, "first"), Some(70.0));
+        assert_eq!(graphics(&devices, "second"), None);
         assert_eq!(graphics(&devices, ""), None);
         assert_eq!(processor(&root.join("nothing")), None);
         fs::remove_dir_all(root)
