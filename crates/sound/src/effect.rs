@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn every_recipe_is_heard_and_ends_without_a_click() {
-        for effect in ALL {
+        let hear = |effect: Effect| {
             let mut deck = Deck::new(1);
             let mut seen = vec![false; effect.recipes()];
             for _ in 0..40 {
@@ -508,7 +508,12 @@ mod tests {
                 assert!(first.abs() < 0.02 && last.abs() < 0.02, "{name}: {last}");
             }
             assert!(seen.iter().all(|seen| *seen), "{effect:?}: {seen:?}");
-        }
+        };
+        std::thread::scope(|scope| {
+            for effect in ALL {
+                scope.spawn(move || hear(effect));
+            }
+        });
     }
 
     #[test]
