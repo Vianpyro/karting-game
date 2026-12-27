@@ -10,11 +10,11 @@ use sim::{Event, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuni
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
-pub use audience::MAX_WAITING;
+pub use audience::MAX_VIEWERS;
 pub use rotation::NextPlayers;
 
 use audience::Audience;
-use rotation::{Rotation, rotate};
+use rotation::Rotation;
 
 /// Of friends. One station can hold every player, so no room needs more.
 pub const MAX_STATIONS: usize = GRID_PLACES;
@@ -38,7 +38,7 @@ pub enum Refusal {
     Racing,
     #[error("the room takes no viewer")]
     NoQueue,
-    #[error("too many viewers wait")]
+    #[error("the room has too many viewers")]
     QueueFull,
 }
 
@@ -49,27 +49,11 @@ enum Presence {
     Away,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Role {
-    /// Came with the code of the room.
-    Friend { players: usize },
-    /// Holds one place, for this many races now.
-    Viewer { races: u32 },
-}
-
-impl Role {
-    fn players(self) -> usize {
-        match self {
-            Self::Friend { players } => players,
-            Self::Viewer { .. } => 1,
-        }
-    }
-}
-
+/// A friend, who came with the code of the room.
 #[derive(Clone, Debug)]
 struct Member {
     station: StationId,
-    role: Role,
+    wanted: usize,
     presence: Presence,
 }
 
@@ -83,7 +67,7 @@ struct Seats {
 #[derive(Debug)]
 pub struct Session {
     track: Arc<Track>,
-    /// In order of arrival, or of call for a viewer.
+    /// In order of arrival.
     members: Vec<Member>,
     next: u32,
     /// How many karts race at least. Bots drive those that no player has.
@@ -163,14 +147,13 @@ impl Session {
 
     /// For a friend, who has the code of the room.
     pub fn join(&mut self) -> Result<StationId, Refusal> {
-        let friends = self.members.iter().filter(|m| m.is_friend());
-        if friends.count() >= MAX_STATIONS {
+        if self.members.len() >= MAX_STATIONS {
             return Err(Refusal::Full);
         }
         let station = self.next_id();
         self.members.push(Member {
             station,
-            role: Role::Friend { players: 0 },
+            wanted: 0,
             presence: Presence::Here,
         });
         Ok(station)
@@ -178,20 +161,16 @@ impl Session {
 
     /// For a viewer, who gets a place when a race starts.
     pub fn join_queue(&mut self) -> Result<StationId, Refusal> {
-        let audience = self.audience.as_ref().ok_or(Refusal::NoQueue)?;
-        audience.check_room()?;
-        let station = self.next_id();
-        if let Some(audience) = &mut self.audience {
-            audience.push(station);
-        }
-        Ok(station)
+        let audience = self.audience.as_mut().ok_or(Refusal::NoQueue)?;
+        audience.join(StationId(self.next))?;
+        Ok(self.next_id())
     }
 
     /// Only the station that opened it the first time can open it again.
     pub fn open_queue(&mut self, by: StationId) -> Result<(), Refusal> {
         self.check_host(by)?;
         let audience = self.audience.get_or_insert_with(|| Audience::new(by));
-        if audience.owner != by {
+        if audience.owner() != by {
             return Err(Refusal::NotHost);
         }
         audience.open();
@@ -208,14 +187,15 @@ impl Session {
     /// Chooses how many people may race, friends included, from the next race on.
     pub fn open_places(&mut self, by: StationId, places: GridSize) -> Result<(), Refusal> {
         self.check_host(by)?;
-        self.audience.as_mut().ok_or(Refusal::NoQueue)?.places = places;
+        self.audience
+            .as_mut()
+            .ok_or(Refusal::NoQueue)?
+            .open_places(places);
         Ok(())
     }
 
     /// Takes a viewer out of the room. A bot ends their race.
     pub fn dismiss(&mut self, viewer: StationId) {
-        self.members
-            .retain(|m| m.station != viewer || m.is_friend());
         if let Some(audience) = &mut self.audience {
             audience.remove(viewer);
         }
@@ -224,7 +204,7 @@ impl Session {
 
     /// The viewers who can be called, the next one first.
     pub fn waiting(&self) -> impl Iterator<Item = StationId> {
-        self.audience.iter().flat_map(Audience::here)
+        self.audience.iter().flat_map(Audience::waiting)
     }
 
     /// The station can no longer be reached. The owner of the queue and the viewers are expected
@@ -233,9 +213,9 @@ impl Session {
         if let Some(audience) = &mut self.audience {
             audience.mark(station, Presence::Away);
         }
-        let expected = self.is_owner(station) || self.now_racing(station) > 0;
+        let expected = self.is_owner(station) || self.is_racing(station);
         match self.member_mut(station) {
-            Some(member) if expected || !member.is_friend() => member.presence = Presence::Away,
+            Some(member) if expected => member.presence = Presence::Away,
             _ => self.members.retain(|m| m.station != station),
         }
         self.close_if_empty();
@@ -258,11 +238,9 @@ impl Session {
     }
 
     /// How many players a friend has. It counts from the next race. A viewer is always alone.
-    pub fn bring(&mut self, station: StationId, count: usize) {
-        if let Some(member) = self.member_mut(station)
-            && let Role::Friend { players } = &mut member.role
-        {
-            *players = count.min(GRID_PLACES);
+    pub fn bring(&mut self, station: StationId, players: usize) {
+        if let Some(member) = self.member_mut(station) {
+            member.wanted = players.min(GRID_PLACES);
         }
     }
 
@@ -294,7 +272,9 @@ impl Session {
         }
         let (grid, rotation) = (self.grid(), self.rotation(next));
         self.count_race();
-        self.seat(rotation);
+        if let (Some(audience), Some(rotation)) = (&mut self.audience, rotation) {
+            audience.turn(rotation);
+        }
         let seats = line_up.into_iter();
         self.stage = Stage::Race(Racing {
             race: Race::new(self.track.clone(), grid, Tuning::default()),
@@ -317,85 +297,47 @@ impl Session {
     /// The owner of the queue, or else the friend who has been here longest. A viewer never
     /// decides.
     pub fn host(&self) -> Option<StationId> {
-        let owner = self.friends().find(|m| self.is_owner(m.station));
-        owner.or_else(|| self.friends().next()).map(|m| m.station)
+        let owner = self.here().find(|m| self.is_owner(m.station));
+        owner.or_else(|| self.here().next()).map(|m| m.station)
     }
 
     /// The numbers of those who have a place now. Whoever came first keeps their place when there
     /// are too many, and friends come before viewers.
     pub fn line_up(&self) -> impl Iterator<Item = (StationId, Range<usize>)> {
-        let viewers = self.here().filter(|m| !m.is_friend());
-        let members = self.friends().chain(viewers);
-        number(members.map(|m| (m.station, m.role.players())))
+        let friends = self.here().map(|m| (m.station, m.wanted));
+        let viewers = self.audience.iter().flat_map(Audience::seated);
+        number(friends.chain(viewers.map(|s| (s, 1))))
     }
 
     /// The numbers of the next race. `start` gives exactly these.
     pub fn next_line_up(&self, next: NextPlayers) -> Vec<(StationId, Range<usize>)> {
-        let friends = self.friends().map(|m| (m.station, m.role.players()));
-        let viewers = self.rotation(next).seated.into_iter().map(|s| (s, 1));
+        let friends = self.here().map(|m| (m.station, m.wanted));
+        let viewers = self.rotation(next).map_or(Vec::new(), |r| r.seated);
+        let viewers = viewers.into_iter().map(|s| (s, 1));
         number(friends.chain(viewers)).collect()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.here().next().is_none() && self.waiting().next().is_none()
+        self.here().next().is_none() && self.audience.as_ref().is_none_or(Audience::is_empty)
     }
 
-    fn rotation(&self, next: NextPlayers) -> Rotation {
-        let friends: usize = self.friends().map(|m| m.role.players()).sum();
-        let places = self.audience.as_ref().map_or(0, |a| a.places.get());
-        let seated: Vec<_> = self
-            .here()
-            .filter_map(|m| match m.role {
-                Role::Friend { .. } => None,
-                Role::Viewer { races } => Some((m.station, races + self.now_racing(m.station))),
-            })
-            .collect();
-        let waiting: Vec<_> = self.waiting().collect();
-        rotate(&seated, &waiting, places.saturating_sub(friends), next)
+    fn rotation(&self, next: NextPlayers) -> Option<Rotation> {
+        let friends = self.here().map(|m| m.wanted).sum();
+        let audience = self.audience.as_ref()?;
+        Some(audience.next(friends, next, |s| self.is_racing(s)))
     }
 
-    /// How many races the one under way will add to this station.
-    fn now_racing(&self, station: StationId) -> u32 {
-        match &self.stage {
-            Stage::Race(racing) if !racing.karts_of(station).is_empty() => 1,
-            _ => 0,
-        }
+    fn is_racing(&self, station: StationId) -> bool {
+        matches!(&self.stage, Stage::Race(racing) if !racing.karts_of(station).is_empty())
     }
 
     /// Before the race is left. One that is not over counts for nobody.
     fn count_race(&mut self) {
-        let Stage::Race(racing) = &self.stage else {
-            return;
-        };
-        if !racing.is_over() {
-            return;
-        }
-        for member in &mut self.members {
-            if let Role::Viewer { races } = &mut member.role
-                && !racing.karts_of(member.station).is_empty()
-            {
-                *races += 1;
-            }
-        }
-    }
-
-    fn seat(&mut self, Rotation { seated, leaving }: Rotation) {
-        let Some(audience) = &mut self.audience else {
-            return;
-        };
-        self.members.retain(|m| !leaving.contains(&m.station));
-        for station in leaving {
-            audience.push(station);
-        }
-        for station in seated {
-            if audience.has(station) {
-                audience.remove(station);
-                self.members.push(Member {
-                    station,
-                    role: Role::Viewer { races: 0 },
-                    presence: Presence::Here,
-                });
-            }
+        if let Stage::Race(racing) = &self.stage
+            && racing.is_over()
+            && let Some(audience) = &mut self.audience
+        {
+            audience.count_race(|station| !racing.karts_of(station).is_empty());
         }
     }
 
@@ -407,10 +349,6 @@ impl Session {
 
     fn here(&self) -> impl Iterator<Item = &Member> {
         self.members.iter().filter(|m| m.presence == Presence::Here)
-    }
-
-    fn friends(&self) -> impl Iterator<Item = &Member> {
-        self.here().filter(|m| m.is_friend())
     }
 
     fn member_mut(&mut self, station: StationId) -> Option<&mut Member> {
@@ -429,6 +367,9 @@ impl Session {
         let owner = self.owner();
         self.members
             .retain(|m| m.presence == Presence::Here || Some(m.station) == owner);
+        if let Some(audience) = &mut self.audience {
+            audience.forget_away();
+        }
     }
 
     fn close_if_empty(&mut self) {
@@ -439,17 +380,11 @@ impl Session {
     }
 
     fn owner(&self) -> Option<StationId> {
-        self.audience.as_ref().map(|a| a.owner)
+        self.audience.as_ref().map(Audience::owner)
     }
 
     fn is_owner(&self, station: StationId) -> bool {
         self.owner() == Some(station)
-    }
-}
-
-impl Member {
-    fn is_friend(&self) -> bool {
-        matches!(self.role, Role::Friend { .. })
     }
 }
 

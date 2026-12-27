@@ -4,7 +4,7 @@ mod common;
 
 use common::{advance, grid, session};
 use session::NextPlayers::{Keep, Rotate};
-use session::{MAX_WAITING, Refusal, Session, Stage, StationId};
+use session::{MAX_VIEWERS, Refusal, Session, Stage, StationId};
 use track::GRID_PLACES;
 
 fn friend(session: &mut Session, players: usize) -> StationId {
@@ -75,11 +75,13 @@ fn only_the_host_opens_the_queue() {
 }
 
 #[test]
-fn a_queue_holds_a_hundred_viewers() {
-    let (mut session, _, viewers) = stream(10, MAX_WAITING);
+fn a_room_holds_a_hundred_viewers() {
+    let (mut session, host, viewers) = stream(10, MAX_VIEWERS);
     assert_eq!(viewers.len(), 100);
     assert_eq!(session.join_queue(), Err(Refusal::QueueFull));
-    session.dismiss(viewers[7]);
+    session.start(host, Rotate).unwrap();
+    assert_eq!(session.join_queue(), Err(Refusal::QueueFull));
+    session.dismiss(viewers[0]);
     assert!(session.join_queue().is_ok());
 }
 
