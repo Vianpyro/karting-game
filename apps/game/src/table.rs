@@ -273,3 +273,36 @@ impl Home {
         progress
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::choice::Steps;
+    use crate::choice::tests::offer_of;
+
+    #[test]
+    fn another_track_keeps_the_grid_and_the_same_one_changes_nothing() {
+        let offer = offer_of(1, Steps::OnlyChoices);
+        let mut table = Table::new(&offer).unwrap();
+        let house = table.track().to_owned();
+        table.resize(-4);
+        table.refresh();
+        let grid = table.view().unwrap().grid;
+        assert_eq!(grid.get(), GRID_PLACES - 4);
+
+        // The same road, written in another way.
+        let other = format!("# Another one.\n{house}");
+        table.choose(&other).unwrap();
+        assert_eq!(table.track(), other);
+        assert_eq!(table.view().unwrap().grid, grid);
+
+        table.bring(1);
+        table.start();
+        table.refresh();
+        assert!(table.race().is_some());
+        table.choose(&other).unwrap();
+        assert!(table.race().is_some(), "the room was made again");
+        assert!(table.choose("not a track").is_err());
+    }
+}

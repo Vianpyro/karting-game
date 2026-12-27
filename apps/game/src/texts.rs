@@ -640,6 +640,19 @@ mod tests {
         let screens = |texts: &Texts| [1, 2].map(texts.lobby.screens);
         assert_eq!(screens(&ENGLISH), ["1 screen", "2 screens"]);
         assert_eq!(screens(&FRENCH), ["1 écran", "2 écrans"]);
+        let tracks = |texts: &Texts| [1, 2].map(texts.lobby.tracks);
+        assert_eq!(tracks(&ENGLISH), ["1 track", "2 tracks"]);
+        assert_eq!(tracks(&FRENCH), ["1 piste", "2 pistes"]);
+    }
+
+    #[test]
+    fn a_track_has_a_name_in_each_language() {
+        let name = Name {
+            en: "The house".into(),
+            fr: "La maison".into(),
+        };
+        let names = [Language::English, Language::French].map(|language| language.of(&name));
+        assert_eq!(names, ["The house", "La maison"]);
     }
 
     #[test]
