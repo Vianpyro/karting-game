@@ -520,9 +520,13 @@ pub(crate) mod tests {
     #[track_caller]
     pub(crate) fn compare(a: &Shot, b: &Shot) {
         assert_eq!(a.pixels.len(), b.pixels.len());
-        let away = a.pixels.iter().zip(&b.pixels).map(|(a, b)| a.abs_diff(*b));
-        let furthest = away.max();
-        assert!(furthest <= Some(ROUNDING), "{furthest:?} away");
+        let pixels = a.pixels.chunks(4).zip(b.pixels.chunks(4)).enumerate();
+        let away = |(a, b): (&u8, &u8)| a.abs_diff(*b) > ROUNDING;
+        let away: Vec<_> = pixels
+            .filter(|(_, (a, b))| a.iter().zip(*b).any(away))
+            .collect();
+        let first = &away[..away.len().min(8)];
+        assert!(away.is_empty(), "{} pixels differ: {first:?}", away.len());
     }
 
     #[track_caller]

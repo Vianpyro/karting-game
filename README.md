@@ -38,14 +38,15 @@ With `KARTING_SERVER` set, the menu can create a room and shows its code, or joi
 
 ### A server of your own
 
-[`deploy/compose.yaml`](deploy/compose.yaml) runs the server so that a new version can replace it during races. Copy the `deploy` folder, and put the public address in a `.env` file beside it. The reverse proxy then forwards HTTPS to port 8080 of the same machine.
+[`deploy/compose.yaml`](deploy/compose.yaml) runs the server so that a new version can replace it during races. The image holds the `deploy` folder that goes with it. Put the public address in a `.env` file there, and have the reverse proxy forward HTTPS to port 8080 of the same machine.
 
 ```sh
+docker run --rm --pull always ghcr.io/vianpyro/karting-server tar -C /srv -c deploy | tar -x
 echo 'KARTING_ORIGIN=https://karts.example' > deploy/.env
 bash deploy/update.sh
 ```
 
-Run `update.sh` again for each new version. New rooms open on the new server at once, and waiting rooms move there with their code. The old server ends its races, for 15 minutes at most, and is then removed. A plain `docker compose up` may replace both at once, which cuts every race.
+Run the first and the last command again for each new version. New rooms open on the new server at once, and waiting rooms move there with their code. The old server ends its races, for 15 minutes at most, and is then removed. A plain `docker compose up` may replace both at once, which cuts every race.
 
 ## Documentation
 

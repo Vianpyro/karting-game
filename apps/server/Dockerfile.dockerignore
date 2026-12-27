@@ -3,6 +3,7 @@
 !Cargo.lock
 !Cargo.toml
 !apps
+!deploy
 !crates
 !rust-toolchain.toml
 !tracks
