@@ -227,15 +227,15 @@ impl Session {
         self.audience.iter().flat_map(Audience::here)
     }
 
-    /// The station can no longer be reached. The owner of the queue and the viewers who wait are
-    /// expected back, and karts are kept if a race is on.
+    /// The station can no longer be reached. The owner of the queue and the viewers are expected
+    /// back, and karts are kept if a race is on.
     pub fn lose(&mut self, station: StationId) {
         if let Some(audience) = &mut self.audience {
             audience.mark(station, Presence::Away);
         }
         let expected = self.is_owner(station) || self.now_racing(station) > 0;
         match self.member_mut(station) {
-            Some(member) if expected => member.presence = Presence::Away,
+            Some(member) if expected || !member.is_friend() => member.presence = Presence::Away,
             _ => self.members.retain(|m| m.station != station),
         }
         self.close_if_empty();

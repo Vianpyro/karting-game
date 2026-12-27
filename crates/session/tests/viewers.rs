@@ -195,17 +195,28 @@ fn friends_can_take_every_place() {
 
 #[test]
 fn a_dismissed_viewer_leaves() {
-    let (mut session, host, viewers) = stream(2, 3);
+    let (mut session, host, viewers) = stream(3, 4);
     session.start(host, Rotate).unwrap();
-    session.dismiss(viewers[0]);
-    session.dismiss(viewers[1]);
-    session.dismiss(host);
-    assert_eq!(
-        [viewers[0], viewers[1], host].map(|s| session.has(s)),
-        [false, false, true]
-    );
-    let next: Vec<_> = session.next_line_up(Rotate).iter().map(|s| s.0).collect();
-    assert_eq!(next, [host, viewers[2]]);
+    for gone in [viewers[0], viewers[2], host] {
+        session.dismiss(gone);
+    }
+    assert!(!session.has(viewers[0]) && !session.has(viewers[2]));
+    assert_eq!(racers(&session), [host, viewers[1]]);
+    assert_eq!(waiting(&session), [viewers[3]]);
+}
+
+#[test]
+fn a_seated_viewer_can_drop_and_return_in_the_lobby() {
+    let (mut session, host, viewers) = stream(3, 2);
+    session.start(host, Rotate).unwrap();
+    session.back_to_lobby(host).unwrap();
+    session.lose(viewers[0]);
+    session.lose(viewers[1]);
+    assert_eq!(racers(&session), [host]);
+    assert!(session.come_back(viewers[0]));
+    session.start(host, Rotate).unwrap();
+    assert_eq!(racers(&session), [host, viewers[0]]);
+    assert!(!session.has(viewers[1]));
 }
 
 #[test]
