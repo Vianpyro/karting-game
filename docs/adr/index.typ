@@ -37,7 +37,8 @@
   [#adr("0026", body: "0026")], [The server relays phones that cannot reach the station], [Accepted, to validate],
   [#adr("0027", body: "0027")], [Three looks, with light worked out before the race], [Accepted, amended by #adr("0028", body: "0028")],
   [#adr("0028", body: "0028")], [The race is prepared behind the menu], [Accepted, to validate],
-  [#adr("0029", body: "0029")], [A catalogue names the cups and their tracks], [Accepted],
+  [#adr("0029", body: "0029")], [A new server takes over without cutting races], [Accepted, to validate],
+  [#adr("0030", body: "0030")], [A catalogue names the cups and their tracks], [Accepted],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -68,4 +69,5 @@
 #include "0026-phone-relay.typ"
 #include "0027-three-looks.typ"
 #include "0028-prepared-race.typ"
-#include "0029-catalogue.typ"
+#include "0029-server-handover.typ"
+#include "0030-catalogue.typ"

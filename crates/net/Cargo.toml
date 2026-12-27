@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [features]
-server = ["dep:authority", "dep:axum", "dep:rcgen", "dep:session", "dep:sim", "dep:tower-http"]
+server = ["dep:authority", "dep:axum", "dep:futures-util", "dep:rcgen", "dep:session", "dep:sim", "dep:tokio-tungstenite", "dep:tower-http"]
 station = ["dep:futures-util", "dep:if-addrs", "dep:sim", "dep:str0m", "dep:tokio-tungstenite"]
 # The rig of the tests, for this crate and the game.
 testing = ["server", "station", "tokio/time"]
@@ -46,4 +46,8 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [[example]]
 name = "station"
+required-features = ["station"]
+
+[[example]]
+name = "racer"
 required-features = ["station"]

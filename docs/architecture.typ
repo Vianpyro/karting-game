@@ -28,7 +28,7 @@ This document describes the structure. The reasons are in the decision records, 
   stroke: 0.5pt,
   [*Component*], [*Responsibility*], [*May depend on*],
   [`crates/input`], [What a driver can ask of a kart.], [none],
-  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005"), #adr("0021")). Lists the cups (#adr("0029")).], [none],
+  [`crates/track`], [Parses, validates and samples tracks; exports samples for Blender (#adr("0005"), #adr("0021")). Lists the cups (#adr("0030")).], [none],
   [`crates/sim`], [Advances a race by one tick (#adr("0002")).], [`input`, `track`],
   [`crates/replay`], [Records a race, plays it again and goes back in it (#adr("0017")).], [`input`, `sim`, `track`],
   [`crates/bots`], [Chooses an input from what a player could see (#adr("0022")).], [`input`, `sim`, `track`],
@@ -36,9 +36,9 @@ This document describes the structure. The reasons are in the decision records, 
   [`crates/sound`], [Computes what a race sounds like, without a sound card (#adr("0024"), #adr("0025")).], [none],
   [`crates/prediction`], [The race ahead of the server, and its corrections (#adr("0011")).], [`input`, `protocol`, `sim`, `bots`],
   [`crates/protocol`], [Messages between phone, station and server; generates the TypeScript types.], [`input`, `sim`],
-  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013"), #adr("0026")). Its server half gives each room of `authority` its sockets and its clock.], [`protocol`, `authority`, `session`, `sim`],
+  [`crates/net`], [QUIC, HTTPS and WebRTC (#adr("0003"), #adr("0012"), #adr("0013"), #adr("0026")). Its server half gives each room of `authority` its sockets and its clock. Its front holds the ports while a new server replaces another (#adr("0029")).], [`protocol`, `authority`, `session`, `sim`],
   [`crates/authority`], [The server's loop, without sockets: rooms, inputs received, states sent.], [`protocol`, `session`, `sim`, `track`, `bots`],
-  [`apps/server`], [The settings of the server, as a container for the home server.], [`net`, `track`],
+  [`apps/server`], [The settings of the server and of the front, as a container for the home server.], [`net`, `track`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
   [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
@@ -199,6 +199,12 @@ A station sends a datagram 60 times per second. It holds, for each local player,
 
 An input takes three bytes, which can also say that nobody drives, and the station drives with what those bytes say, so that both sides use the same steering. The state is sent exactly as it is. Ten karts take about 600 bytes, which leaves room in one datagram, and a station that starts again from an exact state finds the same race as the server. A state that no race could reach is refused.
 
+== Replacing the server
+
+Several servers can run behind one front, which holds the public ports (#adr("0029")). The first two bytes of a QUIC connection identifier are the number of a server, and the front passes the packet to it. It puts 19 bytes before each packet, which hold a kind and the address of the client, so that a server still sees who writes.
+
+New rooms open on the server that started last. The others end their races and give it their rooms. A station whose room moves is cut, asks for a ticket with the same code and enters the same room.
+
 == Session messages
 
 Each pair of programs has tagged unions, one for each direction, defined in `crates/protocol`. They cover joining and returning, names, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
@@ -265,6 +271,7 @@ The server is reachable from the Internet, and stations accept packets from the 
 - Connections, rooms, attempts and messages are limited per address and in total. A message has a maximum size, checked before it is decoded. A connection that exceeds a limit is closed.
 - Names have 1 to 16 visible characters and are always drawn as text.
 - Nothing about players is written to disk (#adr("0008")). Logs hold no name, and addresses only for refused attempts, for 7 days.
+- The front and its servers trust each other, on a private network that nothing else may join (#adr("0029")). The front publishes only the page and the UDP port.
 - The server's container has no privilege, a read-only disk and limits on memory and processor. It shares nothing with the home server's other services.
 
 = Tests
