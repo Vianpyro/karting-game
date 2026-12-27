@@ -6,7 +6,7 @@
 
 === Context
 
-The menu is made of cardboard tiles, and the owner wants the game itself to be seen through them. A tile shows a still picture of a race, and that race starts to play as soon as the tile is chosen, without a wait that anyone could notice. When a player starts a race, the picture will later grow until it fills the screen.
+The menu is made of cardboard tiles, and the owner wants the game itself to be seen through them. A tile shows a still picture of a race, and that race starts to play as soon as the tile is chosen, without a wait that anyone could notice. When a player starts a race, the picture grows until it fills the screen.
 
 === Options considered
 
@@ -31,7 +31,9 @@ The race of the picture is the one that plays, so it starts from the picture its
 
 The still pictures are taken once when the set of #adr("0028") is ready, and again when the set or the size of the window changes. Each one has the size of its hole. Until the first ones are there, something closes each hole from the first frame of the menu: a theatre curtain for a race on this screen, a garage shutter for a new room, a chequered flag for a room to join, a toolbox for the settings. It opens as soon as its picture is ready, on the race that already plays, so a slow disk only keeps it closed for longer. The theatre curtain first parts a little and stops for an instant, as on a stage. It is made of plain rectangles, which need no shader or image of their own. It does not come back after a race. When the settings keep the pictures still, it goes away without moving.
 
-A line of the settings keeps the pictures still. The race also stops while another window has the focus.
+When a race starts, its countdown begins at once and the hole of the first tile grows to the whole screen in 0.4 s. The menu is already gone by then. What is seen around the hole is a sheet of the ground and one of the card, drawn by a camera that only lives for that long. The race is drawn in the whole window from its first frame, through a projection that makes the final picture smaller, because a viewport that changes would lay out the texts of the race again on each frame. Those texts, and the other players, appear at the end.
+
+A line of the settings keeps the pictures still, and then a race opens at once. The race also stops while another window has the focus.
 
 === Consequences
 

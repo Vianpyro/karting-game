@@ -13,6 +13,9 @@ use bevy::ui_render::{
     ExtractedUiMaterialNodes, prepare_uimaterial_nodes, queue_ui_material_nodes,
 };
 
+use crate::cardboard::{EDGE, Sheet};
+use crate::paint::Palette;
+
 pub(super) fn plugin(app: &mut App) {
     if !app.world().contains_resource::<Assets<Shader>>() {
         return;
@@ -74,6 +77,32 @@ pub(crate) struct Cut {
     pub(crate) hole: Vec4,
     pub(crate) radii: Vec2,
     pub(crate) fall: Vec2,
+}
+
+impl Cut {
+    /// `unit` is the hundredth of the smaller side of the window. A sheet without a hole is only
+    /// drawn for its pipeline, below the card that it replaces.
+    pub(crate) fn new(
+        sheet: Sheet,
+        palette: Palette,
+        unit: f32,
+        place: Rect,
+        hole: Option<Rect>,
+    ) -> Self {
+        let corners = |rect: Rect| Vec4::from((rect.min, rect.max));
+        let (color, dark) = sheet.colors(palette);
+        Self {
+            color: color.to_linear().to_vec4(),
+            shadow: hole.map_or(Color::NONE, |_| dark).to_linear().to_vec4(),
+            sheet: corners(place),
+            hole: hole.map_or(Vec4::ZERO, corners),
+            radii: match sheet {
+                Sheet::Ground => Vec2::ZERO,
+                Sheet::Card => vec2(1.4, 0.8) * unit,
+            },
+            fall: vec2(EDGE + 0.6, 1.4) * unit,
+        }
+    }
 }
 
 impl UiMaterial for Cutout {

@@ -238,6 +238,16 @@ pub(crate) enum Sheet {
     Card,
 }
 
+impl Sheet {
+    /// Its own, then that of its shadow.
+    pub(crate) fn colors(self, palette: Palette) -> (Color, Color) {
+        match self {
+            Self::Ground => (palette.ground, Color::NONE),
+            Self::Card => (palette.card, palette.shadow),
+        }
+    }
+}
+
 /// Letters cut out with a white border.
 #[derive(Component)]
 #[require(Node)]
