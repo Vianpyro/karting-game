@@ -2,6 +2,7 @@
 //! stay beside whatever takes the place of the tiles.
 
 mod code;
+mod curtain;
 pub(crate) mod demo;
 mod front;
 mod hands;

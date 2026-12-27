@@ -1,0 +1,261 @@
+//! What closes the holes of the menu until their pictures are there. Each one opens in its own way.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+
+use super::{Entrance, Tile};
+use crate::cardboard::whole;
+use crate::paint::{INK, PAPER};
+use crate::settings::{Previews, Settings};
+
+const OPENS: Duration = Duration::from_millis(600);
+const RADIUS: f32 = 0.8;
+
+const FOLDS: [Color; 4] = [
+    Color::srgb_u8(150, 28, 30),
+    Color::srgb_u8(178, 38, 36),
+    Color::srgb_u8(204, 54, 44),
+    Color::srgb_u8(178, 38, 36),
+];
+const FRINGE: Color = Color::srgb_u8(236, 184, 72);
+const SLATS: [Color; 2] = [Color::srgb_u8(134, 146, 160), Color::srgb_u8(116, 128, 143)];
+const HANDLE: Color = Color::srgb_u8(74, 84, 98);
+
+#[derive(Component)]
+pub(super) enum Curtain {
+    Closed,
+    Opening { since: Duration },
+}
+
+impl Curtain {
+    /// From 0 to 1, or nothing once it is open.
+    fn progress(&self, now: Duration) -> Option<f32> {
+        let Self::Opening { since } = self else {
+            return Some(0.0);
+        };
+        let done = now.saturating_sub(*since).div_duration_f32(OPENS);
+        (done < 1.0).then_some(done * done * (3.0 - 2.0 * done))
+    }
+}
+
+/// A part of a curtain, named after the side it leaves by.
+#[derive(Clone, Copy, Component, Debug)]
+#[require(UiTransform)]
+pub(super) enum Leaf {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Leaf {
+    fn moved(self, open: f32) -> UiTransform {
+        // The folds of a cloth gather on their way.
+        let width = match self {
+            Self::Left | Self::Right => 1.0 - 0.6 * open,
+            Self::Top | Self::Bottom => 1.0,
+        };
+        // Its inner edge goes from the middle of the hole to its side.
+        let aside = 100.0 * (open - 0.5 * (1.0 - width));
+        let (x, y) = match self {
+            Self::Left => (-aside, 0.0),
+            Self::Right => (aside, 0.0),
+            Self::Top => (0.0, -100.0 * open),
+            Self::Bottom => (0.0, 100.0 * open),
+        };
+        UiTransform {
+            translation: Val2::percent(x, y),
+            scale: vec2(width, 1.0),
+            ..default()
+        }
+    }
+}
+
+/// Over the picture of a hole, below its titles.
+pub(super) fn close(hole: &mut ChildSpawnerCommands, tile: Tile) {
+    let place = Node {
+        overflow: Overflow::clip(),
+        ..whole()
+    };
+    hole.spawn((Curtain::Closed, place, ZIndex(-1)))
+        .with_children(|curtain| match tile {
+            Tile::Play | Tile::Settings => cloth(curtain),
+            Tile::Online(Entrance::Create) => shutter(curtain),
+            Tile::Online(Entrance::Join) => flag(curtain),
+        });
+}
+
+/// Of the first or last piece of a leaf, against the sides of the hole.
+fn corners(top_left: bool, top_right: bool, bottom_right: bool, bottom_left: bool) -> BorderRadius {
+    let corner = |is_round| vmin(if is_round { RADIUS } else { 0.0 });
+    BorderRadius::new(
+        corner(top_left),
+        corner(top_right),
+        corner(bottom_right),
+        corner(bottom_left),
+    )
+}
+
+fn piece(border_radius: BorderRadius) -> Node {
+    Node {
+        flex_grow: 1.0,
+        flex_basis: vmin(0),
+        border_radius,
+        ..default()
+    }
+}
+
+fn cloth(curtain: &mut ChildSpawnerCommands) {
+    const COUNT: usize = 11;
+    for leaf in [Leaf::Left, Leaf::Right] {
+        let is_left = matches!(leaf, Leaf::Left);
+        let half = Node {
+            right: if is_left { auto() } else { percent(0) },
+            left: if is_left { percent(0) } else { auto() },
+            width: percent(50.5),
+            border_radius: corners(is_left, !is_left, !is_left, is_left),
+            ..whole()
+        };
+        // Its own colour is seen between the folds when the card leans.
+        curtain
+            .spawn((leaf, half, BackgroundColor(FOLDS[1])))
+            .with_children(|half| {
+                for at in 0..COUNT {
+                    let (first, last) = (is_left && at == 0, !is_left && at == COUNT - 1);
+                    let fold = piece(corners(first, last, last, first));
+                    half.spawn((fold, BackgroundColor(FOLDS[at % FOLDS.len()])));
+                }
+                let fringe = Node {
+                    top: auto(),
+                    bottom: vmin(1.0),
+                    height: vmin(0.8),
+                    ..whole()
+                };
+                half.spawn((fringe, BackgroundColor(FRINGE)));
+            });
+    }
+}
+
+fn shutter(curtain: &mut ChildSpawnerCommands) {
+    const COUNT: usize = 10;
+    let column = Node {
+        border_radius: BorderRadius::all(vmin(RADIUS)),
+        flex_direction: FlexDirection::Column,
+        ..whole()
+    };
+    let back = BackgroundColor(SLATS[1]);
+    curtain
+        .spawn((Leaf::Top, column, back))
+        .with_children(|column| {
+            for at in 0..COUNT {
+                let (first, last) = (at == 0, at == COUNT - 1);
+                let color = if last { HANDLE } else { SLATS[at % 2] };
+                let slat = piece(corners(first, first, last, last));
+                column.spawn((slat, BackgroundColor(color)));
+            }
+        });
+}
+
+fn flag(curtain: &mut ChildSpawnerCommands) {
+    const ROWS: usize = 7;
+    const COLUMNS: usize = 5;
+    let column = Node {
+        border_radius: BorderRadius::all(vmin(RADIUS)),
+        flex_direction: FlexDirection::Column,
+        ..whole()
+    };
+    curtain
+        .spawn((Leaf::Bottom, column, BackgroundColor(PAPER)))
+        .with_children(|column| {
+            for y in 0..ROWS {
+                column
+                    .spawn(piece(BorderRadius::DEFAULT))
+                    .with_children(|row| {
+                        for x in 0..COLUMNS {
+                            let (top, bottom) = (y == 0, y == ROWS - 1);
+                            let (left, right) = (x == 0, x == COLUMNS - 1);
+                            let square = piece(corners(
+                                top && left,
+                                top && right,
+                                bottom && right,
+                                bottom && left,
+                            ));
+                            let color = if (x + y) % 2 == 0 { INK } else { PAPER };
+                            row.spawn((square, BackgroundColor(color)));
+                        }
+                    });
+            }
+        });
+}
+
+/// Opens each curtain as soon as there is something behind it.
+pub(super) fn open(
+    mut commands: Commands,
+    (time, settings): (Res<Time<Real>>, Res<Settings>),
+    stills: Res<super::preview::Stills>,
+    mut curtains: Query<(Entity, &mut Curtain, &Children)>,
+    mut leaves: Query<(&Leaf, &mut UiTransform)>,
+) {
+    for (id, mut curtain, inside) in &mut curtains {
+        if matches!(*curtain, Curtain::Closed) && stills.are_taken() {
+            let since = time.elapsed();
+            *curtain = Curtain::Opening { since };
+        }
+        let is_moving = settings.previews == Previews::Moving;
+        let is_opening = matches!(*curtain, Curtain::Opening { .. });
+        let progress = curtain.progress(time.elapsed());
+        let Some(open) = progress.filter(|_| is_moving || !is_opening) else {
+            commands.entity(id).despawn();
+            continue;
+        };
+        for leaf in inside {
+            if let Ok((leaf, mut place)) = leaves.get_mut(*leaf) {
+                place.set_if_neq(leaf.moved(open));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the sides of a leaf are along its way, in its own lengths from where it began.
+    fn sides(leaf: Leaf, open: f32) -> [f32; 2] {
+        let place = leaf.moved(open);
+        let (at, scale) = match leaf {
+            Leaf::Left | Leaf::Right => (place.translation.x, place.scale.x),
+            Leaf::Top | Leaf::Bottom => (place.translation.y, place.scale.y),
+        };
+        let Val::Percent(at) = at else {
+            return [f32::NAN; 2];
+        };
+        [-0.5, 0.5].map(|side| 0.5 + at / 100.0 + side * scale)
+    }
+
+    #[test]
+    fn a_curtain_goes_from_closed_to_out_of_the_hole() {
+        for leaf in [Leaf::Left, Leaf::Right, Leaf::Top, Leaf::Bottom] {
+            assert_eq!(sides(leaf, 0.0), [0.0, 1.0], "{leaf:?}");
+            let [first, last] = sides(leaf, 1.0);
+            let is_out = match leaf {
+                Leaf::Left | Leaf::Top => last < 1e-5,
+                Leaf::Right | Leaf::Bottom => first > 1.0 - 1e-5,
+            };
+            assert!(is_out, "{leaf:?}: from {first} to {last}");
+        }
+        let [_, inner] = sides(Leaf::Left, 0.5);
+        assert!((inner - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_curtain_waits_then_opens_smoothly() {
+        let at = Duration::from_millis;
+        assert_eq!(Curtain::Closed.progress(at(9000)), Some(0.0));
+        let opening = Curtain::Opening { since: at(1000) };
+        let open = |now| opening.progress(at(now));
+        assert_eq!([1000, 1300, 1600].map(open), [Some(0.0), Some(0.5), None]);
+        assert!(open(1060).is_some_and(|open| open < 0.05));
+    }
+}

@@ -8,7 +8,7 @@ use super::front::{Goal, Room};
 use super::hands::Target;
 use super::preview::Shows;
 use super::{Entrance, Format, Place, Tile, code, offered, shown};
-use crate::cardboard::{self, Across, Drawing, Kit, Lift, Marked, Sticker};
+use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
 use crate::settings::Settings;
@@ -106,7 +106,7 @@ pub(super) fn spawn(
             padded(play),
             (Target(PLAY), Leans(vec![PLAY])),
             |card| {
-                self::play(kit, card, format, offer, texts);
+                self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
                 titled(card, texts.play, title_size(format), Some(Part::Title));
                 kit.mark(card, &[PLAY], Marked::Card);
@@ -195,13 +195,7 @@ fn choice(
     });
 }
 
-fn play(
-    kit: &Kit,
-    card: &mut ChildSpawnerCommands,
-    format: Format,
-    offer: &Offer,
-    texts: &LobbyTexts,
-) {
+fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &LobbyTexts) {
     let hole = match format {
         Format::Tall => Node {
             flex_grow: 1.0,
@@ -218,7 +212,7 @@ fn play(
     kit.hole(
         card,
         hole,
-        Drawing::Whole(&offer.track().id),
+        None,
         (Part::Opening, Shows(Tile::Play)),
         |hole| {
             let below = Node {
@@ -268,15 +262,8 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
         Format::Tall => 0.7,
         Format::Square | Format::Wide => 1.8,
     };
-    let across = match format {
-        Format::Tall => Across::Width,
-        Format::Square | Format::Wide => Across::Height,
-    };
-    let halves = [
-        (Entrance::Create, Drawing::Start(across)),
-        (Entrance::Join, Drawing::Bends(across)),
-    ];
-    for ((entrance, drawing), title) in halves.into_iter().zip(titles) {
+    let entrances = [Entrance::Create, Entrance::Join];
+    for (entrance, title) in entrances.into_iter().zip(titles) {
         let tile = Tile::Online(entrance);
         let goal = Goal::Tile(tile);
         let half = Node {
@@ -284,7 +271,7 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
             flex_basis: vmin(0),
             ..default()
         };
-        kit.hole(parent, half, drawing, (Target(goal), Shows(tile)), |half| {
+        kit.hole(parent, half, None, (Target(goal), Shows(tile)), |half| {
             let below = Node {
                 top: auto(),
                 bottom: vmin(bottom),

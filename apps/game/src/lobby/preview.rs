@@ -12,10 +12,11 @@ use bevy::window::PrimaryWindow;
 use director::Shot;
 use sim::{Body, GridSize, KartId};
 
+use super::curtain;
 use super::demo::{Demo, Running, Seeds};
 use super::{Build, Entrance, Front, Tile, shown};
 use crate::Screen;
-use crate::cardboard::{self, Bottom, EDGE, Sheet};
+use crate::cardboard::{self, EDGE, Sheet};
 use crate::cutout::{Cut, Cutout, Faded};
 use crate::direct::Direct;
 use crate::engine::Pictures;
@@ -40,7 +41,7 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<Seeds>()
         .add_systems(
             Update,
-            (ask, pose, choose, film, prepare, hang, cut)
+            (ask, pose, choose, film, prepare, hang, cut, curtain::open)
                 .chain()
                 .after(Build)
                 .after(Follow)
@@ -57,7 +58,7 @@ pub(super) fn plugin(app: &mut App) {
 #[derive(Component)]
 pub(super) struct Shows(pub(super) Tile);
 
-/// The picture of the race, over the drawing of its hole, which is seen until then.
+/// The picture of the race. It is stretched when the window changes, until there is a new one.
 #[derive(Component)]
 struct Picture;
 
@@ -401,18 +402,18 @@ fn film(
     ));
 }
 
-/// Puts a picture in each new hole, and a paper on each sheet that has one.
+/// Puts a picture in each new hole, below a curtain if it is not taken yet, and a paper on each
+/// sheet that has one.
 fn prepare(
     mut commands: Commands,
-    holes: Query<(Entity, &Children), Added<Shows>>,
-    drawings: Query<(), With<Bottom>>,
+    stills: Res<Stills>,
+    holes: Query<(Entity, &Shows), Added<Shows>>,
     parents: Query<&ChildOf>,
     sheets: Query<&Sheet>,
     mut cutouts: ResMut<Assets<Cutout>>,
 ) {
     let mut covered = Vec::new();
-    for (hole, inside) in &holes {
-        let above = inside.iter().take_while(|child| drawings.contains(*child));
+    for (hole, Shows(tile)) in &holes {
         let picture = Node {
             border_radius: BorderRadius::all(vmin(0.8)),
             ..cardboard::whole()
@@ -423,10 +424,12 @@ fn prepare(
             MaterialNode::<Faded>::default(),
             Visibility::Hidden,
         );
-        let picture = commands.spawn(picture).id();
-        commands
-            .entity(hole)
-            .insert_children(above.count(), &[picture]);
+        commands.entity(hole).with_children(|hole| {
+            hole.spawn((picture, ZIndex(-2)));
+            if !stills.are_taken() {
+                curtain::close(hole, *tile);
+            }
+        });
         for above in parents.iter_ancestors(hole) {
             let Ok(sheet) = sheets.get(above) else {
                 continue;
@@ -461,39 +464,31 @@ fn hang(
     (preview, time): (Res<Preview>, Res<Time<Real>>),
     mut faded: ResMut<Assets<Faded>>,
     mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor)>,
-    mut layers: Query<&mut Visibility>,
-    mut pictures: Query<&mut MaterialNode<Faded>, With<Picture>>,
-    drawings: Query<(), With<Bottom>>,
+    mut pictures: Query<(&mut MaterialNode<Faded>, &mut Visibility), With<Picture>>,
 ) {
     for (hole, Shows(tile), inside, mut bottom) in &mut holes {
         let is_open = opening.is_through(hole);
-        let still = stills.of(*tile);
-        let cover = preview.cover(*tile, time.elapsed());
-        if let Some(still) = still
-            && faded.get(still).is_some_and(|faded| faded.cover != cover)
-            && let Some(mut faded) = faded.get_mut(still)
-        {
-            faded.cover = cover;
-        }
         bottom.set_if_neq(BackgroundColor(if is_open {
             Color::NONE
         } else {
             settings.theme().palette().cut
         }));
-        for layer in inside {
-            let is_shown = if let Ok(mut picture) = pictures.get_mut(*layer) {
-                if let Some(still) = still {
-                    picture.set_if_neq(MaterialNode(still.clone()));
-                }
-                still.is_some() && (!is_open || cover > 0.0)
-            } else if drawings.contains(*layer) {
-                !is_open
-            } else {
+        let mut pictures = pictures.iter_many_mut(inside);
+        while let Some(found) = pictures.fetch_next() {
+            let Ok((mut picture, mut visibility)) = found else {
                 continue;
             };
-            if let Ok(mut visibility) = layers.get_mut(*layer) {
-                visibility.set_if_neq(shown(is_shown));
+            if let Some(still) = stills.of(*tile) {
+                picture.set_if_neq(MaterialNode(still.clone()));
             }
+            let cover = preview.cover(*tile, time.elapsed());
+            let hung = faded.get(&picture.0).map(|faded| faded.cover);
+            if hung.is_some_and(|hung| hung != cover)
+                && let Some(mut faded) = faded.get_mut(&picture.0)
+            {
+                faded.cover = cover;
+            }
+            visibility.set_if_neq(shown(hung.is_some() && (!is_open || cover > 0.0)));
         }
     }
 }
@@ -590,8 +585,31 @@ mod tests {
     const LIMIT: Duration = Duration::from_secs(60);
     const FRAME: Duration = Duration::from_millis(50);
 
-    /// The menu once its pictures are taken, while time stands still.
+    /// The menu once its curtains are open, while time stands still.
     fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
+        let mut app = curtained(theme, settings);
+        let world = app.world_mut();
+        let curtains = world.query_filtered::<Entity, With<curtain::Curtain>>();
+        let curtains: Vec<_> = { curtains }.iter(world).collect();
+        curtains.into_iter().for_each(|curtain| {
+            world.despawn(curtain);
+        });
+        app
+    }
+
+    fn curtains(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&curtain::Curtain>().iter(world).count()
+    }
+
+    fn pictures(app: &mut App) -> Vec<Visibility> {
+        let world = app.world_mut();
+        let mut shown = world.query_filtered::<&Visibility, With<Picture>>();
+        shown.iter(world).copied().collect()
+    }
+
+    /// The menu as soon as its pictures are taken.
+    fn curtained(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
         let mut app = studio_of(SIZE, engine::plugins());
         let mut chosen = Settings::in_language(Language::French).in_theme(theme);
         settings(&mut chosen);
@@ -778,10 +796,7 @@ mod tests {
         let before = develop(&mut app).pixels;
         pass(&mut app, Duration::from_secs(2));
         assert_eq!(changed(&before, &snap(&mut app), |_| true), 0.0);
-        let world = app.world_mut();
-        let shown = world.query_filtered::<&Visibility, With<Picture>>();
-        let shown: Vec<_> = { shown }.iter(world).copied().collect();
-        assert_eq!(shown, [Visibility::Inherited; 3]);
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 3]);
     }
 
     #[test]
@@ -801,13 +816,48 @@ mod tests {
         let world = app.world_mut();
         assert_eq!(world.query::<&Onlooker>().iter(world).count(), 0);
         go(&mut app, Screen::Lobby);
+        assert_eq!(curtains(&mut app), 0);
         let stills = app.world().resource::<Stills>();
         assert!(stills.are_taken() && stills.scene() == scene);
 
-        let world = app.world_mut();
-        let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
-        window.resolution.set_physical_resolution(1024, 768);
-        app.update();
+        let resize = |app: &mut App, width, height| {
+            let world = app.world_mut();
+            let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
+            window.resolution.set_physical_resolution(width, height);
+            app.update();
+        };
+        resize(&mut app, 1360, 760);
         assert!(!app.world().resource::<Stills>().are_taken());
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 3]);
+        assert_eq!(curtains(&mut app), 0);
+        // Another layout has new tiles.
+        resize(&mut app, 1024, 768);
+        assert_eq!(curtains(&mut app), 3);
+    }
+
+    #[test]
+    fn curtains_open_on_the_pictures_once() {
+        let mut app = curtained(Theme::Light, |_| {});
+        assert_eq!(curtains(&mut app), 3);
+        let place = [Tile::Play, Tile::Online(Entrance::Create)].map(|tile| hole(&mut app, tile));
+        let closed = snap(&mut app);
+        pass(&mut app, Duration::from_millis(300));
+        let halfway = snap(&mut app);
+        pass(&mut app, Duration::from_millis(400));
+        assert_eq!(curtains(&mut app), 0);
+        let open = snap(&mut app);
+        for place in place {
+            let inside = |at| place.contains(at);
+            let begun = changed(&closed, &halfway, inside);
+            assert!((0.2..0.8).contains(&begun), "{begun}");
+            assert!(changed(&halfway, &open, inside) > 0.2);
+        }
+    }
+
+    #[test]
+    fn curtains_do_not_move_when_nothing_may() {
+        let mut app = curtained(Theme::Light, |settings| settings.previews = Previews::Still);
+        app.update();
+        assert_eq!(curtains(&mut app), 0);
     }
 }
