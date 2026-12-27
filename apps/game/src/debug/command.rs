@@ -4,6 +4,7 @@ use bevy::prelude::Message;
 
 use super::preferences::Shown;
 use super::tool::{Profile, Tool, plain};
+use super::value::Value;
 
 /// Observes only. What changes the race is in [`Action`], which released builds do not have.
 #[derive(Clone, Debug, Message, PartialEq)]
@@ -11,6 +12,8 @@ pub enum Command {
     /// About the commands whose name or help holds this text.
     Help(String),
     Show(Tool, Shown),
+    /// Pins a value, or takes it off.
+    Pin(Value),
     Apply(Profile),
     /// By its place on the grid, from 0.
     Inspect(usize),
@@ -93,6 +96,16 @@ const ENTRIES: &[Entry] = &[
                     all.find(|s| s.name() == *shown)?,
                 ))
             }
+            _ => None,
+        },
+    },
+    Entry {
+        name: "epingler",
+        usage: "epingler <valeur>",
+        help: "Garde une valeur à l'écran en tout temps, ou l'en retire.",
+        words: || Value::ALL.iter().map(|value| value.id()).collect(),
+        read: |words| match words {
+            [id] => Some(Command::Pin(Value::find(&plain(id))?)),
             _ => None,
         },
     },
@@ -326,6 +339,8 @@ mod tests {
                 "OUTIL kart toujours",
                 Command::Show(Tool::Kart, Shown::Always),
             ),
+            ("epingler ping", Command::Pin(Value::Ping)),
+            ("épingler FPS", Command::Pin(Value::FrameRate)),
             ("profil general", Command::Apply(Profile::General)),
             ("profil Général", Command::Apply(Profile::General)),
             ("inspecter 3", Command::Inspect(2)),

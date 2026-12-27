@@ -54,9 +54,23 @@ struct Shared {
     state: Mutex<Received>,
 }
 
+/// What went through the connection since it was opened, and how fast.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    /// There and back.
+    pub ping: Duration,
+    pub packets_sent: u64,
+    /// Of those sent.
+    pub packets_lost: u64,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    pub states_received: u64,
+}
+
 #[derive(Debug)]
 struct Received {
     link: Link,
+    connection: Option<Connection>,
     /// The newest one not yet read.
     state: Option<State>,
 }
@@ -88,6 +102,7 @@ impl Online {
         let shared = Arc::new(Shared {
             state: Mutex::new(Received {
                 link: Link::Connecting,
+                connection: None,
                 state: None,
             }),
         });
@@ -116,6 +131,20 @@ impl Online {
 
     pub fn link(&self) -> Link {
         self.shared.lock().link.clone()
+    }
+
+    /// None while there is no connection.
+    pub fn traffic(&self) -> Option<Traffic> {
+        let connection = self.shared.lock().connection.clone()?;
+        let stats = connection.stats();
+        Some(Traffic {
+            ping: stats.path.rtt,
+            packets_sent: stats.path.sent_packets,
+            packets_lost: stats.path.lost_packets,
+            bytes_sent: stats.udp_tx.bytes,
+            bytes_received: stats.udp_rx.bytes,
+            states_received: stats.frame_rx.datagram,
+        })
     }
 
     /// The newest state, once.
@@ -198,7 +227,9 @@ async fn visit(
         connect(&ticket.address, &ticket.certificate, ticket.pass, ALPN),
     )
     .await??;
+    shared.lock().connection = Some(connection.clone());
     let result = play(&connection, &ticket, key, shared, asked).await;
+    shared.lock().connection = None;
     connection.close(VarInt::from_u32(0), &[]);
     if matches!(result, Ok(End::Left)) {
         _endpoint.wait_idle().await;

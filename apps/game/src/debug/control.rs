@@ -19,7 +19,7 @@ use sim::{KartId, Race};
 use super::command::{Command, help, parse};
 use super::files::{Folders, Read};
 use super::journal::{Events, Logs};
-use super::metrics::{Cost, Metrics, Phase, Stopwatch};
+use super::metrics::{Cost, FrameRate, Metrics, Phase, Stopwatch};
 use super::preferences::{Mode, Preferences, Shown};
 use super::report::{self, Machine};
 use super::telemetry::Telemetry;
@@ -54,12 +54,13 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Events>()
         .init_resource::<Telemetry>()
         .init_resource::<Metrics>()
+        .init_resource::<FrameRate>()
         .init_resource::<Stopwatch>()
         .init_resource::<Cost>()
         .init_resource::<Pace>()
         .add_message::<Command>()
         .add_systems(PreStartup, load)
-        .add_systems(First, start_frame.after(TimeSystems))
+        .add_systems(First, (count_frame, start_frame).after(TimeSystems))
         .add_systems(PreUpdate, read_keys.in_set(ReadKeys).after(InputSystems))
         .add_systems(
             RunFixedMainLoop,
@@ -81,7 +82,8 @@ pub fn plugin(app: &mut App) {
     if !app.is_plugin_added::<Sysinfo>() {
         app.add_plugins(Sysinfo);
     }
-    app.configure_sets(PostUpdate, FirstLayout);
+    app.configure_sets(PostUpdate, FirstLayout)
+        .add_plugins(super::readings::plugin);
     #[cfg(feature = "workshop")]
     app.add_plugins(super::workshop::plugin);
 }
@@ -222,6 +224,10 @@ pub fn budget(views: usize, pace: &Pace) -> f32 {
     const MARGIN: f32 = 1.1;
     let aim: f32 = if views <= 2 { 1e3 / 360.0 } else { 1e3 / 60.0 };
     aim.max(MARGIN * 1e3 * pace.period().as_secs_f32())
+}
+
+fn count_frame(mut rate: ResMut<FrameRate>, time: Res<Time<Real>>) {
+    rate.add(time.elapsed_secs());
 }
 
 fn start_frame(
@@ -375,6 +381,15 @@ fn obey(
                     Shown::Always => format!("{name} : toujours visible."),
                     Shown::WithDebug => format!("{name} : visible en mode debug."),
                     Shown::Never => format!("{name} : caché."),
+                });
+            }
+            Command::Pin(value) => {
+                preferences.toggle_pin(*value);
+                let name = value.name();
+                replies.say(if preferences.pins().contains(value) {
+                    format!("{name} : épinglé.")
+                } else {
+                    format!("{name} : plus épinglé.")
                 });
             }
             Command::Apply(profile) => {

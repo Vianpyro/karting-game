@@ -152,6 +152,34 @@ impl Metrics {
     }
 }
 
+/// Frames per second, in and out of a race.
+#[derive(Debug, Default, Resource)]
+pub struct FrameRate {
+    since: f32,
+    frames: u32,
+    last: Option<f32>,
+}
+
+impl FrameRate {
+    /// Seconds counted before the number changes, so that it can be read.
+    const PERIOD: f32 = 0.5;
+
+    /// `now` is in seconds.
+    pub fn add(&mut self, now: f32) {
+        self.frames += 1;
+        let time = now - self.since;
+        if time >= Self::PERIOD {
+            self.last = Some(self.frames as f32 / time);
+            (self.since, self.frames) = (now, 0);
+        }
+    }
+
+    /// None before the first half second.
+    pub fn get(&self) -> Option<f32> {
+        self.last
+    }
+}
+
 /// Follows a frame from one phase to the next.
 #[derive(Debug, Default, Resource)]
 pub struct Stopwatch {
@@ -225,6 +253,19 @@ impl Cost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rate_is_the_one_of_the_last_half_second() {
+        let mut rate = FrameRate::default();
+        (1..64).for_each(|i| rate.add(i as f32 / 128.0));
+        assert_eq!(rate.get(), None);
+        rate.add(0.5);
+        assert_eq!(rate.get(), Some(128.0));
+        (1..32).for_each(|i| rate.add(0.5 + i as f32 / 64.0));
+        assert_eq!(rate.get(), Some(128.0));
+        rate.add(1.0);
+        assert_eq!(rate.get(), Some(64.0));
+    }
 
     fn frame(total: f32) -> Frame {
         Frame {

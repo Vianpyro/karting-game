@@ -333,7 +333,14 @@ fn aim(
     film: Res<Film>,
     mut commands: Commands,
     mut cameras: Query<(Entity, &mut Projection, &RenderTarget), Added<Camera>>,
+    default_cameras: Query<(), With<IsDefaultUiCamera>>,
 ) {
+    // Without a window, texts over the whole screen find no camera by themselves.
+    if default_cameras.is_empty()
+        && let Some((first, ..)) = cameras.iter().next()
+    {
+        commands.entity(first).insert(IsDefaultUiCamera);
+    }
     for (entity, mut projection, target) in &mut cameras {
         if target.as_image().is_some() {
             continue;

@@ -120,6 +120,10 @@ async fn a_television_and_two_computers_race_together() {
         let moved = distances(prediction);
         assert!(moved.iter().all(|m| *m > 3.0), "{moved:?}");
     }
+    let traffic = first.traffic().unwrap();
+    let ping = traffic.ping.as_millis();
+    assert!(ping < 1000 && traffic.states_received > 60, "{traffic:?}");
+    assert!(traffic.packets_sent > 60 && traffic.bytes_received > traffic.states_received);
 
     tv.back_to_lobby();
     room(&second, "the lobby", |r| race_of(r).is_none()).await;
@@ -179,6 +183,7 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
     tokio::time::timeout(Duration::from_secs(8), lost)
         .await
         .unwrap();
+    assert_eq!(online.traffic(), None);
     open.store(true, Ordering::Relaxed);
     let back = async {
         loop {
