@@ -642,6 +642,18 @@ mod tests {
     }
 
     #[test]
+    fn a_dash_is_silent_and_the_mouse_chooses_a_letter_once() {
+        let mut front = Front::Code(Draft::default());
+        let mut act = |act| front.act(act, around(Room::Home));
+        assert_eq!(act(Act::Write('-')), Reply::NOTHING);
+        assert_eq!(act(Act::Write('?')), Reply::heard(Touch::Refused));
+        let point = Act::Point(Goal::Letter(9));
+        assert_eq!(act(point), Reply::heard(Touch::Move));
+        assert_eq!(act(point), Reply::NOTHING);
+        assert!(front.is_on(Goal::Letter(9)));
+    }
+
+    #[test]
     fn leaving_the_game_takes_a_new_press_held_for_long() {
         let at = |ms| Around {
             now: Duration::from_millis(ms),
@@ -669,6 +681,10 @@ mod tests {
             quit(&[Act::Back, Act::Click(Goal::Leave)]).1,
             Some(Order::Quit)
         );
+        for stay in [Act::Move(Way::Left), Act::Point(Goal::Stay)] {
+            let stays = quit(&[Act::Back, right, stay, Act::Press]);
+            assert_eq!(stays, (PLAY, None));
+        }
         assert_eq!(quit(&[Act::Back, Act::Press]), (PLAY, None));
         assert_eq!(quit(&[Act::Back, Act::Click(Goal::Back)]), (PLAY, None));
     }
@@ -697,6 +713,22 @@ mod tests {
         assert_eq!(on(&[volume]), (Front::Settings(Row::Volume), None));
         for close in [Act::Back, Act::Settings, Act::Click(Goal::Back)] {
             assert_eq!(on(&[close]).0, SETTINGS);
+        }
+    }
+
+    #[test]
+    fn rows_are_chosen_by_the_arrows_and_the_mouse() {
+        let [first, second] = [0, 1].map(|n| Page::Game.rows()[n]);
+        let mut front = Front::Settings(first);
+        let moved = Reply::heard(Touch::Move);
+        for (act, row, reply) in [
+            (Act::Move(Way::Down), second, moved),
+            (Act::Move(Way::Up), first, moved),
+            (Act::Point(Goal::Row(second)), second, moved),
+            (Act::Point(Goal::Row(second)), second, Reply::NOTHING),
+        ] {
+            assert_eq!(front.act(act, around(Room::Home)), reply, "{act:?}");
+            assert_eq!(front, Front::Settings(row));
         }
     }
 

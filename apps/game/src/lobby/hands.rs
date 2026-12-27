@@ -315,7 +315,10 @@ fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
     use crate::menu::Page;
     use crate::settings::Row;
@@ -377,5 +380,132 @@ mod tests {
         hands.press(escape, Act::Back, Duration::ZERO);
         let lost = Event::Lost.act(&mut hands, &Front::default(), Duration::ZERO);
         assert_eq!(lost, Some(Act::LetGo));
+    }
+
+    fn key(key_code: KeyCode, logical_key: Key) -> KeyboardInput {
+        KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        }
+    }
+
+    #[test]
+    fn keys_mean_the_same_wherever_nothing_is_typed() {
+        let act = |code, logical| key_act(&key(code, logical), &Front::default());
+        for (codes, meant) in [
+            ([KeyCode::ArrowLeft, KeyCode::KeyA], Act::Move(Way::Left)),
+            ([KeyCode::ArrowRight, KeyCode::KeyD], Act::Move(Way::Right)),
+            ([KeyCode::ArrowUp, KeyCode::KeyW], Act::Move(Way::Up)),
+            ([KeyCode::ArrowDown, KeyCode::KeyS], Act::Move(Way::Down)),
+            ([KeyCode::Enter, KeyCode::NumpadEnter], Act::Press),
+            ([KeyCode::Escape; 2], Act::Back),
+            ([KeyCode::Tab; 2], Act::Page),
+            ([KeyCode::F1; 2], Act::Settings),
+            ([KeyCode::F2; 2], Act::Create),
+            ([KeyCode::F4; 2], Act::Join),
+        ] {
+            for code in codes {
+                assert_eq!(act(code, Key::Dead(None)), Some(meant), "{code:?}");
+            }
+        }
+        for (text, meant) in [
+            ("-", Some(Act::Karts(-1))),
+            ("+", Some(Act::Karts(1))),
+            ("=", Some(Act::Karts(1))),
+            ("x", None),
+        ] {
+            let logical = Key::Character(text.into());
+            assert_eq!(act(KeyCode::F24, logical), meant, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_key_repeated_by_the_system_is_ignored() {
+        let mut hands = Hands::default();
+        for (repeat, act) in [(false, Some(Act::Press)), (true, None)] {
+            let key = KeyboardInput {
+                repeat,
+                ..key(KeyCode::Enter, Key::Enter)
+            };
+            let done = Event::Key(key).act(&mut hands, &Front::default(), Duration::ZERO);
+            assert_eq!(done, act);
+        }
+    }
+
+    #[test]
+    fn a_click_ends_where_it_began() {
+        for (up, act) in [
+            (Goal::Stay, Some(Act::Click(Goal::Stay))),
+            (Goal::Leave, None),
+        ] {
+            let mut hands = Hands::default();
+            let mut act_on = |event: Event| event.act(&mut hands, &Front::default(), FIRST);
+            assert_eq!(act_on(Event::Down(Some(Goal::Stay))), None);
+            assert_eq!(act_on(Event::Up(Some(up))), act);
+        }
+    }
+
+    fn house() -> World {
+        let mut world = World::new();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<KeyboardInput>>();
+        world.init_resource::<Messages<GamepadButtonStateChangedEvent>>();
+        world.init_resource::<Messages<MouseButtonInput>>();
+        world.init_resource::<Messages<CursorMoved>>();
+        world.init_resource::<Messages<KeyboardFocusLost>>();
+        world.init_resource::<Hands>();
+        world
+    }
+
+    fn read(world: &mut World) -> Vec<&'static str> {
+        let read = |mut events: Events, mut hands: ResMut<Hands>| events.read(&mut hands);
+        let events = world.run_system_once(read).unwrap();
+        let name = |event: &Event| match event {
+            Event::Key(_) => "key",
+            Event::Pad(_) => "pad",
+            Event::Push(..) => "push",
+            Event::Point(_) => "point",
+            Event::Down(_) => "down",
+            Event::Up(_) => "up",
+            Event::Lost => "lost",
+        };
+        events.iter().map(name).collect()
+    }
+
+    #[test]
+    fn only_what_happened_is_read() {
+        let mut world = house();
+        world.spawn(Gamepad::default());
+        assert_eq!(read(&mut world), [""; 0]);
+
+        let window = Entity::PLACEHOLDER;
+        world.write_message(CursorMoved {
+            window,
+            position: Vec2::ZERO,
+            delta: None,
+        });
+        for button in [MouseButton::Right, MouseButton::Left] {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                world.write_message(MouseButtonInput {
+                    button,
+                    state,
+                    window,
+                });
+            }
+        }
+        world.write_message(KeyboardFocusLost);
+        assert_eq!(read(&mut world), ["point", "down", "up", "lost"]);
+    }
+
+    #[test]
+    fn a_stick_is_read_when_it_changes() {
+        let mut world = house();
+        let pad = world.spawn(Gamepad::default()).id();
+        world.resource_mut::<Hands>().sticks.insert(pad, Way::Up);
+        assert_eq!(read(&mut world), ["push"], "it came back");
     }
 }
