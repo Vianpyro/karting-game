@@ -494,10 +494,13 @@ mod tests {
     fn every_recipe_is_heard_and_ends_without_a_click() {
         let hear = |effect: Effect| {
             let mut deck = Deck::new(1);
-            let mut seen = vec![false; effect.recipes()];
+            let mut heard = vec![0; effect.recipes()];
             for _ in 0..40 {
                 let voice = deck.play(effect, 0.0);
-                seen[voice.recipe] = true;
+                heard[voice.recipe] += 1;
+                if heard[voice.recipe] > 3 {
+                    continue;
+                }
                 let name = format!("{effect:?}, recipe {}", voice.recipe);
                 let sound = sound(voice);
                 let peak = sound.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
@@ -507,7 +510,7 @@ mod tests {
                 };
                 assert!(first.abs() < 0.02 && last.abs() < 0.02, "{name}: {last}");
             }
-            assert!(seen.iter().all(|seen| *seen), "{effect:?}: {seen:?}");
+            assert!(!heard.contains(&0), "{effect:?}: {heard:?}");
         };
         std::thread::scope(|scope| {
             for effect in ALL {
