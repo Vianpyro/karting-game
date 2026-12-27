@@ -3,8 +3,13 @@ slow-timeout = { period = "30s", terminate-after = 1 }
 
 # They compile every shader on a software renderer.
 [[profile.default.overrides]]
-filter = "package(game) & test(/^(direct::tests|lobby::screens)::|a_prepared_race_looks|a_ready_race_has|the_menu_hides|^cutout::tests::|^lobby::preview::tests::/)"
+filter = "package(game) & test(/^(direct::tests|lobby::screens)::|a_prepared_race_looks|a_ready_race_has|the_menu_hides|^cutout::tests::/)"
 slow-timeout = { period = "120s", terminate-after = 1 }
+
+# They also take the pictures of the menu, several at once on the few cores of the CI.
+[[profile.default.overrides]]
+filter = "package(game) & test(/^lobby::preview::tests::/)"
+slow-timeout = { period = "240s", terminate-after = 1 }
 
 # They watch whole races, and the CI measures the coverage without optimising.
 [[profile.default.overrides]]

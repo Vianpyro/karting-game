@@ -582,7 +582,7 @@ mod tests {
     use crate::{engine, lobby, menu, race, views};
 
     const SIZE: UVec2 = UVec2::new(1280, 720);
-    const LIMIT: Duration = Duration::from_secs(60);
+    const LIMIT: Duration = Duration::from_secs(180);
     const FRAME: Duration = Duration::from_millis(50);
     const LONG: Duration = Duration::from_secs(1);
 
