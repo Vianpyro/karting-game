@@ -566,6 +566,36 @@ mod tests {
     }
 
     #[test]
+    fn the_mouse_chooses_then_presses() {
+        let point = |mut front: Front, tile| {
+            let reply = front.act(Act::Point(Goal::Tile(tile)), around(Room::Home));
+            (front, reply)
+        };
+        assert_eq!(
+            point(PLAY, Tile::Settings),
+            (SETTINGS, Reply::heard(Touch::Move))
+        );
+        assert_eq!(
+            point(SETTINGS, Tile::Settings),
+            (SETTINGS, Reply::NOTHING),
+            "it is chosen already"
+        );
+        let click = |tile| after(SETTINGS, &[Act::Click(Goal::Tile(tile))], Room::Home);
+        assert_eq!(click(Tile::Play), (PLAY, Some(Order::Start)));
+        let join = click(Tile::Online(Entrance::Join)).0;
+        assert!(matches!(join, Front::Code(_)));
+    }
+
+    #[test]
+    fn a_shortcut_that_cannot_be_used_is_heard() {
+        for act in [Act::Create, Act::Join] {
+            let mut front = PLAY;
+            let reply = front.act(act, around(Room::Stranded));
+            assert_eq!((front, reply), (PLAY, Reply::heard(Touch::Refused)));
+        }
+    }
+
+    #[test]
     fn karts_change_on_their_tile_only() {
         let karts = |front, room| after(front, &[Act::Karts(1)], room).1;
         assert_eq!(karts(PLAY, Room::Home), Some(Order::Karts(1)));
