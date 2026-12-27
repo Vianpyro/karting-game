@@ -83,9 +83,20 @@ enum Sink {
     Open(MixerDeviceSink),
     /// There is no card, and the game goes on in silence.
     Missing,
+    /// Gives a test all that would be played.
+    #[cfg(test)]
+    Heard(std::sync::Mutex<std::sync::mpsc::Sender<Receiver<Scene>>>),
 }
 
 impl Output {
+    #[cfg(test)]
+    pub(super) fn heard(by: std::sync::mpsc::Sender<Receiver<Scene>>) -> Self {
+        Self {
+            chosen: None,
+            sink: Sink::Heard(std::sync::Mutex::new(by)),
+        }
+    }
+
     pub fn open(chosen: Option<&Card>) -> Self {
         let chosen = chosen.cloned();
         let card = chosen.clone();
@@ -115,6 +126,11 @@ impl Output {
 
     pub(super) fn play(&self, starters: &[Starter], rays: Option<Receiver<Acoustics>>) -> Speaker {
         let (scenes, news) = sync_channel(WAITING);
+        #[cfg(test)]
+        if let Sink::Heard(by) = &self.sink {
+            by.lock().unwrap().send(news).unwrap();
+            return Speaker(scenes);
+        }
         if let Sink::Open(sink) = &self.sink {
             sink.mixer().add(Stream {
                 mixer: Mixer::new(starters),
@@ -228,6 +244,7 @@ impl Source for Stream {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use std::sync::mpsc::channel;
     use std::thread;

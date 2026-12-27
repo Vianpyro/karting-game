@@ -94,3 +94,20 @@ impl Index<Layer> for Taste {
         &self.0[layer as usize]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_louder_sound_keeps_its_character() {
+        let of = |layer| if layer == Layer::Drift { 0.5 } else { 2.0 };
+        let louder = Taste::new(of).louder(3.0);
+        assert_eq!(
+            [Layer::Drift, Layer::Rolling].map(|l| louder[l]),
+            [1.5, 6.0]
+        );
+        let kept = [Layer::Echoes, Layer::Tone, Layer::Life];
+        assert_eq!(kept.map(|layer| louder[layer]), [2.0; 3]);
+    }
+}

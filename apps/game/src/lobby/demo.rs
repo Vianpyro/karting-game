@@ -186,15 +186,15 @@ impl Demo {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
 
-    pub(in crate::lobby) const HOUSE: &str = include_str!("../../../../tracks/house.toml");
+    pub(crate) const HOUSE: &str = include_str!("../../../../tracks/house.toml");
 
-    pub(in crate::lobby) fn asked(track: &str) -> Demo {
+    pub(crate) fn asked(track: &str) -> Demo {
         let (mut demo, mut seeds) = (Demo::default(), Seeds(1));
         let start = Instant::now();
         loop {

@@ -103,28 +103,106 @@ pub(super) fn play(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+    use bevy::window::PrimaryWindow;
+
     use super::*;
+    use crate::lobby::demo::tests::{HOUSE, asked};
+    use crate::lobby::{Entrance, Tile};
+    use crate::settings::BackgroundSound;
 
     #[test]
-    fn a_preview_fades_in_and_out_and_can_be_silenced() {
-        let at = Duration::from_millis;
-        let half = fade(0.0, true, at(150));
-        assert!((half - 0.5).abs() < 1e-6);
-        assert_eq!(fade(half, true, at(400)), 1.0);
-        assert!((fade(1.0, false, at(150)) - 0.5).abs() < 1e-6);
-        assert_eq!(fade(half, false, at(400)), 0.0);
-
+    fn a_slider_turns_the_whole_race_down() {
         assert_eq!([0.0, 1.0].map(opening), [BEHIND, 1.0]);
+        assert!((opening(0.5) - (1.0 + BEHIND) / 2.0).abs() < 1e-6);
         let of = |level| {
             let only = |layer| if layer == Layer::Previews { level } else { 1.0 };
             taste(Taste::new(only))
         };
         assert_eq!(of(0.0)[Layer::OtherEngines], 0.0);
         assert_eq!(of(2.0)[Layer::Impacts], 2.0 * LOUDER);
-        assert_eq!(
-            [Layer::Tone, Layer::Life].map(|layer| of(0.0)[layer]),
-            [1.0; 2]
-        );
+        let kept = [Layer::Echoes, Layer::Tone, Layer::Life];
+        assert_eq!(kept.map(|layer| of(0.0)[layer]), [1.0; 3]);
+    }
+
+    /// The last scene of the only race that was ever played, or None once it is dropped.
+    fn last(news: &Receiver<Scene>) -> Option<Scene> {
+        let mut last = None;
+        loop {
+            match news.try_recv() {
+                Ok(scene) => last = Some(scene),
+                Err(TryRecvError::Empty) => return last,
+                Err(TryRecvError::Disconnected) => return None,
+            }
+        }
+    }
+
+    #[test]
+    fn a_race_is_heard_while_its_tile_plays() {
+        let mut app = App::new();
+        app.add_plugins(TaskPoolPlugin::default());
+        let (by, played) = channel();
+        let mut settings = Settings::default();
+        settings.background_sound = BackgroundSound::Heard;
+        let gain = settings.gain(Focus::Here);
+        app.insert_resource(asked(HOUSE))
+            .insert_resource(settings)
+            .insert_resource(Output::heard(by))
+            .init_resource::<Preview>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, play);
+        app.world_mut()
+            .spawn((Onlooker::Engine, Transform::default()));
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let pass = |app: &mut App, ms| {
+            let mut time = app.world_mut().resource_mut::<Time<Real>>();
+            time.advance_by(Duration::from_millis(ms));
+            app.update();
+        };
+        let show = |app: &mut App, tile| {
+            let since = Duration::ZERO;
+            app.insert_resource(Preview::Playing { tile, since });
+        };
+        let volume = |news: &Receiver<Scene>| last(news).unwrap().volume / gain;
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
+
+        pass(&mut app, 100);
+        show(&mut app, Tile::Settings);
+        pass(&mut app, 100);
+        assert!(played.try_recv().is_err(), "no race is shown yet");
+
+        show(&mut app, Tile::Play);
+        pass(&mut app, 0);
+        let news = played.try_recv().unwrap();
+        pass(&mut app, 150);
+        let scene = last(&news).unwrap();
+        near(scene.volume, 0.5 * gain);
+        assert_eq!(scene.through, BEHIND);
+        assert_eq!(scene.karts.iter().flatten().count(), KARTS);
+        show(&mut app, Tile::Online(Entrance::Join));
+        pass(&mut app, 200);
+        near(volume(&news), 1.0);
+
+        let focus = |app: &mut App, focused| {
+            app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
+        };
+        focus(&mut app, false);
+        pass(&mut app, 150);
+        near(volume(&news), 0.5);
+        focus(&mut app, true);
+        pass(&mut app, 60);
+        near(volume(&news), 0.7);
+        show(&mut app, Tile::Settings);
+        pass(&mut app, 60);
+        near(volume(&news), 0.5);
+        pass(&mut app, 200);
+        assert!(last(&news).is_none(), "nothing is left of it");
+        assert!(played.try_recv().is_err(), "it was played twice");
     }
 }
