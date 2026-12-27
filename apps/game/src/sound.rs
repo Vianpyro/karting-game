@@ -138,8 +138,7 @@ fn keep_card(
 
 fn tell(
     driving: Res<Driving>,
-    output: Res<Output>,
-    settings: Res<Settings>,
+    (output, settings): (Res<Output>, Res<Settings>),
     attention: Attention,
     cameras: Query<&Transform, With<View>>,
     (growing, time): (Option<Single<&Growing>>, Res<Time<Real>>),
