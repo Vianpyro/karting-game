@@ -29,7 +29,7 @@ A player opens the game and chooses to play here or online.
 - *Here*: the game runs its own server and nothing else is needed for keyboards and gamepads.
 - *Online*: the player creates a room on the home server, or joins one with its code. The code is all a friend needs.
 
-Each copy of the game then adds its local players, from one to ten. Each one picks a device by pressing a button on it, or by scanning the QR code on the screen with their phone.
+Each copy of the game then adds its local players, from one to ten. Each one picks a device by pressing a button on it, or by scanning the QR code on the screen with their phone. One press is still enough to race alone. When nobody has joined, whoever presses Enter or Start plays, with the half of the keyboard whose keys were used last in the menu, or the left one.
 
 | Situation | Copies of the game | Views | Devices |
 |---|---|---|---|
