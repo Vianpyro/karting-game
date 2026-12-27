@@ -8,6 +8,7 @@ A kart racing game for one to ten players. They share one television with their 
 Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone, in split screen or over the network, without items or bots.
 
 ```sh
+nix develop -c bash models/build.sh  # the karts, again after a change in models/
 nix develop -c cargo run --release -p game --bin karting
 ```
 
@@ -68,6 +69,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | `deploy/` | What a host needs to run the server and replace it |
 | `crates/` | Libraries, which do not depend on the game engine |
 | `tracks/` | One file per track |
+| `models/` | Blender scripts of the karts and their drivers |
 | `fuzz/` | Fuzz targets of the decoders |
 | `tests/` | Checks of the repository itself |
 | `release/` | The files players download, and their version |
@@ -76,7 +78,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 
 ## Development
 
-`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of ALSA, udev, Wayland and xkbcommon.
+`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of ALSA, udev, Wayland and xkbcommon. The game is built from `target/models/toys.glb`, which `models/build.sh` makes with Blender 5.3. Each run of the CI also keeps this file as its artifact `models`.
 
 ```sh
 cargo fmt --all --check

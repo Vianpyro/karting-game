@@ -63,6 +63,7 @@ pub fn plugin(app: &mut App) {
                 (
                     scenery::seat_karts,
                     scenery::move_karts,
+                    scenery::wheels::roll,
                     scenery::move_shadows,
                 )
                     .chain()

@@ -43,7 +43,7 @@ This document describes the structure. The reasons are in the decision records, 
   [`apps/server`], [The settings of the server and of the front, as a container for the home server.], [`net`, `track`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
-  [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
+  [`models/`], [Blender scripts of the karts, their drivers and the race numbers. The build script of `apps/game` checks what they make (#adr("0006"), #adr("0035")).], [none],
   [`tracks/`], [One TOML file per track, and the catalogue of the cups.], [none],
 )
 

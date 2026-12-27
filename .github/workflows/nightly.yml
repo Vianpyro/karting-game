@@ -37,8 +37,15 @@ jobs:
 
       - run: cargo deny --locked check advisories
 
+  models:
+    if: github.event.schedule != '23 4 * * *'
+    uses: ./.github/workflows/_models.yml
+    permissions:
+      contents: read
+
   mutants:
     if: github.event.schedule != '23 4 * * *'
+    needs: models
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +67,11 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models
+          path: target/models
+
       - uses: ./.github/actions/game-libraries
 
       - name: Crates
@@ -71,6 +83,8 @@ jobs:
       - name: Game
         if: ${{ !cancelled() }}
         env:
+          # The mutants are built in a copy, without this folder.
+          KARTING_MODELS: ${{ github.workspace }}/target/models/toys.glb
           SHARD: ${{ matrix.shard }}
         run: cargo mutants --package game --features workshop --shard "$SHARD/16" --test-tool nextest --output target
 

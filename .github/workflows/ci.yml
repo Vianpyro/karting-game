@@ -62,6 +62,7 @@ jobs:
         run: npx --yes --package renovate@44.198.3 -- renovate-config-validator --strict .github/renovate.json5
 
   rust:
+    needs: models
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -78,6 +79,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models
+          path: target/models
 
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
@@ -102,7 +108,7 @@ jobs:
       - name: Tests and coverage
         env:
           # What only shows, as in .cargo/mutants.toml.
-          SHOWN: (apps/game/(examples|src/(debug/(draw|mod|plot|windows|workshop_windows)|board|cardboard|dress|hud|input_display|lobby(/(code|help|leave|people|tiles))?|main|menu/panel|paint|scenery|sound(/(label|output))?|views)\.rs)|apps/server|crates/(net/src/testing\.rs|(net|sound)/examples))
+          SHOWN: (apps/game/(examples|src/(debug/(draw|mod|plot|windows|workshop_windows)|board|cardboard|dress|hud|input_display|lobby(/(code|help|leave|people|tiles))?|main|menu/panel|paint|scenery(/toys)?|sound(/(label|output))?|views)\.rs)|apps/server|crates/(net/src/testing\.rs|(net|sound)/examples))
         run: |
           {
             echo '### Coverage'
@@ -117,6 +123,7 @@ jobs:
           git diff --exit-code apps/controller/src/generated
 
   screen:
+    needs: models
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -133,6 +140,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models
+          path: target/models
 
       - uses: ./.github/actions/game-libraries
 
@@ -200,6 +212,7 @@ jobs:
         run: npm run e2e
 
   platforms:
+    needs: models
     strategy:
       fail-fast: false
       matrix:
@@ -221,6 +234,11 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models
+          path: target/models
+
       - name: Tests
         env:
           # Windows takes up to 25 minutes to link the game with it.
@@ -228,6 +246,7 @@ jobs:
         run: cargo test --locked --workspace
 
   mutants:
+    needs: models
     strategy:
       fail-fast: false
       matrix:
@@ -250,11 +269,18 @@ jobs:
         with:
           tool: cargo-nextest@0.9.151,cargo-mutants@27.1.0
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: models
+          path: target/models
+
       - uses: ./.github/actions/game-libraries
 
       - name: Changed lines
         env:
           SHARD: ${{ matrix.shard }}
+          # The mutants are built in a copy, without this folder.
+          KARTING_MODELS: ${{ github.workspace }}/target/models/toys.glb
         run: |
           mkdir -p target
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD
@@ -263,6 +289,11 @@ jobs:
             # A mutant of the game takes a minute or more. They run twice a week, in nightly.yml.
             cargo mutants --workspace --exclude 'apps/game/**' --in-diff target/changed.diff --shard "$SHARD/2" --test-tool nextest --output target
           fi
+
+  models:
+    uses: ./.github/workflows/_models.yml
+    permissions:
+      contents: read
 
   docs:
     uses: ./.github/workflows/_docs.yml
@@ -286,7 +317,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [lint, rust, screen, controller, platforms, mutants, docs, dependency-review]
+    needs: [lint, models, rust, screen, controller, platforms, mutants, docs, dependency-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

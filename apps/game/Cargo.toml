@@ -44,6 +44,9 @@ track.workspace = true
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 nvml-wrapper.workspace = true
 
+[build-dependencies]
+gltf.workspace = true
+
 [dev-dependencies]
 net = { workspace = true, features = ["testing"] }
 tokio.workspace = true

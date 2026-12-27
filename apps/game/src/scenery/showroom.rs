@@ -7,22 +7,24 @@ use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
 
-use super::{
-    BRASS, GLOW, Model, Nose, RUBBER, carried, coated, join, kart, move_shadows, shown_if,
-};
+use super::toys::{KARTS, Toy};
+use super::{BRASS, GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
 use crate::dress::Coat;
 use crate::lobby::preview::Preview;
 use crate::matter::Matter;
 use crate::on_screen::{OnScreen, Seen};
-use crate::paint::PLAYERS;
 use crate::settings::Look;
-use crate::sunlight::{Shadows, Toy, positions};
+use crate::sunlight::{self, Shadows, positions};
 use crate::views::Arrange;
 
-/// Where the bonnet turns, in the kart.
-const HINGE: Vec3 = Vec3::new(0.0, 0.43, -0.86);
 /// The bottom of the nose.
-const NOSE: Vec3 = Vec3::new(0.0, 0.3, -1.1);
+const NOSE: Vec3 = Vec3::new(0.0, 0.335, -1.0);
+
+/// Where the bonnet turns, in the kart.
+fn hinge() -> Vec3 {
+    KARTS[0].bonnet.at
+}
+
 /// In seconds, as every time below.
 const OPENS: f32 = 0.45;
 const RISES: f32 = 0.7;
@@ -77,7 +79,9 @@ impl Piece {
         match self {
             Self::Bonnet => {
                 let open = 82_f32.to_radians() * back(age / OPENS);
-                Some(Transform::from_translation(HINGE).with_rotation(Quat::from_rotation_x(open)))
+                Some(
+                    Transform::from_translation(hinge()).with_rotation(Quat::from_rotation_x(open)),
+                )
             }
             Self::Light => {
                 let size = (age / OPENS).min(1.0);
@@ -159,16 +163,11 @@ pub(super) struct Showpiece {
 
 impl Showpiece {
     pub(super) fn new(look: Look) -> Self {
-        let paint = PLAYERS[0];
+        let kart = Toy::of(0, look);
         let flat = Quat::from_rotation_x(FRAC_PI_2);
         let part = |shape: Mesh, coat: Coat, at: Vec3| coated(shape, coat).translated_by(at);
         // The engine floats far enough from the ground to be fully lit.
         let shone = |shape| carried(shape, 0, 1.0);
-        let bonnet = part(
-            Cuboid::new(0.7, 0.05, 0.5).into(),
-            (paint, Matter::Lacquer),
-            Vec3::new(0.0, -0.035, -0.24),
-        );
         let piston = join([
             part(
                 Cylinder::new(0.045, 0.2).into(),
@@ -191,8 +190,8 @@ impl Showpiece {
         let block = Cuboid::new(0.5, 0.22, 0.28).into();
         let speck = Sphere::new(0.028).mesh().uv(8, 6);
         Self {
-            body: kart(paint, 0, look, Nose::Open),
-            bonnet: carried(bonnet, 0, HINGE.y),
+            body: open(kart),
+            bonnet: kart.bonnet(),
             light: light(),
             block: shone(part(block, (BEECH, Matter::Wood), Vec3::ZERO)),
             piston: shone(piston),
@@ -206,7 +205,7 @@ impl Showpiece {
         self,
         commands: &mut Commands,
         set: Entity,
-        toy: &MeshMaterial3d<Toy>,
+        toy: &MeshMaterial3d<sunlight::Toy>,
         glow: Handle<StandardMaterial>,
         mut keep: impl FnMut(Mesh) -> Handle<Mesh>,
     ) {
@@ -233,6 +232,12 @@ impl Showpiece {
                 }
             });
     }
+}
+
+/// Without its bonnet, and with light at the bottom of the nose.
+fn open(kart: Toy) -> Mesh {
+    let glow = coated(Cuboid::new(0.44, 0.02, 0.56).into(), (GLOW, Matter::Bulb));
+    join([kart.standing(), carried(glow.translated_by(NOSE), 0, 0.0)])
 }
 
 /// Cones inside each other, that fade on their way up.

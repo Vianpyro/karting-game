@@ -64,6 +64,7 @@ exclude_globs = [
   "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
   "apps/game/src/lobby/{code,help,leave,people,tiles}.rs",
   "apps/game/src/matter/noise.rs",
+  "apps/game/src/scenery/toys.rs",
   "apps/game/src/sound.rs",
   "apps/game/src/menu.rs",
   "apps/game/src/menu/panel.rs",

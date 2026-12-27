@@ -1,6 +1,7 @@
 //! What everything lit by the sun is made of, and the shadows, drawn once for all the views.
 
 use std::ops::RangeInclusive;
+use std::slice;
 
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::schedule::camera_driver;
@@ -36,9 +37,11 @@ const MAP: TextureFormat = TextureFormat::Depth16Unorm;
 const LARGEST: f32 = 8192.0;
 /// In pixels for each metre.
 const FINEST: f32 = 80.0;
-/// Half the side of the box around a kart, from its origin.
-pub(crate) const KART_REACH: f32 = 1.85;
-const KART_PIXELS: u32 = 288;
+/// Half the side of the box around a kart, from its middle.
+pub(crate) const KART_REACH: f32 = 2.0;
+/// The middle of that box, in the kart.
+pub(crate) const KART_MIDDLE: Vec3 = Vec3::new(0.0, 0.95, 0.0);
+const KART_PIXELS: u32 = 312;
 /// In pixels of the map, as Bevy does.
 const NORMAL_OFFSET: f32 = 1.8;
 /// Further from the box of a kart than any lookup.
@@ -225,12 +228,12 @@ pub struct Casts {
     high: Vec3,
     scenery: Mesh,
     relief: Mesh,
-    kart: Mesh,
+    karts: Vec<Mesh>,
 }
 
 impl Casts {
-    /// `scenery` is placed in the world, and every kart has the shape of `kart`.
-    pub fn new(look: Look, light: Light, [scenery, kart]: [Mesh; 2]) -> Self {
+    /// `scenery` is placed in the world, and `karts` are around their origins.
+    pub fn new(look: Look, light: Light, scenery: Mesh, karts: Vec<Mesh>) -> Self {
         let sun_from_world = Mat4::from_quat(
             Transform::default()
                 .looking_to(-light.from, Vec3::Y)
@@ -246,7 +249,10 @@ impl Casts {
             high,
             relief: relief(&scenery),
             scenery,
-            kart,
+            karts: karts
+                .into_iter()
+                .map(|kart| relief(&kart).translated_by(-KART_MIDDLE))
+                .collect(),
         }
     }
 }
@@ -260,8 +266,9 @@ pub struct Shadows {
     scenery: Handle<Mesh>,
     /// The scenery without anything but its shape.
     relief: Handle<Mesh>,
-    kart: Handle<Mesh>,
-    /// Those that cast one, among the ten that the map has room for.
+    /// One for each place of the grid.
+    shapes: Vec<Handle<Mesh>>,
+    /// How many of them cast a shadow.
     karts: usize,
 }
 
@@ -283,7 +290,7 @@ impl Shadows {
             high,
             scenery,
             relief,
-            kart,
+            karts,
         } = casts;
         let size = high - low;
         let fineness = (LARGEST / size.max_element()).min(FINEST);
@@ -331,7 +338,7 @@ impl Shadows {
             map_from_sun,
             scenery: keep(scenery),
             relief: keep(relief),
-            kart: keep(kart),
+            shapes: karts.into_iter().take(GRID_PLACES).map(keep).collect(),
             karts: 0,
         }
     }
@@ -342,7 +349,7 @@ impl Shadows {
 
     /// How many karts cast a shadow from now on.
     pub fn seat(&mut self, karts: usize) {
-        self.karts = karts.min(GRID_PLACES);
+        self.karts = karts.min(self.shapes.len());
     }
 
     pub fn toy(&self) -> Toy {
@@ -383,7 +390,8 @@ impl Shadows {
         let beams = beams.as_chunks_mut::<MATRIX>().0.iter_mut();
         for (index, ((place, beam), (kart, ambience))) in places.zip(beams).zip(karts).enumerate() {
             let sun_from_kart = self.sun_from_world * kart.to_matrix();
-            *place = words(sun_from_kart);
+            let sun_from_middle = sun_from_kart * Mat4::from_translation(KART_MIDDLE);
+            *place = words(sun_from_middle);
             // The last row of a place is of no use otherwise.
             place[3] = ambience.open.to_bits();
             place[7] = ambience.lamps.to_bits();
@@ -392,7 +400,7 @@ impl Shadows {
                     *cell |= 1 << bit;
                 }
             };
-            let middle = sun_from_kart.w_axis.truncate();
+            let middle = sun_from_middle.w_axis.truncate();
             let [low, high] = touched(self.map_from_sun, middle, KART_REACH + MARGIN);
             for row in low.y..=high.y {
                 touch(row, low.x..=high.x, index);
@@ -495,7 +503,7 @@ fn relief(mesh: &Mesh) -> Mesh {
         relief.duplicate_vertices();
     }
     if let Err(error) = relief.merge_duplicate_vertices() {
-        warn!("the shape of the scenery keeps its double vertices: {error}");
+        warn!("a shadow keeps its double vertices: {error}");
     }
     relief
 }
@@ -629,16 +637,13 @@ fn cast(
     );
     let recorder = context.diagnostic_recorder();
     let toy = &shadows.toy;
-    for (caster, mesh, map, count) in [
-        (Caster::Scenery, &shadows.scenery, &toy.scenery_map, 1),
-        (
-            Caster::Kart,
-            &shadows.kart,
-            &toy.kart_map,
-            shadows.karts as u32,
-        ),
+    let scenery = slice::from_ref(&shadows.scenery);
+    let karts = &shadows.shapes[..shadows.karts];
+    for (caster, shapes, map) in [
+        (Caster::Scenery, scenery, &toy.scenery_map),
+        (Caster::Kart, karts, &toy.kart_map),
     ] {
-        if count == 0 {
+        if shapes.is_empty() {
             continue;
         }
         if caster == Caster::Scenery && *done == Some(map.id()) {
@@ -665,7 +670,8 @@ fn cast(
         let span = recorder
             .as_deref()
             .map(|recorder| recorder.pass_span(&mut pass, "shadows"));
-        let drawn = (|| {
+        // The number of the instance tells a kart where it is.
+        let mut draw = |(instance, mesh): (u32, &Handle<Mesh>)| {
             let shape = loaded.meshes.get(mesh)?;
             let RenderMeshBufferInfo::Indexed {
                 count: indices,
@@ -685,13 +691,15 @@ fn cast(
             pass.set_vertex_buffer(0, vertex.buffer.slice(..));
             pass.set_index_buffer(index.buffer.slice(..), index_format);
             let first = index.range.start;
-            pass.draw_indexed(first..first + indices, vertex.range.start as i32, 0..count);
+            let base = vertex.range.start as i32;
+            pass.draw_indexed(first..first + indices, base, instance..instance + 1);
             Some(())
-        })();
+        };
+        let drawn = (0..).zip(shapes).filter_map(&mut draw).count();
         if let Some(span) = span {
             span.end(&mut pass);
         }
-        if caster == Caster::Scenery && drawn.is_some() {
+        if caster == Caster::Scenery && drawn > 0 {
             *done = Some(map.id());
         }
     }
@@ -739,9 +747,9 @@ pub(crate) mod tests {
                 lamps: Vec3::ZERO,
                 beams: Vec3::splat(20.0),
             };
-            let kart = Cuboid::from_length(1.0).into();
+            let karts = vec![Cuboid::from_length(1.0).into(); 2];
             let mut shadows = Shadows::new(
-                Casts::new(look, light, [ground, kart]),
+                Casts::new(look, light, ground, karts),
                 images.add(smooth()),
                 |mesh| meshes.add(mesh),
                 &mut images,
@@ -845,10 +853,8 @@ pub(crate) mod tests {
             Casts::new(
                 Look::Night,
                 LIGHT,
-                [
-                    Plane3d::default().mesh().size(30.0, 30.0).into(),
-                    Cuboid::from_length(1.0).into(),
-                ],
+                Plane3d::default().mesh().size(30.0, 30.0).into(),
+                Vec::new(),
             ),
             Handle::default(),
             |_| Handle::default(),
@@ -864,7 +870,7 @@ pub(crate) mod tests {
         let cells = &data[HEAD + 2 * MATRIX * GRID_PLACES..];
         for (index, kart) in karts.iter().enumerate() {
             let sun_from_kart = shadows.sun_from_world * kart.to_matrix();
-            let middle = sun_from_kart.w_axis.truncate();
+            let middle = sun_from_kart.transform_point3(KART_MIDDLE);
             let [low, high] = touched(shadows.map_from_sun, middle, KART_REACH + MARGIN);
             let lit: Vec<_> = lit_rows(shadows.map_from_sun * sun_from_kart).collect();
             for (n, cell) in cells.iter().enumerate() {
@@ -970,7 +976,8 @@ pub(crate) mod tests {
             Casts::new(
                 Look::Flat,
                 LIGHT,
-                [(); 2].map(|()| Cuboid::from_length(1.0).into()),
+                Cuboid::from_length(1.0).into(),
+                Vec::new(),
             ),
             Handle::default(),
             |_| Handle::default(),

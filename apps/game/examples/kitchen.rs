@@ -232,7 +232,7 @@ fn build(
     let nothing = Cuboid::from_length(0.001).into();
     let light = dress(kitchen.look).light;
     let mut shadows = Shadows::new(
-        Casts::new(kitchen.look, light, [scene, nothing]),
+        Casts::new(kitchen.look, light, scene, vec![nothing; karts.len()]),
         grains.get(),
         |mesh| meshes.add(mesh),
         &mut images,
