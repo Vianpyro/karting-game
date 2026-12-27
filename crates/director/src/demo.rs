@@ -23,7 +23,8 @@ impl Demo {
             race: Race::new(track, GridSize::FULL, Tuning::default()),
             styles: Styles::drawn(seed),
         };
-        while demo.race.clock() <= 0.0 {
+        let countdown = -demo.race.clock() * TICKS_PER_SECOND as f32;
+        for _ in 0..countdown as u32 {
             demo.step();
         }
         for (kart, place) in GridSize::FULL.karts().zip(places) {
