@@ -11,7 +11,7 @@ use track::{GRID_PLACES, Track, TrackError};
 use crate::engine::Pictures;
 use crate::on_screen::OnScreen;
 use crate::race::Driving;
-use crate::scenery::{Plan, Shapes, Stock};
+use crate::scenery::{Model, Plan, Shapes, Stock};
 use crate::settings::{Look, Settings};
 use crate::sunlight::Shadows;
 use crate::table::Table;
@@ -232,20 +232,20 @@ pub(crate) fn unveil(
     mut sets: Query<&mut Visibility>,
 ) {
     let Some(set) = stage.set() else { return };
-    let karts = match on_screen.seen() {
-        Some(seen) => seen.race().grid().get(),
-        None if stage.is_rehearsed() => GRID_PLACES,
-        None => 0,
+    let karts: Vec<_> = match on_screen.seen() {
+        Some(seen) => Model::of(seen.race()).map(Model::shape).collect(),
+        None if stage.is_rehearsed() => (0..GRID_PLACES).collect(),
+        None => Vec::new(),
     };
     if let Ok(mut shown) = sets.get_mut(set) {
-        shown.set_if_neq(if karts > 0 {
-            Visibility::Visible
-        } else {
+        shown.set_if_neq(if karts.is_empty() {
             Visibility::Hidden
+        } else {
+            Visibility::Visible
         });
     }
     if let Some(mut shadows) = shadows
-        && shadows.karts() != karts
+        && shadows.seated() != karts
     {
         shadows.seat(karts);
     }
@@ -331,7 +331,7 @@ pub(crate) mod tests {
 
     fn start(world: &mut World) {
         let mut table = world.resource_mut::<Table>();
-        table.bring(1);
+        table.bring(vec![sim::Vehicle::Clockwork]);
         table.start();
         table.refresh();
     }
@@ -362,7 +362,7 @@ pub(crate) mod tests {
         let set = wait(&mut world);
         assert!(world.contains_resource::<Shadows>());
         assert_eq!(world.get::<Visibility>(set), Some(&Visibility::Hidden));
-        assert_eq!(models(&mut world).len(), 10);
+        assert_eq!(models(&mut world).len(), 10 * sim::Vehicle::ALL.len());
     }
 
     #[test]
@@ -445,13 +445,13 @@ pub(crate) mod tests {
             world.run_system_once(prepare).unwrap();
         }
         world.run_system_once(unveil).unwrap();
-        assert_eq!(world.resource::<Shadows>().karts(), GRID_PLACES);
+        assert_eq!(world.resource::<Shadows>().seated().len(), GRID_PLACES);
 
         pictures.tell(true);
         wait(&mut world);
         assert_eq!(cameras(&mut world), 0);
         world.run_system_once(unveil).unwrap();
-        assert_eq!(world.resource::<Shadows>().karts(), 0);
+        assert_eq!(world.resource::<Shadows>().seated().len(), 0);
     }
 
     #[test]
@@ -471,7 +471,7 @@ pub(crate) mod tests {
         wait(&mut world);
         let key = world.resource::<Stage>().key().cloned();
         assert_eq!(key.map(|key| key.look), Some(Look::Flat));
-        assert_eq!(models(&mut world).len(), 10, "only the last one is there");
+        assert_eq!(models(&mut world).len(), 10 * sim::Vehicle::ALL.len(), "only the last one is there");
     }
 
     #[test]
@@ -485,7 +485,7 @@ pub(crate) mod tests {
         look(&mut world, Look::Night);
         world.run_system_once(complete).unwrap();
         assert!(set(&world).is_some_and(|set| set != first));
-        assert_eq!(models(&mut world).len(), 10);
+        assert_eq!(models(&mut world).len(), 10 * sim::Vehicle::ALL.len());
     }
 
     #[test]
@@ -520,21 +520,21 @@ pub(crate) mod tests {
         let set = wait(&mut world);
         drive(&mut world);
         let race = world.resource::<Table>().view().unwrap().stage.clone();
-        assert!(matches!(race, StageView::Race(race) if race.grid.get() == karts));
+        assert!(matches!(race, StageView::Race(race) if race.grid.size().get() == karts));
 
         world.run_system_once(unveil).unwrap();
         world.run_system_once(seat_karts).unwrap();
         assert_eq!(world.get::<Visibility>(set), Some(&Visibility::Visible));
-        assert_eq!(world.resource::<Shadows>().karts(), karts);
+        assert_eq!(world.resource::<Shadows>().seated().len(), karts);
         let shown = models(&mut world);
         let is_shown = |shown: &&Visibility| **shown == Visibility::Inherited;
         assert_eq!(shown.iter().filter(is_shown).count(), karts);
-        assert_eq!(shown.len(), 10);
+        assert_eq!(shown.len(), 10 * sim::Vehicle::ALL.len());
 
         world.remove_resource::<Driving>();
         world.run_system_once(unveil).unwrap();
         assert_eq!(world.get::<Visibility>(set), Some(&Visibility::Hidden));
-        assert_eq!(world.resource::<Shadows>().karts(), 0);
+        assert_eq!(world.resource::<Shadows>().seated().len(), 0);
     }
 
     #[test]

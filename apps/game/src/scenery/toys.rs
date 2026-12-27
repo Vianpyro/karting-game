@@ -6,6 +6,7 @@ use std::ops::Range;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use sim::Vehicle;
 
 use super::{carried, join, vertex_color};
 use crate::dress::{Coat, HEADLIGHT};
@@ -19,7 +20,6 @@ mod made {
 
     include!(concat!(env!("OUT_DIR"), "/toys.rs"));
 }
-pub(super) use made::KARTS;
 use made::{HATS, NUMBERS, PEG};
 
 static VERTICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vertices.bin"));
@@ -35,6 +35,16 @@ const ASH: Color = Color::srgb_u8(243, 214, 174);
 const SKINS: [Color; 10] = [
     BEECH, OAK, ASH, CHERRY, BEECH, WALNUT, ASH, OAK, BEECH, CHERRY,
 ];
+
+/// The names come from the models.
+pub(super) fn kart_of(vehicle: Vehicle) -> &'static Kart {
+    match vehicle {
+        Vehicle::Clockwork => &made::CLOCKWORK,
+        Vehicle::Soapbox => &made::SOAPBOX,
+        Vehicle::Racer => &made::RACER,
+        Vehicle::Tractor => &made::TRACTOR,
+    }
+}
 
 /// What a surface takes its colour from.
 #[derive(Clone, Copy, Debug)]
@@ -90,10 +100,9 @@ pub(super) struct Toy {
 }
 
 impl Toy {
-    /// The shapes take turns along the grid until players choose theirs.
-    pub(super) fn of(place: usize, look: Look) -> Self {
+    pub(super) fn of(place: usize, vehicle: Vehicle, look: Look) -> Self {
         Self {
-            kart: &KARTS[place % KARTS.len()],
+            kart: kart_of(vehicle),
             place,
             look,
         }

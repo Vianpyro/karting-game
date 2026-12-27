@@ -1,6 +1,5 @@
 //! The track, built from plain shapes until the models replace them, and the karts on it.
 
-use std::array;
 use std::collections::VecDeque;
 use std::iter;
 use std::sync::Arc;
@@ -10,7 +9,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
-use sim::{Boost, Motion};
+use sim::{Boost, Motion, Race, Vehicle};
 use sound::Space;
 use track::{GRID_PLACES, Spot, Track, VERGE, Way};
 
@@ -82,8 +81,49 @@ impl Places {
     }
 }
 
-#[derive(Component)]
-pub(crate) struct Model(usize);
+/// Every place of the grid has each vehicle ready, in its colours.
+// shortcut: a megabyte each on the graphics card, build only those that race past ten vehicles.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(crate) struct Model {
+    place: usize,
+    vehicle: Vehicle,
+}
+
+impl Model {
+    /// In the order of [`Self::shape`].
+    fn all() -> impl Iterator<Item = Self> {
+        let vehicles = |place| {
+            let all = Vehicle::ALL.iter();
+            all.map(move |vehicle| Self {
+                place,
+                vehicle: *vehicle,
+            })
+        };
+        (0..GRID_PLACES).flat_map(vehicles)
+    }
+
+    /// Those of a race, in the order of its places.
+    pub(crate) fn of(race: &Race) -> impl Iterator<Item = Self> {
+        let vehicles = race.vehicles().vehicles().iter().enumerate();
+        vehicles.map(|(place, vehicle)| Self {
+            place,
+            vehicle: *vehicle,
+        })
+    }
+
+    /// Which of the shapes of [`Shadows`] is its own.
+    pub(crate) fn shape(self) -> usize {
+        self.place * Vehicle::ALL.len() + self.vehicle as usize
+    }
+
+    fn toy(self, look: Look) -> Toy {
+        Toy::of(self.place, self.vehicle, look)
+    }
+
+    fn is_in(self, race: &Race) -> bool {
+        Self::of(race).any(|model| model == self)
+    }
+}
 
 /// Shown while the kart is boosted.
 #[derive(Component)]
@@ -119,8 +159,7 @@ pub(crate) struct Plan {
     bulbs: Option<Mesh>,
     pad: Mesh,
     pads: Vec<Transform>,
-    /// One for each place of the grid.
-    karts: Vec<Built>,
+    karts: Vec<(Model, Built)>,
     showpiece: Showpiece,
     places: Places,
     chart: Chart,
@@ -162,7 +201,6 @@ impl Plan {
             Some(Transform::from_translation(*at).looking_to(road.forward, road.up()))
         });
         let chart = Chart::of(track);
-        let toys: [_; GRID_PLACES] = array::from_fn(|place| Toy::of(place, look));
         Self {
             chart,
             map: chart.draw(track),
@@ -171,13 +209,15 @@ impl Plan {
                 look,
                 dress.light,
                 casters,
-                toys.iter().map(|toy| toy.whole()).collect(),
+                Model::all().map(|model| model.toy(look).whole()).collect(),
             ),
             ground,
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(Cuboid::new(2.4, 0.06, 2.8).into(), dress.boost),
             pads: pads.collect(),
-            karts: toys.map(Built::new).into(),
+            karts: Model::all()
+                .map(|model| (model, Built::new(model.toy(look))))
+                .collect(),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
         }
@@ -242,7 +282,7 @@ impl Plan {
                 .translated_by(0.4 * Vec3::Y),
         );
         let spark = keep(Sphere::new(0.13).into());
-        for (index, kart) in self.karts.into_iter().enumerate() {
+        for (model, kart) in self.karts {
             let Built {
                 shape,
                 rolling,
@@ -251,7 +291,7 @@ impl Plan {
             commands
                 .spawn((
                     within.clone(),
-                    Model(index),
+                    model,
                     Rolls::default(),
                     Visibility::default(),
                     Mesh3d(keep(shape)),
@@ -264,7 +304,7 @@ impl Plan {
                     }
                     for at in flames {
                         kart.spawn((
-                            Flame(index),
+                            Flame(model.place),
                             Mesh3d(flame.clone()),
                             MeshMaterial3d(flame_paint.clone()),
                             *at,
@@ -272,7 +312,7 @@ impl Plan {
                     }
                     for x in [-0.72, 0.72] {
                         kart.spawn((
-                            Spark(index),
+                            Spark(model.place),
                             Mesh3d(spark.clone()),
                             MeshMaterial3d(sparks.none.clone()),
                             Transform::from_xyz(x, 0.14, 1.12),
@@ -322,14 +362,14 @@ fn shown_if(yes: bool) -> Visibility {
     }
 }
 
-/// Every place of the grid has a kart, and those that do not race are hidden.
+/// Those that do not race are hidden.
 pub(crate) fn seat_karts(on_screen: OnScreen, mut models: Query<(&Model, &mut Visibility)>) {
     let Some(seen) = on_screen.seen() else { return };
-    let karts = seen.race().grid().get();
     // Another one, whose nose opens, is in the place of the first kart.
     let first = usize::from(matches!(seen, Seen::Showroom(_)));
     for (model, mut shown) in &mut models {
-        shown.set_if_neq(shown_if((first..karts).contains(&model.0)));
+        let is_seen = model.place >= first && model.is_in(seen.race());
+        shown.set_if_neq(shown_if(is_seen));
     }
 }
 
@@ -349,7 +389,10 @@ pub(crate) fn move_karts(
     let race = seen.race();
     for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
         let up = race.track().at(kart.progress().distance).up();
-        for (_, mut at) in models.iter_mut().filter(|(model, _)| model.0 == id.index()) {
+        for (_, mut at) in models
+            .iter_mut()
+            .filter(|(model, _)| model.place == id.index() && model.is_in(race))
+        {
             *at = Transform::from_translation(body.position)
                 .looking_to(body.facing().reject_from(up), up);
         }
@@ -365,7 +408,7 @@ pub(crate) fn move_karts(
                 continue;
             };
             spark.set_if_neq(Visibility::Inherited);
-            paint.set_if_neq(MeshMaterial3d(match charge.boost(race.tuning()) {
+            paint.set_if_neq(MeshMaterial3d(match charge.boost(race.tuning_of(id)) {
                 None => paints.none.clone(),
                 Some(Boost::Small) => paints.small.clone(),
                 Some(Boost::Large) => paints.large.clone(),
@@ -386,7 +429,8 @@ pub(crate) fn move_shadows(
     let race = seen.race();
     let length = race.track().length();
     let karts = race.karts().filter_map(|(id, kart)| {
-        let (_, at) = models.iter().find(|(model, _)| model.0 == id.index())?;
+        let mut models = models.iter();
+        let (_, at) = models.find(|(model, _)| model.place == id.index() && model.is_in(race))?;
         Some((
             at,
             places.of(kart.progress().spot(), length, at.translation),
@@ -785,10 +829,11 @@ mod tests {
     #[test]
     fn a_whole_kart_fits_in_its_shadow_map() {
         for place in 0..GRID_PLACES {
-            let furthest = positions(&Toy::of(place, Look::Night).whole())
-                .iter()
-                .map(|at| Vec3::from_array(*at).distance(KART_MIDDLE))
-                .fold(0.0, f32::max);
+            let furthest =
+                positions(&Toy::of(place, Vehicle::of_place(place), Look::Night).whole())
+                    .iter()
+                    .map(|at| Vec3::from_array(*at).distance(KART_MIDDLE))
+                    .fold(0.0, f32::max);
             // Room for the filter around the shadow.
             assert!(
                 (1.0..KART_REACH * 0.96).contains(&furthest),

@@ -217,7 +217,7 @@ impl Station<'_, '_> {
                 if self.players.is_empty() {
                     self.players.toggle(device);
                 }
-                self.table.bring(self.players.len());
+                self.table.bring(self.players.vehicles());
                 self.table.start();
             }
             Order::Choose(cup, then) => {

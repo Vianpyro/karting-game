@@ -9,7 +9,7 @@ use super::telemetry::slip;
 use super::value::{Fact, Value};
 use crate::race::Driving;
 
-pub fn motion(kart: &Kart, race: &Race) -> String {
+pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
     match kart.motion() {
         Motion::OnGrid { pressed: None } => "sur la grille".into(),
         Motion::OnGrid { pressed: Some(at) } => format!(
@@ -24,7 +24,7 @@ pub fn motion(kart: &Kart, race: &Race) -> String {
                 Side::Right => "droite",
             },
             charge.seconds(),
-            match charge.boost(race.tuning()) {
+            match charge.boost(race.tuning_of(id)) {
                 None => "sans boost",
                 Some(Boost::Small) => "petit boost",
                 Some(Boost::Large) => "grand boost",
@@ -62,7 +62,7 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
         add(Value::Acceleration, format!("{:.1} m/s²", change.length()));
     }
     add(Value::Slip, format!("{:.1}°", slip(body)));
-    add(Value::Motion, motion(kart, race));
+    add(Value::Motion, motion(id, kart, race));
     add(
         Value::Boost,
         format!("{:.2} s", kart.boost_left(race.tick())),

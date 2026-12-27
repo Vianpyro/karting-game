@@ -4,6 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use input::Button;
 use protocol::pairing::{PhoneKey, Seat};
+use sim::Vehicle;
 use track::GRID_PLACES;
 
 use crate::devices::{Acceleration, Device, Devices};
@@ -12,7 +13,13 @@ use crate::phones::Phones;
 use crate::texts::LobbyTexts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalPlayer {
+pub struct LocalPlayer {
+    pub control: Control,
+    pub vehicle: Vehicle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
     Holding {
         device: Device,
         acceleration: Acceleration,
@@ -22,11 +29,15 @@ pub enum LocalPlayer {
 }
 
 impl LocalPlayer {
+    pub(crate) fn holds(&self, device: Device) -> bool {
+        matches!(self.control, Control::Holding { device: held, .. } if held == device)
+    }
+
     /// What this player holds.
     pub fn controller(&self, texts: &LobbyTexts) -> &'static str {
-        match self {
-            Self::Holding { device, .. } => (texts.device)(*device),
-            Self::Phone(_) => texts.phone,
+        match self.control {
+            Control::Holding { device, .. } => (texts.device)(device),
+            Control::Phone(_) => texts.phone,
         }
     }
 }
@@ -43,12 +54,10 @@ pub struct LocalPlayers(Vec<LocalPlayer>);
 impl LocalPlayers {
     /// The player of this device joins, or leaves if they were there. A full station ignores them.
     pub fn toggle(&mut self, device: Device) {
-        let theirs =
-            |p: &LocalPlayer| matches!(p, LocalPlayer::Holding { device: d, .. } if *d == device);
-        if let Some(place) = self.0.iter().position(theirs) {
+        if let Some(place) = self.0.iter().position(|p| p.holds(device)) {
             self.0.remove(place);
         } else {
-            self.join(LocalPlayer::Holding {
+            self.join(Control::Holding {
                 device,
                 acceleration: Acceleration::default(),
             });
@@ -58,27 +67,34 @@ impl LocalPlayers {
     /// Phones play as long as they are connected.
     pub fn follow_phones(&mut self, connected: &[PhoneKey]) {
         self.0
-            .retain(|p| !matches!(p, LocalPlayer::Phone(key) if !connected.contains(key)));
+            .retain(|p| !matches!(&p.control, Control::Phone(key) if !connected.contains(key)));
         for key in connected {
-            let player = LocalPlayer::Phone(*key);
-            if !self.0.contains(&player) {
-                self.join(player);
+            if self.phone(*key).is_none() {
+                self.join(Control::Phone(*key));
             }
         }
     }
 
-    fn join(&mut self, player: LocalPlayer) {
-        if self.0.len() < GRID_PLACES {
-            self.0.push(player);
+    fn join(&mut self, control: Control) {
+        let place = self.0.len();
+        if place < GRID_PLACES {
+            // Friends have different ones even if nobody chooses.
+            let vehicle = Vehicle::of_place(place);
+            self.0.push(LocalPlayer { control, vehicle });
         }
+    }
+
+    fn phone(&self, key: PhoneKey) -> Option<usize> {
+        let mut players = self.0.iter();
+        players.position(|p| p.control == Control::Phone(key))
     }
 
     pub fn change_acceleration(&mut self, changing: Device) {
         for player in &mut self.0 {
-            if let LocalPlayer::Holding {
+            if let Control::Holding {
                 device,
                 acceleration,
-            } = player
+            } = &mut player.control
                 && *device == changing
             {
                 *acceleration = match acceleration {
@@ -91,12 +107,16 @@ impl LocalPlayers {
 
     /// What a phone shows of its place, among those its station has in the room.
     pub fn seat(&self, phone: PhoneKey, mut places: Range<usize>) -> Seat {
-        let place = self.0.iter().position(|p| *p == LocalPlayer::Phone(phone));
-        let place = place.and_then(|place| places.nth(place));
+        let place = self.phone(phone).and_then(|place| places.nth(place));
         place.map_or(Seat::Waiting, |place| Seat::Playing {
             number: place as u8 + 1,
             color: color(place),
         })
+    }
+
+    /// What each one drives.
+    pub fn vehicles(&self) -> Vec<Vehicle> {
+        self.0.iter().map(|player| player.vehicle).collect()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &LocalPlayer> {
@@ -122,11 +142,11 @@ pub struct Looking<'w, 's> {
 
 impl Looking<'_, '_> {
     pub fn standings(&self, player: usize) -> Button {
-        match self.players.0.get(player) {
-            Some(LocalPlayer::Holding { device, .. }) => self.devices.standings(*device),
-            Some(LocalPlayer::Phone(key)) => {
+        match self.players.0.get(player).map(|player| player.control) {
+            Some(Control::Holding { device, .. }) => self.devices.standings(device),
+            Some(Control::Phone(key)) => {
                 let phones = self.phones.as_ref();
-                phones.map_or(Button::Up, |phones| phones.0.standings(*key))
+                phones.map_or(Button::Up, |phones| phones.0.standings(key))
             }
             None => Button::Up,
         }

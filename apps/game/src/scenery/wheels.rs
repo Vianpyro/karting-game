@@ -118,6 +118,8 @@ pub(crate) fn roll(
 mod tests {
     use std::f32::consts::PI;
 
+    use sim::Vehicle;
+
     use super::*;
     use crate::settings::Look;
 
@@ -158,7 +160,9 @@ mod tests {
 
     #[test]
     fn only_the_wheels_in_front_steer() {
-        let shapes = (0..4).map(|place| Built::new(Toy::of(place, Look::Workshop)));
+        let shapes = Vehicle::ALL
+            .iter()
+            .map(|v| Built::new(Toy::of(0, *v, Look::Workshop)));
         for (rolling, at, _) in shapes.flat_map(|kart| kart.rolling) {
             let steers = matches!(rolling, Rolling::Front { .. });
             let is_wheel = !matches!(rolling, Rolling::Key);

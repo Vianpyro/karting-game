@@ -13,7 +13,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
-use sim::GridSize;
+use sim::{GridSize, Vehicle};
 use track::GRID_PLACES;
 
 use crate::choice::Offer;
@@ -150,9 +150,8 @@ impl Table {
         first..first + GRID_PLACES.saturating_sub(others)
     }
 
-    /// How many players this station has. It counts from the next race.
-    pub fn bring(&mut self, players: usize) {
-        let players = players.min(GRID_PLACES) as u8;
+    /// What each player of this station drives, from the next race on.
+    pub fn bring(&mut self, players: Vec<Vehicle>) {
         match &self.away {
             Some(online) => online.bring(players),
             None => self.home.tell(StationMessage::Players(players)),
@@ -302,10 +301,11 @@ mod tests {
         assert_eq!(table.track(), other);
         assert_eq!(table.view().unwrap().grid, grid);
 
-        table.bring(1);
+        table.bring(vec![Vehicle::Tractor]);
         table.start();
         table.refresh();
-        assert!(table.race().is_some());
+        let race = table.race().unwrap();
+        assert_eq!(race.grid.vehicles()[0], Vehicle::Tractor);
         table.choose(&other).unwrap();
         assert!(table.race().is_some(), "the room was made again");
         assert!(table.choose("not a track").is_err());

@@ -6,8 +6,9 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
+use sim::Vehicle;
 
-use super::toys::{KARTS, Toy};
+use super::toys::{Toy, kart_of};
 use super::{BRASS, GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
 use crate::dress::Coat;
 use crate::lobby::preview::Preview;
@@ -20,10 +21,8 @@ use crate::views::Arrange;
 /// The bottom of the nose.
 const NOSE: Vec3 = Vec3::new(0.0, 0.335, -1.0);
 
-/// Where the bonnet turns, in the kart.
-fn hinge() -> Vec3 {
-    KARTS[0].bonnet.at
-}
+/// The one that opens its nose.
+const OPENED: Vehicle = Vehicle::Clockwork;
 
 /// In seconds, as every time below.
 const OPENS: f32 = 0.45;
@@ -78,10 +77,9 @@ impl Piece {
         let up = moment.risen();
         match self {
             Self::Bonnet => {
+                let hinge = kart_of(OPENED).bonnet.at;
                 let open = 82_f32.to_radians() * back(age / OPENS);
-                Some(
-                    Transform::from_translation(hinge()).with_rotation(Quat::from_rotation_x(open)),
-                )
+                Some(Transform::from_translation(hinge).with_rotation(Quat::from_rotation_x(open)))
             }
             Self::Light => {
                 let size = (age / OPENS).min(1.0);
@@ -163,7 +161,7 @@ pub(super) struct Showpiece {
 
 impl Showpiece {
     pub(super) fn new(look: Look) -> Self {
-        let kart = Toy::of(0, look);
+        let kart = Toy::of(0, OPENED, look);
         let flat = Quat::from_rotation_x(FRAC_PI_2);
         let part = |shape: Mesh, coat: Coat, at: Vec3| coated(shape, coat).translated_by(at);
         // The engine floats far enough from the ground to be fully lit.
@@ -312,6 +310,11 @@ fn is_open(on_screen: OnScreen) -> bool {
     matches!(on_screen.seen(), Some(Seen::Showroom(_)))
 }
 
+/// The race at rest begins with the same vehicle.
+fn is_opened(model: &Model) -> bool {
+    model.place == 0 && model.vehicle == OPENED
+}
+
 /// Puts the kart in the place of the first one of the race.
 fn reveal(
     on_screen: OnScreen,
@@ -319,7 +322,7 @@ fn reveal(
     mut showcases: Query<(&Showcase, &mut Transform, &mut Visibility), Without<Model>>,
 ) {
     let Some(seen) = on_screen.seen() else { return };
-    let first = models.iter().find(|(model, _)| model.0 == 0);
+    let first = models.iter().find(|(model, _)| is_opened(model));
     let place = first.filter(|_| matches!(seen, Seen::Showroom(_)));
     for (_, mut at, mut shown) in &mut showcases {
         shown.set_if_neq(shown_if(place.is_some()));
@@ -366,7 +369,7 @@ fn visit(
     models: Query<(&Model, &Transform)>,
     mut visitors: Query<(&Visitor, &mut Transform, &mut Projection), Without<Model>>,
 ) {
-    let Some((_, kart)) = models.iter().find(|(model, _)| model.0 == 0) else {
+    let Some((_, kart)) = models.iter().find(|(model, _)| is_opened(model)) else {
         return;
     };
     for (_, mut at, mut projection) in &mut visitors {

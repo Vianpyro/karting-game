@@ -645,14 +645,21 @@ mod tests {
             .resource_mut::<Table>()
             .go(&server, RoomRequest::Create)
             .unwrap();
-        host.0.world_mut().resource_mut::<Table>().bring(1);
+        host.0
+            .world_mut()
+            .resource_mut::<Table>()
+            .bring(vec![sim::Vehicle::Clockwork; 1]);
         let first = invitation(&mut host, 1).await;
 
         *friend.0.world_mut().resource_mut() = Front::Code(Draft::default());
         friend.2.send(first.code).unwrap();
         friend.0.update();
         assert_eq!(*friend.0.world().resource::<Front>(), Front::default());
-        friend.0.world_mut().resource_mut::<Table>().bring(2);
+        friend
+            .0
+            .world_mut()
+            .resource_mut::<Table>()
+            .bring(vec![sim::Vehicle::Clockwork; 2]);
         let same = invitation(&mut friend, 3).await;
         assert_eq!(same.code, first.code);
         assert_ne!(same.party, first.party, "each computer has its own secret");
@@ -662,7 +669,11 @@ mod tests {
         let standing = friend.0.world().resource::<Table>().standing();
         assert_eq!(standing, Standing::In(first.code), "it stays there");
 
-        friend.0.world_mut().resource_mut::<Table>().bring(9);
+        friend
+            .0
+            .world_mut()
+            .resource_mut::<Table>()
+            .bring(vec![sim::Vehicle::Clockwork; 9]);
         for _ in 0..500 {
             friend.0.update();
             let table = friend.0.world().resource::<Table>();
@@ -695,7 +706,7 @@ mod tests {
         assert_eq!(next(|_| {}), []);
         let racing = next(|world| {
             let mut table = world.resource_mut::<Table>();
-            table.bring(2);
+            table.bring(vec![sim::Vehicle::Clockwork; 2]);
             table.start();
             table.refresh();
             let driving = Driving::live(table.race().unwrap(), false).unwrap();

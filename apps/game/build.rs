@@ -10,7 +10,6 @@ use gltf::Node;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-const KARTS: [&str; 4] = ["clockwork", "soapbox", "racer", "tractor"];
 /// In the order of the places of the grid.
 const HATS: [&str; 10] = [
     "helmet",
@@ -196,16 +195,25 @@ fn main() -> Outcome<()> {
         indices: Vec::new(),
     };
 
-    let mut code = format!(
-        "pub(in crate::scenery) static KARTS: [Kart; {}] = [\n",
-        KARTS.len()
-    );
-    for kart in KARTS {
-        writeln!(code, "{},", toys.kart(kart)?)?;
+    let mut karts: Vec<_> = toys.nodes.keys().copied().collect();
+    karts.retain_mut(|name| {
+        name.strip_suffix("/body")
+            .map(|kart| *name = kart)
+            .is_some()
+    });
+    karts.sort_unstable();
+    let mut code = String::new();
+    for kart in karts {
+        let name = kart.to_uppercase();
+        writeln!(
+            code,
+            "pub(super) static {name}: Kart = {};",
+            toys.kart(kart)?
+        )?;
     }
     writeln!(
         code,
-        "];\npub(super) static PEG: Shape = {};",
+        "pub(super) static PEG: Shape = {};",
         toys.shape("peg", SMALL)?
     )?;
     writeln!(code, "pub(super) static HATS: [Shape; {}] = [", HATS.len())?;

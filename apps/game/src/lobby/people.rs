@@ -9,7 +9,7 @@ use crate::cardboard::{Kit, Workbench};
 use crate::devices::{Acceleration, Device};
 use crate::paint::{INK, PLAYERS};
 use crate::phones::Phones;
-use crate::players::{LocalPlayer, LocalPlayers};
+use crate::players::{Control, LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::settings::Settings;
 use crate::table::Table;
@@ -143,8 +143,8 @@ impl Person {
         settings: &Settings,
     ) -> Self {
         let texts = &settings.texts().lobby;
-        let (name, mut details) = match player {
-            LocalPlayer::Holding {
+        let (name, mut details) = match &player.control {
+            Control::Holding {
                 device,
                 acceleration,
             } => {
@@ -162,7 +162,7 @@ impl Person {
                 let details: Vec<_> = keys.into_iter().chain(manual).collect();
                 ((texts.device)(*device), details)
             }
-            LocalPlayer::Phone(key) => {
+            Control::Phone(key) => {
                 let road = phones.and_then(|phones| phones.0.road(*key));
                 let name = match road {
                     Some(Road::Relayed) => texts.relayed_phone,

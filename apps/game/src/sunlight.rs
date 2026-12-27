@@ -1,7 +1,6 @@
 //! What everything lit by the sun is made of, and the shadows, drawn once for all the views.
 
 use std::ops::RangeInclusive;
-use std::slice;
 
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::schedule::camera_driver;
@@ -266,10 +265,9 @@ pub struct Shadows {
     scenery: Handle<Mesh>,
     /// The scenery without anything but its shape.
     relief: Handle<Mesh>,
-    /// One for each place of the grid.
     shapes: Vec<Handle<Mesh>>,
-    /// How many of them cast a shadow.
-    karts: usize,
+    /// Which of them cast a shadow, in the order of the places of the grid.
+    seated: Vec<usize>,
 }
 
 impl Shadows {
@@ -338,18 +336,18 @@ impl Shadows {
             map_from_sun,
             scenery: keep(scenery),
             relief: keep(relief),
-            shapes: karts.into_iter().take(GRID_PLACES).map(keep).collect(),
-            karts: 0,
+            shapes: karts.into_iter().map(keep).collect(),
+            seated: Vec::new(),
         }
     }
 
-    pub(crate) fn karts(&self) -> usize {
-        self.karts
+    pub(crate) fn seated(&self) -> &[usize] {
+        &self.seated
     }
 
-    /// How many karts cast a shadow from now on.
-    pub fn seat(&mut self, karts: usize) {
-        self.karts = karts.min(self.shapes.len());
+    /// Which karts cast a shadow from now on, by their number in the [`Casts`].
+    pub fn seat(&mut self, karts: impl IntoIterator<Item = usize>) {
+        self.seated = karts.into_iter().take(GRID_PLACES).collect();
     }
 
     pub fn toy(&self) -> Toy {
@@ -637,8 +635,11 @@ fn cast(
     );
     let recorder = context.diagnostic_recorder();
     let toy = &shadows.toy;
-    let scenery = slice::from_ref(&shadows.scenery);
-    let karts = &shadows.shapes[..shadows.karts];
+    let scenery = vec![&shadows.scenery];
+    let seated = shadows.seated.iter();
+    let karts: Vec<_> = seated
+        .filter_map(|kart| shadows.shapes.get(*kart))
+        .collect();
     for (caster, shapes, map) in [
         (Caster::Scenery, scenery, &toy.scenery_map),
         (Caster::Kart, karts, &toy.kart_map),
@@ -758,7 +759,7 @@ pub(crate) mod tests {
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
             let karts = karts.iter().map(|kart| (kart, Ambience::OPEN));
             shadows.place(karts, headlights, &mut buffers);
-            shadows.seat(2);
+            shadows.seat(0..2);
             commands.spawn(shadows.scenery(&mut toys));
             commands.spawn((
                 lens(),

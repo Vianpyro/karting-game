@@ -240,7 +240,7 @@ fn build(
     );
     let places = karts.iter().map(|kart| (kart, Ambience::OPEN));
     shadows.place(places, Reach::Everything, &mut buffers);
-    shadows.seat(karts.len());
+    shadows.seat(0..karts.len());
     commands.spawn(shadows.scenery(&mut toys));
     commands.insert_resource(shadows);
 

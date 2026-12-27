@@ -18,7 +18,7 @@ use crate::Screen;
 use crate::choice::{self, Offer};
 use crate::devices::Devices;
 use crate::phones::Phones;
-use crate::players::{LocalPlayer, LocalPlayers};
+use crate::players::{Control, LocalPlayers};
 use crate::set::Stage;
 use crate::table::Table;
 
@@ -128,13 +128,12 @@ struct Live {
 
 impl Driving {
     pub(crate) fn live(view: &RaceView, recorded: bool) -> Option<Self> {
-        let grid = view.grid;
-        let setup = Setup::new(&view.track, grid, Tuning::default());
+        let setup = Setup::new(&view.track, view.grid.clone(), Tuning::default());
         let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
         let setup = setup.ok()?;
         let first = usize::from(view.first);
         let karts = first..first + usize::from(view.karts);
-        if karts.end > grid.get() {
+        if karts.end > setup.grid().get() {
             return None;
         }
         let race = setup.race();
@@ -319,7 +318,7 @@ fn begin(
     mut next: ResMut<NextState<Screen>>,
 ) {
     if table.race().is_none() {
-        table.bring(players.len());
+        table.bring(players.vehicles());
         table.start();
         table.refresh();
     }
@@ -348,12 +347,12 @@ fn read_devices(
     mut inputs: ResMut<Inputs>,
 ) {
     inputs.0.clear();
-    let read = players.iter().map(|player| match *player {
-        LocalPlayer::Holding {
+    let read = players.iter().map(|player| match player.control {
+        Control::Holding {
             device,
             acceleration,
         } => devices.read(device, acceleration),
-        LocalPlayer::Phone(key) => phones.as_ref()?.0.take(key),
+        Control::Phone(key) => phones.as_ref()?.0.take(key),
     });
     inputs.0.extend(read);
 }
@@ -428,7 +427,7 @@ fn follow(
     screen: Res<State<Screen>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
-    table.bring(players.len());
+    table.bring(players.vehicles());
     table.refresh();
     if !matches!(*next, NextState::Unchanged) {
         return;
