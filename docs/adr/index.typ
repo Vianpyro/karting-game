@@ -44,6 +44,7 @@
   [#adr("0033", body: "0033")], [A picture is drawn as soon as its input is read], [Accepted, to validate],
   [#adr("0034", body: "0034")], [Dots show where sounds land], [Accepted, to validate],
   [#adr("0035", body: "0035")], [Karts and drivers are put together in the game], [Accepted, to validate],
+  [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -81,3 +82,4 @@
 #include "0033-fresh-pictures.typ"
 #include "0034-seen-sounds.typ"
 #include "0035-karts-and-drivers.typ"
+#include "0036-characters.typ"

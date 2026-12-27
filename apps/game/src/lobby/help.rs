@@ -35,7 +35,7 @@ pub(super) fn tell(
     line: Single<(Entity, &mut Help)>,
 ) {
     let (line, mut help) = line.into_inner();
-    let now = hints(&front, hands.hand, &place);
+    let now = hints(&front, hands.hand, &place, *format);
     if !help.set_if_neq(Help(now)) {
         return;
     }
@@ -74,7 +74,7 @@ pub(super) fn tell(
         });
 }
 
-fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
+fn hints(front: &Front, hand: Hand, place: &Place, format: Format) -> Vec<(Cap, Hint)> {
     let room = place.room();
     let on = |keyboard, gamepad| match hand {
         Hand::Gamepad(_) => gamepad,
@@ -96,13 +96,21 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             let change = *tile == Tile::Play && place.can_change();
             let change = change.then_some((on(Cap::Tab, Cap::X), Hint::ChangeRace));
             let mut hints = vec![(press, does), (back, Hint::Quit)];
-            hints.splice(1..1, change);
+            let karts = (on(Cap::F3, Cap::Select), Hint::Karts);
+            // Elsewhere the line is full, and the button says it.
+            let has_room = *tile == Tile::Play && format == Format::Wide;
+            let karts = has_room.then_some(karts);
+            hints.splice(1..1, change.into_iter().chain(karts));
             hints
         }
         Front::Settings(_) => vec![
             (on(Cap::Arrows, Cap::Cross), Hint::Change),
             (on(Cap::Tab, Cap::Rt), Hint::OtherPage),
             (back, Hint::Close),
+        ],
+        Front::Garage => vec![
+            (on(Cap::Arrows, Cap::Cross), Hint::Choose),
+            (back, Hint::Back),
         ],
         Front::Choosing { .. } => vec![(press, Hint::Choose), (back, Hint::Back)],
         Front::Code(_) => match hand {

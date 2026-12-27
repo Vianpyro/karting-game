@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bevy::prelude::Resource;
 use protocol::invitation::RoomCode;
+use sim::Vehicle;
 use sound::Touch;
 
 use crate::choice::Steps;
@@ -27,6 +28,8 @@ pub enum Front {
         card: Card,
         then: Then,
     },
+    /// Players take their vehicles, all at the same time.
+    Garage,
     /// The code of a room is being typed.
     Code(Draft),
     Leaving {
@@ -145,6 +148,8 @@ pub(crate) enum Goal {
     Card(Card),
     /// Other cards of the same step.
     Leaf(Way),
+    Garage,
+    Vehicle(Vehicle),
     Row(Row),
     Page(Page),
     Stay,
@@ -167,6 +172,7 @@ pub(crate) enum Act {
     Create,
     Join,
     Settings,
+    Garage,
     Write(char),
     Erase,
     Point(Goal),
@@ -181,6 +187,11 @@ pub(crate) enum Order {
     Choose(usize, Then),
     Karts(isize),
     Turn(Row, i8),
+    /// Whoever has no player yet gets one, who chooses there.
+    EnterGarage,
+    /// The player of this device takes the vehicle beside theirs, or this one.
+    Browse(Way),
+    Take(Vehicle),
     Create,
     Enter(RoomCode),
     LeaveRoom,
@@ -361,6 +372,7 @@ impl Front {
                 let (card, then) = (*card, *then);
                 self.on_steps(card, then, act, around)
             }
+            Self::Garage => self.on_garage(act),
             Self::Code(_) => self.on_code(act),
             Self::Leaving { from, answer } => {
                 let (from, answer) = (*from, *answer);
@@ -441,6 +453,10 @@ impl Front {
             }
             Act::Create | Act::Join => Reply::heard(Touch::Refused),
             Act::Settings => self.go(Self::Settings(Page::Game.first()), Touch::Press),
+            Act::Garage | Act::Click(Goal::Garage) => {
+                *self = Self::Garage;
+                Reply::ask(Order::EnterGarage, Touch::Press)
+            }
             Act::Back | Act::Click(Goal::Back) => {
                 let answer = Answer::Stay;
                 self.go(Self::Leaving { from: tile, answer }, Touch::Back)
@@ -526,6 +542,16 @@ impl Front {
             Then::Race => Touch::Start,
         };
         Reply::ask(Order::Choose(cup, then), touch)
+    }
+
+    fn on_garage(&mut self, act: Act) -> Reply {
+        match act {
+            Act::Move(way) => Reply::ask(Order::Browse(way), Touch::Move),
+            Act::Click(Goal::Vehicle(vehicle)) => Reply::ask(Order::Take(vehicle), Touch::Press),
+            Act::Press | Act::Garage => self.go(Self::Tiles(Tile::Play), Touch::Press),
+            Act::Back | Act::Click(Goal::Back) => self.go(Self::Tiles(Tile::Play), Touch::Back),
+            _ => Reply::NOTHING,
+        }
     }
 
     fn on_settings(&mut self, row: Row, act: Act) -> Reply {
@@ -761,6 +787,36 @@ mod tests {
         let (front, _) = after(CREATE, &[Act::Move(Right)], Room::Host);
         assert_eq!(front, CREATE, "a room is one tile");
         assert_eq!(after(JOIN, &[Act::Move(Left)], Room::Host).0, PLAY);
+    }
+
+    #[test]
+    fn players_choose_in_the_garage_until_they_leave_it() {
+        for room in [
+            Room::Stranded,
+            Room::Home,
+            Room::Host,
+            Room::Guest,
+            Room::Refused,
+        ] {
+            for act in [Act::Garage, Act::Click(Goal::Garage)] {
+                let entered = after(PLAY, &[act], room);
+                assert_eq!(entered, (Front::Garage, Some(Order::EnterGarage)));
+            }
+        }
+        let inside = |act| after(Front::Garage, &[act], Room::Home);
+        for (act, order) in [
+            (Act::Move(Way::Down), Order::Browse(Way::Down)),
+            (
+                Act::Click(Goal::Vehicle(Vehicle::Racer)),
+                Order::Take(Vehicle::Racer),
+            ),
+        ] {
+            assert_eq!(inside(act), (Front::Garage, Some(order)));
+        }
+        for act in [Act::Press, Act::Back, Act::Garage, Act::Click(Goal::Back)] {
+            assert_eq!(inside(act), (PLAY, None), "{act:?}");
+        }
+        assert_eq!(inside(Act::Start), (PLAY, Some(Order::Start)));
     }
 
     #[test]

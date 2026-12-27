@@ -215,12 +215,24 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         None,
         (Part::Opening, Shows(Tile::Play)),
         |hole| {
+            // Above the button in the corner.
             let below = Node {
                 top: auto(),
-                bottom: vmin(2.5),
+                bottom: vmin(8),
                 justify_content: JustifyContent::Center,
                 ..cardboard::whole()
             };
+            let corner = Node {
+                position_type: PositionType::Absolute,
+                right: vmin(1.2),
+                bottom: vmin(1.2),
+                ..default()
+            };
+            // The hole is too low for it beside the title.
+            if format != Format::Tall {
+                hole.spawn(corner)
+                    .with_children(|corner| kit.button(corner, texts.karts, Goal::Garage, ()));
+            }
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
         },
@@ -247,6 +259,9 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             Format::Tall | Format::Wide => 3.4,
         };
         foot.spawn((Part::Grid, kit.text("", size), grows));
+        if format == Format::Tall {
+            kit.button(foot, texts.karts, Goal::Garage, ());
+        }
         for (label, more) in [("−", -1), ("+", 1)] {
             kit.button(foot, label, Goal::Karts(more), Part::Resize);
         }

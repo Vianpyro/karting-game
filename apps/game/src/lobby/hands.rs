@@ -198,7 +198,7 @@ impl Events<'_, '_> {
 }
 
 /// Where a stick is pushed. It keeps its way until it is let go.
-fn way(stick: Vec2, before: Option<Way>) -> Option<Way> {
+pub(super) fn way(stick: Vec2, before: Option<Way>) -> Option<Way> {
     let far = stick.abs().max_element();
     if far < RELEASED {
         return None;
@@ -285,6 +285,7 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
         KeyCode::Tab => Act::Page,
         KeyCode::F1 => Act::Settings,
         KeyCode::F2 => Act::Create,
+        KeyCode::F3 => Act::Garage,
         KeyCode::F4 => Act::Join,
         _ => match &key.logical_key {
             Key::Character(text) if text == "-" => Act::Karts(-1),
@@ -306,6 +307,7 @@ fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
         GamepadButton::East => Act::Back,
         GamepadButton::West => Act::Erase,
         GamepadButton::Start => Act::Start,
+        GamepadButton::Select => Act::Garage,
         GamepadButton::LeftTrigger2 | GamepadButton::RightTrigger2 if has_pages => Act::Page,
         GamepadButton::LeftTrigger2 => Act::Karts(-1),
         GamepadButton::RightTrigger2 => Act::Karts(1),
@@ -405,6 +407,7 @@ mod tests {
             ([KeyCode::Tab; 2], Act::Page),
             ([KeyCode::F1; 2], Act::Settings),
             ([KeyCode::F2; 2], Act::Create),
+            ([KeyCode::F3; 2], Act::Garage),
             ([KeyCode::F4; 2], Act::Join),
         ] {
             for code in codes {

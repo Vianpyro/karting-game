@@ -84,7 +84,7 @@ impl LocalPlayers {
         }
     }
 
-    fn phone(&self, key: PhoneKey) -> Option<usize> {
+    pub(crate) fn phone(&self, key: PhoneKey) -> Option<usize> {
         let mut players = self.0.iter();
         players.position(|p| p.control == Control::Phone(key))
     }
@@ -112,6 +112,16 @@ impl LocalPlayers {
             number: place as u8 + 1,
             color: color(place),
         })
+    }
+
+    pub(crate) fn vehicle(&self, place: usize) -> Option<Vehicle> {
+        self.0.get(place).map(|player| player.vehicle)
+    }
+
+    pub(crate) fn take(&mut self, place: usize, vehicle: Vehicle) {
+        if let Some(player) = self.0.get_mut(place) {
+            player.vehicle = vehicle;
+        }
     }
 
     /// What each one drives.

@@ -5,6 +5,7 @@ mod code;
 mod curtain;
 pub(crate) mod demo;
 mod front;
+pub(crate) mod garage;
 mod hands;
 mod help;
 mod leave;
@@ -47,7 +48,7 @@ pub(crate) use hands::{Pointer, Target};
 pub fn plugin(app: &mut App) {
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
-    app.add_plugins((cardboard::plugin, preview::plugin))
+    app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -234,6 +235,22 @@ impl Station<'_, '_> {
                 self.table.refresh();
             }
             Order::Turn(row, by) => self.settings.turn(row, by, self.cards.all()),
+            Order::EnterGarage => {
+                if self.players.is_empty() {
+                    self.players.toggle(device);
+                }
+            }
+            Order::Browse(way) => {
+                let chooser = garage::chooser(&self.players, device);
+                let now = self.players.vehicle(chooser);
+                if let Some(next) = now.and_then(|now| garage::beside(now, way, *self.format)) {
+                    self.players.take(chooser, next);
+                }
+            }
+            Order::Take(vehicle) => {
+                let chooser = garage::chooser(&self.players, device);
+                self.players.take(chooser, vehicle);
+            }
             Order::Create => self.go(RoomRequest::Create),
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
             Order::LeaveRoom => self.table.go_home(),
@@ -340,6 +357,7 @@ enum View {
     Modes,
     /// Some of the cups.
     Cups(usize),
+    Garage,
 }
 
 impl View {
@@ -354,6 +372,7 @@ impl View {
             Self::Grid,
             Self::Typing,
             Self::Leaving,
+            Self::Garage,
             Self::Page(Page::Sound),
             Self::Page(Page::Game),
             Self::Tiles,
@@ -369,6 +388,7 @@ impl View {
                 Card::Mode(_) => Self::Modes,
                 Card::Cup(_) => Self::Cups(card.leaf()),
             },
+            (Front::Garage, _) => Self::Garage,
             (Front::Code(_), Hand::Gamepad(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
@@ -525,6 +545,7 @@ fn furnish(
             View::Page(page) => menu::sheet(&kit, place, page, *format, texts),
             View::Typing => code::typing(&kit, place, *format, texts),
             View::Grid => code::grid(&kit, place, *format, texts),
+            View::Garage => garage::spawn(&kit, place, *format, &texts.lobby),
             View::Leaving => leave::spawn(&kit, place, *format, texts),
             View::Modes => steps::modes(&kit, place, *format, &texts.lobby),
             View::Cups(leaf) => steps::cups(&kit, place, *format, &offer, leaf, language),

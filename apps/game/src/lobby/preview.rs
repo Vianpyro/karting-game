@@ -634,7 +634,7 @@ fn cut(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(super) mod tests {
     use std::time::Instant;
 
     use bevy::math::Affine2;
@@ -653,13 +653,13 @@ mod tests {
     use crate::texts::Language;
     use crate::{engine, lobby, menu, race, views};
 
-    const SIZE: UVec2 = UVec2::new(1280, 720);
+    pub(in crate::lobby) const SIZE: UVec2 = UVec2::new(1280, 720);
     const LIMIT: Duration = Duration::from_secs(180);
     const FRAME: Duration = Duration::from_millis(50);
     const LONG: Duration = Duration::from_secs(1);
 
     /// The menu once its curtains are open, while time stands still.
-    fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
+    pub(in crate::lobby) fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
         let mut app = curtained(theme, settings);
         let world = app.world_mut();
         let curtains = world.query_filtered::<Entity, With<curtain::Curtain>>();

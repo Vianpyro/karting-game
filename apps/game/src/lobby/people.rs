@@ -41,6 +41,8 @@ pub(super) fn spawn(kit: &Kit, menu: &mut ChildSpawnerCommands, texts: &Texts) {
         ..column.clone()
     };
     let caps = Node {
+        // Its second line would not count in the height otherwise.
+        width: percent(100),
         flex_wrap: FlexWrap::Wrap,
         justify_content: JustifyContent::Center,
         column_gap: vmin(0.7),
@@ -260,6 +262,25 @@ fn person(kit: &Kit, list: &mut ChildSpawnerCommands, person: &Person) {
         column_gap: vmin(1.1),
         ..default()
     };
+    let words = Node {
+        flex_grow: 1.0,
+        flex_basis: vmin(0),
+        flex_wrap: FlexWrap::Wrap,
+        justify_content: JustifyContent::SpaceBetween,
+        column_gap: vmin(0.8),
+        ..default()
+    };
+    list.spawn(row).with_children(|row| {
+        badge(kit, row, person.place);
+        row.spawn(words).with_children(|words| {
+            words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
+            words.spawn((kit.text(person.detail.clone(), 2.6), TextLayout::no_wrap()));
+        });
+    });
+}
+
+/// The number of a player, in the colour of their kart.
+pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usize>) {
     // A head can take the place of the number without moving the list.
     let badge = Node {
         width: vmin(4),
@@ -271,29 +292,13 @@ fn person(kit: &Kit, list: &mut ChildSpawnerCommands, person: &Person) {
         flex_shrink: 0.0,
         ..default()
     };
-    let words = Node {
-        flex_grow: 1.0,
-        flex_basis: vmin(0),
-        flex_wrap: FlexWrap::Wrap,
-        justify_content: JustifyContent::SpaceBetween,
-        column_gap: vmin(0.8),
-        ..default()
-    };
     let paper = kit.palette().paper;
-    let color = person.place.and_then(|place| PLAYERS.get(place).copied());
-    let number = person
-        .place
-        .map_or("–".into(), |place| (place + 1).to_string());
-    list.spawn(row).with_children(|row| {
-        row.spawn((
-            badge,
-            BackgroundColor(color.unwrap_or(paper)),
-            BorderColor::all(paper),
-        ))
-        .with_child(kit.ink(number, 2.6, INK));
-        row.spawn(words).with_children(|words| {
-            words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
-            words.spawn((kit.text(person.detail.clone(), 2.6), TextLayout::no_wrap()));
-        });
-    });
+    let color = place.and_then(|place| PLAYERS.get(place).copied());
+    let number = place.map_or("–".into(), |place| (place + 1).to_string());
+    row.spawn((
+        badge,
+        BackgroundColor(color.unwrap_or(paper)),
+        BorderColor::all(paper),
+    ))
+    .with_child(kit.ink(number, 2.6, INK));
 }

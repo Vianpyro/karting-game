@@ -28,6 +28,7 @@ use wheels::{Built, Rolls};
 
 pub(crate) mod showroom;
 mod toys;
+pub(crate) mod turntable;
 pub(crate) mod wheels;
 
 const KERB: f32 = 0.5;

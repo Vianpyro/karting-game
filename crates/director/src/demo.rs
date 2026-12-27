@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bots::Styles;
-use sim::{Event, GridSize, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Event, Grid, GridSize, Race, TICKS_PER_SECOND, Tuning};
 use track::{GRID_PLACES, Track};
 
 /// Seconds of driving before anything is shown.
@@ -20,7 +20,7 @@ impl Demo {
     pub(crate) fn drawn(track: Arc<Track>, seed: u16) -> Self {
         let places = places(&track, seed);
         let mut demo = Self {
-            race: Race::new(track, GridSize::FULL, Tuning::default()),
+            race: Race::new(track, Grid::filled([], GridSize::FULL), Tuning::default()),
             styles: Styles::drawn(seed),
         };
         let countdown = -demo.race.clock() * TICKS_PER_SECOND as f32;

@@ -44,16 +44,22 @@ pub(super) fn modes(
 ) {
     place.spawn(kit.text(texts.mode, 5.4));
     let look = Look::of(1, format);
-    cards(kit, place, format, &[Card::Mode(0)], |card, _| {
-        let across = match format {
-            Format::Tall => Across::Height,
-            Format::Square | Format::Wide => Across::Width,
-        };
-        let drawing = Drawing::Start(across);
-        kit.hole(card, share(), drawing, (), |_| {});
-        kit.sticker(card, texts.grand_prix, look.title, ());
-        card.spawn(kit.text(texts.about_grand_prix, 2.8));
-    });
+    cards(
+        kit,
+        place,
+        format,
+        &[Goal::Card(Card::Mode(0))],
+        |card, _| {
+            let across = match format {
+                Format::Tall => Across::Height,
+                Format::Square | Format::Wide => Across::Width,
+            };
+            let drawing = Drawing::Start(across);
+            kit.hole(card, share(), drawing, (), |_| {});
+            kit.sticker(card, texts.grand_prix, look.title, ());
+            card.spawn(kit.text(texts.about_grand_prix, 2.8));
+        },
+    );
 }
 
 /// Some of the cups, from the first one of this leaf.
@@ -68,7 +74,8 @@ pub(super) fn cups(
     let texts = &language.texts().lobby;
     let all: Vec<_> = offer.cups().collect();
     let (seen, sides) = opened(leaf, all.len());
-    let seen: Vec<_> = seen.map(Card::Cup).collect();
+    let all = &all[seen.clone()];
+    let seen: Vec<_> = seen.map(|cup| Goal::Card(Card::Cup(cup))).collect();
     let head = Node {
         align_items: AlignItems::Center,
         column_gap: vmin(2),
@@ -88,11 +95,11 @@ pub(super) fn cups(
 }
 
 /// Cards of the same size, in lines.
-fn cards(
+pub(super) fn cards(
     kit: &Kit,
     place: &mut ChildSpawnerCommands,
     format: Format,
-    seen: &[Card],
+    seen: &[Goal],
     inside: impl Fn(&mut ChildSpawnerCommands, usize),
 ) {
     let line = line(seen.len(), format.columns());
@@ -118,13 +125,13 @@ fn cards(
         ..share()
     };
     place.spawn(rows).with_children(|rows| {
-        for cards in seen.chunks(line) {
+        for (above, cards) in seen.chunks(line).enumerate() {
             rows.spawn(row.clone()).with_children(|row| {
-                for card in cards {
-                    let goal = Goal::Card(*card);
+                for (at, goal) in cards.iter().enumerate() {
+                    let goal = *goal;
                     let parts = (Target(goal), Leans(vec![goal]));
                     kit.card(row, node.clone(), parts, |inner| {
-                        inside(inner, card.at());
+                        inside(inner, above * line + at);
                         kit.mark(inner, &[goal], Marked::Card);
                     });
                 }

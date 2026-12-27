@@ -471,7 +471,11 @@ pub(crate) mod tests {
         wait(&mut world);
         let key = world.resource::<Stage>().key().cloned();
         assert_eq!(key.map(|key| key.look), Some(Look::Flat));
-        assert_eq!(models(&mut world).len(), 10 * sim::Vehicle::ALL.len(), "only the last one is there");
+        assert_eq!(
+            models(&mut world).len(),
+            10 * sim::Vehicle::ALL.len(),
+            "only the last one is there"
+        );
     }
 
     #[test]

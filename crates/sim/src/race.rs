@@ -103,7 +103,12 @@ impl Race {
 
     /// The same track, grid and tuning, from the countdown.
     pub fn again(&self) -> Self {
-        Self::new(self.track.clone(), self.grid.clone(), self.tuning)
+        self.with(self.grid.clone())
+    }
+
+    /// As [`Self::again`], with other vehicles.
+    pub fn with(&self, grid: Grid) -> Self {
+        Self::new(self.track.clone(), grid, self.tuning)
     }
 
     /// Asks for the input of each kart, then moves them all by one tick. A kart that has finished

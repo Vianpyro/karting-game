@@ -40,6 +40,13 @@ struct Keys {
 }
 
 impl Half {
+    pub(crate) const fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
     const fn keys(self) -> Keys {
         match self {
             Self::Left => Keys {

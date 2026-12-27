@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::LAPS;
+use sim::{LAPS, Quality, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -103,6 +103,11 @@ pub struct LobbyTexts {
     pub tracks: fn(usize) -> String,
     /// On what players do not have yet.
     pub draft: &'static str,
+    /// The button that opens the garage, and its title.
+    pub karts: &'static str,
+    pub garage: &'static str,
+    pub vehicle: fn(Vehicle) -> &'static str,
+    pub quality: fn(Quality) -> &'static str,
     pub leave_game: &'static str,
     pub stay: &'static str,
     pub leave: &'static str,
@@ -134,6 +139,8 @@ pub enum Cap {
     A,
     B,
     X,
+    F3,
+    Select,
     Rb,
     Rt,
 }
@@ -145,6 +152,7 @@ pub enum Hint {
     PlayTogether,
     HostStarts,
     ChangeRace,
+    Karts,
     Create,
     Join,
     NoServer,
@@ -264,6 +272,20 @@ static ENGLISH: Texts = Texts {
         leave_room: "Leave",
         code: "Code of the room",
         type_code: "Type the eight characters. The game enters with the last one.",
+        karts: "Karts",
+        garage: "Pick your kart",
+        vehicle: |vehicle| match vehicle {
+            Vehicle::Clockwork => "Wind-up",
+            Vehicle::Soapbox => "Soapbox",
+            Vehicle::Racer => "Racer",
+            Vehicle::Tractor => "Tractor",
+        },
+        quality: |quality| match quality {
+            Quality::Speed => "Speed",
+            Quality::Acceleration => "Acceleration",
+            Quality::Handling => "Handling",
+            Quality::OffRoad => "Off the road",
+        },
         leave_game: "Leave the game?",
         change: "Change",
         mode: "Mode",
@@ -300,6 +322,8 @@ static ENGLISH: Texts = Texts {
             Cap::A => "A",
             Cap::B => "B",
             Cap::X => "X",
+            Cap::F3 => "F3",
+            Cap::Select => "Select",
             Cap::Rb => "RB",
             Cap::Rt => "RT",
         },
@@ -308,6 +332,7 @@ static ENGLISH: Texts = Texts {
             Hint::PlayTogether => "Starts the race for the whole room",
             Hint::HostStarts => "The first screen starts the race",
             Hint::ChangeRace => "Change",
+            Hint::Karts => "Karts",
             Hint::Create => "Opens a room for your friends, each at home",
             Hint::Join => "Enters the room of a friend with its code",
             Hint::NoServer => "The server cannot be reached",
@@ -485,6 +510,20 @@ static FRENCH: Texts = Texts {
         leave_room: "Quitter",
         code: "Code du salon",
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
+        karts: "Karts",
+        garage: "À chacun son kart",
+        vehicle: |vehicle| match vehicle {
+            Vehicle::Clockwork => "Mécanique",
+            Vehicle::Soapbox => "Caisse à savon",
+            Vehicle::Racer => "Bolide",
+            Vehicle::Tractor => "Tracteur",
+        },
+        quality: |quality| match quality {
+            Quality::Speed => "Vitesse",
+            Quality::Acceleration => "Accélération",
+            Quality::Handling => "Maniabilité",
+            Quality::OffRoad => "Hors piste",
+        },
         leave_game: "Quitter le jeu ?",
         change: "Changer",
         mode: "Mode",
@@ -521,6 +560,8 @@ static FRENCH: Texts = Texts {
             Cap::A => "A",
             Cap::B => "B",
             Cap::X => "X",
+            Cap::F3 => "F3",
+            Cap::Select => "Select",
             Cap::Rb => "RB",
             Cap::Rt => "RT",
         },
@@ -529,6 +570,7 @@ static FRENCH: Texts = Texts {
             Hint::PlayTogether => "Lance la course pour tout le salon",
             Hint::HostStarts => "Le premier écran lance la course",
             Hint::ChangeRace => "Changer",
+            Hint::Karts => "Karts",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
             Hint::Join => "Entre dans le salon d'un ami avec son code",
             Hint::NoServer => "Le serveur est injoignable",
