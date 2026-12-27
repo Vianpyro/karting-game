@@ -146,7 +146,7 @@ async fn status(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
 ) -> Response {
-    if !peer.ip().to_canonical().is_loopback() || headers.contains_key("x-real-ip") {
+    if !is_own_machine(peer.ip()) || headers.contains_key("x-real-ip") {
         return StatusCode::NOT_FOUND.into_response();
     }
     let rooms = shared.rooms.count();
@@ -154,6 +154,11 @@ async fn status(
         Ok(status) => status.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// A socket of IPv6 may give IPv4 addresses in their mapped form.
+fn is_own_machine(peer: IpAddr) -> bool {
+    peer.to_canonical().is_loopback()
 }
 
 /// The address of the client, given by the web proxy, which is the only way in.
@@ -305,4 +310,24 @@ async fn run_station(mut socket: WebSocket, shared: &Shared) {
     }
     drop(station);
     info!(stations = shared.stations.count(), "a station closed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_own_machine_is_known_by_every_loopback_address() {
+        let own = |address: &str| is_own_machine(address.parse().unwrap());
+        assert!(
+            ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
+                .into_iter()
+                .all(own)
+        );
+        assert!(
+            !["192.0.2.1", "2001:db8::1", "::ffff:192.0.2.1"]
+                .into_iter()
+                .any(own)
+        );
+    }
 }
