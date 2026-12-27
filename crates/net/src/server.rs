@@ -146,7 +146,7 @@ async fn status(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
 ) -> Response {
-    if !peer.ip().is_loopback() || headers.contains_key("x-real-ip") {
+    if !peer.ip().to_canonical().is_loopback() || headers.contains_key("x-real-ip") {
         return StatusCode::NOT_FOUND.into_response();
     }
     let rooms = shared.rooms.count();

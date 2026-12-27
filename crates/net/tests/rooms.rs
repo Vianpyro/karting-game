@@ -9,7 +9,7 @@ use std::time::Duration;
 use input::{DriveInput, Pedal};
 use net::station::StationError;
 use net::station::online::{Link, Online};
-use net::testing::{ORIGIN, connect, play_socket, serve_for, start_server, until};
+use net::testing::{ORIGIN, connect, play_socket, serve_for, serve_on, start_server, until};
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
@@ -324,4 +324,12 @@ async fn only_its_own_machine_learns_how_many_rooms_are_open() {
     );
     let proxied = get(&server, "/status", "x-real-ip: 192.0.2.1\r\n").await;
     assert!(proxied.starts_with("HTTP/1.1 404"), "{proxied}");
+}
+
+#[tokio::test]
+async fn a_server_on_ipv6_knows_its_own_machine_by_its_ipv4_address() {
+    let (server, _stop) = serve_on("[::]:0".parse().unwrap());
+    let server = server.replace("[::]", "127.0.0.1");
+    let status = get(&server, "/status", "").await;
+    assert!(status.ends_with(r#"{"rooms":0}"#), "{status}");
 }
