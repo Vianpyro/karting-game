@@ -2,14 +2,14 @@
 
 mod common;
 
-use common::{advance, grid, session};
+use common::{advance, crew, grid, session};
 use session::NextPlayers::{Keep, Rotate};
 use session::{MAX_VIEWERS, Refusal, Session, Stage, StationId};
 use track::GRID_PLACES;
 
 fn friend(session: &mut Session, players: usize) -> StationId {
     let station = session.join().unwrap();
-    session.bring(station, players);
+    session.bring(station, crew(players));
     station
 }
 
@@ -224,9 +224,9 @@ fn a_seated_viewer_can_drop_and_return_in_the_lobby() {
 #[test]
 fn a_viewer_has_one_place() {
     let (mut session, host, viewers) = stream(6, 1);
-    session.bring(viewers[0], 4);
+    session.bring(viewers[0], crew(4));
     session.start(host, Rotate).unwrap();
-    session.bring(viewers[0], 4);
+    session.bring(viewers[0], crew(4));
     let karts: Vec<_> = session.line_up().map(|(_, karts)| karts).collect();
     assert_eq!(karts, [0..1, 1..2]);
 }

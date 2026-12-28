@@ -9,7 +9,7 @@ use net::testing::{
     play_socket, reach, serve_for, serve_on, start_server, until,
 };
 use protocol::pairing::{
-    Line, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, VERSION,
+    Ask, Line, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, VERSION,
 };
 
 const KEY: PhoneKey = PhoneKey::new([7; 16]);
@@ -137,32 +137,49 @@ async fn a_phone_is_told_each_change_of_the_standings() {
 }
 
 #[tokio::test]
-async fn a_phone_starts_a_race_only_from_an_open_menu() {
+async fn a_phone_asks_what_the_menu_allows() {
     let server = start_server().await;
     let (phones, token) = open_station(&server).await;
     let mut phone = FakePhone::join(&server, token, KEY).await;
     phone.open().await;
     phone.run(Duration::from_millis(100)).await;
-    phone.start();
+    phone.ask(Ask::Press);
     phone.run(Duration::from_millis(100)).await;
     phones.show(Menu::Open);
-    assert!(!phones.take_start(), "asked while it was closed");
+    assert_eq!(phones.take_asks(), [], "asked while it was closed");
 
     phone.run(Duration::from_millis(100)).await;
-    phone.start();
+    let asks = [Ask::Down, Ask::Start, Ask::Down];
+    for ask in asks {
+        phone.ask(ask);
+    }
     phone.run(Duration::from_millis(100)).await;
     phones.show(Menu::Open);
-    assert!(phones.take_start());
-    assert!(!phones.take_start(), "asked once");
+    assert_eq!(phones.take_asks(), asks.map(|ask| (KEY, ask)));
+    assert_eq!(phones.take_asks(), [], "asked once");
 
-    phone.start();
+    phone.ask(Ask::Start);
     phone.run(Duration::from_millis(100)).await;
-    phones.show(Menu::Closed);
-    phones.show(Menu::Open);
-    assert!(!phones.take_start(), "asked of the menu before");
+    phones.show(Menu::Guest);
+    assert_eq!(phones.take_asks(), [], "asked of the menu before");
+    for ask in [Ask::Start, Ask::Back] {
+        phone.ask(ask);
+    }
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phones.take_asks(), [(KEY, Ask::Back)], "a guest");
+
+    for _ in 0..3 {
+        (0..100).for_each(|_| phone.ask(Ask::Page));
+        phone.run(Duration::from_millis(100)).await;
+    }
+    let count = phones.take_asks().len();
+    assert!(count < 300, "{count} are kept for a game that is late");
     phones.show(Menu::Closed);
     phone.run(Duration::from_millis(100)).await;
-    assert_eq!(phone.menus, [Menu::Closed, Menu::Open, Menu::Closed]);
+    assert_eq!(
+        phone.menus,
+        [Menu::Closed, Menu::Open, Menu::Guest, Menu::Closed]
+    );
     assert_eq!(phone.seats, [Seat::Waiting]);
 }
 

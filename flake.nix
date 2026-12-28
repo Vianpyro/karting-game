@@ -28,6 +28,7 @@
     in
     {
       devShells.x86_64-linux.docs = pkgs.mkShellNoCC { packages = [ pkgs.typst ]; };
+      devShells.x86_64-linux.models = pkgs.mkShellNoCC { packages = [ pkgs.blender ]; };
       devShells.x86_64-linux.default = pkgs.mkShell {
         packages = with pkgs; [
           (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)

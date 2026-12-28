@@ -16,6 +16,7 @@ use crate::table::{Standing, Table, players};
 use crate::texts::{Language, LobbyTexts, Texts, Wait};
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
+const GARAGE: Goal = Goal::Tile(Tile::Garage);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
 const SETTINGS: Goal = Goal::Tile(Tile::Settings);
@@ -104,7 +105,7 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY])),
+            (Target(PLAY), Leans(vec![PLAY, GARAGE])),
             |card| {
                 self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
@@ -215,12 +216,23 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         None,
         (Part::Opening, Shows(Tile::Play)),
         |hole| {
+            // Above the button in the corner.
             let below = Node {
                 top: auto(),
-                bottom: vmin(2.5),
+                bottom: vmin(8),
                 justify_content: JustifyContent::Center,
                 ..cardboard::whole()
             };
+            let corner = Node {
+                position_type: PositionType::Absolute,
+                right: vmin(1.2),
+                bottom: vmin(1.2),
+                ..default()
+            };
+            // The hole is too low for it beside the title.
+            if format != Format::Tall {
+                karts(kit, hole, corner, texts);
+            }
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
         },
@@ -247,9 +259,19 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             Format::Tall | Format::Wide => 3.4,
         };
         foot.spawn((Part::Grid, kit.text("", size), grows));
+        if format == Format::Tall {
+            karts(kit, foot, Node::default(), texts);
+        }
         for (label, more) in [("−", -1), ("+", 1)] {
             kit.button(foot, label, Goal::Karts(more), Part::Resize);
         }
+    });
+}
+
+fn karts(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
+    parent.spawn(node).with_children(|place| {
+        kit.button(place, texts.karts, GARAGE, ());
+        kit.mark(place, &[GARAGE], Marked::Hole);
     });
 }
 

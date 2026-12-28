@@ -112,7 +112,7 @@ impl Room {
 
     pub fn receive(&mut self, from: StationId, message: StationMessage) -> Result<(), Refusal> {
         match message {
-            StationMessage::Players(count) => self.session.bring(from, count.into()),
+            StationMessage::Players(wishes) => self.session.bring(from, wishes),
             StationMessage::Grid(size) => self.session.resize(from, size)?,
             StationMessage::Start => {
                 self.session.start(from, NextPlayers::Rotate)?;
@@ -200,7 +200,7 @@ impl Room {
         RaceView {
             id: self.race,
             track: self.source.clone(),
-            grid: racing.race().grid(),
+            grid: racing.race().entrants().clone(),
             first: karts.start as u8,
             karts: karts.len() as u8,
         }

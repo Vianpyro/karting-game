@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::front::{Front, Goal, Room};
+use super::front::{Front, Goal, Rack, Room};
 use super::hands::{Hand, Hands, Target};
 use super::{Entrance, Format, Place, Tile};
 use crate::cardboard::{self, Workbench};
@@ -63,7 +63,7 @@ pub(super) fn tell(
                     node.margin.left = vmin(2.6);
                 }
                 let mut hint_line = line.spawn(node);
-                if matches!(cap, Cap::Escape | Cap::B) {
+                if matches!(cap, Cap::Escape | Cap::B | Cap::Close) {
                     hint_line.insert(Target(Goal::Back));
                 }
                 hint_line.with_children(|part| {
@@ -76,47 +76,60 @@ pub(super) fn tell(
 
 fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
     let room = place.room();
-    let on = |keyboard, gamepad| match hand {
-        Hand::Gamepad(_) => gamepad,
-        Hand::Keyboard | Hand::Mouse => keyboard,
+    let [arrows, press, back, page, other] = match hand {
+        Hand::Gamepad(_) => [Cap::Cross, Cap::A, Cap::B, Cap::Rt, Cap::X],
+        Hand::Phone(_) => [Cap::Arrows, Cap::Ok, Cap::Close, Cap::More, Cap::More],
+        Hand::Keyboard | Hand::Mouse => [Cap::Arrows, Cap::Enter, Cap::Escape, Cap::Tab, Cap::Tab],
     };
-    let [press, back] = [on(Cap::Enter, Cap::A), on(Cap::Escape, Cap::B)];
     match front {
         Front::Tiles(tile) => {
             let does = match (tile, room) {
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Host) => Hint::PlayTogether,
                 (Tile::Play, Room::Guest) => Hint::HostStarts,
+                (Tile::Garage, _) => Hint::Karts,
                 (Tile::Settings, _) => Hint::Settings,
                 (Tile::Online(_), Room::Stranded) => Hint::NoServer,
                 (Tile::Online(Entrance::Create), Room::Home) => Hint::Create,
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Host | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            let change = *tile == Tile::Play && place.can_change();
-            let change = change.then_some((on(Cap::Tab, Cap::X), Hint::ChangeRace));
-            let mut hints = vec![(press, does), (back, Hint::Quit)];
-            hints.splice(1..1, change);
+            let change = matches!(tile, Tile::Play | Tile::Garage) && place.can_change();
+            let change = change.then_some((other, Hint::ChangeRace));
+            let mut hints = vec![(press, does)];
+            hints.extend(change);
+            hints.push((back, Hint::Quit));
             hints
         }
         Front::Settings(_) => vec![
-            (on(Cap::Arrows, Cap::Cross), Hint::Change),
-            (on(Cap::Tab, Cap::Rt), Hint::OtherPage),
+            (arrows, Hint::Change),
+            (page, Hint::OtherPage),
             (back, Hint::Close),
+        ],
+        Front::Garage(rack) => vec![
+            (arrows, Hint::Choose),
+            (
+                page,
+                match rack {
+                    Rack::Vehicles => Hint::Drivers,
+                    Rack::Drivers => Hint::Karts,
+                },
+            ),
+            (back, Hint::Back),
         ],
         Front::Choosing { .. } => vec![(press, Hint::Choose), (back, Hint::Back)],
         Front::Code(_) => match hand {
-            Hand::Gamepad(_) => vec![
-                (Cap::A, Hint::Add),
-                (Cap::X, Hint::Erase),
-                (Cap::B, Hint::Back),
-            ],
-            Hand::Keyboard | Hand::Mouse => vec![(Cap::Escape, Hint::Back)],
+            Hand::Gamepad(_) | Hand::Phone(_) => {
+                vec![(press, Hint::Add), (other, Hint::Erase), (back, Hint::Back)]
+            }
+            Hand::Keyboard | Hand::Mouse => vec![(back, Hint::Back)],
         },
-        Front::Leaving { .. } => vec![
-            (press, Hint::Choose),
-            (back, Hint::Stay),
-            (back, Hint::HoldToLeave),
-        ],
+        Front::Leaving { .. } => {
+            let mut hints = vec![(press, Hint::Choose), (back, Hint::Stay)];
+            if !matches!(hand, Hand::Phone(_)) {
+                hints.push((back, Hint::HoldToLeave));
+            }
+            hints
+        }
     }
 }

@@ -40,7 +40,16 @@
       <p id="notice" role="status"></p>
       <output id="rank"></output>
       <ol id="standings"></ol>
-      <button id="go" type="button" hidden data-text="startRace">Start</button>
+      <div id="remote" hidden>
+        <button type="button" data-ask="up" aria-label="Up" data-label="up"></button>
+        <button type="button" data-ask="left" aria-label="Left" data-label="left"></button>
+        <button type="button" data-ask="right" aria-label="Right" data-label="right"></button>
+        <button type="button" data-ask="down" aria-label="Down" data-label="down"></button>
+        <button type="button" data-ask="press">OK</button>
+        <button type="button" data-ask="back" aria-label="Back" data-label="back">×</button>
+        <button type="button" data-ask="page" aria-label="Next page" data-label="page">•••</button>
+        <button type="button" data-ask="start" data-text="startRace">Start</button>
+      </div>
       <button id="leave" type="button" data-text="settings">Settings</button>
       <div class="pedal" data-button="standings" data-text="standings">Ranks</div>
       <div class="pedal" data-button="drift" data-text="drift">Drift</div>

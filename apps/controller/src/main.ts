@@ -1,4 +1,6 @@
 import { type Circle, pressed, Slider } from "./fingers";
+import type { Ask } from "./generated/Ask";
+import type { Menu } from "./generated/Menu";
 import type { Seat } from "./generated/Seat";
 import type { Standings } from "./generated/Standings";
 import { Link, type LinkState } from "./link";
@@ -9,6 +11,9 @@ import { clock, shownOf } from "./standings";
 import { label, languageOf, textsIn } from "./texts";
 
 const PACKETS_PER_SECOND = 60;
+/** Before an arrow that stays down moves again, then between two moves, in milliseconds. */
+const FIRST_MOVE = 350;
+const NEXT_MOVE = 120;
 
 type ButtonName = "drift" | "brake" | "accelerate" | "standings";
 
@@ -30,7 +35,8 @@ const number = element("number");
 const notice = element("notice");
 const rank = element("rank");
 const table = element("standings");
-const go = element("go");
+const remote = element("remote");
+const asking = [...remote.querySelectorAll<HTMLElement>("[data-ask]")];
 const buttons = [...drive.querySelectorAll<HTMLElement>("[data-button]")];
 
 const language = languageOf(navigator.languages);
@@ -38,6 +44,10 @@ const texts = textsIn(language);
 document.documentElement.lang = language;
 for (const shown of document.querySelectorAll<HTMLElement>("[data-text]")) {
   shown.textContent = label(texts, shown.dataset.text ?? "");
+}
+
+for (const shown of document.querySelectorAll<HTMLElement>("[data-label]")) {
+  shown.ariaLabel = label(texts, shown.dataset.label ?? "");
 }
 
 let settings = loadSettings();
@@ -50,6 +60,7 @@ let steer = 0;
 let sequence = 0;
 let seat: Seat = { type: "waiting" };
 let standings: Standings = { lines: [] };
+let moving: ReturnType<typeof setTimeout> | undefined;
 
 const token = location.hash.slice(1);
 const link = new Link(token, phoneKey(), showLink, (told) => {
@@ -60,7 +71,7 @@ const link = new Link(token, phoneKey(), showLink, (told) => {
 function showLink(state: LinkState): void {
   const open = state.type === "open";
   play.disabled = !open;
-  go.hidden = !open || state.menu === "closed";
+  showRemote(open ? state.menu : "closed");
   retry.hidden = state.type !== "failed";
   form.hidden = state.type === "failed";
   if (state.type === "failed") {
@@ -86,6 +97,35 @@ function showLink(state: LinkState): void {
   notice.textContent = "";
   number.textContent = String(state.seat.number);
   document.body.style.setProperty("--kart", `rgb(${state.seat.color.join(" ")})`);
+}
+
+/** It takes the place of what drives, since nothing moves behind a menu. */
+function showRemote(menu: Menu): void {
+  const isShown = menu !== "closed";
+  if (isShown === remote.hidden) {
+    remote.hidden = !isShown;
+    letGo();
+    release();
+  }
+  for (const button of asking) {
+    if (button.dataset.ask === "start") button.hidden = menu === "guest";
+  }
+}
+
+function ask(button: HTMLElement): void {
+  link.ask(button.dataset.ask as Ask);
+}
+
+function letGo(): void {
+  clearTimeout(moving);
+  moving = undefined;
+}
+
+function moveAgain(button: HTMLElement, after: number): void {
+  moving = setTimeout(() => {
+    ask(button);
+    moveAgain(button, NEXT_MOVE);
+  }, after);
 }
 
 function showStandings(): void {
@@ -262,6 +302,7 @@ screen.orientation?.addEventListener("change", turnControls);
 window.addEventListener("resize", turnControls);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    letGo();
     release();
   } else if (!drive.hidden) {
     void keepAwake();
@@ -279,7 +320,21 @@ form.addEventListener("submit", (event) => {
 });
 retry.addEventListener("click", () => link.start());
 element("leave").addEventListener("click", stopDriving);
-go.addEventListener("click", () => link.ask("start"));
+for (const button of asking) {
+  const isArrow = ["up", "left", "right", "down"].includes(button.dataset.ask ?? "");
+  button.addEventListener("pointerdown", () => {
+    letGo();
+    ask(button);
+    if (isArrow) moveAgain(button, FIRST_MOVE);
+  });
+  for (const end of ["pointerup", "pointercancel", "pointerleave"]) {
+    button.addEventListener(end, letGo);
+  }
+  // Pressed without a finger, by a keyboard or a screen reader.
+  button.addEventListener("click", ({ detail }) => {
+    if (detail === 0) ask(button);
+  });
+}
 
 function check(name: keyof Settings): void {
   const choice = form.querySelector<HTMLInputElement>(`[name=${name}][value=${settings[name]}]`);

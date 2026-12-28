@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use input::{Button, DriveInput};
-use protocol::pairing::{Menu, PhoneKey, Seat, Standings};
+use protocol::pairing::{Ask, Menu, PhoneKey, Seat, Standings};
 use protocol::phone::{DrivePacket, PhoneInput};
 use thiserror::Error;
 use tokio::net::TcpStream;
@@ -42,6 +42,8 @@ impl Default for Reach {
 }
 
 pub const MAX_PHONES: usize = 10;
+/// Far more than ten people press between two frames.
+const MAX_ASKS: usize = 100;
 /// Room for an offer of a phone, once written inside another message.
 const MAX_NOTICE: usize = 32_768;
 
@@ -85,26 +87,10 @@ struct State {
     /// Only those whose channels are open.
     phones: BTreeMap<PhoneKey, Phone>,
     standings: Arc<Standings>,
-    start: Start,
+    menu: Menu,
+    /// In their order, until the game takes them.
+    asks: Vec<(PhoneKey, Ask)>,
     closing: bool,
-}
-
-/// Whether the phones may start a race.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Start {
-    Refused,
-    Allowed,
-    /// By a phone, and the game does not know yet.
-    Asked,
-}
-
-impl Start {
-    fn menu(self) -> Menu {
-        match self {
-            Self::Refused => Menu::Closed,
-            Self::Allowed | Self::Asked => Menu::Open,
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -136,10 +122,10 @@ impl Shared {
         }
     }
 
-    fn ask_start(&self) {
+    fn ask(&self, key: PhoneKey, ask: Ask) {
         let mut state = self.lock();
-        if state.start == Start::Allowed {
-            state.start = Start::Asked;
+        if state.menu.allows(ask) && state.asks.len() < MAX_ASKS {
+            state.asks.push((key, ask));
         }
     }
 }
@@ -157,7 +143,8 @@ impl Phones {
                 invitation: Invitation::Unavailable,
                 phones: BTreeMap::new(),
                 standings: Arc::default(),
-                start: Start::Refused,
+                menu: Menu::Closed,
+                asks: Vec::new(),
                 closing: false,
             }),
             changed: Notify::new(),
@@ -237,26 +224,19 @@ impl Phones {
         }
     }
 
-    /// Tells every phone whether it may start a race. What was asked of a menu is lost with it.
+    /// Tells every phone what it may ask. What was asked of a menu is lost with it.
     pub fn show(&self, menu: Menu) {
         let mut state = self.shared.lock();
-        if state.start.menu() != menu {
-            state.start = match menu {
-                Menu::Closed => Start::Refused,
-                Menu::Open => Start::Allowed,
-            };
+        if state.menu != menu {
+            state.menu = menu;
+            state.asks.clear();
             self.shared.changed.notify_one();
         }
     }
 
-    /// Whether a phone asked for a race since the last call.
-    pub fn take_start(&self) -> bool {
-        let start = &mut self.shared.lock().start;
-        let is_asked = *start == Start::Asked;
-        if is_asked {
-            *start = Start::Allowed;
-        }
-        is_asked
+    /// What the phones asked of the menu since the last call.
+    pub fn take_asks(&self) -> Vec<(PhoneKey, Ask)> {
+        std::mem::take(&mut self.shared.lock().asks)
     }
 }
 

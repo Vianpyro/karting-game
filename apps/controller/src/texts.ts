@@ -6,13 +6,17 @@ const ENGLISH = {
   acceleration: "Accelerate",
   accelerationAutomatic: "Automatically",
   accelerationManual: "By hand",
+  back: "Back",
   brake: "Brake",
   connecting: "Connecting to the screen…",
+  down: "Down",
   drift: "Drift",
   gas: "Gas",
   interrupted: "Connection lost, one moment…",
+  left: "Left",
   motionRefused:
     "Safari refused access to the motion sensors. Close and open this tab again to allow it, or steer with a finger.",
+  page: "Next page",
   play: "Play",
   playing: (number: number) => `Connected. You are player ${number}.`,
   rank: (rank: number) => {
@@ -24,6 +28,7 @@ const ENGLISH = {
     return `${rank}${endings[ORDINALS.select(rank)] ?? "th"}`;
   },
   retry: "Try again",
+  right: "Right",
   scan: "Scan the code on the screen of the game.",
   settings: "Settings",
   standings: "Ranks",
@@ -42,6 +47,7 @@ const ENGLISH = {
     network:
       "The phone cannot reach the computer, even through the server. Put both on the same Wi-Fi, or try another network.",
   } satisfies Record<Trouble, string>,
+  up: "Up",
   waiting: "You will play in the next race.",
   waitingConnected: "Connected. You will play in the next race.",
 };
@@ -52,17 +58,22 @@ const FRENCH: Texts = {
   acceleration: "Accélérer",
   accelerationAutomatic: "Automatique",
   accelerationManual: "À la main",
+  back: "Retour",
   brake: "Frein",
   connecting: "Connexion à l’écran…",
+  down: "Bas",
   drift: "Dérapage",
   gas: "Gaz",
   interrupted: "Connexion perdue, un instant…",
+  left: "Gauche",
   motionRefused:
     "Safari a refusé l’accès aux capteurs. Fermez puis rouvrez l’onglet pour l’accorder, ou dirigez au doigt.",
+  page: "Page suivante",
   play: "Jouer",
   playing: (number) => `Connecté. Vous êtes le joueur ${number}.`,
   rank: (rank) => (rank === 1 ? "1er" : `${rank}e`),
   retry: "Réessayer",
+  right: "Droite",
   scan: "Scannez le code affiché sur l’écran du jeu.",
   settings: "Réglages",
   standings: "Places",
@@ -80,6 +91,7 @@ const FRENCH: Texts = {
     network:
       "Le téléphone ne peut pas joindre l’ordinateur, même par le serveur. Mettez-les sur le même Wi-Fi, ou essayez un autre réseau.",
   },
+  up: "Haut",
   waiting: "Vous jouerez à la prochaine course.",
   waitingConnected: "Connecté. Vous jouerez à la prochaine course.",
 };

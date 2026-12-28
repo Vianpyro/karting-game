@@ -109,6 +109,11 @@ impl Running {
         &self.at_rest
     }
 
+    /// Whether nothing of the scenery is between these points.
+    pub(super) fn is_clear(&self, from: Vec3, to: Vec3) -> bool {
+        self.road.is_clear(from, to)
+    }
+
     pub(super) fn shot(&self) -> Shot {
         self.film.shot()
     }

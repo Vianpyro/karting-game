@@ -10,7 +10,7 @@ use net::testing::{FakeFront, FakePhone, connect, open_far_station, open_station
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, VERSION};
 use protocol::pairing::PhoneKey;
 use protocol::room::{RoomView, StageView};
-use sim::GridSize;
+use sim::{GridSize, Wish};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -70,7 +70,7 @@ async fn room(online: &Online, what: &str, wanted: impl Fn(&RoomView) -> bool) -
 
 fn enter(server: &str, entry: RoomRequest, players: u8) -> Online {
     let online = Online::open(server, entry).unwrap();
-    online.bring(players);
+    online.bring(vec![Wish::default(); players.into()]);
     online
 }
 

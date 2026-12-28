@@ -6,7 +6,9 @@ mod rotation;
 use std::ops::Range;
 use std::sync::Arc;
 
-use sim::{Event, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuning};
+use sim::{
+    Entrant, Event, Grid, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuning, Wish,
+};
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
@@ -53,7 +55,8 @@ enum Presence {
 #[derive(Clone, Debug)]
 struct Member {
     station: StationId,
-    wanted: usize,
+    /// One per player.
+    wanted: Vec<Wish>,
     presence: Presence,
 }
 
@@ -80,7 +83,7 @@ pub struct Session {
 #[derive(Debug)]
 pub enum Stage {
     Lobby,
-    Race(Racing),
+    Race(Box<Racing>),
 }
 
 #[derive(Debug)]
@@ -144,7 +147,7 @@ impl Session {
             let station = session.next_id();
             session.members.push(Member {
                 station,
-                wanted: 0,
+                wanted: Vec::new(),
                 presence: Presence::Away,
             });
             station
@@ -172,7 +175,7 @@ impl Session {
         let station = self.next_id();
         self.members.push(Member {
             station,
-            wanted: 0,
+            wanted: Vec::new(),
             presence: Presence::Here,
         });
         Ok(station)
@@ -256,10 +259,11 @@ impl Session {
             || self.audience.as_ref().is_some_and(|a| a.has(station))
     }
 
-    /// How many players a friend has. It counts from the next race. A viewer is always alone.
-    pub fn bring(&mut self, station: StationId, players: usize) {
+    /// What the players of a friend chose, from the next race on. A viewer is always alone.
+    pub fn bring(&mut self, station: StationId, mut players: Vec<Wish>) {
         if let Some(member) = self.member_mut(station) {
-            member.wanted = players.min(GRID_PLACES);
+            players.truncate(GRID_PLACES);
+            member.wanted = players;
         }
     }
 
@@ -289,19 +293,20 @@ impl Session {
         if line_up.iter().all(|(_, karts)| karts.is_empty()) {
             return Err(Refusal::NoPlayer);
         }
-        let (grid, rotation) = (self.grid(), self.rotation(next));
+        let grid = Grid::filled(self.entrants(&line_up), self.grid());
+        let rotation = self.rotation(next);
         self.count_race();
         if let (Some(audience), Some(rotation)) = (&mut self.audience, rotation) {
             audience.turn(rotation);
         }
         let seats = line_up.into_iter();
-        self.stage = Stage::Race(Racing {
+        self.stage = Stage::Race(Box::new(Racing {
             race: Race::new(self.track.clone(), grid, Tuning::default()),
             seats: seats
                 .map(|(station, karts)| Seats { station, karts })
                 .collect(),
             first_finish: None,
-        });
+        }));
         Ok(())
     }
 
@@ -323,14 +328,14 @@ impl Session {
     /// The numbers of those who have a place now. Whoever came first keeps their place when there
     /// are too many, and friends come before viewers.
     pub fn line_up(&self) -> impl Iterator<Item = (StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.wanted));
+        let friends = self.here().map(|m| (m.station, m.wanted.len()));
         let viewers = self.audience.iter().flat_map(Audience::seated);
         number(friends.chain(viewers.map(|s| (s, 1))))
     }
 
     /// The numbers of the next race. `start` gives exactly these.
     pub fn next_line_up(&self, next: NextPlayers) -> Vec<(StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.wanted));
+        let friends = self.here().map(|m| (m.station, m.wanted.len()));
         let viewers = self.rotation(next).map_or(Vec::new(), |r| r.seated);
         let viewers = viewers.into_iter().map(|s| (s, 1));
         number(friends.chain(viewers)).collect()
@@ -340,8 +345,19 @@ impl Session {
         self.here().next().is_none() && self.audience.as_ref().is_none_or(Audience::is_empty)
     }
 
+    /// Those of the players, who have the first karts of the grid.
+    fn entrants(&self, line_up: &[(StationId, Range<usize>)]) -> Vec<Entrant> {
+        let of = |(station, karts): &(StationId, Range<usize>)| {
+            let member = self.members.iter().find(|m| m.station == *station);
+            let wanted = member.map_or(&[][..], |m| &m.wanted);
+            let places = karts.clone().enumerate();
+            places.map(|(n, place)| wanted.get(n).copied().unwrap_or_default().at(place))
+        };
+        line_up.iter().flat_map(of).collect()
+    }
+
     fn rotation(&self, next: NextPlayers) -> Option<Rotation> {
-        let friends = self.here().map(|m| m.wanted).sum();
+        let friends = self.here().map(|m| m.wanted.len()).sum();
         let audience = self.audience.as_ref()?;
         Some(audience.next(friends, next, |s| self.is_racing(s)))
     }

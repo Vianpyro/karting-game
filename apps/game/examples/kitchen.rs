@@ -232,7 +232,7 @@ fn build(
     let nothing = Cuboid::from_length(0.001).into();
     let light = dress(kitchen.look).light;
     let mut shadows = Shadows::new(
-        Casts::new(kitchen.look, light, [scene, nothing]),
+        Casts::new(kitchen.look, light, scene, vec![nothing; karts.len()]),
         grains.get(),
         |mesh| meshes.add(mesh),
         &mut images,
@@ -240,7 +240,7 @@ fn build(
     );
     let places = karts.iter().map(|kart| (kart, Ambience::OPEN));
     shadows.place(places, Reach::Everything, &mut buffers);
-    shadows.seat(karts.len());
+    shadows.seat(0..karts.len());
     commands.spawn(shadows.scenery(&mut toys));
     commands.insert_resource(shadows);
 

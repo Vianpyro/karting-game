@@ -274,7 +274,7 @@ pub(super) fn whereabouts(driving: &Driving) -> Whereabouts {
 
 fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Whose) -> Kart {
     let race = driving.race();
-    let tuning = race.tuning();
+    let tuning = race.tuning_of(id);
     let input = driving.asked(id).unwrap_or_default();
     let pushes = input.pedal == Pedal::Accelerate && kart.finished().is_none();
     let load = match (kart.motion(), pushes) {
@@ -648,7 +648,7 @@ mod tests {
         let view = RaceView {
             id: RaceId(1),
             track: HOUSE.into(),
-            grid: GridSize::new(3).unwrap(),
+            grid: GridSize::new(3).unwrap().into(),
             first: 1,
             karts: 1,
         };
@@ -673,7 +673,7 @@ mod tests {
         let view = RaceView {
             id: RaceId(1),
             track: HOUSE.into(),
-            grid: GridSize::new(5).unwrap(),
+            grid: GridSize::new(5).unwrap().into(),
             first: 1,
             karts: 2,
         };

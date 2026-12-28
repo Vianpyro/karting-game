@@ -35,6 +35,7 @@ pub fn plugin(app: &mut App) {
         direct::plugin,
         matter::plugin,
         scenery::showroom::plugin,
+        scenery::turntable::plugin,
     ))
     .init_resource::<Settings>()
     .init_resource::<Dimmer>()
@@ -63,6 +64,7 @@ pub fn plugin(app: &mut App) {
                 (
                     scenery::seat_karts,
                     scenery::move_karts,
+                    scenery::wheels::roll,
                     scenery::move_shadows,
                 )
                     .chain()

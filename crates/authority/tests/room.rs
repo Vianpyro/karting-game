@@ -8,7 +8,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
 use protocol::room::{RaceView, StageView, StationMessage::*};
 use session::{Refusal, StationId};
-use sim::{GridSize, Race, Tick, Tuning};
+use sim::{GridSize, Race, Tick, Tuning, Wish};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -17,11 +17,15 @@ fn key(index: u8) -> StationKey {
     StationKey::new([index; 16])
 }
 
+fn crew(players: u8) -> Vec<Wish> {
+    vec![Wish::default(); players.into()]
+}
+
 fn room(players: &[u8]) -> (Room, Vec<StationId>) {
     let mut room = Room::new(HOUSE).unwrap();
     let ids = (0..).zip(players).map(|(i, count)| {
         let id = room.enter(key(i)).unwrap();
-        room.receive(id, Players(*count)).unwrap();
+        room.receive(id, Players(crew(*count))).unwrap();
         id
     });
     let ids: Vec<_> = ids.collect();
@@ -85,7 +89,7 @@ fn a_station_comes_back_to_its_karts() {
     assert!(room.state(late).is_none());
     assert_eq!(room.enter(key(1)).unwrap(), ids[1]);
     let race = race(&room, ids[1]);
-    assert_eq!((race.first, race.karts, race.grid), (1, 2, grid(3)));
+    assert_eq!((race.first, race.karts, race.grid.size()), (1, 2, grid(3)));
 }
 
 #[test]
@@ -179,7 +183,7 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     room.receive(ids[0], Grid(grid(5))).unwrap();
     assert_eq!(room.view(ids[1]).unwrap().grid, grid(5));
     room.receive(ids[0], Start).unwrap();
-    assert_eq!(race(&room, ids[1]).grid, grid(5));
+    assert_eq!(race(&room, ids[1]).grid.size(), grid(5));
 
     let braking = DriveInput {
         pedal: Pedal::Brake,
@@ -217,7 +221,7 @@ fn a_room_goes_on_elsewhere_with_its_host_and_its_grid() {
     let first = new.enter(key(0)).unwrap();
     let view = new.view(second).unwrap();
     assert_eq!((view.host, view.you, view.grid.get()), (0, 1, 5));
-    new.receive(first, Players(1)).unwrap();
+    new.receive(first, Players(crew(1))).unwrap();
     new.receive(first, Start).unwrap();
     assert!(!new.is_in_lobby());
 }

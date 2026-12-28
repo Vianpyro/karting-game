@@ -15,7 +15,7 @@ use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use game::devices::{Acceleration, Device, Half};
 use game::lobby::{Answer, Entrance, Front, Tile};
 use game::phones::{self, Phones};
-use game::players::{LocalPlayer, LocalPlayers, Looking};
+use game::players::{Control, LocalPlayers, Looking};
 use game::race::{Driving, Inputs};
 use game::settings::{self, Settings};
 use game::table::{Server, Standing, Table};
@@ -126,9 +126,9 @@ impl Station {
 
     fn devices(&self) -> Vec<Device> {
         let players = self.0.world().resource::<LocalPlayers>();
-        let held = players.iter().filter_map(|p| match p {
-            LocalPlayer::Holding { device, .. } => Some(*device),
-            LocalPlayer::Phone(_) => None,
+        let held = players.iter().filter_map(|p| match p.control {
+            Control::Holding { device, .. } => Some(device),
+            Control::Phone(_) => None,
         });
         held.collect()
     }
@@ -280,7 +280,7 @@ fn one_press_starts_a_race_for_who_presses() {
     assert_eq!(station.devices(), [LEFT]);
 
     for (key, half) in [
-        (KeyCode::ArrowDown, RIGHT),
+        (KeyCode::ArrowUp, RIGHT),
         (KeyCode::KeyA, LEFT),
         (KeyCode::ControlRight, RIGHT),
     ] {
@@ -331,9 +331,9 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
         .world()
         .resource::<LocalPlayers>()
         .iter()
-        .filter_map(|p| match p {
-            LocalPlayer::Holding { acceleration, .. } => Some(*acceleration),
-            LocalPlayer::Phone(_) => None,
+        .filter_map(|p| match p.control {
+            Control::Holding { acceleration, .. } => Some(acceleration),
+            Control::Phone(_) => None,
         })
         .collect();
     assert_eq!(modes, [Acceleration::Automatic, Acceleration::Manual]);
@@ -520,12 +520,12 @@ fn phones_play_while_connected_and_at_most_ten() {
     players.toggle(LEFT);
     players.follow_phones(&[ANNE, BRUNO]);
     players.follow_phones(&[BRUNO]);
-    let holding = LocalPlayer::Holding {
+    let holding = Control::Holding {
         device: LEFT,
         acceleration: Acceleration::Automatic,
     };
-    let now: Vec<_> = players.iter().copied().collect();
-    assert_eq!(now, [holding, LocalPlayer::Phone(BRUNO)]);
+    let now: Vec<_> = players.iter().map(|player| player.control).collect();
+    assert_eq!(now, [holding, Control::Phone(BRUNO)]);
     assert_eq!(players.seat(ANNE, 0..10), Seat::Waiting);
     assert!(matches!(
         players.seat(BRUNO, 0..10),

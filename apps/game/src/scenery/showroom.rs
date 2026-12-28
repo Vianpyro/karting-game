@@ -6,23 +6,24 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
+use sim::{Entrant, Vehicle};
 
-use super::{
-    BRASS, GLOW, Model, Nose, RUBBER, carried, coated, join, kart, move_shadows, shown_if,
-};
+use super::toys::{Toy, kart_of};
+use super::{BRASS, GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
 use crate::dress::Coat;
 use crate::lobby::preview::Preview;
 use crate::matter::Matter;
 use crate::on_screen::{OnScreen, Seen};
-use crate::paint::PLAYERS;
 use crate::settings::Look;
-use crate::sunlight::{Shadows, Toy, positions};
+use crate::sunlight::{self, Shadows, positions};
 use crate::views::Arrange;
 
-/// Where the bonnet turns, in the kart.
-const HINGE: Vec3 = Vec3::new(0.0, 0.43, -0.86);
 /// The bottom of the nose.
-const NOSE: Vec3 = Vec3::new(0.0, 0.3, -1.1);
+const NOSE: Vec3 = Vec3::new(0.0, 0.335, -1.0);
+
+/// The one that opens its nose.
+const OPENED: Vehicle = Vehicle::Clockwork;
+
 /// In seconds, as every time below.
 const OPENS: f32 = 0.45;
 const RISES: f32 = 0.7;
@@ -76,8 +77,9 @@ impl Piece {
         let up = moment.risen();
         match self {
             Self::Bonnet => {
+                let hinge = kart_of(OPENED).bonnet.at;
                 let open = 82_f32.to_radians() * back(age / OPENS);
-                Some(Transform::from_translation(HINGE).with_rotation(Quat::from_rotation_x(open)))
+                Some(Transform::from_translation(hinge).with_rotation(Quat::from_rotation_x(open)))
             }
             Self::Light => {
                 let size = (age / OPENS).min(1.0);
@@ -159,16 +161,15 @@ pub(super) struct Showpiece {
 
 impl Showpiece {
     pub(super) fn new(look: Look) -> Self {
-        let paint = PLAYERS[0];
+        let entrant = Entrant {
+            vehicle: OPENED,
+            ..Entrant::of_place(0)
+        };
+        let kart = Toy::of(0, entrant, look);
         let flat = Quat::from_rotation_x(FRAC_PI_2);
         let part = |shape: Mesh, coat: Coat, at: Vec3| coated(shape, coat).translated_by(at);
         // The engine floats far enough from the ground to be fully lit.
         let shone = |shape| carried(shape, 0, 1.0);
-        let bonnet = part(
-            Cuboid::new(0.7, 0.05, 0.5).into(),
-            (paint, Matter::Lacquer),
-            Vec3::new(0.0, -0.035, -0.24),
-        );
         let piston = join([
             part(
                 Cylinder::new(0.045, 0.2).into(),
@@ -191,8 +192,8 @@ impl Showpiece {
         let block = Cuboid::new(0.5, 0.22, 0.28).into();
         let speck = Sphere::new(0.028).mesh().uv(8, 6);
         Self {
-            body: kart(paint, 0, look, Nose::Open),
-            bonnet: carried(bonnet, 0, HINGE.y),
+            body: open(kart),
+            bonnet: kart.bonnet(),
             light: light(),
             block: shone(part(block, (BEECH, Matter::Wood), Vec3::ZERO)),
             piston: shone(piston),
@@ -206,7 +207,7 @@ impl Showpiece {
         self,
         commands: &mut Commands,
         set: Entity,
-        toy: &MeshMaterial3d<Toy>,
+        toy: &MeshMaterial3d<sunlight::Toy>,
         glow: Handle<StandardMaterial>,
         mut keep: impl FnMut(Mesh) -> Handle<Mesh>,
     ) {
@@ -233,6 +234,12 @@ impl Showpiece {
                 }
             });
     }
+}
+
+/// Without its bonnet, and with light at the bottom of the nose.
+fn open(kart: Toy) -> Mesh {
+    let glow = coated(Cuboid::new(0.44, 0.02, 0.56).into(), (GLOW, Matter::Bulb));
+    join([kart.standing(), carried(glow.translated_by(NOSE), 0, 0.0)])
 }
 
 /// Cones inside each other, that fade on their way up.
@@ -272,12 +279,12 @@ pub(crate) struct Visitor;
 
 /// In the kart, whatever the shape of the picture.
 fn eye(moment: Moment) -> Transform {
-    const CLOSER: f32 = 1.35;
+    const CLOSER: f32 = 1.18;
     /// The title of the tile is on the other side.
-    const ASIDE: Vec3 = Vec3::new(0.3, 0.0, 0.16);
+    const ASIDE: Vec3 = Vec3::new(0.5, 0.0, 0.27);
     let near = moment.risen();
     let near = near * near * (3.0 - 2.0 * near);
-    let target = ASIDE + Vec3::new(0.0, 0.85, -0.75).lerp(Vec3::new(0.0, 0.95, -0.95), near);
+    let target = ASIDE + Vec3::new(0.0, 1.02, -0.75).lerp(Vec3::new(0.0, 1.1, -0.9), near);
     let away = Vec3::new(1.9, 0.8, -3.5) / 1.0.lerp(CLOSER, near);
     Transform::from_translation(target + away).looking_at(target, Vec3::Y)
 }
@@ -307,6 +314,11 @@ fn is_open(on_screen: OnScreen) -> bool {
     matches!(on_screen.seen(), Some(Seen::Showroom(_)))
 }
 
+/// The race at rest begins with the same vehicle.
+fn is_opened(model: &Model) -> bool {
+    model.place == 0 && model.vehicle == OPENED
+}
+
 /// Puts the kart in the place of the first one of the race.
 fn reveal(
     on_screen: OnScreen,
@@ -314,7 +326,7 @@ fn reveal(
     mut showcases: Query<(&Showcase, &mut Transform, &mut Visibility), Without<Model>>,
 ) {
     let Some(seen) = on_screen.seen() else { return };
-    let first = models.iter().find(|(model, _)| model.0 == 0);
+    let first = models.iter().find(|(model, _)| is_opened(model));
     let place = first.filter(|_| matches!(seen, Seen::Showroom(_)));
     for (_, mut at, mut shown) in &mut showcases {
         shown.set_if_neq(shown_if(place.is_some()));
@@ -361,7 +373,7 @@ fn visit(
     models: Query<(&Model, &Transform)>,
     mut visitors: Query<(&Visitor, &mut Transform, &mut Projection), Without<Model>>,
 ) {
-    let Some((_, kart)) = models.iter().find(|(model, _)| model.0 == 0) else {
+    let Some((_, kart)) = models.iter().find(|(model, _)| is_opened(model)) else {
         return;
     };
     for (_, mut at, mut projection) in &mut visitors {
@@ -674,7 +686,7 @@ mod tests {
     fn the_camera_comes_closer_and_keeps_the_kart_in_sight() {
         let far = |moment| eye(moment).translation.distance(NOSE);
         let open = Moment { age: 2.0, run: 2.0 };
-        assert!(far(open) < 0.85 * far(CLOSED));
+        assert!(far(open) < 0.9 * far(CLOSED));
         for (moment, ratio) in [(CLOSED, 0.6), (CLOSED, 1.0), (CLOSED, 2.4), (open, 0.8)] {
             let from_kart = eye(moment).to_matrix().inverse();
             let lens = PerspectiveProjection {

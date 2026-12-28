@@ -579,7 +579,7 @@ mod tests {
         let view = RaceView {
             id: RaceId(1),
             track: HOUSE.into(),
-            grid: GridSize::new(3).unwrap(),
+            grid: GridSize::new(3).unwrap().into(),
             first: 1,
             karts: 1,
         };

@@ -361,9 +361,9 @@ impl FakePhone {
         self.run(Duration::from_millis(100)).await;
     }
 
-    pub fn start(&mut self) {
+    pub fn ask(&mut self, ask: Ask) {
         let mut channel = self.rtc.channel(self.menu).unwrap();
-        let text = serde_json::to_vec(&Ask::Start).unwrap();
+        let text = serde_json::to_vec(&ask).unwrap();
         assert!(channel.write(false, &text).unwrap());
     }
 

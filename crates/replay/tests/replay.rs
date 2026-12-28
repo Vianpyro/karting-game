@@ -3,7 +3,7 @@
 use input::{Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use replay::{DecodeError, Divergence, Intervention, MAX_TICKS, Recording, Setup, Timeline};
-use sim::{GridSize, KartId, TICKS_PER_SECOND, Tuning, Values};
+use sim::{Entrant, Grid, GridSize, KartId, TICKS_PER_SECOND, Tuning, Values};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 const SECOND: usize = TICKS_PER_SECOND as usize;
@@ -202,15 +202,15 @@ fn a_file_gives_the_same_race() {
 }
 
 /// Where the inputs start in a file.
-fn head() -> usize {
+fn head(karts: usize) -> usize {
     let tuning = sim::KNOBS.len() * 4;
-    4 + 2 + 4 + HOUSE.len() + 1 + tuning + 4 + 4
+    4 + 2 + 4 + HOUSE.len() + 1 + 2 * karts + tuning + 4 + 4
 }
 
 #[test]
 fn a_race_that_differs_is_noticed() {
     let mut bytes = driven(2, 1000).recording().encode();
-    let checkpoints = head() + 1000 * 2 * 5;
+    let checkpoints = head(2) + 1000 * 2 * 5;
     bytes[checkpoints + 3 * 8] ^= 1;
     let (_, divergence) = Timeline::open(Recording::decode(&bytes).unwrap());
     assert_eq!(divergence, Some(Divergence { second: 3 }));
@@ -220,7 +220,10 @@ fn a_race_that_differs_is_noticed() {
 fn a_damaged_file_is_refused() {
     let bytes = driven(1, 700).recording().encode();
     let refused = |bytes: &[u8]| Recording::decode(bytes).unwrap_err();
-    for length in (0..4).chain(4..head()).chain([head() + 7, bytes.len() - 1]) {
+    for length in (0..4)
+        .chain(4..head(1))
+        .chain([head(1) + 7, bytes.len() - 1])
+    {
         let expected = if length < 4 {
             DecodeError::NotARecording
         } else {
@@ -240,20 +243,22 @@ fn a_damaged_file_is_refused() {
     assert!(matches!(with(10, b"?"), DecodeError::Track(_)));
     let grid = 10 + HOUSE.len();
     assert_eq!(with(grid, &[11]), DecodeError::Invalid("grid"));
+    assert_eq!(with(grid + 1, &[99]), DecodeError::Invalid("vehicle"));
+    assert_eq!(with(grid + 2, &[99]), DecodeError::Invalid("driver"));
     let nan = f32::NAN.to_le_bytes();
-    assert!(matches!(with(grid + 1, &nan), DecodeError::Tuning(_)));
+    assert!(matches!(with(grid + 3, &nan), DecodeError::Tuning(_)));
     assert_eq!(
-        with(head() - 8, &[255; 4]),
+        with(head(1) - 8, &[255; 4]),
         DecodeError::Invalid("duration")
     );
-    assert_eq!(with(head() - 4, &[255; 4]), DecodeError::Truncated);
-    assert_eq!(with(head(), &nan), DecodeError::Invalid("steering"));
+    assert_eq!(with(head(1) - 4, &[255; 4]), DecodeError::Truncated);
+    assert_eq!(with(head(1), &nan), DecodeError::Invalid("steering"));
     let two = 2.0_f32.to_le_bytes();
-    assert_eq!(with(head(), &two), DecodeError::Invalid("steering"));
-    assert_eq!(with(head() + 4, &[0b11]), DecodeError::Invalid("pedal"));
-    assert_eq!(with(head() + 4, &[3 << 3]), DecodeError::Invalid("item"));
+    assert_eq!(with(head(1), &two), DecodeError::Invalid("steering"));
+    assert_eq!(with(head(1) + 4, &[0b11]), DecodeError::Invalid("pedal"));
+    assert_eq!(with(head(1) + 4, &[3 << 3]), DecodeError::Invalid("item"));
 
-    let changes = head() + 700 * 5 + 5 * 8;
+    let changes = head(1) + 700 * 5 + 5 * 8;
     assert_eq!(with(changes, &[255; 4]), DecodeError::Invalid("tick"));
     let after = 700_u32.to_le_bytes();
     assert_eq!(with(changes, &after), DecodeError::Invalid("tick"));
@@ -287,6 +292,17 @@ fn a_file_keeps_the_tuning_of_the_start() {
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
     assert_eq!(recording.setup().tuning(), &slow());
+}
+
+#[test]
+fn a_file_keeps_the_entrants() {
+    let entrants: Vec<_> = (3..10).map(Entrant::of_place).collect();
+    let grid = Grid::try_from(entrants.clone()).unwrap();
+    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default()).unwrap();
+    let bytes = Timeline::new(setup).recording().encode();
+    let recording = Recording::decode(&bytes).unwrap();
+    assert_eq!(recording.setup().entrants(), entrants);
+    assert_eq!(recording.setup().race().entrants(), &grid);
 }
 
 #[test]
@@ -337,7 +353,7 @@ fn an_empty_race_has_no_changes() {
     let bytes = Timeline::new(setup(1)).recording().encode();
     assert!(Recording::decode(&bytes).unwrap().is_empty());
     let mut changed = bytes.clone();
-    changed[head() - 4] = 1;
+    changed[head(1) - 4] = 1;
     changed.extend([0; 6]);
     assert_eq!(
         Recording::decode(&changed).unwrap_err(),
@@ -375,7 +391,7 @@ proptest! {
 
     #[test]
     fn no_bytes_crash_the_reader(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
-        let mut file = b"KART\x01\x00".to_vec();
+        let mut file = b"KART\x02\x00".to_vec();
         file.extend(&bytes);
         prop_assert!(Recording::decode(&file).is_err());
         prop_assert!(Recording::decode(&bytes).is_err());

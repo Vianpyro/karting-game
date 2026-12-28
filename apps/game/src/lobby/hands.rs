@@ -11,9 +11,11 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::ui::{ComputedStackIndex, UiGlobalTransform};
 use bevy::window::{CursorMoved, PrimaryWindow};
+use protocol::pairing::{Ask, PhoneKey};
 
 use super::front::{Act, Front, Goal, Way};
 use crate::devices::{Device, Devices, Half, Letters};
+use crate::players::Controller;
 use crate::texts::Language;
 
 /// Before a key that stays down moves again, then between two moves.
@@ -34,6 +36,7 @@ pub(crate) enum Hand {
     Keyboard,
     Gamepad(Entity),
     Mouse,
+    Phone(PhoneKey),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,10 +63,27 @@ pub(crate) struct Hands {
 
 impl Hands {
     /// Who plays when a race is started with this hand.
-    pub(crate) fn device(&self) -> Device {
+    pub(crate) fn controller(&self) -> Controller {
         match self.hand {
-            Hand::Gamepad(pad) => Device::Gamepad(pad),
-            Hand::Keyboard | Hand::Mouse => Device::Keyboard(self.half),
+            Hand::Gamepad(pad) => Controller::Device(Device::Gamepad(pad)),
+            Hand::Keyboard | Hand::Mouse => Controller::Device(Device::Keyboard(self.half)),
+            Hand::Phone(key) => Controller::Phone(key),
+        }
+    }
+
+    pub(super) fn ask(&mut self, phone: PhoneKey, ask: Ask, front: &Front) -> Act {
+        self.hand = Hand::Phone(phone);
+        match ask {
+            Ask::Start => Act::Start,
+            Ask::Left => Act::Move(Way::Left),
+            Ask::Right => Act::Move(Way::Right),
+            Ask::Up => Act::Move(Way::Up),
+            Ask::Down => Act::Move(Way::Down),
+            Ask::Press => Act::Press,
+            // A phone does not tell when it lets go, so it cannot hold the way out.
+            Ask::Back => Act::Click(Goal::Back),
+            Ask::Page if matches!(front, Front::Code(_)) => Act::Erase,
+            Ask::Page => Act::Page,
         }
     }
 
@@ -169,7 +189,13 @@ impl Pointer<'_, '_> {
 impl Events<'_, '_> {
     pub(super) fn read(&mut self, hands: &mut Hands) -> Vec<Event> {
         hands.half = self.devices.moving().unwrap_or(hands.half);
-        let mut events: Vec<_> = self.keys.read().cloned().map(Event::Key).collect();
+        let for_tools = self.devices.letters_are_for_tools();
+        let is_for_menu = |key: &&KeyboardInput| {
+            let is_letter = matches!(key.logical_key, Key::Character(_));
+            !(for_tools && is_letter && key.state == ButtonState::Pressed)
+        };
+        let keys = self.keys.read().filter(is_for_menu);
+        let mut events: Vec<_> = keys.cloned().map(Event::Key).collect();
         events.extend(self.buttons.read().copied().map(Event::Pad));
         for (pad, gamepad) in &self.pads {
             let before = hands.sticks.get(&pad).copied();
@@ -296,7 +322,10 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
 }
 
 fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
-    let has_pages = matches!(front, Front::Settings(_) | Front::Choosing { .. });
+    let has_pages = matches!(
+        front,
+        Front::Settings(_) | Front::Choosing { .. } | Front::Garage(_)
+    );
     Some(match button {
         GamepadButton::DPadLeft => Act::Move(Way::Left),
         GamepadButton::DPadRight => Act::Move(Way::Right),
@@ -306,6 +335,7 @@ fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
         GamepadButton::East => Act::Back,
         GamepadButton::West => Act::Erase,
         GamepadButton::Start => Act::Start,
+        GamepadButton::Select => Act::Garage,
         GamepadButton::LeftTrigger2 | GamepadButton::RightTrigger2 if has_pages => Act::Page,
         GamepadButton::LeftTrigger2 => Act::Karts(-1),
         GamepadButton::RightTrigger2 => Act::Karts(1),
@@ -318,7 +348,9 @@ fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
+    use super::super::front::{Around, Columns, Draft, Offered, Order, Room};
     use super::*;
+    use crate::choice::Steps;
     use crate::menu::Page;
     use crate::settings::Row;
 
@@ -332,6 +364,39 @@ mod tests {
         assert_eq!(push(0.1, -0.7, None), Some(Way::Down));
         assert_eq!(push(0.5, 0.0, Some(Way::Right)), Some(Way::Right));
         assert_eq!(push(0.3, 0.0, Some(Way::Right)), None);
+    }
+
+    #[test]
+    fn a_phone_stays_when_it_goes_back_from_the_way_out() {
+        let phone = PhoneKey::new([7; 16]);
+        let mut hands = Hands::default();
+        let mut front = Front::default();
+        let around = Around {
+            room: Room::Stranded,
+            offered: Offered {
+                steps: Steps::OnlyChoices,
+                modes: 1,
+                cups: 1,
+                cup: 0,
+            },
+            columns: Columns::Two,
+            now: Duration::ZERO,
+        };
+        let mut ask = |ask| {
+            let act = hands.ask(phone, ask, &front);
+            let order = front.act(act, around).order;
+            (front.clone(), order)
+        };
+        assert!(matches!(ask(Ask::Back).0, Front::Leaving { .. }));
+        assert_eq!(ask(Ask::Back), (Front::default(), None));
+        ask(Ask::Back);
+        ask(Ask::Right);
+        assert_eq!(ask(Ask::Press).1, Some(Order::Quit));
+        assert_eq!(hands.controller(), Controller::Phone(phone));
+
+        let code = Front::Code(Draft::default());
+        assert_eq!(hands.ask(phone, Ask::Page, &code), Act::Erase);
+        assert_eq!(hands.ask(phone, Ask::Page, &Front::default()), Act::Page);
     }
 
     #[test]
@@ -435,6 +500,7 @@ mod tests {
             (East, Act::Back, Act::Back),
             (West, Act::Erase, Act::Erase),
             (Start, Act::Start, Act::Start),
+            (Select, Act::Garage, Act::Garage),
             (LeftTrigger2, Act::Karts(-1), Act::Page),
             (RightTrigger2, Act::Karts(1), Act::Page),
         ] {

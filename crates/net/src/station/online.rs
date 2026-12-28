@@ -13,7 +13,7 @@ use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, Connection, Endpoint, TransportConfig, VarInt};
-use sim::GridSize;
+use sim::{GridSize, Wish};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -44,7 +44,7 @@ pub enum Link {
 #[derive(Debug)]
 pub struct Online {
     shared: Arc<Shared>,
-    players: watch::Sender<u8>,
+    players: watch::Sender<Vec<Wish>>,
     wishes: mpsc::Sender<StationMessage>,
     inputs: watch::Sender<Option<Inputs>>,
 }
@@ -77,7 +77,7 @@ struct Received {
 
 /// What the game asks the thread.
 struct Asked {
-    players: watch::Receiver<u8>,
+    players: watch::Receiver<Vec<Wish>>,
     wishes: mpsc::Receiver<StationMessage>,
     inputs: watch::Receiver<Option<Inputs>>,
 }
@@ -106,7 +106,7 @@ impl Online {
                 state: None,
             }),
         });
-        let (players, players_asked) = watch::channel(0);
+        let (players, players_asked) = watch::channel(Vec::new());
         let (wishes, wishes_asked) = mpsc::channel(8);
         let (inputs, inputs_asked) = watch::channel(None);
         let asked = Asked {
@@ -152,8 +152,8 @@ impl Online {
         self.shared.lock().state.take()
     }
 
-    /// How many players this station has. The server is told again after a cut.
-    pub fn bring(&self, players: u8) {
+    /// What each player of this station drives. The server is told again after a cut.
+    pub fn bring(&self, players: Vec<Wish>) {
         self.players.send_if_modified(|told| {
             let changed = *told != players;
             *told = players;
@@ -364,7 +364,7 @@ async fn play(
             };
             // A start counts on the players that were told before it.
             let told = match players.has_changed() {
-                Ok(true) => Some(StationMessage::Players(*players.borrow_and_update())),
+                Ok(true) => Some(StationMessage::Players(players.borrow_and_update().clone())),
                 Ok(false) => None,
                 Err(_) => return Ok(End::Left),
             };

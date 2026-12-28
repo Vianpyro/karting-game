@@ -43,7 +43,7 @@ This document describes the structure. The reasons are in the decision records, 
   [`apps/server`], [The settings of the server and of the front, as a container for the home server.], [`net`, `track`],
   [`apps/game`], [The station, a Bevy application: prediction, views, sound, devices, debug mode (#adr("0001"), #adr("0011"), #adr("0018"), #adr("0024")).], [all crates],
   [`apps/controller`], [The phone page, in TypeScript.], [generated types],
-  [`models/`], [Blender scripts and the model manifest (#adr("0006")).], [exported samples],
+  [`models/`], [Blender scripts of the karts, their drivers and the race numbers. The build script of `apps/game` checks what they make (#adr("0006"), #adr("0035")).], [none],
   [`tracks/`], [One TOML file per track, and the catalogue of the cups.], [none],
 )
 
@@ -193,7 +193,7 @@ The page removes the addresses of the phone from its offer. The station answers 
 
 The answer also holds the address of the relay (#adr("0026")). The browser uses it when the direct road fails. The phone then writes to the UDP port of the races, and the server passes its packets on to the station, still encrypted, over a QUIC connection that the station keeps open. A sender that has named no known session is ignored.
 
-A connection has four data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. `menu` is reliable and goes both ways. The game says on it whether its station may start a race, and the phone asks for one. The station ignores what a phone asks while its menu is closed. An older page does not open these last two, and an older game ignores them.
+A connection has four data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. `menu` is reliable and goes both ways. The game says on it whether its menu is open, and whether its station may start a race. The phone sends what its player presses, which are the arrows, OK, back, the next page and the start of a race. The station ignores what its menu does not allow, and keeps at most a hundred presses for a game that is late. An older page does not open these last two, and an older game ignores them.
 
 == Inputs and states
 

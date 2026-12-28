@@ -20,6 +20,20 @@ pub(crate) const PLAYERS: [Color; 10] = [
     Color::srgb_u8(255, 69, 31),
 ];
 
+/// Beside the colour of each place, on its kart and on the clothes of its driver.
+pub(crate) const ACCENTS: [Color; 10] = [
+    Color::srgb_u8(36, 80, 107),
+    Color::srgb_u8(255, 226, 163),
+    Color::srgb_u8(75, 42, 99),
+    Color::srgb_u8(217, 72, 47),
+    Color::srgb_u8(40, 64, 107),
+    Color::srgb_u8(255, 240, 201),
+    Color::srgb_u8(255, 201, 77),
+    Color::srgb_u8(143, 217, 196),
+    Color::srgb_u8(31, 90, 72),
+    Color::srgb_u8(255, 240, 201),
+];
+
 /// What a screen is drawn with. On the colour of a kart, texts are always in [`INK`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Palette {

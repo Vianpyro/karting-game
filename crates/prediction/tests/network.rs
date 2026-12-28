@@ -10,7 +10,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{MAX_DATAGRAM, decode, encode};
 use protocol::room::{StageView, StationMessage};
 use session::StationId;
-use sim::{GridSize, Kart, Race, Tuning};
+use sim::{GridSize, Kart, Race, Tuning, Wish};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -134,7 +134,8 @@ impl World {
             .enumerate()
             .map(|(i, count)| {
                 let id = room.enter(StationKey::new([i as u8; 16])).unwrap();
-                room.receive(id, StationMessage::Players(*count)).unwrap();
+                let crew = vec![Wish::default(); (*count).into()];
+                room.receive(id, StationMessage::Players(crew)).unwrap();
                 id
             })
             .collect();

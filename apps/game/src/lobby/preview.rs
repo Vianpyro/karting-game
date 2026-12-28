@@ -77,7 +77,7 @@ pub(crate) enum Subject {
 impl Subject {
     fn of(tile: Tile) -> Self {
         match tile {
-            Tile::Play | Tile::Online(_) => Self::Race,
+            Tile::Play | Tile::Garage | Tile::Online(_) => Self::Race,
             Tile::Settings => Self::Engine,
         }
     }
@@ -227,7 +227,7 @@ fn play(
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play => 0,
+        Tile::Play | Tile::Garage => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),
@@ -375,6 +375,8 @@ fn choose(
         holes.any(|(shows, seen)| shows.0 == *tile && seen.get())
     };
     let chosen = match (&*front, settings.previews) {
+        // Its button lies on the race.
+        (Front::Tiles(Tile::Garage), Previews::Moving) => Some(Tile::Play).filter(is_seen),
         (Front::Tiles(tile), Previews::Moving) => Some(*tile).filter(is_seen),
         _ => None,
     };
@@ -634,7 +636,7 @@ fn cut(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(super) mod tests {
     use std::time::Instant;
 
     use bevy::math::Affine2;
@@ -653,13 +655,13 @@ mod tests {
     use crate::texts::Language;
     use crate::{engine, lobby, menu, race, views};
 
-    const SIZE: UVec2 = UVec2::new(1280, 720);
+    pub(in crate::lobby) const SIZE: UVec2 = UVec2::new(1280, 720);
     const LIMIT: Duration = Duration::from_secs(180);
     const FRAME: Duration = Duration::from_millis(50);
     const LONG: Duration = Duration::from_secs(1);
 
     /// The menu once its curtains are open, while time stands still.
-    fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
+    pub(in crate::lobby) fn menu_of(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
         let mut app = curtained(theme, settings);
         let world = app.world_mut();
         let curtains = world.query_filtered::<Entity, With<curtain::Curtain>>();
@@ -1058,18 +1060,19 @@ mod tests {
         pass(&mut app, Duration::from_secs(1));
         let later = snap(&mut app);
         assert_ne!(poses(app.world_mut()), posed, "its parts stand still");
-        // The virtual graphics card of the macOS runners draws no kart, as in set.rs.
-        if !cfg!(target_os = "macos") {
-            let share = changed(&open, &later, inside);
-            assert!(share > 0.03, "it stands still: {share}");
-        }
-        assert_eq!(changed(&open, &later, |at| !inside(at)), 0.0);
+        // The virtual graphics card of the macOS runners draws no kart, and leaves stray pixels.
+        let is_virtual = cfg!(target_os = "macos");
+        let share = changed(&open, &later, inside);
+        assert!(is_virtual || share > 0.03, "it stands still: {share}");
+        let stray = if is_virtual { 1e-3 } else { 0.0 };
+        let outside = changed(&open, &later, |at| !inside(at));
+        assert!(outside <= stray, "the menu changed as well: {outside}");
         assert_eq!(pipelines(&app)[known..], [""; 0]);
 
         choose_tile(&mut app, Tile::Play);
         app.update();
         let gone = snap(&mut app);
-        assert_eq!(changed(&still, &gone, inside), 0.0, "it stays open");
+        assert!(changed(&still, &gone, inside) <= stray, "it stays open");
     }
 
     #[test]

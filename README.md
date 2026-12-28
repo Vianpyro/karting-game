@@ -8,6 +8,7 @@ A kart racing game for one to ten players. They share one television with their 
 Work follows the order given by the [game design](docs/game-design.md). Today one grey track can be driven with a keyboard, gamepads or phones, alone, in split screen or over the network, without items or bots.
 
 ```sh
+nix develop -c bash models/build.sh  # the karts, again after a change in models/
 nix develop -c cargo run --release -p game --bin karting
 ```
 
@@ -34,7 +35,7 @@ The lobby then shows a QR code. Phones reach the game directly over the local ne
 
 The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`. The server looks that name up for the phones, so it needs a DNS that gives its public address.
 
-With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
+With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. The Karts button opens the shelves where each player takes a kart, then a driver, and Select on a gamepad opens them from anywhere in the menu. Each PC may bring several players, up to ten in the room, and the one that opened it starts the race.
 
 ### A server of your own
 
@@ -68,6 +69,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 | `deploy/` | What a host needs to run the server and replace it |
 | `crates/` | Libraries, which do not depend on the game engine |
 | `tracks/` | One file per track |
+| `models/` | Blender scripts of the karts and their drivers |
 | `fuzz/` | Fuzz targets of the decoders |
 | `tests/` | Checks of the repository itself |
 | `release/` | The files players download, and their version |
@@ -76,7 +78,7 @@ Published at <https://vianpyro.github.io/karting-game/>.
 
 ## Development
 
-`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of ALSA, udev, Wayland and xkbcommon.
+`nix develop` provides every tool. Without Nix, Windows and macOS need only the Rust version of `rust-toolchain.toml`. Linux also needs the development files of ALSA, udev, Wayland and xkbcommon. The game is built from `target/models/toys.glb`, which `models/build.sh` makes with Blender 5.3. Each run of the CI also keeps this file as its artifact `models`.
 
 ```sh
 cargo fmt --all --check

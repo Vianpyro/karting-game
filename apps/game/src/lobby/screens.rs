@@ -11,12 +11,13 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 use net::testing::{FakePhone, open_station, start_server};
 use protocol::invitation::RoomRequest;
-use protocol::pairing::{Menu, PhoneKey};
+use protocol::pairing::{Ask, Menu, PhoneKey};
+use sim::{Driver, Vehicle};
 
-use super::front::{Goal, Way};
+use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
-use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
+use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
 use crate::cardboard::{EDGE, Tiled};
 use crate::choice::tests::offer_of;
 use crate::choice::{Offer, Steps};
@@ -49,12 +50,15 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app
 }
 
-fn screens() -> [(Front, Hand); 7] {
+fn screens() -> [(Front, Hand); 10] {
     [
         (Front::Tiles(Tile::Play), Hand::Keyboard),
+        (Front::Tiles(Tile::Garage), Hand::Keyboard),
         (Front::Tiles(Tile::Online(Entrance::Join)), Hand::Keyboard),
         (Front::Settings(Page::Game.first()), Hand::Keyboard),
         (Front::Settings(Page::Sound.first()), Hand::Keyboard),
+        (Front::Garage(Rack::Vehicles), Hand::Keyboard),
+        (Front::Garage(Rack::Drivers), Hand::Keyboard),
         (Front::Code(Draft::default()), Hand::Keyboard),
         (
             Front::Code(Draft::default()),
@@ -311,6 +315,31 @@ fn the_frame_after_a_press_shows_the_whole_next_screen() {
     assert!(first == develop(&mut app).pixels);
 }
 
+#[test]
+fn a_letter_held_with_f3_is_only_for_the_debug_mode() {
+    let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
+    let mut tap = |code, key: Key, state| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: code,
+            logical_key: key,
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        app.world().resource::<Front>().clone()
+    };
+    use ButtonState::{Pressed, Released};
+    let letter = |text: &str| Key::Character(text.into());
+    let online = Front::Tiles(Tile::Online(Entrance::Create));
+    assert_eq!(tap(KeyCode::F3, Key::F3, Pressed), Front::default());
+    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), Front::default());
+    tap(KeyCode::KeyD, letter("d"), Released);
+    assert_eq!(tap(KeyCode::F3, Key::F3, Released), Front::default());
+    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), online);
+}
+
 fn aimed(targets: Query<(&Target, &UiGlobalTransform, &InheritedVisibility)>) -> Vec<(Goal, Vec2)> {
     let seen = targets.iter().filter(|(.., shown)| shown.get());
     seen.map(|(target, at, _)| (target.0, at.translation))
@@ -347,6 +376,10 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Tile(Tile::Settings),
         Goal::Karts(-1),
         Goal::Karts(1),
+        Goal::Tile(Tile::Garage),
+        Goal::Rack(Rack::Drivers),
+        Goal::Pick(Pick::Vehicle(Vehicle::Tractor)),
+        Goal::Pick(Pick::Driver(Driver::Propeller)),
         Goal::Stay,
         Goal::Leave,
         Goal::Back,
@@ -617,13 +650,24 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
     let mut table = app.world_mut().resource_mut::<Table>();
     table.go(&server, RoomRequest::Join { code }).unwrap();
     play(&mut app, &mut phone, "the room opens", has_settled).await;
-    assert_eq!(phone.menus.last(), Some(&Menu::Closed), "a guest");
+    assert_eq!(phone.menus.last(), Some(&Menu::Guest));
 
     app.world_mut().resource_mut::<Table>().go_home();
     app.update();
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Open));
-    phone.start();
+    for ask in [Ask::Down, Ask::Press, Ask::Right] {
+        phone.ask(ask);
+    }
+    let takes = |app: &App| {
+        app.world().resource::<LocalPlayers>().wishes()[0]
+            .vehicle
+            .is_some()
+    };
+    play(&mut app, &mut phone, "the phone takes a kart", takes).await;
+    let front = app.world().resource::<Front>();
+    assert_eq!(*front, Front::Garage(Rack::Vehicles));
+    phone.ask(Ask::Start);
     let races = |app: &App| *app.world().resource::<State<Screen>>().get() == Screen::Race;
     play(&mut app, &mut phone, "the race starts", races).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Closed), "in a race");
