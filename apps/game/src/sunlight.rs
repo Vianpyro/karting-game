@@ -531,8 +531,7 @@ fn map(size: UVec2) -> Image {
 
 fn extract(mut commands: Commands, shadows: Extract<Option<Res<Shadows>>>) {
     match &*shadows {
-        Some(shadows) if shadows.is_changed() => commands.insert_resource(Shadows::clone(shadows)),
-        Some(_) => {}
+        Some(shadows) => commands.insert_resource(Shadows::clone(shadows)),
         None => commands.remove_resource::<Shadows>(),
     }
 }
