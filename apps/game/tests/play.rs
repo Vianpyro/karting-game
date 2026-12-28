@@ -280,7 +280,7 @@ fn one_press_starts_a_race_for_who_presses() {
     assert_eq!(station.devices(), [LEFT]);
 
     for (key, half) in [
-        (KeyCode::ArrowDown, RIGHT),
+        (KeyCode::ArrowUp, RIGHT),
         (KeyCode::KeyA, LEFT),
         (KeyCode::ControlRight, RIGHT),
     ] {

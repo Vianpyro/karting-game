@@ -296,7 +296,6 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
             Key::Character(text) if text == "-" => Act::Karts(-1),
             // The same key without Shift, on many keyboards.
             Key::Character(text) if text == "+" || text == "=" => Act::Karts(1),
-            Key::Character(text) if text.eq_ignore_ascii_case("k") => Act::Garage,
             _ => return None,
         },
     })
@@ -426,8 +425,6 @@ mod tests {
             ("-", Some(Act::Karts(-1))),
             ("+", Some(Act::Karts(1))),
             ("=", Some(Act::Karts(1))),
-            ("k", Some(Act::Garage)),
-            ("K", Some(Act::Garage)),
             ("x", None),
         ] {
             let logical = Key::Character(text.into());
@@ -448,6 +445,7 @@ mod tests {
             (East, Act::Back, Act::Back),
             (West, Act::Erase, Act::Erase),
             (Start, Act::Start, Act::Start),
+            (Select, Act::Garage, Act::Garage),
             (LeftTrigger2, Act::Karts(-1), Act::Page),
             (RightTrigger2, Act::Karts(1), Act::Page),
         ] {

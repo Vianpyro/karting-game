@@ -42,6 +42,8 @@ pub enum Front {
 pub enum Tile {
     #[default]
     Play,
+    /// The button on the first tile, which opens the garage.
+    Garage,
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
     Settings,
@@ -211,7 +213,6 @@ pub(crate) enum Goal {
     Card(Card),
     /// Other cards of the same step.
     Leaf(Way),
-    Garage,
     Rack(Rack),
     Pick(Pick),
     Row(Row),
@@ -306,11 +307,12 @@ impl Tile {
             _ => {}
         }
         match (around.columns, self, way) {
-            (Columns::Two, Self::Play, Right) | (Columns::One, Self::Play, Down) => {
-                Some(Self::Online(Create))
+            (_, Self::Play, Down) | (Columns::One, Self::Online(_), Up) => Some(Self::Garage),
+            (_, Self::Garage, Up) | (Columns::Two, Self::Online(_) | Self::Settings, Left) => {
+                Some(Self::Play)
             }
-            (Columns::Two, Self::Online(_) | Self::Settings, Left)
-            | (Columns::One, Self::Online(_), Up) => Some(Self::Play),
+            (Columns::Two, Self::Play | Self::Garage, Right)
+            | (Columns::One, Self::Garage, Down) => Some(Self::Online(Create)),
             (_, Self::Online(_), Down) => Some(Self::Settings),
             (_, Self::Settings, Up) => Some(Self::Online(Create)),
             _ => None,
@@ -494,6 +496,7 @@ impl Front {
     }
 
     fn on_tiles(&mut self, tile: Tile, act: Act, around: Around) -> Reply {
+        let is_on_the_race = matches!(tile, Tile::Play | Tile::Garage);
         match act {
             Act::Move(way) => match tile.beside(way, around) {
                 Some(tile) => self.go(Self::Tiles(tile), Touch::Move),
@@ -511,8 +514,8 @@ impl Front {
                 *self = Self::Tiles(Tile::Play);
                 resize(more, around)
             }
-            Act::Karts(more) if tile == Tile::Play => resize(more, around),
-            Act::Page | Act::Erase if tile == Tile::Play => self.change(around),
+            Act::Karts(more) if is_on_the_race => resize(more, around),
+            Act::Page | Act::Erase if is_on_the_race => self.change(around),
             Act::Click(Goal::Change) => self.change(around),
             Act::Create if around.room == Room::Home => {
                 self.press(Tile::Online(Entrance::Create), around)
@@ -522,10 +525,7 @@ impl Front {
             }
             Act::Create | Act::Join => Reply::heard(Touch::Refused),
             Act::Settings => self.go(Self::Settings(Page::Game.first()), Touch::Press),
-            Act::Garage | Act::Click(Goal::Garage) => {
-                *self = Self::Garage(Rack::Vehicles);
-                Reply::ask(Order::EnterGarage, Touch::Press)
-            }
+            Act::Garage => self.press(Tile::Garage, around),
             Act::Back | Act::Click(Goal::Back) => {
                 let answer = Answer::Stay;
                 self.go(Self::Leaving { from: tile, answer }, Touch::Back)
@@ -542,6 +542,10 @@ impl Front {
                 self.choose(Then::Race, around)
             }
             (Tile::Play, _) => self.start(around),
+            (Tile::Garage, _) => {
+                *self = Self::Garage(Rack::Vehicles);
+                Reply::ask(Order::EnterGarage, Touch::Press)
+            }
             (Tile::Settings, _) => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             (Tile::Online(_), Room::Stranded) => Reply::heard(Touch::Refused),
             (Tile::Online(Entrance::Create), Room::Home) => {
@@ -623,7 +627,7 @@ impl Front {
                 self.go(Self::Garage(Rack::Drivers), Touch::Press)
             }
             Act::Press | Act::Garage => self.go(Self::Tiles(Tile::Play), Touch::Press),
-            Act::Back | Act::Click(Goal::Back) => self.go(Self::Tiles(Tile::Play), Touch::Back),
+            Act::Back | Act::Click(Goal::Back) => self.go(Self::Tiles(Tile::Garage), Touch::Back),
             _ => Reply::NOTHING,
         }
     }
@@ -750,6 +754,7 @@ mod tests {
     const CREATE: Front = Front::Tiles(Tile::Online(Entrance::Create));
     const JOIN: Front = Front::Tiles(Tile::Online(Entrance::Join));
     const PLAY: Front = Front::Tiles(Tile::Play);
+    const GARAGE: Front = Front::Tiles(Tile::Garage);
     const SETTINGS: Front = Front::Tiles(Tile::Settings);
 
     /// What players have today.
@@ -791,6 +796,7 @@ mod tests {
         let goals = [
             Goal::Tile(Tile::Play),
             Goal::Tile(Tile::Settings),
+            Goal::Tile(Tile::Garage),
             Goal::Row(Row::Language),
             Goal::Row(Row::Volume),
             Goal::Letter(0),
@@ -803,12 +809,13 @@ mod tests {
         for (front, on) in [
             (PLAY, goals[0]),
             (SETTINGS, goals[1]),
-            (Front::Settings(Row::Language), goals[2]),
-            (Front::Settings(Row::Volume), goals[3]),
-            (draft(0), goals[4]),
-            (draft(3), goals[5]),
-            (leaving(Answer::Stay), goals[6]),
-            (leaving(held), goals[7]),
+            (GARAGE, goals[2]),
+            (Front::Settings(Row::Language), goals[3]),
+            (Front::Settings(Row::Volume), goals[4]),
+            (draft(0), goals[5]),
+            (draft(3), goals[6]),
+            (leaving(Answer::Stay), goals[7]),
+            (leaving(held), goals[8]),
         ] {
             for goal in goals {
                 assert_eq!(front.is_on(goal), goal == on, "{front:?} {goal:?}");
@@ -833,14 +840,20 @@ mod tests {
             (JOIN, Down, SETTINGS),
             (SETTINGS, Up, CREATE),
             (SETTINGS, Left, PLAY),
-            (PLAY, Down, PLAY),
+            (PLAY, Down, GARAGE),
+            (GARAGE, Up, PLAY),
+            (GARAGE, Right, CREATE),
+            (GARAGE, Down, GARAGE),
             (SETTINGS, Right, SETTINGS),
         ];
         let narrow = [
-            (PLAY, Down, CREATE),
+            (PLAY, Down, GARAGE),
+            (GARAGE, Down, CREATE),
+            (GARAGE, Up, PLAY),
+            (GARAGE, Right, GARAGE),
             (CREATE, Right, JOIN),
             (JOIN, Left, CREATE),
-            (CREATE, Up, PLAY),
+            (CREATE, Up, GARAGE),
             (JOIN, Down, SETTINGS),
             (SETTINGS, Up, CREATE),
             (PLAY, Right, PLAY),
@@ -872,10 +885,13 @@ mod tests {
             Room::Guest,
             Room::Refused,
         ] {
-            for act in [Act::Garage, Act::Click(Goal::Garage)] {
-                let entered = after(PLAY, &[act], room);
-                let vehicles = Front::Garage(Rack::Vehicles);
-                assert_eq!(entered, (vehicles, Some(Order::EnterGarage)));
+            let entered = (Front::Garage(Rack::Vehicles), Some(Order::EnterGarage));
+            for (front, act) in [
+                (GARAGE, Act::Press),
+                (SETTINGS, Act::Garage),
+                (SETTINGS, Act::Click(Goal::Tile(Tile::Garage))),
+            ] {
+                assert_eq!(after(front, &[act], room), entered, "{act:?}");
             }
         }
         for rack in Rack::ALL {
@@ -892,9 +908,10 @@ mod tests {
                 assert_eq!(inside(act), other);
             }
             assert!(here.is_on(Goal::Rack(rack)) && !here.is_on(Goal::Rack(rack.other())));
-            for act in [Act::Back, Act::Garage, Act::Click(Goal::Back)] {
-                assert_eq!(inside(act), (PLAY, None), "{act:?}");
+            for act in [Act::Back, Act::Click(Goal::Back)] {
+                assert_eq!(inside(act), (GARAGE, None), "{act:?}");
             }
+            assert_eq!(inside(Act::Garage), (PLAY, None));
             assert_eq!(inside(Act::Start), (PLAY, Some(Order::Start)));
         }
         let pressed = |count| {
@@ -968,6 +985,7 @@ mod tests {
         let karts = |front, room| after(front, &[Act::Karts(1)], room).1;
         assert_eq!(karts(PLAY, Room::Home), Some(Order::Karts(1)));
         assert_eq!(karts(PLAY, Room::Guest), None);
+        assert_eq!(karts(GARAGE, Room::Home), Some(Order::Karts(1)));
         assert_eq!(karts(CREATE, Room::Home), None);
         let click = Act::Click(Goal::Karts(-1));
         let clicked = after(SETTINGS, &[click], Room::Home);

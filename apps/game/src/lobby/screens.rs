@@ -50,9 +50,10 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app
 }
 
-fn screens() -> [(Front, Hand); 9] {
+fn screens() -> [(Front, Hand); 10] {
     [
         (Front::Tiles(Tile::Play), Hand::Keyboard),
+        (Front::Tiles(Tile::Garage), Hand::Keyboard),
         (Front::Tiles(Tile::Online(Entrance::Join)), Hand::Keyboard),
         (Front::Settings(Page::Game.first()), Hand::Keyboard),
         (Front::Settings(Page::Sound.first()), Hand::Keyboard),
@@ -331,14 +332,12 @@ fn a_letter_held_with_f3_is_only_for_the_debug_mode() {
     };
     use ButtonState::{Pressed, Released};
     let letter = |text: &str| Key::Character(text.into());
-    let garage = Front::Garage(Rack::Vehicles);
+    let online = Front::Tiles(Tile::Online(Entrance::Create));
     assert_eq!(tap(KeyCode::F3, Key::F3, Pressed), Front::default());
-    for (code, text) in [(KeyCode::KeyK, "k"), (KeyCode::KeyD, "d")] {
-        assert_eq!(tap(code, letter(text), Pressed), Front::default(), "{text}");
-        tap(code, letter(text), Released);
-    }
+    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), Front::default());
+    tap(KeyCode::KeyD, letter("d"), Released);
     assert_eq!(tap(KeyCode::F3, Key::F3, Released), Front::default());
-    assert_eq!(tap(KeyCode::KeyK, letter("k"), Pressed), garage);
+    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), online);
 }
 
 fn aimed(targets: Query<(&Target, &UiGlobalTransform, &InheritedVisibility)>) -> Vec<(Goal, Vec2)> {
@@ -377,7 +376,7 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Tile(Tile::Settings),
         Goal::Karts(-1),
         Goal::Karts(1),
-        Goal::Garage,
+        Goal::Tile(Tile::Garage),
         Goal::Rack(Rack::Drivers),
         Goal::Pick(Pick::Vehicle(Vehicle::Tractor)),
         Goal::Pick(Pick::Driver(Driver::Propeller)),

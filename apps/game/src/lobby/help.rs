@@ -35,7 +35,7 @@ pub(super) fn tell(
     line: Single<(Entity, &mut Help)>,
 ) {
     let (line, mut help) = line.into_inner();
-    let now = hints(&front, hands.hand, &place, *format);
+    let now = hints(&front, hands.hand, &place);
     if !help.set_if_neq(Help(now)) {
         return;
     }
@@ -74,7 +74,7 @@ pub(super) fn tell(
         });
 }
 
-fn hints(front: &Front, hand: Hand, place: &Place, format: Format) -> Vec<(Cap, Hint)> {
+fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
     let room = place.room();
     let on = |keyboard, gamepad| match hand {
         Hand::Gamepad(_) => gamepad,
@@ -87,20 +87,18 @@ fn hints(front: &Front, hand: Hand, place: &Place, format: Format) -> Vec<(Cap, 
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Host) => Hint::PlayTogether,
                 (Tile::Play, Room::Guest) => Hint::HostStarts,
+                (Tile::Garage, _) => Hint::Karts,
                 (Tile::Settings, _) => Hint::Settings,
                 (Tile::Online(_), Room::Stranded) => Hint::NoServer,
                 (Tile::Online(Entrance::Create), Room::Home) => Hint::Create,
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Host | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            let change = *tile == Tile::Play && place.can_change();
+            let change = matches!(tile, Tile::Play | Tile::Garage) && place.can_change();
             let change = change.then_some((on(Cap::Tab, Cap::X), Hint::ChangeRace));
-            let mut hints = vec![(press, does), (back, Hint::Quit)];
-            let karts = (on(Cap::K, Cap::Select), Hint::Karts);
-            // Elsewhere the line is full, and the button says it.
-            let has_room = *tile == Tile::Play && format == Format::Wide;
-            let karts = has_room.then_some(karts);
-            hints.splice(1..1, change.into_iter().chain(karts));
+            let mut hints = vec![(press, does)];
+            hints.extend(change);
+            hints.push((back, Hint::Quit));
             hints
         }
         Front::Settings(_) => vec![
