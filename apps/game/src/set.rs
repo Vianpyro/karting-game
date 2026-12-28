@@ -554,7 +554,7 @@ pub(crate) mod tests {
             .init_resource::<Stage>()
             .add_plugins(race::plugin);
         let mut players = app.world_mut().resource_mut::<LocalPlayers>();
-        players.toggle(Device::Keyboard(Half::Left));
+        players.toggle(Device::Keyboard(Half::Left), sim::Wish::default());
         app.update();
         start(app.world_mut());
         for _ in 0..5 {
@@ -603,7 +603,7 @@ pub(crate) mod tests {
             _ => Device::Gamepad(app.world_mut().spawn_empty().id()),
         };
         let mut players = app.world_mut().resource_mut::<LocalPlayers>();
-        players.toggle(device);
+        players.toggle(device, sim::Wish::default());
     }
 
     fn go_to(app: &mut App, screen: Screen) {

@@ -26,6 +26,7 @@ use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_se
 use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{PhoneKey, Seat, Token};
 use protocol::room::StageView;
+use sim::{Vehicle, Wish};
 
 const TICK: Duration = Duration::from_nanos(8_333_333);
 
@@ -315,9 +316,44 @@ fn a_station_holds_at_most_ten_players() {
     assert!(players.is_empty());
     for index in 0..12 {
         let pad = Entity::from_raw_u32(index).unwrap_or(Entity::PLACEHOLDER);
-        players.toggle(Device::Gamepad(pad));
+        players.toggle(Device::Gamepad(pad), Wish::default());
     }
     assert_eq!(players.iter().count(), 10);
+}
+
+#[test]
+fn a_card_shows_the_key_that_changes_the_acceleration() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space);
+    assert!(station.shows("E") && station.shows("gaz auto"));
+    station.tap(KeyCode::KeyE);
+    assert!(station.shows("gaz manuel") && !station.shows("gaz auto"));
+    station.tap(KeyCode::ShiftRight);
+    assert!(station.shows("Ctrl droite") && station.shows("gaz auto"));
+}
+
+#[test]
+fn only_the_first_player_of_a_computer_finds_their_kart_again() {
+    let mut station = Station::new();
+    let kart = |vehicle| Wish {
+        vehicle: Some(vehicle),
+        ..Wish::default()
+    };
+    let wishes = |station: &Station| station.0.world().resource::<LocalPlayers>().wishes();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    assert_eq!(wishes(&station), [Wish::default(); 2]);
+    station.tap(KeyCode::ArrowDown).tap(KeyCode::Enter);
+    assert!(matches!(station.front(), Front::Garage(_)));
+    station.tap(KeyCode::KeyD).tap(KeyCode::ArrowDown);
+    let chosen = wishes(&station);
+    assert_eq!(chosen[0], kart(Vehicle::Soapbox));
+    assert_ne!(chosen[1], chosen[0]);
+
+    station.tap(KeyCode::Escape);
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    assert_eq!(wishes(&station), []);
+    station.tap(KeyCode::ShiftRight).tap(KeyCode::Space);
+    assert_eq!(wishes(&station), [chosen[0], Wish::default()]);
 }
 
 #[test]
@@ -517,7 +553,7 @@ const BRUNO: PhoneKey = PhoneKey::new([2; 16]);
 #[test]
 fn phones_play_while_connected_and_at_most_ten() {
     let mut players = LocalPlayers::default();
-    players.toggle(LEFT);
+    players.toggle(LEFT, Wish::default());
     players.follow_phones(&[ANNE, BRUNO]);
     players.follow_phones(&[BRUNO]);
     let holding = Control::Holding {

@@ -37,7 +37,7 @@ pub struct Entrant {
 }
 
 impl Entrant {
-    /// For a place where nobody chose. Vehicles take turns along the grid, and drivers differ.
+    /// For a bot. Vehicles take turns along the grid, and drivers differ.
     pub fn of_place(place: usize) -> Self {
         Self {
             vehicle: Vehicle::ALL[place % Vehicle::ALL.len()],
@@ -46,8 +46,8 @@ impl Entrant {
     }
 }
 
-/// What a player chose so far. The rest depends on their place, so that friends who choose
-/// nothing differ even when they play from several stations.
+/// What a player chose so far. Without a choice, the vehicle is the usual one and the driver depends
+/// on their place, so that friends differ even when they play from several stations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wish {
     pub vehicle: Option<Vehicle>,
@@ -56,10 +56,9 @@ pub struct Wish {
 
 impl Wish {
     pub fn at(self, place: usize) -> Entrant {
-        let usual = Entrant::of_place(place);
         Entrant {
-            vehicle: self.vehicle.unwrap_or(usual.vehicle),
-            driver: self.driver.unwrap_or(usual.driver),
+            vehicle: self.vehicle.unwrap_or(Vehicle::USUAL),
+            driver: self.driver.unwrap_or(Entrant::of_place(place).driver),
         }
     }
 }
@@ -121,7 +120,7 @@ impl From<Grid> for Vec<Entrant> {
 /// Karts that all drive as the [`Tuning`](crate::Tuning) says.
 impl From<GridSize> for Grid {
     fn from(size: GridSize) -> Self {
-        let vehicle = Vehicle::Clockwork;
+        let vehicle = Vehicle::USUAL;
         let places = (0..size.get()).map(Entrant::of_place);
         Self(places.map(|usual| Entrant { vehicle, ..usual }).collect())
     }
@@ -138,11 +137,13 @@ mod tests {
     }
 
     #[test]
-    fn whoever_chooses_nothing_differs_from_the_others() {
+    fn whoever_chooses_nothing_has_the_usual_vehicle_and_their_own_driver() {
         let usual: Vec<_> = (0..GRID_PLACES).map(|n| Wish::default().at(n)).collect();
         let drivers: HashSet<_> = usual.iter().map(|one| one.driver).collect();
         assert_eq!(drivers.len(), GRID_PLACES);
-        for neighbours in usual.windows(Vehicle::ALL.len()) {
+        assert!(usual.iter().all(|one| one.vehicle == Vehicle::USUAL));
+        let bots: Vec<_> = (0..GRID_PLACES).map(Entrant::of_place).collect();
+        for neighbours in bots.windows(Vehicle::ALL.len()) {
             let vehicles: HashSet<_> = neighbours.iter().map(|one| one.vehicle).collect();
             assert_eq!(vehicles.len(), Vehicle::ALL.len());
         }
@@ -150,9 +151,8 @@ mod tests {
             driver: Some(Driver::Wizard),
             ..Wish::default()
         };
-        let usual = Entrant::of_place(3);
         assert_eq!(wish.at(3).driver, Driver::Wizard);
-        assert_eq!(wish.at(3).vehicle, usual.vehicle);
+        assert_eq!(wish.at(3).vehicle, Vehicle::USUAL);
     }
 
     #[test]

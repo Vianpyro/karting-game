@@ -44,7 +44,7 @@
   [#adr("0033", body: "0033")], [A picture is drawn as soon as its input is read], [Accepted, to validate],
   [#adr("0034", body: "0034")], [Dots show where sounds land], [Accepted, to validate],
   [#adr("0035", body: "0035")], [Karts and drivers are put together in the game], [Accepted, to validate],
-  [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate],
+  [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate, amended by #adr("0037", body: "0037")],
   [#adr("0037", body: "0037")], [A kart is moved by its four wheels], [Accepted, to validate],
 )
 

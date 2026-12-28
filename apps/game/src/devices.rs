@@ -95,6 +95,17 @@ impl Half {
     }
 }
 
+impl Device {
+    /// The key that changes the acceleration in the lobby.
+    pub(crate) fn option(self) -> Cap {
+        match self {
+            Self::Keyboard(Half::Left) => Cap::E,
+            Self::Keyboard(Half::Right) => Cap::RightCtrl,
+            Self::Gamepad(_) => Cap::Y,
+        }
+    }
+}
+
 const PAD_ACCELERATE: [GamepadButton; 2] = [GamepadButton::South, GamepadButton::RightTrigger2];
 const PAD_BRAKE: [GamepadButton; 2] = [GamepadButton::East, GamepadButton::LeftTrigger2];
 const PAD_DRIFT: [GamepadButton; 2] = [GamepadButton::RightTrigger, GamepadButton::LeftTrigger];

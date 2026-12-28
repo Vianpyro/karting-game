@@ -153,12 +153,17 @@ fn measure(window: Query<&Window, With<PrimaryWindow>>, mut format: ResMut<Forma
     }
 }
 
-fn join(devices: Devices, front: Res<Front>, mut players: ResMut<LocalPlayers>) {
+fn join(
+    devices: Devices,
+    front: Res<Front>,
+    settings: Res<Settings>,
+    mut players: ResMut<LocalPlayers>,
+) {
     // The keyboard then writes a code.
     let is_free =
         |device: &Device| !matches!((device, &*front), (Device::Keyboard(_), Front::Code(_)));
     for device in devices.joining().into_iter().filter(is_free) {
-        players.toggle(device);
+        players.toggle(device, settings.mine);
     }
     for device in devices.changing_option().into_iter().filter(is_free) {
         players.change_acceleration(device);
@@ -210,6 +215,16 @@ impl Station<'_, '_> {
         }
     }
 
+    fn take(&mut self, chooser: usize, pick: Pick) {
+        self.players.take(chooser, pick);
+        if self.players.first_here() == Some(chooser) {
+            let mine = pick.wished(self.settings.mine);
+            if self.settings.mine != mine {
+                self.settings.mine = mine;
+            }
+        }
+    }
+
     fn obey(&mut self, order: Order, by: Controller) {
         match order {
             Order::Start => {
@@ -220,7 +235,7 @@ impl Station<'_, '_> {
                 if self.table.is_home() && self.settings.last != choice {
                     self.settings.last = choice;
                 }
-                self.players.need_one(by);
+                self.players.need_one(by, self.settings.mine);
                 self.table.bring(self.players.wishes());
                 self.table.start();
             }
@@ -238,18 +253,18 @@ impl Station<'_, '_> {
                 self.table.refresh();
             }
             Order::Turn(row, by) => self.settings.turn(row, by, self.cards.all()),
-            Order::EnterGarage => self.players.need_one(by),
+            Order::EnterGarage => self.players.need_one(by, self.settings.mine),
             Order::Browse(rack, way) => {
                 let chooser = garage::chooser(&self.players, by);
                 let entrants = self.players.entrants(self.table.places());
                 let now = entrants.get(chooser).map(|(_, now)| rack.pick_of(*now));
                 if let Some(next) = now.and_then(|now| garage::beside(now, way, *self.format)) {
-                    self.players.take(chooser, next);
+                    self.take(chooser, next);
                 }
             }
             Order::Take(pick) => {
                 let chooser = garage::chooser(&self.players, by);
-                self.players.take(chooser, pick);
+                self.take(chooser, pick);
             }
             Order::Create => self.go(RoomRequest::Create),
             Order::Enter(code) => self.go(RoomRequest::Join { code }),

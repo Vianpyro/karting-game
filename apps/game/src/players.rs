@@ -48,6 +48,12 @@ impl From<Controller> for Control {
     }
 }
 
+impl Control {
+    fn is_here(self) -> bool {
+        matches!(self, Self::Holding { .. })
+    }
+}
+
 impl LocalPlayer {
     pub(crate) fn holds(&self, device: Device) -> bool {
         matches!(self.control, Control::Holding { device: held, .. } if held == device)
@@ -73,18 +79,19 @@ pub struct LocalPlayers(Vec<LocalPlayer>);
 
 impl LocalPlayers {
     /// The player of this device joins, or leaves if they were there. A full station ignores them.
-    pub fn toggle(&mut self, device: Device) {
+    /// The first one gets back what this computer remembers.
+    pub fn toggle(&mut self, device: Device, remembered: Wish) {
         if let Some(place) = self.0.iter().position(|p| p.holds(device)) {
             self.0.remove(place);
         } else {
-            self.join(Controller::Device(device).into());
+            self.join(Controller::Device(device).into(), remembered);
         }
     }
 
     /// Whoever acts plays when nobody else does.
-    pub(crate) fn need_one(&mut self, controller: Controller) {
+    pub(crate) fn need_one(&mut self, controller: Controller, remembered: Wish) {
         if self.is_empty() {
-            self.join(controller.into());
+            self.join(controller.into(), remembered);
         }
     }
 
@@ -94,16 +101,26 @@ impl LocalPlayers {
             .retain(|p| !matches!(&p.control, Control::Phone(key) if !connected.contains(key)));
         for key in connected {
             if self.phone(*key).is_none() {
-                self.join(Controller::Phone(*key).into());
+                self.join(Controller::Phone(*key).into(), Wish::default());
             }
         }
     }
 
-    fn join(&mut self, control: Control) {
+    fn join(&mut self, control: Control, remembered: Wish) {
         if self.0.len() < GRID_PLACES {
-            let wish = Wish::default();
+            let is_first = control.is_here() && self.first_here().is_none();
+            let wish = if is_first {
+                remembered
+            } else {
+                Wish::default()
+            };
             self.0.push(LocalPlayer { control, wish });
         }
+    }
+
+    /// The first player who holds a device of this computer, whose choice it remembers.
+    pub(crate) fn first_here(&self) -> Option<usize> {
+        self.0.iter().position(|player| player.control.is_here())
     }
 
     pub(crate) fn phone(&self, key: PhoneKey) -> Option<usize> {

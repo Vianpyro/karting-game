@@ -7,6 +7,7 @@ use crate::event::Event;
 use crate::kart::Kart;
 use crate::race::KartId;
 use crate::time::Tick;
+use crate::vehicle::Vehicle;
 
 /// Karts that meet slower than this do not throw each other over, in metres per second.
 const ROUGH: f32 = 10.0;
@@ -77,10 +78,10 @@ fn meets(kart: &Kart, chassis: &Chassis, at: Vec3, normal: Vec3, now: Tick) -> (
     (kart.body.speed_at(arm), yields)
 }
 
-/// Every kart weighs the same.
+/// The heavier of two karts moves less.
 pub(crate) fn collide(
     karts: &mut [Kart],
-    chassis: impl Fn(KartId) -> &'static Chassis,
+    vehicle: impl Fn(KartId) -> Vehicle,
     bounce: f32,
     now: Tick,
     events: &mut Vec<Event>,
@@ -95,7 +96,10 @@ pub(crate) fn collide(
             if !b.is_solid() || between > FURTHEST * FURTHEST {
                 continue;
             }
-            let (of_a, of_b) = (chassis(KartId(first)), chassis(KartId(second)));
+            let (vehicle_a, vehicle_b) = (vehicle(KartId(first)), vehicle(KartId(second)));
+            let (of_a, of_b) = (vehicle_a.chassis(), vehicle_b.chassis());
+            let light = |vehicle: Vehicle| 1.0 / vehicle.character().weight();
+            let (light_a, light_b) = (light(vehicle_a), light(vehicle_b));
             let Some(Touch {
                 normal,
                 overlap,
@@ -104,14 +108,15 @@ pub(crate) fn collide(
             else {
                 continue;
             };
-            a.body.position -= normal * overlap / 2.0;
-            b.body.position += normal * overlap / 2.0;
+            let apart = normal * overlap / (light_a + light_b);
+            a.body.position -= apart * light_a;
+            b.body.position += apart * light_b;
             let (speed_a, yields_a) = meets(a, of_a, at, normal, now);
             let (speed_b, yields_b) = meets(b, of_b, at, normal, now);
             let closing = (speed_a - speed_b).dot(normal).max(0.0);
-            let by = normal * closing * (1.0 + bounce) / (yields_a + yields_b);
-            push(a, of_a, at, -by, now);
-            push(b, of_b, at, by, now);
+            let by = normal * closing * (1.0 + bounce) / (yields_a * light_a + yields_b * light_b);
+            push(a, of_a, at, -by * light_a, now);
+            push(b, of_b, at, by * light_b, now);
             if closing < ROUGH {
                 a.settle();
                 b.settle();
@@ -130,7 +135,6 @@ mod tests {
     use track::Track;
 
     use super::*;
-    use crate::Vehicle;
     use crate::kart::Motion;
 
     const CLOCKWORK: &Chassis = Vehicle::Clockwork.chassis();
@@ -141,6 +145,10 @@ mod tests {
     }
 
     fn contact_in(between: Vec3, motions: [Motion; 2]) -> [Kart; 2] {
+        contact_of([Vehicle::Clockwork; 2], between, motions)
+    }
+
+    fn contact_of(vehicles: [Vehicle; 2], between: Vec3, motions: [Motion; 2]) -> [Kart; 2] {
         let source = include_str!("../../../tracks/house.toml");
         let track = Track::parse(source).unwrap();
         let mut karts = [Kart::on_grid(&track.grid()[0], &track); 2];
@@ -149,7 +157,8 @@ mod tests {
         karts[1].body.velocity = Vec3::X * -3.0;
         karts[0].motion = motions[0];
         karts[1].motion = motions[1];
-        collide(&mut karts, |_| CLOCKWORK, 0.5, Tick(1), &mut Vec::new());
+        let vehicle = |id: KartId| vehicles[id.0];
+        collide(&mut karts, vehicle, 0.5, Tick(1), &mut Vec::new());
         karts
     }
 
@@ -171,6 +180,24 @@ mod tests {
         let [a, b] = [a, b].map(|kart| of_the_weight(&kart));
         assert!((a + b).distance(Vec3::X * 4.0) < 1e-3, "{a} {b}");
         assert!(b.x > a.x, "{a} {b}");
+    }
+
+    #[test]
+    fn a_heavy_kart_moves_a_light_one_more_than_itself() {
+        let vehicles = [Vehicle::Tractor, Vehicle::Soapbox];
+        let [heavy, light] = contact_of(vehicles, Vec3::X * 1.7, [Motion::Rolling; 2]);
+        let [lost, gained] = [(&heavy, 7.0), (&light, -3.0)].map(|(kart, before)| {
+            let vehicle = if before > 0.0 {
+                vehicles[0]
+            } else {
+                vehicles[1]
+            };
+            let centre = kart.body.orientation * vehicle.chassis().centre_of_gravity;
+            kart.body.speed_at(centre).x - before
+        });
+        let weights = vehicles.map(|vehicle| vehicle.character().weight());
+        assert!((lost * weights[0] + gained * weights[1]).abs() < 1e-3);
+        assert!(gained > -1.5 * lost && lost < 0.0, "{lost} {gained}");
     }
 
     #[test]

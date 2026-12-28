@@ -2,7 +2,7 @@
 
 == ADR-0036: Vehicles share the same number of points <adr-0036>
 
-*Status:* accepted on 2026-12-27, to validate.
+*Status:* accepted on 2026-12-27, to validate. Amended by #adr("0037") on the number of points and on what a player gets without choosing.
 
 === Context
 

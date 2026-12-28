@@ -2,7 +2,7 @@
 
 == ADR-0037: A kart is moved by its four wheels <adr-0037>
 
-*Status:* accepted on 2026-12-28, to validate.
+*Status:* accepted on 2026-12-28, to validate. Amends #adr("0036").
 
 === Context
 
@@ -40,6 +40,10 @@ A driven wheel in the air loses its share of the push. Every wheel on the ground
 )
 
 With a boost, full steering tips the soapbox and the tractor. Without one it tips none of them. A bar between the two wheels of an axle keeps a kart from leaning much before that.
+
+Weight becomes a fifth quality, so a vehicle now has 15 points in all. The heavier of two karts that touch moves less, and a tractor pushes a soapbox 1.7 times as far as itself. Weight changes nothing for a kart alone. A point of speed is worth 0.75 % of the top speed, down from 1.5 %, because a kart that tips earlier also loses time in the turns.
+
+A player who chose nothing gets the clockwork, which never rolls over in a turn. Before, the vehicle followed from the place on the grid, and a beginner could get the tractor. Bots still take turns with every vehicle. The computer remembers the vehicle and the driver of the first player who holds one of its devices.
 
 The body touches the ground at twelve points. Under the edge of the road, a wheel or a point of the body is pushed out by the side of the road instead of being lifted through it. A kart whose body touches it while no driven wheel does is stranded. After one second it goes back to the middle of the road where it is, waits as after a fall, and is protected for two seconds, during which contacts push it without turning it. In the air, the brake stops the rotation of a kart and steering does nothing.
 

@@ -123,7 +123,7 @@ impl Race {
             let moment = Moment {
                 track: &self.track,
                 tuning,
-                chassis: chassis_in(&self.grid, id),
+                chassis: vehicle_in(&self.grid, id).chassis(),
                 start: START,
                 now: self.tick,
             };
@@ -135,9 +135,9 @@ impl Race {
                 events.push(Event::Kart(id, event));
             });
         }
-        let chassis = |id| chassis_in(&self.grid, id);
+        let vehicle = |id| vehicle_in(&self.grid, id);
         let bounce = self.tuning.bounce;
-        collide(&mut self.karts, chassis, bounce, self.tick, &mut events);
+        collide(&mut self.karts, vehicle, bounce, self.tick, &mut events);
         self.tick.0 += 1;
         for (index, kart) in self.karts.iter_mut().enumerate() {
             if kart.finished.is_none() && kart.progress().laps >= LAPS {
@@ -215,7 +215,7 @@ impl Race {
     }
 
     pub fn chassis_of(&self, id: KartId) -> &'static Chassis {
-        chassis_in(&self.grid, id)
+        vehicle_in(&self.grid, id).chassis()
     }
 
     /// How fast a kart can turn at this speed.
@@ -290,11 +290,9 @@ impl Race {
     }
 }
 
-fn chassis_in(grid: &Grid, id: KartId) -> &'static Chassis {
+fn vehicle_in(grid: &Grid, id: KartId) -> Vehicle {
     let entrant = grid.entrants().get(id.0);
-    entrant
-        .map_or(Vehicle::Clockwork, |one| one.vehicle)
-        .chassis()
+    entrant.map_or(Vehicle::USUAL, |one| one.vehicle)
 }
 
 fn suited(grid: &Grid, tuning: &Tuning) -> Vec<Tuning> {

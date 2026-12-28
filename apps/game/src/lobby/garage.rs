@@ -199,7 +199,8 @@ fn vehicle(
         justify_content: JustifyContent::Center,
         row_gap: vmin(match format {
             Format::Tall => 0.7,
-            Format::Square | Format::Wide => 0.9,
+            Format::Square => 0.9,
+            Format::Wide => 0.4,
         }),
         flex_shrink: 0.0,
         ..default()
@@ -481,12 +482,14 @@ fn seat(
         if places == takers.places {
             continue;
         }
+        // A whole room can have the same kart.
+        let size = if places.len() > 4 { 2.8 } else { people::BADGE };
         commands
             .entity(row)
             .despawn_children()
             .with_children(|row| {
                 for place in &places {
-                    people::badge(&kit, row, Some(*place));
+                    people::badge(&kit, row, Some(*place), size);
                 }
             });
         takers.places = places;
@@ -551,12 +554,12 @@ mod tests {
         let phones = [1, 2].map(|n| PhoneKey::new([n; 16]));
         let mut players = LocalPlayers::default();
         let who = |players: &_, device| chooser(players, Controller::Device(device));
-        players.toggle(pads[0]);
-        players.toggle(RIGHT);
+        players.toggle(pads[0], Wish::default());
+        players.toggle(RIGHT, Wish::default());
         assert_eq!([pads[0], RIGHT].map(|d| who(&players, d)), [0, 1]);
         assert_eq!(who(&players, LEFT), 1, "nobody else has the keyboard");
         assert_eq!(who(&players, pads[1]), 0);
-        players.toggle(LEFT);
+        players.toggle(LEFT, Wish::default());
         assert_eq!([RIGHT, LEFT].map(|d| who(&players, d)), [1, 2]);
         players.follow_phones(&phones[..1]);
         let choosers = phones.map(|key| chooser(&players, Controller::Phone(key)));
@@ -659,7 +662,9 @@ mod tests {
     #[test]
     fn a_shelf_shows_what_players_take() {
         let mut app = menu_of(Theme::Light, |settings| settings.previews = Previews::Still);
-        app.world_mut().resource_mut::<LocalPlayers>().toggle(LEFT);
+        app.world_mut()
+            .resource_mut::<LocalPlayers>()
+            .toggle(LEFT, Wish::default());
         for pick in [Pick::Vehicle(Tractor), Pick::Driver(Driver::Wizard)] {
             let rack = pick.rack();
             let place = app.world().resource::<Table>().places().start;
