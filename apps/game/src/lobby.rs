@@ -6,6 +6,7 @@ mod curtain;
 pub(crate) mod demo;
 mod front;
 pub(crate) mod garage;
+mod growth;
 mod hands;
 mod help;
 mod leave;
@@ -55,6 +56,7 @@ pub fn plugin(app: &mut App) {
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
+        .add_plugins(growth::plugin)
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()

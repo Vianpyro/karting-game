@@ -281,7 +281,7 @@ pub(crate) mod tests {
     use crate::players::LocalPlayers;
     use crate::scenery::{Flame, Model, Spark, seat_karts};
     use crate::seen_sounds::Sheet;
-    use crate::settings::{Detail, SeenSounds, Theme};
+    use crate::settings::{Detail, Previews, SeenSounds, Theme};
     use crate::sunlight::Toy;
     use crate::sunlight::tests::smooth;
     use crate::{Screen, board, engine, hud, input_display, lobby, race, seen_sounds, views};
@@ -595,7 +595,7 @@ pub(crate) mod tests {
         app
     }
 
-    fn join(app: &mut App) {
+    pub(crate) fn join(app: &mut App) {
         let players = app.world().resource::<LocalPlayers>().len();
         let device = match players {
             0 => Device::Keyboard(Half::Left),
@@ -623,6 +623,8 @@ pub(crate) mod tests {
     /// The start of a race, with a set prepared behind the menu or not.
     fn first_picture(is_prepared: bool) -> Shot {
         let mut app = game(Look::Flat);
+        // Or the race would grow out of its tile.
+        app.world_mut().resource_mut::<Settings>().previews = Previews::Still;
         join(&mut app);
         app.update();
         if is_prepared {

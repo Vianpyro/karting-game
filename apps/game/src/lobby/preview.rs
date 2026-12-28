@@ -16,7 +16,7 @@ use super::curtain;
 use super::demo::{Demo, Running, Seeds};
 use super::{Build, Entrance, Front, Tile, shown};
 use crate::Screen;
-use crate::cardboard::{self, EDGE, Sheet};
+use crate::cardboard::{self, Sheet};
 use crate::cutout::{Cut, Cutout, Faded};
 use crate::direct::Direct;
 use crate::engine::Pictures;
@@ -563,10 +563,6 @@ fn hang(
     }
 }
 
-fn corners(rect: Rect) -> Vec4 {
-    Vec4::from((rect.min, rect.max))
-}
-
 /// Opens the papers over the race. They are drawn once whole while the pictures are taken, so that
 /// their pipeline is there when a hole opens.
 fn cut(
@@ -591,10 +587,7 @@ fn cut(
             .0
             .filter(|(hole, _)| parents.iter_ancestors(*hole).any(|above| above == sheet.0));
         visibility.set_if_neq(shown(open.is_some() || stills.subject().is_some()));
-        let (color, dark) = match kind {
-            Sheet::Ground => (palette.ground, Color::NONE),
-            Sheet::Card => (palette.card, palette.shadow),
-        };
+        let (color, dark) = kind.colors(palette);
         let is_seen = |color| if open.is_some() { Color::NONE } else { color };
         ground.set_if_neq(BackgroundColor(is_seen(color)));
         if let Some(mut shadow) = shadow
@@ -613,20 +606,8 @@ fn cut(
                 Some(Rect::from_center_size(middle + from, node.size()))
             }
         });
-        let radii = match kind {
-            Sheet::Ground => Vec2::ZERO,
-            Sheet::Card => vec2(1.4, 0.8) * unit,
-        };
-        let wanted = Cut {
-            color: color.to_linear().to_vec4(),
-            shadow: if open.is_some() { dark } else { Color::NONE }
-                .to_linear()
-                .to_vec4(),
-            sheet: corners(Rect::from_center_size(middle, below.size())),
-            hole: hole.map_or(Vec4::ZERO, corners),
-            radii,
-            fall: vec2(EDGE + 0.6, 1.4) * unit,
-        };
+        let place = Rect::from_center_size(middle, below.size());
+        let wanted = Cut::new(*kind, palette, unit, place, hole);
         let is_known = cutouts.get(cutout).is_some_and(|known| known.cut == wanted);
         if !is_known && let Some(mut cutout) = cutouts.get_mut(cutout) {
             cutout.cut = wanted;
@@ -636,7 +617,7 @@ fn cut(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-pub(super) mod tests {
+pub(in crate::lobby) mod tests {
     use std::time::Instant;
 
     use bevy::math::Affine2;
@@ -726,7 +707,7 @@ pub(super) mod tests {
         app.update();
     }
 
-    fn pass(app: &mut App, time: Duration) {
+    pub(in crate::lobby) fn pass(app: &mut App, time: Duration) {
         // The most that Bevy lets pass in a frame.
         let frame = if time < LONG { FRAME } else { LONG / 4 };
         app.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
@@ -750,8 +731,17 @@ pub(super) mod tests {
         around(node, at, SIZE)
     }
 
+    /// The graphics card of the macOS runners draws no kart, and leaves stray pixels.
+    const IS_VIRTUAL: bool = cfg!(target_os = "macos");
+    /// The part of two equal pictures that may differ.
+    pub(in crate::lobby) const STRAY: f32 = if IS_VIRTUAL { 1e-3 } else { 0.0 };
+
     /// The share of these pixels that differ by more than a shade.
-    fn changed(before: &[u8], after: &[u8], place: impl Fn(UVec2) -> bool) -> f32 {
+    pub(in crate::lobby) fn changed(
+        before: &[u8],
+        after: &[u8],
+        place: impl Fn(UVec2) -> bool,
+    ) -> f32 {
         let (mut seen, mut changed) = (0, 0);
         for (n, (before, after)) in before.chunks(4).zip(after.chunks(4)).enumerate() {
             let at = UVec2::new(n as u32 % SIZE.x, n as u32 / SIZE.x);
@@ -1061,19 +1051,16 @@ pub(super) mod tests {
         pass(&mut app, Duration::from_secs(1));
         let later = snap(&mut app);
         assert_ne!(poses(app.world_mut()), posed, "its parts stand still");
-        // The virtual graphics card of the macOS runners draws no kart, and leaves stray pixels.
-        let is_virtual = cfg!(target_os = "macos");
         let share = changed(&open, &later, inside);
-        assert!(is_virtual || share > 0.03, "it stands still: {share}");
-        let stray = if is_virtual { 1e-3 } else { 0.0 };
+        assert!(IS_VIRTUAL || share > 0.03, "it stands still: {share}");
         let outside = changed(&open, &later, |at| !inside(at));
-        assert!(outside <= stray, "the menu changed as well: {outside}");
+        assert!(outside <= STRAY, "the menu changed as well: {outside}");
         assert_eq!(pipelines(&app)[known..], [""; 0]);
 
         choose_tile(&mut app, Tile::Play);
         app.update();
         let gone = snap(&mut app);
-        assert!(changed(&still, &gone, inside) <= stray, "it stays open");
+        assert!(changed(&still, &gone, inside) <= STRAY, "it stays open");
     }
 
     #[test]

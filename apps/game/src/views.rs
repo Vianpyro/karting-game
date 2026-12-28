@@ -180,10 +180,12 @@ pub(crate) fn rehearsal() -> impl Bundle {
     )
 }
 
-fn lay_out(mut views: Query<(&View, &mut Camera)>) {
+pub(crate) fn lay_out(mut views: Query<(&View, &mut Camera)>) {
     let players = views.iter().count();
+    // The first view is alone while it grows out of the menu.
+    let is_growing = views.iter().any(|(_, view)| view.sub_camera_view.is_some());
     // A view alone fills the screen by itself.
-    if players < 2 {
+    if players < 2 || is_growing {
         return;
     }
     for (view, mut camera) in &mut views {
