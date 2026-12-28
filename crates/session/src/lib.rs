@@ -38,6 +38,8 @@ pub enum Refusal {
     NoPlayer,
     #[error("the race is not over")]
     Racing,
+    #[error("the room does not have this cup")]
+    UnknownCup,
     #[error("the room takes no viewer")]
     NoQueue,
     #[error("the room has too many viewers")]
@@ -271,6 +273,13 @@ impl Session {
     pub fn resize(&mut self, by: StationId, grid: GridSize) -> Result<(), Refusal> {
         self.check_host(by)?;
         self.grid = grid;
+        Ok(())
+    }
+
+    /// Chooses where the next race is.
+    pub fn move_to(&mut self, by: StationId, track: Arc<Track>) -> Result<(), Refusal> {
+        self.check_host(by)?;
+        self.track = track;
         Ok(())
     }
 

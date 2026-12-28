@@ -1,8 +1,7 @@
 //! One room of the server, without its sockets. It alone decides what happens in a race.
 
+mod course;
 mod line;
-
-use std::sync::Arc;
 
 use input::DriveInput;
 use protocol::pairing::StationKey;
@@ -11,13 +10,18 @@ use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 pub use session::StationId;
 use session::{NextPlayers, Racing, Refusal, Session, Stage};
 use sim::GridSize;
-use track::{Track, TrackError};
+use track::CupId;
 
+pub use course::{Course, Courses};
 use line::Line;
 
 #[derive(Debug)]
 pub struct Room {
-    source: String,
+    courses: Courses,
+    /// Of the last race that started.
+    course: Course,
+    /// Of the next race.
+    next: Course,
     session: Session,
     guests: Vec<Guest>,
     race: RaceId,
@@ -33,26 +37,33 @@ struct Guest {
 }
 
 impl Room {
-    /// `source` is the track file.
-    pub fn new(source: &str) -> Result<Self, TrackError> {
-        Ok(Self {
-            source: source.into(),
-            session: Session::new(Arc::new(Track::parse(source)?)),
+    /// Races on the first cup until the host chooses another one.
+    pub fn new(courses: &Courses) -> Self {
+        Self::on(courses, courses.first())
+    }
+
+    fn on(courses: &Courses, course: &Course) -> Self {
+        Self {
+            courses: courses.clone(),
+            course: course.clone(),
+            next: course.clone(),
+            session: Session::new(course.track.clone()),
             guests: Vec::new(),
             race: RaceId::default(),
             applied: Vec::new(),
-        })
+        }
     }
 
-    /// The room that another server left with `grid` and the keys of `stations`.
+    /// The room that another server left with `grid` and the keys of `stations`. None when its cup
+    /// is unknown here.
     pub fn moved(
-        source: &str,
+        courses: &Courses,
+        cup: &CupId,
         grid: GridSize,
         stations: &[StationKey],
-    ) -> Result<Self, TrackError> {
-        let mut room = Self::new(source)?;
-        let track = Arc::new(Track::parse(source)?);
-        let (session, expected) = Session::moved(track, grid, stations.len());
+    ) -> Option<Self> {
+        let mut room = Self::on(courses, courses.find(cup)?);
+        let (session, expected) = Session::moved(room.next.track.clone(), grid, stations.len());
         room.session = session;
         let guests = stations.iter().zip(expected);
         room.guests = guests
@@ -62,7 +73,7 @@ impl Room {
                 line: Line::default(),
             })
             .collect();
-        Ok(room)
+        Some(room)
     }
 
     /// Its stations, those expected back included, in the order of their arrival.
@@ -72,6 +83,15 @@ impl Room {
 
     pub fn grid(&self) -> GridSize {
         self.session.grid()
+    }
+
+    /// Of the next race.
+    pub fn cup(&self) -> &CupId {
+        &self.next.cup
+    }
+
+    pub fn next(&self) -> &Course {
+        &self.next
     }
 
     /// False once only the results are left to see.
@@ -114,8 +134,14 @@ impl Room {
         match message {
             StationMessage::Players(wishes) => self.session.bring(from, wishes),
             StationMessage::Grid(size) => self.session.resize(from, size)?,
+            StationMessage::Cup(cup) => {
+                let course = self.courses.find(&cup).ok_or(Refusal::UnknownCup)?;
+                self.session.move_to(from, course.track.clone())?;
+                self.next = course.clone();
+            }
             StationMessage::Start => {
                 self.session.start(from, NextPlayers::Rotate)?;
+                self.course = self.next.clone();
                 self.race.0 = self.race.0.wrapping_add(1);
                 self.applied.clear();
                 for guest in &mut self.guests {
@@ -188,6 +214,7 @@ impl Room {
             you: place(station)? as u8,
             host: place(self.session.host()?)? as u8,
             grid: self.session.grid(),
+            cup: self.next.cup.clone(),
             stage: match self.session.stage() {
                 Stage::Lobby => StageView::Lobby,
                 Stage::Race(racing) => StageView::Race(self.race_view(racing, station)),
@@ -199,7 +226,7 @@ impl Room {
         let karts = racing.karts_of(station);
         RaceView {
             id: self.race,
-            track: self.source.clone(),
+            track: self.course.source().into(),
             grid: racing.race().entrants().clone(),
             first: karts.start as u8,
             karts: karts.len() as u8,

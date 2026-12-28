@@ -13,7 +13,7 @@ fn a_new_vehicle_or_driver_changes_the_version() {
     let known = (
         "Clockwork Soapbox Racer Tractor",
         "Helmet Aviator Chef Crown Beanie Straw Buns Curls Wizard Propeller",
-        5,
+        6,
     );
     let (vehicles, drivers) = (names(Vehicle::ALL), names(Driver::ALL));
     assert_eq!(

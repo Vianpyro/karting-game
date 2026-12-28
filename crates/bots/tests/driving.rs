@@ -8,6 +8,7 @@ use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Motion, Race, TICKS_PER_
 use track::{Track, Way};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
+const COASTER: &str = include_str!("../../../tracks/coaster.toml");
 
 fn race(track: &str, karts: usize) -> Race {
     let track = Arc::new(Track::parse(track).unwrap());
@@ -66,6 +67,24 @@ fn ten_bots_race_cleanly_and_not_alike() {
     let times = race.karts().map(|(_, kart)| race.time_of(kart).unwrap());
     let (first, last) = times.fold((f32::MAX, 0.0), |(a, b), t| (t.min(a), t.max(b)));
     assert!((4.0..20.0).contains(&(last - first)), "{first} {last}");
+}
+
+#[test]
+fn ten_bots_ride_the_roller_coaster_and_take_off() {
+    let mut race = race(COASTER, 10);
+    let (mut flown, mut fell) = ([0; 10], 0);
+    while race.karts().any(|(_, kart)| kart.finished().is_none()) {
+        let events = step(&mut race, &[]);
+        fell += falls(&events);
+        for (id, kart) in race.karts() {
+            flown[id.index()] += u32::from(matches!(kart.motion(), Motion::Airborne { .. }));
+        }
+        assert!(race.clock() < 150.0, "{:?}", race.ranking());
+    }
+    // A kart that is pushed may roll over in the drop.
+    assert!(fell <= 2, "{fell}");
+    let flying = flown.iter().filter(|t| **t > TICKS_PER_SECOND / 2).count();
+    assert!(flying >= 7, "{flown:?}");
 }
 
 #[test]

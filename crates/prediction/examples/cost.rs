@@ -5,14 +5,14 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use authority::Room;
+use authority::{Courses, Room};
 use input::{DriveInput, Pedal, Steer};
 use prediction::Prediction;
 use protocol::pairing::StationKey;
 use protocol::race::MAX_LEAD;
 use protocol::room::{StageView, StationMessage};
 use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Wish};
-use track::Track;
+use track::{Catalog, Drafts, Track};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 const KARTS: u8 = 10;
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Plays a race where this many players share a station, and bots drive the other karts.
 fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Error>> {
     let ticks = SECONDS * TICKS_PER_SECOND as usize;
-    let mut room = Room::new(HOUSE)?;
+    let mut room = Room::new(&Courses::of(&Catalog::of_the_game(Drafts::Left)?)?);
     let station = room.enter(StationKey::new([0; 16]))?;
     let crew = vec![Wish::default(); players.into()];
     room.receive(station, StationMessage::Players(crew))?;

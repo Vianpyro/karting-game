@@ -1,0 +1,52 @@
+theme = "house"
+
+points = [
+  { at = [0, 0, 0], width = 16 },
+  { at = [0, 0, -45], width = 16 },
+  { at = [0, 3, -75], width = 15 },
+  { at = [0, 21, -119], width = 14 },
+  # The top of the lift hill, then the drop.
+  { at = [3, 25, -143], width = 15, bank = 8 },
+  { at = [18, 26, -176], width = 16, bank = 18 },
+  { at = [50, 26, -190], width = 16, bank = 22 },
+  { at = [80, 25, -174], width = 16, bank = 18 },
+  { at = [89, 23.5, -146], width = 16, bank = 4 },
+  { at = [90, 4, -108], width = 16 },
+  { at = [91, 1, -92], width = 16 },
+  # Two humps, where a boosted kart takes off.
+  { at = [92, 6.5, -72], width = 16 },
+  { at = [92, 1, -50], width = 16 },
+  { at = [92, 1, -36], width = 16 },
+  { at = [92, 6.5, -16], width = 16 },
+  { at = [93, 0, 8], width = 16 },
+  # A climbing spiral, which passes over the road it comes from.
+  { at = [98, 0, 30], width = 15, bank = -14 },
+  { at = [116, 2, 58], width = 15, bank = -26 },
+  { at = [149, 7, 66], width = 15, bank = -32 },
+  { at = [175, 12, 36], width = 15, bank = -32 },
+  { at = [154, 16, 3], width = 15, bank = -26 },
+  { at = [118, 18, -4], width = 14, bank = -6 },
+  { at = [72, 18, -4], width = 14, bank = -8 },
+  # Down to the last turn, which leans the most.
+  { at = [49, 16, 13], width = 14, bank = -18 },
+  { at = [45, 13, 34], width = 14 },
+  { at = [46, 2, 66], width = 14 },
+  { at = [46, 1, 94], width = 14, bank = 20 },
+  { at = [39, 1, 111], width = 14, bank = 28 },
+  { at = [23, 1, 118], width = 14, bank = 32 },
+  { at = [7, 1, 111], width = 14, bank = 28 },
+  { at = [0, 1, 94], width = 15, bank = 16 },
+  { at = [0, 0, 42], width = 16 },
+]
+
+item_rows = [
+  { distance = 50, boxes = 5 },
+  { distance = 440, boxes = 5 },
+  { distance = 680, boxes = 4 },
+]
+
+boost_pads = [
+  { distance = 85, offset = 0 },
+  { distance = 325, offset = 4 },
+  { distance = 770, offset = -3 },
+]

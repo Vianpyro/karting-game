@@ -80,7 +80,9 @@ pub fn plugin(app: &mut App) {
                     .before(Follow),
                 (
                     measure,
-                    (write, furnish).chain().run_if(in_state(Screen::Lobby)),
+                    (follow, write, furnish)
+                        .chain()
+                        .run_if(in_state(Screen::Lobby)),
                 )
                     .chain()
                     .after(act)
@@ -234,7 +236,7 @@ impl Station<'_, '_> {
                     self.table.go_home();
                 }
                 let choice = Some(self.offer.choice());
-                if self.table.is_home() && self.settings.last != choice {
+                if self.table.is_host() && self.settings.last != choice {
                     self.settings.last = choice;
                 }
                 self.players.need_one(by, self.settings.mine);
@@ -243,9 +245,7 @@ impl Station<'_, '_> {
             }
             Order::Choose(cup, then) => {
                 self.offer.choose(cup);
-                if let Err(e) = self.table.choose(&self.offer.track().source) {
-                    error!("the track cannot be used: {e}");
-                }
+                self.table.choose(&self.offer.cup().id);
                 if then == Then::Race {
                     self.obey(Order::Start, by);
                 }
@@ -268,7 +268,10 @@ impl Station<'_, '_> {
                 let chooser = garage::chooser(&self.players, by);
                 self.take(chooser, pick);
             }
-            Order::Create => self.go(RoomRequest::Create),
+            Order::Create => {
+                self.go(RoomRequest::Create);
+                self.table.choose(&self.offer.cup().id);
+            }
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
             Order::LeaveRoom => self.table.go_home(),
             // The same way out as the button of the window.
@@ -456,6 +459,14 @@ fn mark(front: Res<Front>, mut marks: Query<(&Mark, &mut Visibility)>) {
 fn open(mut commands: Commands) {
     let camera = (Camera2d, Msaa::Off, Direct);
     commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, camera));
+}
+
+/// A guest sees where the host goes, and finds its own choice again at home.
+fn follow(table: Res<Table>, mut offer: ResMut<Offer>) {
+    let decides_there = table.is_host() && !table.is_home();
+    if !decides_there && offer.cup().id != *table.cup() {
+        offer.follow(table.cup());
+    }
 }
 
 /// What the menu was written for.

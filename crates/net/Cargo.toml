@@ -10,8 +10,8 @@ license.workspace = true
 workspace = true
 
 [features]
-server = ["dep:authority", "dep:axum", "dep:futures-util", "dep:rcgen", "dep:session", "dep:sim", "dep:tokio-tungstenite", "dep:tower-http"]
-station = ["dep:futures-util", "dep:if-addrs", "dep:sim", "dep:str0m", "dep:tokio-tungstenite"]
+server = ["dep:authority", "dep:axum", "dep:futures-util", "dep:rcgen", "dep:session", "dep:sim", "dep:tokio-tungstenite", "dep:tower-http", "dep:track"]
+station = ["dep:futures-util", "dep:if-addrs", "dep:sim", "dep:str0m", "dep:tokio-tungstenite", "dep:track"]
 # The rig of the tests, for this crate and the game.
 testing = ["server", "station", "tokio/time"]
 
@@ -35,6 +35,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
+track = { workspace = true, optional = true }
 tracing.workspace = true
 
 [dev-dependencies]

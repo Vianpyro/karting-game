@@ -2,16 +2,31 @@
 
 use std::sync::Arc;
 
-use authority::Room;
+use authority::{Courses, Room};
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
 use protocol::room::{RaceView, StageView, StationMessage::*};
 use session::{Refusal, StationId};
 use sim::{GridSize, Race, Tick, Tuning, Wish};
-use track::Track;
+use track::{Catalog, CupId, Drafts, Track};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
+
+fn catalog() -> Catalog {
+    Catalog::of_the_game(Drafts::Left).unwrap()
+}
+
+fn courses() -> Courses {
+    Courses::of(&catalog()).unwrap()
+}
+
+/// The second cup, and its track file.
+fn second() -> (CupId, String) {
+    let catalog = catalog();
+    let cup = catalog.cups().nth(1).unwrap();
+    (cup.id.clone(), cup.first().source.clone())
+}
 
 fn key(index: u8) -> StationKey {
     StationKey::new([index; 16])
@@ -22,7 +37,7 @@ fn crew(players: u8) -> Vec<Wish> {
 }
 
 fn room(players: &[u8]) -> (Room, Vec<StationId>) {
-    let mut room = Room::new(HOUSE).unwrap();
+    let mut room = Room::new(&courses());
     let ids = (0..).zip(players).map(|(i, count)| {
         let id = room.enter(key(i)).unwrap();
         room.receive(id, Players(crew(*count))).unwrap();
@@ -211,13 +226,15 @@ fn bots_fill_the_grid_and_replace_silent_players() {
 }
 
 #[test]
-fn a_room_goes_on_elsewhere_with_its_host_and_its_grid() {
+fn a_room_goes_on_elsewhere_with_its_host_its_grid_and_its_cup() {
     let (mut old, ids) = room(&[1, 2]);
     old.receive(ids[0], Grid(grid(5))).unwrap();
+    let (cup, source) = second();
+    old.receive(ids[0], Cup(cup.clone())).unwrap();
     let keys: Vec<_> = old.stations().collect();
     assert_eq!(keys, [key(0), key(1)]);
 
-    let mut new = Room::moved(HOUSE, old.grid(), &keys).unwrap();
+    let mut new = Room::moved(&courses(), old.cup(), old.grid(), &keys).unwrap();
     assert!(new.is_in_lobby());
     let second = new.enter(key(1)).unwrap();
     let first = new.enter(key(0)).unwrap();
@@ -225,6 +242,8 @@ fn a_room_goes_on_elsewhere_with_its_host_and_its_grid() {
     assert_eq!((view.host, view.you, view.grid.get()), (0, 1, 5));
     new.receive(first, Players(crew(1))).unwrap();
     new.receive(first, Start).unwrap();
+    assert_eq!(view.cup, cup);
+    assert_eq!(race(&new, first).track, source);
     assert!(!new.is_in_lobby());
 }
 
@@ -236,4 +255,29 @@ fn a_race_is_on_until_its_last_player_finishes() {
     assert!(room.is_racing());
     room.receive(ids[0], BackToLobby).unwrap();
     assert!(!room.is_racing());
+}
+
+#[test]
+fn the_host_chooses_where_the_next_race_is() {
+    let (mut room, ids) = room(&[1, 1]);
+    let (cup, source) = second();
+    assert_eq!(
+        room.receive(ids[1], Cup(cup.clone())),
+        Err(Refusal::NotHost)
+    );
+    let elsewhere = r#"[[cups]]
+id = "elsewhere"
+name = { en = "", fr = "" }
+tracks = [{ id = "a", name = { en = "", fr = "" } }]"#;
+    let elsewhere = Catalog::parse(elsewhere, &[("a", HOUSE)], Drafts::Left).unwrap();
+    let unknown = Cup(elsewhere.first().id.clone());
+    assert_eq!(room.receive(ids[0], unknown), Err(Refusal::UnknownCup));
+
+    room.receive(ids[0], Start).unwrap();
+    room.receive(ids[0], Cup(cup.clone())).unwrap();
+    assert_eq!(room.view(ids[1]).unwrap().cup, cup);
+    assert_eq!(race(&room, ids[1]).track, HOUSE, "the race goes on");
+    room.receive(ids[0], BackToLobby).unwrap();
+    room.receive(ids[0], Start).unwrap();
+    assert_eq!(race(&room, ids[1]).track, source);
 }

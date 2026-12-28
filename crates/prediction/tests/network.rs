@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use authority::Room;
+use authority::{Courses, Room};
 use input::{DriveInput, Pedal, Steer};
 use prediction::{Prediction, Progress};
 use protocol::pairing::StationKey;
@@ -11,9 +11,8 @@ use protocol::race::{MAX_DATAGRAM, decode, encode};
 use protocol::room::{StageView, StationMessage};
 use session::StationId;
 use sim::{GridSize, Kart, Race, Tuning, Vehicle, Wish};
-use track::Track;
+use track::{Catalog, Drafts, Track};
 
-const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// Steps of the test clock per second, several for each tick.
 const RATE: usize = 960;
 const TICK: usize = RATE / 120;
@@ -128,7 +127,8 @@ impl World {
 
     /// Bots fill the grid up to this size.
     fn with_bots(players: &[u8], grid: usize, quality: Quality) -> Self {
-        let mut room = Room::new(HOUSE).unwrap();
+        let mut room =
+            Room::new(&Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap());
         let ids: Vec<_> = players
             .iter()
             .enumerate()

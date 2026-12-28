@@ -35,4 +35,4 @@ A mode or a cup is asked for only when there is more than one, and always in a d
 
 - A track is added with its file and one line in the catalogue.
 - The catalogue is part of the program. A new track needs a new version of the game, and of the server for races over the network.
-- The choice is not sent to the server yet, since there is only one. The second cup will need a new message from the host and a new field in the state of the room.
+- The host of a room sends the id of the cup, and everyone in the room is told which one is next. A change made during a race waits for the next one. The server reads its own catalogue and ignores a cup it does not have, so no track comes from a player.

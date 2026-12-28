@@ -17,7 +17,7 @@ use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Wish};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
-use track::Track;
+use track::{Catalog, Drafts, Track};
 
 const GO: DriveInput = DriveInput {
     steer: input::Steer::STRAIGHT,
@@ -348,4 +348,26 @@ async fn only_its_own_machine_learns_how_many_rooms_are_open() {
     assert_eq!(open, Some(2), "a room waits for its players");
     let proxied = open_rooms(&server, "x-real-ip: 192.0.2.1\r\n").await;
     assert_eq!(proxied, None);
+}
+
+#[tokio::test]
+async fn a_whole_room_races_on_the_cup_of_its_host() {
+    let server = start_server().await;
+    let catalog = Catalog::of_the_game(Drafts::Left).unwrap();
+    let cup = catalog.cups().nth(1).unwrap();
+    let online = Online::open(&server, RoomRequest::Create).unwrap();
+    // Before the server has answered, as the menu does.
+    online.race_on(cup.id.clone());
+    online.bring(vec![Wish::default()]);
+    room(&online, "the cup", |room| room.cup == cup.id).await;
+    let Link::Open { code, .. } = online.link() else {
+        panic!("the room is open");
+    };
+    let guest = join(&server, code, 1);
+    room(&guest, "the cup", |room| room.cup == cup.id).await;
+    room(&online, "the guest", |room| room.stations == [1, 1]).await;
+    guest.race_on(catalog.first().id.clone());
+    online.start();
+    let started = room(&guest, "the race", |r| race_of(r).is_some()).await;
+    assert_eq!(race_of(&started).unwrap().track, cup.first().source);
 }
