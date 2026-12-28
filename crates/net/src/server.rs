@@ -314,6 +314,14 @@ impl Shared {
     }
 }
 
+/// An elder that gave the room away no longer knows it, and only a newer game can follow it here.
+fn is_known_to_elder(reply: &serde_json::Value) -> bool {
+    let unknown = RoomReply::Refused {
+        reason: EntryRefusal::UnknownRoom,
+    };
+    serde_json::to_value(unknown).is_ok_and(|unknown| *reply != unknown)
+}
+
 /// A game too old for this server ends its race on an elder, whose messages are not read here.
 async fn open_old_room(mut socket: WebSocket, shared: &Shared, version: u8) {
     let request = timeout(
@@ -324,7 +332,7 @@ async fn open_old_room(mut socket: WebSocket, shared: &Shared, version: u8) {
         return;
     };
     let path = format!("/room/{version}");
-    let found = shared.ask_elders::<serde_json::Value>(&path, &request, |_| true);
+    let found = shared.ask_elders(&path, &request, is_known_to_elder);
     let refused = RoomReply::Refused {
         reason: EntryRefusal::Version,
     };
@@ -457,6 +465,14 @@ async fn run_station(mut socket: WebSocket, shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_room_that_left_an_elder_is_not_found_there() {
+        let refused = |reason| serde_json::to_value(RoomReply::Refused { reason }).unwrap();
+        assert!(!is_known_to_elder(&refused(EntryRefusal::UnknownRoom)));
+        assert!(is_known_to_elder(&refused(EntryRefusal::Busy)));
+        assert!(is_known_to_elder(&"of another version".into()));
+    }
 
     #[test]
     fn its_own_machine_is_known_by_every_loopback_address() {

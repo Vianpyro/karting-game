@@ -70,12 +70,16 @@ jobs:
           docker logs server
           exit 1
 
-      # The player of this version has to enter the published server. After a change of the
-      # invitation, it must come from the published version.
+      # Players of the published version are in a race when the server is replaced.
       - name: Replace the published server during a race
         run: |
-          cargo build --locked -p net --features station --example racer
-          bash tests/deploy/handover.sh karting-server:published "$IMAGE:$VERSION" target/debug/examples/racer
+          published=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' karting-server:published)
+          git fetch --quiet --depth 1 origin "$published"
+          git worktree add --quiet --detach target/published "$published"
+          for source in target/published .; do
+            (cd "$source" && cargo build --locked -p net --features station --example racer)
+          done
+          bash tests/deploy/handover.sh karting-server:published target/published "$IMAGE:$VERSION" .
 
       - name: Publish
         if: inputs.version
