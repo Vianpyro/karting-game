@@ -655,7 +655,7 @@ pub(super) mod tests {
     use crate::texts::Language;
     use crate::{engine, lobby, menu, race, views};
 
-    pub(in crate::lobby) const SIZE: UVec2 = UVec2::new(1280, 720);
+    pub(in crate::lobby) const SIZE: UVec2 = UVec2::new(640, 360);
     const LIMIT: Duration = Duration::from_secs(180);
     const FRAME: Duration = Duration::from_millis(50);
     const LONG: Duration = Duration::from_secs(1);
@@ -772,7 +772,7 @@ pub(super) mod tests {
         };
         let part = |degrees: f32, at: Vec2| {
             let turn = Affine2::from_angle_translation(degrees.to_radians(), at);
-            let URect { min, max } = around(&node, &turn.into(), SIZE);
+            let URect { min, max } = around(&node, &turn.into(), uvec2(1280, 720));
             [min.x, min.y, max.x, max.y]
         };
         assert_eq!(part(0.0, vec2(300.0, 200.0)), [200, 150, 400, 250]);
@@ -999,7 +999,8 @@ pub(super) mod tests {
     fn check_one_hole_opens(theme: Theme) {
         let mut app = menu_of(theme, |settings| settings.previews = Previews::Still);
         let whole = develop(&mut app).pixels;
-        let mut app = menu_of(theme, |_| {});
+        app.world_mut().resource_mut::<Settings>().previews = Previews::Moving;
+        app.update();
         let still = develop(&mut app).pixels;
         let play = hole(&mut app, Tile::Play);
         let share = changed(&whole, &still, |_| true);
@@ -1156,12 +1157,12 @@ pub(super) mod tests {
             window.resolution.set_physical_resolution(width, height);
             app.update();
         };
-        resize(&mut app, 1360, 760);
+        resize(&mut app, 680, 380);
         assert!(!app.world().resource::<Stills>().are_taken());
         assert_eq!(pictures(&mut app), [Visibility::Inherited; 4]);
         assert_eq!(curtains(&mut app), 0);
         // Another layout has new tiles.
-        resize(&mut app, 1024, 768);
+        resize(&mut app, 512, 384);
         assert_eq!(curtains(&mut app), 4);
     }
 

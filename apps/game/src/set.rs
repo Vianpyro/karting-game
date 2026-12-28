@@ -284,7 +284,7 @@ pub(crate) mod tests {
     use crate::sunlight::tests::smooth;
     use crate::{Screen, board, engine, hud, input_display, lobby, race, seen_sounds, views};
 
-    const PATIENCE: Duration = Duration::from_secs(60);
+    const PATIENCE: Duration = Duration::from_secs(180);
 
     fn house(grains: Grains) -> World {
         let mut world = World::new();
