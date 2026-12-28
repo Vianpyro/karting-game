@@ -6,7 +6,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::color::Color;
 use bevy::prelude::*;
 use input::DriveInput;
-use sim::{BALLS, Body, Event, Ground, KART_RADIUS, KartId, Race, TICKS_PER_SECOND, WHEELS};
+use sim::{Body, Event, Ground, KART_RADIUS, KartId, Race, TICKS_PER_SECOND, WHEELS};
 use track::VERGE;
 
 use super::control::Inspected;
@@ -159,10 +159,10 @@ impl Scene<'_> {
 fn colliders(scene: Scene, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Colliders);
-    for (_, body) in scene.bodies() {
-        for ball in BALLS {
-            let at = body.position + body.orientation * ball;
-            lines.sphere(at, KART_RADIUS, color).resolution(24);
+    for (id, body) in scene.bodies() {
+        for ball in scene.race().chassis_of(id).balls() {
+            let at = body.position + body.orientation * ball.at;
+            lines.sphere(at, ball.radius, color).resolution(24);
         }
     }
 }

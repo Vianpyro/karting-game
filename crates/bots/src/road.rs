@@ -19,8 +19,8 @@ const MARGIN: f32 = 1.3;
 const CAUTION: f32 = 14.0;
 /// And from this far even if it is not slower.
 const NEAR: f32 = 4.0;
-/// Room kept beside another kart.
-const ROOM: f32 = 2.0 * KART_RADIUS + 0.6;
+/// Between the middles of two karts side by side. The widest measure 1.92 m over their wheels.
+const ROOM: f32 = 2.7;
 
 /// The road as the driver of a kart sees it.
 pub(crate) struct Road<'a> {
@@ -337,15 +337,21 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let lane =
             |lane, mine, others: &[(f32, f32)]| free_lane(lane, mine, 4.0, others.iter().copied());
         assert_eq!(lane(1.0, 0.0, &[]), 1.0);
-        assert_eq!(lane(1.0, 0.0, &[(5.0, -1.3), (5.0, 3.3)]), 1.0);
-        assert!(is_near(lane(1.0, 0.0, &[(5.0, 1.0)]), -1.2));
-        assert!(is_near(lane(1.0, 1.1, &[(5.0, 1.0)]), 3.2));
+        assert_eq!(lane(1.0, 0.0, &[(5.0, 0.9 - ROOM), (5.0, 1.1 + ROOM)]), 1.0);
+        assert!(is_near(lane(1.0, 0.0, &[(5.0, 1.0)]), 1.0 - ROOM));
+        assert!(is_near(lane(1.0, 1.1, &[(5.0, 1.0)]), 1.0 + ROOM));
         assert!(
-            is_near(lane(1.0, 2.0, &[(5.0, 2.0)]), -0.2),
+            is_near(lane(1.0, 2.0, &[(5.0, 2.0)]), 2.0 - ROOM),
             "no room outside"
         );
-        assert!(is_near(lane(-1.0, -2.0, &[(5.0, -2.0)]), 0.2), "nor inside");
-        assert!(is_near(lane(0.0, 0.5, &[(9.0, 1.0), (5.0, -1.0)]), 1.2));
+        assert!(
+            is_near(lane(-1.0, -2.0, &[(5.0, -2.0)]), ROOM - 2.0),
+            "nor inside"
+        );
+        assert!(is_near(
+            lane(0.0, 0.5, &[(9.0, 1.0), (5.0, -1.0)]),
+            ROOM - 1.0
+        ));
         assert_eq!(free_lane(0.0, 0.0, 1.0, [(5.0, 0.0)].into_iter()), 0.0);
     }
 
@@ -359,7 +365,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             road(&race, 0, 0.0, speed).beside_others(0.5, 4.0)
         };
         assert_eq!(lane(50.0, 20.0), 0.5);
-        assert!(is_near(lane(10.0, 20.0), -2.2));
+        assert!(is_near(lane(10.0, 20.0), -ROOM));
         assert_eq!(lane(10.0, 0.0), 0.5, "as fast");
         assert_eq!(lane(-10.0, 20.0), 0.5);
 

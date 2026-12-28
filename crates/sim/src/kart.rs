@@ -351,12 +351,15 @@ impl Kart {
         wheels::weigh(&self.body, chassis, footing, demand, tuning)
     }
 
-    fn footing<'a>(&self, Moment { track, .. }: Moment<'a>) -> Footing<'a> {
+    fn footing<'a>(&self, Moment { track, chassis, .. }: Moment<'a>) -> Footing<'a> {
         let spot = self.progress.spot();
+        let road = track.at(spot);
+        let centre = self.body.position + self.body.orientation * chassis.centre_of_gravity;
         Footing {
             track,
             spot,
-            road: track.at(spot),
+            road,
+            is_above: (centre - road.position).dot(road.up()) >= 0.0,
         }
     }
 

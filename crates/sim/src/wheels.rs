@@ -134,17 +134,30 @@ impl Reach {
     }
 }
 
+/// What a point of a kart is above, or in.
+pub(crate) enum Under {
+    /// `height` is negative below the surface.
+    Surface {
+        normal: Vec3,
+        height: f32,
+        ground: Ground,
+    },
+    /// The side or the bottom of the road, closer than its surface to a point that is in it.
+    Behind { normal: Vec3, depth: f32 },
+}
+
 /// The place of the kart, from which its wheels look for the ground.
 #[derive(Clone, Copy)]
 pub(crate) struct Footing<'a> {
     pub(crate) track: &'a Track,
     pub(crate) spot: Spot,
     pub(crate) road: Sample,
+    /// Whether the centre of gravity of the kart is higher than the road.
+    pub(crate) is_above: bool,
 }
 
 impl Footing<'_> {
-    /// The road under a wheel, and how high the wheel is above it.
-    pub(crate) fn under(&self, point: Vec3) -> Option<(Vec3, f32, Ground)> {
+    pub(crate) fn under(&self, point: Vec3) -> Option<Under> {
         let from_kart = point - self.road.position;
         let aside = from_kart.dot(self.road.right).abs();
         // The road of a kart is the closest, so there is no other one under a kart that falls.
@@ -161,12 +174,36 @@ impl Footing<'_> {
         }
         let up = road.up();
         let height = (point - road.position).dot(up);
-        let ground = match across(&road) - road.half_width {
-            beyond if beyond <= 0.0 => Ground::Road,
-            beyond if beyond <= track::VERGE => Ground::Verge,
+        let beyond = across(&road) - road.half_width;
+        let ground = match beyond {
+            _ if beyond <= 0.0 => Ground::Road,
+            _ if beyond <= track::VERGE => Ground::Verge,
             _ => return None,
         };
-        (height > -ROAD_THICKNESS).then_some((up, height, ground))
+        if height <= -ROAD_THICKNESS {
+            return None;
+        }
+        let (aside, below) = (track::VERGE - beyond, ROAD_THICKNESS + height);
+        // However hard it lands, a kart leaves the road by the surface that it came through.
+        let landed = self.is_above && aside >= ROAD_THICKNESS;
+        Some(if landed || height >= -aside.min(below) {
+            Under::Surface {
+                normal: up,
+                height,
+                ground,
+            }
+        } else if !self.is_above && below < aside {
+            Under::Behind {
+                normal: -up,
+                depth: below,
+            }
+        } else {
+            let side = (point - road.position).dot(road.right).signum();
+            Under::Behind {
+                normal: road.right * side,
+                depth: aside,
+            }
+        })
     }
 }
 
@@ -260,6 +297,8 @@ struct Stand {
     velocity: Vec3,
     compression: f32,
     load: f32,
+    /// Of the weight of a kart at rest.
+    share: f32,
 }
 
 /// How a wheel on the ground moves over it.
@@ -279,21 +318,28 @@ fn level(pair: &mut [Option<Stand>; 2], tuning: &Tuning) {
     let [Some(left), Some(right)] = pair else {
         return;
     };
-    let given = tuning.roll_bar * stiffness(tuning) / WHEELS as f32
-        * (left.compression - right.compression)
-        / 2.0;
+    let given =
+        tuning.roll_bar * stiffness(tuning) * left.share * (left.compression - right.compression)
+            / 2.0;
     let given = given.clamp(-left.load, right.load);
     left.load += given;
     right.load -= given;
 }
 
-fn stand(wheel: Vec3, body: &Body, footing: Footing, tuning: &Tuning) -> Option<Stand> {
-    let arm = body.orientation * wheel;
-    let (normal, height, ground) = footing.under(body.position + arm)?;
+fn stand(mount: &Mount, body: &Body, footing: Footing, tuning: &Tuning) -> Option<Stand> {
+    let arm = body.orientation * mount.at;
+    let Under::Surface {
+        normal,
+        height,
+        ground,
+    } = footing.under(body.position + arm)?
+    else {
+        return None;
+    };
     let velocity = body.speed_at(arm);
     let leaning = (body.orientation * Vec3::Y).dot(normal);
     let compression = tuning.sag - height / leaning.max(FLATTEST);
-    let load = spring(compression, velocity.dot(normal), tuning);
+    let load = mount.share * spring(compression, velocity.dot(normal), tuning);
     (leaning > FLATTEST && compression > 0.0).then_some(Stand {
         arm,
         normal,
@@ -301,6 +347,7 @@ fn stand(wheel: Vec3, body: &Body, footing: Footing, tuning: &Tuning) -> Option<
         velocity,
         compression,
         load,
+        share: mount.share,
     })
 }
 
@@ -336,7 +383,7 @@ pub(crate) fn weigh(
     let mut moment = Vec3::ZERO;
     let mut standing = chassis
         .wheels
-        .map(|mount| stand(mount.at, body, footing, tuning));
+        .map(|mount| stand(&mount, body, footing, tuning));
     for pair in standing.as_chunks_mut::<2>().0 {
         level(pair, tuning);
     }
@@ -362,7 +409,7 @@ pub(crate) fn weigh(
         let slide = stands.velocity.dot(aside);
         // Sharing between the axles too would spin a kart that brakes in a turn, its weight going
         // ahead.
-        let share = 0.5 * stands.load / carried(mount.axle).max(f32::EPSILON);
+        let share = 2.0 * stands.share * stands.load / carried(mount.axle).max(f32::EPSILON);
         let side = (-slide * grip - gravity.dot(aside)) * share;
         Slip {
             ahead,
@@ -495,7 +542,7 @@ fn stiffness(tuning: &Tuning) -> f32 {
     (tuning.gravity / tuning.sag).min(HARDEST)
 }
 
-/// What a wheel carries.
+/// What the wheels carry together when all of them are pressed this much.
 fn spring(compression: f32, rising: f32, tuning: &Tuning) -> f32 {
     let stiffness = stiffness(tuning);
     let beyond = (compression - tuning.sag - TRAVEL).max(0.0);
@@ -503,7 +550,7 @@ fn spring(compression: f32, rising: f32, tuning: &Tuning) -> f32 {
     let carried =
         stiffness * (compression - tuning.sag) + tuning.gravity + HARDENING * stiffness * beyond
             - damping * rising;
-    carried.max(0.0) / WHEELS as f32
+    carried.max(0.0)
 }
 
 #[cfg(test)]
@@ -513,6 +560,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::Vehicle;
     use crate::chassis::Drive;
     use crate::time::STEP;
 
@@ -568,7 +616,7 @@ mod tests {
             Self {
                 body: Body::at_rest(&road),
                 spot: track.place(road.position, distance).spot(),
-                chassis: Chassis::COMMON,
+                chassis: *Vehicle::Clockwork.chassis(),
                 track,
             }
         }
@@ -595,6 +643,7 @@ mod tests {
                 track: &self.track,
                 spot: self.spot,
                 road: self.track.at(self.spot),
+                is_above: true,
             };
             weigh(
                 &self.body,
@@ -715,7 +764,7 @@ mod tests {
     fn a_drift_turns_as_much_as_it_is_steered() {
         let of = |acceleration| {
             let tuning = Tuning::default();
-            Turning::of(24.0, acceleration, &Chassis::COMMON, &tuning)
+            Turning::of(24.0, acceleration, Vehicle::Clockwork.chassis(), &tuning)
         };
         let (automatic, manual) = (of(Acceleration::Automatic), of(Acceleration::Manual));
         assert!(automatic.drifting(1.0) <= automatic.upright + 1e-4);

@@ -137,10 +137,10 @@ fn turn_in_a_second(input: DriveInput) -> f32 {
 
 #[test]
 fn a_drift_can_be_tightened_or_widened() {
-    near(turn_in_a_second(turning(1.0)), 1.14, 0.03);
-    near(turn_in_a_second(turning(-0.5)), -0.575, 0.02);
-    near(turn_in_a_second(drifting(1.0)), 1.35, 0.15);
-    near(turn_in_a_second(drifting(-1.0)), -1.35, 0.15);
+    near(turn_in_a_second(turning(1.0)), 1.19, 0.03);
+    near(turn_in_a_second(turning(-0.5)), -0.6, 0.02);
+    near(turn_in_a_second(drifting(1.0)), 1.9, 0.1);
+    near(turn_in_a_second(drifting(-1.0)), -1.9, 0.1);
 
     let mut race = at_speed(&flat());
     hold(&mut race, drifting(1.0), 0.1);
@@ -165,7 +165,7 @@ fn a_drift_slides_more_than_a_turn() {
         body.velocity.cross(facing).length() / body.velocity.length()
     };
     near(slide(turning(1.0)), 0.02, 0.02);
-    near(slide(drifting(1.0)), 0.32, 0.05);
+    near(slide(drifting(1.0)), 0.49, 0.05);
 }
 
 #[test]
@@ -281,9 +281,7 @@ fn a_boost_exceeds_the_top_speed_then_fades() {
     drift_wide(&mut race, 2.1);
     near(hold(&mut race, GO, 1.0).body().speed(), 31.4, 0.4);
     while race.clock() < 13.0 {
-        let mut input = pilot(first(&race), &track, 0.0);
-        // Steering fully during a boost tips the kart.
-        input.steer = Steer::new(0.5 * input.steer.get());
+        let input = pilot(first(&race), &track, 0.0);
         race.step(|_| input);
     }
     near(first(&race).body().speed(), 25.0, 0.5);
@@ -405,7 +403,7 @@ fn a_kart_gives_part_of_its_speed_to_the_one_it_hits() {
         assert!(gap > 2.0 * sim::KART_RADIUS - 1e-3);
         if front > 0.1 {
             near(front / before, 0.8, 0.1);
-            near(back / before, 0.2, 0.1);
+            near(back / before, 0.3, 0.1);
             break;
         }
     }

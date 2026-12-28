@@ -7,7 +7,10 @@ use input::{Acceleration, Button, DriveInput, Pedal, Steer};
 use proptest::prelude::*;
 use track::Track;
 
-use crate::{GridSize, Kart, KartEvent, KartId, Motion, Race, TICKS_PER_SECOND, Tuning};
+use crate::{
+    Entrant, Grid, GridSize, Kart, KartEvent, KartId, Motion, Race, TICKS_PER_SECOND, Tuning,
+    Vehicle,
+};
 
 const GO: DriveInput = DriveInput {
     steer: Steer::STRAIGHT,
@@ -67,9 +70,21 @@ fn turned_over(kart: &mut Kart) {
     kart.body.orientation *= Quat::from_rotation_z(3.0);
 }
 
-/// At top speed, facing along the road.
+/// At this speed, facing along the road.
 fn fast(speed: f32) -> Race {
-    let mut race = plain(1);
+    fast_in(Vehicle::Clockwork, speed)
+}
+
+fn fast_in(vehicle: Vehicle, speed: f32) -> Race {
+    let entrant = Entrant {
+        vehicle,
+        ..Entrant::of_place(0)
+    };
+    let mut race = plain(1).with(Grid::try_from(vec![entrant]).unwrap());
+    while race.clock() < 0.1 {
+        race.step(|_| DriveInput::default());
+    }
+    race.place(KartId(0), 100.0);
     change(&mut race, 0, |kart| {
         kart.body.velocity = kart.body.forward() * speed;
     });
@@ -92,10 +107,6 @@ fn a_kart_on_its_back_returns_after_a_while() {
     assert!(leaning(&race, 0) > 0.999);
 
     assert_eq!(run(&mut race, GO, 1.2), [KartEvent::Returned]);
-    println!(
-        "{:?}",
-        race.karts[0].protected_until.seconds_since(race.tick())
-    );
     let left = race.karts[0].protection_left(race.tick()).unwrap();
     assert!((1.0..=2.0).contains(&left), "{left}");
     run(&mut race, GO, 2.0);
@@ -130,47 +141,61 @@ fn the_brake_stops_a_kart_that_turns_in_the_air() {
     assert!((spin(GO) - 14.0_f32.sqrt()).abs() < 1e-3);
 }
 
-fn lowest(race: &mut Race, input: DriveInput, seconds: f32) -> f32 {
-    let mut lowest = 1.0_f32;
-    for _ in 0..(seconds * TICKS_PER_SECOND as f32) as u32 {
+/// How far a kart leans while it turns right from the left of the road.
+fn lowest(mut race: Race, input: DriveInput) -> f32 {
+    change(&mut race, 0, |kart| {
+        kart.body.position -= kart.body.orientation * Vec3::X * 12.0;
+    });
+    let ticks = (1.2 * TICKS_PER_SECOND as f32) as u32;
+    (0..ticks).fold(1.0, |lowest: f32, _| {
         race.step(|_| input);
-        lowest = lowest.min(leaning(race, 0));
-    }
-    lowest
+        lowest.min(leaning(&race, 0))
+    })
 }
 
+/// Heavy or narrow enough for its height to roll over in a turn.
+const TALL: [Vehicle; 2] = [Vehicle::Soapbox, Vehicle::Tractor];
+
 #[test]
-fn turning_at_top_speed_tips_only_with_a_boost() {
+fn turning_at_top_speed_tips_only_tall_karts_with_a_boost() {
     let right = DriveInput {
         steer: Steer::new(1.0),
         ..GO
     };
-    let calm = lowest(&mut fast(25.0), right, 1.0);
-    assert!(calm > 0.98, "{calm}");
-    let mut race = fast(33.0);
-    change(&mut race, 0, |kart| kart.boost_for_test(1_000));
-    let boosted = lowest(&mut race, right, 1.0);
-    assert!(boosted < 0.9, "{boosted}");
+    for vehicle in Vehicle::ALL {
+        let calm = lowest(fast_in(*vehicle, 25.0), right);
+        assert!(calm > 0.98, "{vehicle:?} {calm}");
+        let mut race = fast_in(*vehicle, 33.0);
+        change(&mut race, 0, |kart| kart.boost_for_test(1_000));
+        let boosted = lowest(race, right);
+        assert_eq!(
+            boosted < 0.9,
+            TALL.contains(vehicle),
+            "{vehicle:?} {boosted}"
+        );
+    }
 }
 
 #[test]
-fn a_drift_is_only_risky_with_the_accelerator_in_hand() {
-    let tilt = |acceleration| {
-        let drift = DriveInput {
-            steer: Steer::new(1.0),
-            drift: Button::Down,
-            acceleration,
-            ..GO
+fn a_drift_is_only_risky_in_a_tall_kart_with_the_accelerator_in_hand() {
+    for vehicle in Vehicle::ALL {
+        let tilt = |acceleration| {
+            let drift = DriveInput {
+                steer: Steer::new(1.0),
+                drift: Button::Down,
+                acceleration,
+                ..GO
+            };
+            lowest(fast_in(*vehicle, 25.0), drift)
         };
-        lowest(&mut fast(25.0), drift, 1.0)
-    };
-    let (automatic, manual) = (tilt(Acceleration::Automatic), tilt(Acceleration::Manual));
-    assert!(automatic > 0.98, "{automatic}");
-    assert!(manual < automatic - 0.01, "{manual} {automatic}");
+        let (automatic, manual) = (tilt(Acceleration::Automatic), tilt(Acceleration::Manual));
+        assert!(automatic > 0.98, "{vehicle:?} {automatic}");
+        assert_eq!(manual < 0.9, TALL.contains(vehicle), "{vehicle:?} {manual}");
+    }
 }
 
 #[test]
-fn a_contact_turns_and_tilts_a_kart_that_is_not_protected() {
+fn a_contact_turns_a_kart_without_rolling_it_over() {
     let hit = |protected: bool| {
         let mut race = plain(2);
         let target = race.karts[0].body;
@@ -195,10 +220,36 @@ fn a_contact_turns_and_tilts_a_kart_that_is_not_protected() {
         assert!(moved > 0.5, "{moved}");
         (lowest, spin)
     };
-    let (tilt, spin) = hit(false);
-    assert!(tilt < 0.995 && spin > 1.0, "{tilt} {spin}");
-    let (tilt, _) = hit(true);
-    assert!(tilt > 0.98, "{tilt}");
+    let (free, protected) = (hit(false), hit(true));
+    assert!(
+        free.0 > 0.98 && protected.0 > 0.98,
+        "{free:?} {protected:?}"
+    );
+    assert!(free.1 > 1.0 && protected.1 < 0.5, "{free:?} {protected:?}");
+}
+
+/// Seconds until a kart drives after being thrown, unless it never does.
+fn drives_after(velocity: Vec3, spin: Vec3, turned: Quat, height: f32) -> Option<f32> {
+    let mut race = plain(1);
+    change(&mut race, 0, |kart| {
+        kart.body.position.y += height;
+        kart.body.velocity = velocity;
+        kart.body.spin = spin;
+        kart.body.orientation = turned;
+    });
+    (1..100).map(|n| n as f32 / 10.0).find(|_| {
+        run(&mut race, GO, 0.1);
+        let kart = race.karts[0];
+        assert!(kart.body.position.is_finite() && kart.body.spin.length() < 60.0);
+        kart.motion() == Motion::Rolling && kart.body.speed() > 3.0
+    })
+}
+
+#[test]
+fn a_hard_landing_does_not_sink_a_kart_into_the_road() {
+    let (velocity, spin) = (Vec3::X * -28.85, Vec3::new(-9.66, 4.42, 0.0));
+    let after = drives_after(velocity, spin, Quat::from_rotation_z(4.823), 0.612);
+    assert!(after.is_some());
 }
 
 proptest! {
@@ -212,24 +263,35 @@ proptest! {
         turned in 0.0_f32..6.3,
         height in 0.5_f32..3.0,
     ) {
+        let axis = Vec3::from(axis).normalize_or(Vec3::X);
+        let turned = Quat::from_axis_angle(axis, turned);
+        prop_assert!(drives_after(velocity.into(), spin.into(), turned, height).is_some());
+    }
+
+    #[test]
+    fn the_edge_of_the_road_does_not_throw_a_kart_up(
+        angle in -1.5_f32..1.5,
+        speed in 0.0_f32..27.0,
+        offset in 15.0_f32..17.6,
+        slide in -6.0_f32..10.0,
+        steer in -1.0_f32..1.0,
+    ) {
+        /// In metres per second. Karts used to leave it at up to 27.
+        const FASTEST: f32 = 8.0;
         let mut race = plain(1);
         change(&mut race, 0, |kart| {
-            kart.body.position.y += height;
-            kart.body.velocity = velocity.into();
-            kart.body.spin = spin.into();
-            let axis = Vec3::from(axis).normalize_or(Vec3::X);
-            kart.body.orientation = Quat::from_axis_angle(axis, turned);
+            let right = kart.body.orientation * Vec3::X;
+            kart.body.position += right * offset;
+            kart.body.orientation = Quat::from_rotation_y(-angle) * kart.body.orientation;
+            kart.body.velocity = kart.body.forward() * speed + right * slide;
         });
-        let mut waited = 0.0;
-        let drives = |race: &Race| {
-            race.karts[0].motion() == Motion::Rolling && race.karts[0].body.speed() > 3.0
-        };
-        while !drives(&race) {
-            run(&mut race, GO, 0.1);
+        let input = DriveInput { pedal: Pedal::Coast, steer: Steer::new(steer), ..GO };
+        for _ in 0..300 {
+            race.step(|_| input);
             let body = race.karts[0].body;
-            prop_assert!(body.position.is_finite() && body.spin.length() < 60.0, "{body:?}");
-            waited += 0.1;
-            prop_assert!(waited < 10.0, "{:?}", race.karts[0]);
+            let centre = race.chassis_of(KartId(0)).centre_of_gravity;
+            let rising = body.speed_at(body.orientation * centre).y;
+            prop_assert!(rising < FASTEST, "{rising}");
         }
     }
 }

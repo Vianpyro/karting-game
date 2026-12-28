@@ -17,7 +17,7 @@ mod vehicle;
 mod wheels;
 
 pub use body::Body;
-pub use chassis::{Axle, BALLS, Chassis, Drive, Mount, WHEELS};
+pub use chassis::{Axle, Ball, Chassis, Drive, Mount, WHEELS};
 pub use entrant::{Driver, Entrant, Grid, Wish};
 pub use event::{BoostCause, Event, KartEvent};
 pub use fingerprint::Fingerprint;

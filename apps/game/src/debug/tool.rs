@@ -102,7 +102,7 @@ tools! {
         "Boosts, dérapages, contacts, chutes, tours et arrivées.";
 
     Colliders = "collisions", Some('c'), Space, Drawing([255, 90, 90]), Exact, "Volumes de collision",
-        "Les sphères utilisées par la simulation. Les roues et les modèles 3D ne comptent pas.";
+        "Les sphères utilisées par la simulation, deux pour le corps et une par roue. Les modèles 3D ne comptent pas.";
     Edges = "bords", Some('b'), Space, Drawing([255, 220, 60]), Exact, "Bords de la route",
         "Bord de la route, puis bord de l'accotement. Au-delà, le kart tombe.";
     CentreLine = "axe", Some('a'), Space, Drawing([120, 200, 255]), Exact, "Ligne centrale",

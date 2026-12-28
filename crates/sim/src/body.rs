@@ -7,7 +7,7 @@ use track::Sample;
 use crate::chassis::Chassis;
 use crate::time::STEP;
 use crate::tuning::Tuning;
-use crate::wheels::Footing;
+use crate::wheels::{Footing, Under};
 
 /// A kart that moves further in one tick was put back on the road.
 const JUMP: f32 = 2.0;
@@ -103,7 +103,7 @@ impl Body {
     /// What a moment around the centre of gravity adds to the spin.
     pub(crate) fn turned_by(&self, moment: Vec3, chassis: &Chassis) -> Vec3 {
         let local = self.orientation.inverse() * moment;
-        self.orientation * (local / (chassis.spread * chassis.spread))
+        self.orientation * (local / chassis.inertia)
     }
 
     /// How much speed a push of 1 along a direction gives to the point that receives it.
@@ -129,21 +129,21 @@ impl Body {
         tuning: &Tuning,
     ) -> bool {
         let up = footing.road.up();
-        let (mut touches, mut deepest) = (false, 0.0_f32);
+        let (mut touches, mut out) = (false, Vec3::ZERO);
         for corner in chassis.corners {
             let arm = self.orientation * corner;
             let point = self.position + arm;
             if (point - footing.road.position).dot(up) > FAR {
                 continue;
             }
-            let Some((normal, height, _)) = footing.under(point) else {
-                continue;
+            let (normal, depth) = match footing.under(point) {
+                Some(Under::Surface { normal, height, .. }) if height <= CLOSE => (normal, -height),
+                Some(Under::Behind { normal, depth }) => (normal, depth),
+                _ => continue,
             };
-            if height > CLOSE {
-                continue;
-            }
             touches = true;
-            deepest = deepest.max(-height);
+            // As far as the deepest corner along each direction.
+            out += normal * (depth - out.dot(normal)).max(0.0);
             let speed = self.speed_at(arm);
             let closing = -speed.dot(normal);
             if closing <= 0.0 {
@@ -155,7 +155,7 @@ impl Body {
             let rub = (slide.length() / self.yields(arm, along, chassis)).min(tuning.scrape * push);
             self.strike(arm, normal * push - along * rub, chassis);
         }
-        self.position += up * deepest;
+        self.position += out;
         touches
     }
 }

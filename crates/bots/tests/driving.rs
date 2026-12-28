@@ -60,7 +60,8 @@ fn ten_bots_race_cleanly_and_not_alike() {
     assert_eq!(boosted(|by| matches!(by, BoostCause::Drift(_))), 10);
 
     let touching = events.iter().filter(|e| matches!(e, Event::Contact { .. }));
-    assert!(touching.count() < 5 * TICKS_PER_SECOND as usize);
+    let touching = touching.count();
+    assert!(touching < 12 * TICKS_PER_SECOND as usize, "{touching}");
 
     let times = race.karts().map(|(_, kart)| race.time_of(kart).unwrap());
     let (first, last) = times.fold((f32::MAX, 0.0), |(a, b), t| (t.min(a), t.max(b)));

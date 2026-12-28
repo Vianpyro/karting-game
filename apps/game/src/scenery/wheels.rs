@@ -125,9 +125,10 @@ pub(crate) fn roll(
 mod tests {
     use std::f32::consts::PI;
 
-    use sim::Entrant;
+    use sim::{Entrant, Vehicle};
 
     use super::*;
+    use crate::scenery::toys::kart_of;
     use crate::settings::Look;
 
     #[test]
@@ -167,6 +168,17 @@ mod tests {
             let steers = matches!(rolling, Rolling::Front { .. });
             let is_wheel = !matches!(rolling, Rolling::Key);
             assert_eq!(steers, is_wheel && at.z < 0.0, "{rolling:?} at {at}");
+        }
+    }
+
+    #[test]
+    fn the_wheels_that_are_drawn_are_those_that_drive() {
+        for vehicle in Vehicle::ALL {
+            let drawn = kart_of(*vehicle).wheels.iter().map(|wheel| wheel.at);
+            for (drawn, driven) in drawn.zip(&vehicle.chassis().wheels) {
+                let axle = driven.at.with_y(driven.radius);
+                assert!(drawn.distance(axle) < 1e-3, "{vehicle:?} {drawn} {axle}");
+            }
         }
     }
 

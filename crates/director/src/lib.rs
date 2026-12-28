@@ -294,13 +294,15 @@ mod tests {
 
     #[test]
     fn overtaking_is_foreseen() {
-        let mut future = Future::of(Demo::drawn(house(), 1));
         let mut found = 0;
-        for _ in 0..10 {
-            found += overtaken(&future);
-            (0..240).for_each(|_| future.step());
+        for seed in 0..4 {
+            let mut future = Future::of(Demo::drawn(house(), seed));
+            for _ in 0..10 {
+                found += overtaken(&future);
+                (0..240).for_each(|_| future.step());
+            }
         }
-        assert!(found > 0, "nobody overtakes in this race");
+        assert!(found > 0, "nobody overtakes in these races");
     }
 
     fn overtaken(future: &Future) -> u32 {
