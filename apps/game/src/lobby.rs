@@ -46,6 +46,12 @@ use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
 
 pub fn plugin(app: &mut App) {
+    // It writes on each camera, and would find those of the menu removed.
+    #[cfg(feature = "workshop")]
+    app.configure_sets(
+        Update,
+        Build.after(bevy::dev_tools::render_debug::update_overlay),
+    );
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
