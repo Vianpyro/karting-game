@@ -201,10 +201,12 @@ jobs:
         run: cargo build --locked -p server && cargo build --locked -p net --features station --example station
 
       - name: Browsers
-        # A download sometimes hangs until the job is stopped.
+        # A download sometimes hangs until the job is stopped. Only root can stop apt.
         run: |
           for _ in 1 2 3; do
-            timeout -k 10 240 npx playwright install --with-deps chromium webkit && exit 0
+            sudo env "PATH=$PATH" timeout -k 10 240 npx playwright install-deps chromium webkit &&
+              timeout -k 10 240 npx playwright install chromium webkit && exit 0
+            sudo dpkg --configure -a
           done
           exit 1
 
