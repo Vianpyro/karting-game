@@ -217,6 +217,8 @@ The network, the sound and the loading of files run on their own threads and exc
 
 What a race is drawn from is prepared behind the menu, on the threads of Bevy for long work, and kept from one race to the next (#adr("0028")). A camera draws it below the menu until all its shaders are compiled. The tiles then show a race of bots in it, which is never the race of a player (#adr("0031")).
 
+Players who do not hear the race can see its sounds. Rays leave the karts that make a noise, and dots stay for half a second where they land (#adr("0034")). Without this setting, nothing of it runs.
+
 The server runs 120 ticks per second. A station runs as many ticks as real time requires, up to fifteen per frame, and draws as often as it can or as the player's cap allows (#adr("0014")). Its clock runs up to 10 % faster or slower so that its inputs reach the server two ticks before they are needed. The worst moment of each half second decides, and a station that is late hurries at once.
 
 On a television with phones, the target of 80 ms from touch to picture is split as follows. These are estimates until the spike measures them.

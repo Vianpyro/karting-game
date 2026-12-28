@@ -275,10 +275,11 @@ mod tests {
     use crate::matter::Grains;
     use crate::players::LocalPlayers;
     use crate::scenery::{Flame, Model, Spark, seat_karts};
-    use crate::settings::{Detail, Theme};
+    use crate::seen_sounds::Sheet;
+    use crate::settings::{Detail, SeenSounds, Theme};
     use crate::sunlight::Toy;
     use crate::sunlight::tests::smooth;
-    use crate::{Screen, board, engine, hud, input_display, lobby, race, views};
+    use crate::{Screen, board, engine, hud, input_display, lobby, race, seen_sounds, views};
 
     const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -574,6 +575,7 @@ mod tests {
                 hud::plugin,
                 board::plugin,
                 input_display::plugin,
+                seen_sounds::plugin,
             ));
         app.finish();
         app.cleanup();
@@ -680,6 +682,7 @@ mod tests {
         /// The longest that a race accepts. A software renderer takes 0.4 s for a frame.
         const FRAME: Duration = Duration::from_millis(250);
         let mut app = game(look);
+        app.world_mut().resource_mut::<Settings>().seen_sounds = SeenSounds::All;
         rehearse(&mut app);
         // The tiles have their own shaders, which come right after.
         let start = Instant::now();
@@ -689,7 +692,7 @@ mod tests {
         }
         let ready = pipelines(&app).len();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
-        let mut seen = [false; 2];
+        let mut seen = [false; 3];
         for (views, until) in [(1, 5.0), (2, f32::MIN), (GRID_PLACES, f32::MIN)] {
             while app.world().resource::<LocalPlayers>().len() < views {
                 join(&mut app);
@@ -704,11 +707,12 @@ mod tests {
                 frames += 1;
                 seen[0] |= is_seen::<Flame>(&mut app);
                 seen[1] |= is_seen::<Spark>(&mut app);
+                seen[2] |= is_seen::<Sheet>(&mut app);
             }
             assert_eq!(pipelines(&app)[ready..], [""; 0], "with {views} views");
             go_to(&mut app, Screen::Lobby);
         }
-        assert_eq!(seen, [true; 2], "the race did not show everything");
+        assert_eq!(seen, [true; 3], "the race did not show everything");
     }
 
     #[test]

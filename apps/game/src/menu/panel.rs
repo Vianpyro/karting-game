@@ -356,6 +356,8 @@ fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
         Row::Detail => (menu.detail)(settings.detail).into(),
         Row::Headlights => (menu.headlights)(settings.headlights).into(),
         Row::Inputs => (menu.inputs)(settings.inputs).into(),
+        Row::SeenSounds => (menu.seen_sounds)(settings.seen_sounds).into(),
+        Row::SoundShapes => (menu.sound_shapes)(settings.sound_shapes).into(),
         Row::Previews => (menu.previews)(settings.previews).into(),
         Row::Discord => (menu.discord)(settings.discord).into(),
         Row::Frames(moment) => (menu.rate)(settings.frames.rate(moment)),

@@ -30,6 +30,7 @@ pub mod presence;
 mod qr_code;
 pub mod race;
 mod scenery;
+pub mod seen_sounds;
 mod set;
 pub mod settings;
 pub mod sound;

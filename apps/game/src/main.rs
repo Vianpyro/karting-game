@@ -11,7 +11,7 @@ use game::sound::{self, Output};
 use game::table::Server;
 use game::{
     SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, presence, race,
-    views,
+    seen_sounds, views,
 };
 
 fn main() -> AppExit {
@@ -55,6 +55,7 @@ fn main() -> AppExit {
         hud::plugin,
         board::plugin,
         input_display::plugin,
+        seen_sounds::plugin,
         sound::plugin,
         presence::plugin,
         debug::plugin,

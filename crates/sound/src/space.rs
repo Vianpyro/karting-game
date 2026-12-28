@@ -124,7 +124,7 @@ impl Space {
     }
 
     /// Whether nothing is between two points.
-    pub(crate) fn is_clear(&self, from: Vec3, to: Vec3) -> bool {
+    pub fn is_clear(&self, from: Vec3, to: Vec3) -> bool {
         self.wall(from, to).is_none()
     }
 

@@ -42,6 +42,7 @@
   [#adr("0031", body: "0031")], [The tiles of the menu show a race], [Accepted, to validate],
   [#adr("0032", body: "0032")], [Values of the debug mode can be pinned], [Accepted, to validate],
   [#adr("0033", body: "0033")], [A picture is drawn as soon as its input is read], [Accepted, to validate],
+  [#adr("0034", body: "0034")], [Dots show where sounds land], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -77,3 +78,4 @@
 #include "0031-previews.typ"
 #include "0032-pinned-values.typ"
 #include "0033-fresh-pictures.typ"
+#include "0034-seen-sounds.typ"

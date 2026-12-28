@@ -148,7 +148,7 @@ Each step ends with a stop for review.
    - 3d. The screen of sound settings, on F1. *Done.*
    - 3e. Echoes and muffled karts from the scenery (ADR-0025). *Written, to be judged by ear and measured on the target PC.*
    - 3f. Materials and light in three looks, on the grey track (ADR-0027). *Done, and measured on the target PC.*
-   - 3g. A display of sounds for deaf and hard-of-hearing players, on the same rays.
+   - 3g. A display of sounds for deaf and hard-of-hearing players, on the same shapes (ADR-0034). *Written, to be judged in a race and measured on the target PC.*
 4. Network. *Stop: a race between two houses.*
    - 4a. `session`, `authority` and `prediction`, tested over a simulated link with stations of every size. *Done.*
    - 4b. QUIC, rooms and their codes on the home server. *Done, to be deployed.*

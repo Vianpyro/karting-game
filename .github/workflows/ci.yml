@@ -188,8 +188,16 @@ jobs:
       - name: Server and station for the browser tests
         run: cargo build --locked -p server && cargo build --locked -p net --features station --example station
 
+      - name: Browsers
+        # A download sometimes hangs until the job is stopped.
+        run: |
+          for _ in 1 2 3; do
+            timeout -k 10 240 npx playwright install --with-deps chromium webkit && exit 0
+          done
+          exit 1
+
       - name: Browser tests
-        run: npx playwright install --with-deps chromium webkit && npm run e2e
+        run: npm run e2e
 
   platforms:
     strategy:
