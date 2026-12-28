@@ -373,6 +373,12 @@ fn visit(
 }
 
 #[cfg(test)]
+pub(crate) fn poses(world: &mut World) -> Vec<GlobalTransform> {
+    let mut pieces = world.query_filtered::<&GlobalTransform, With<Piece>>();
+    pieces.iter(world).copied().collect()
+}
+
+#[cfg(test)]
 mod tests {
     use bevy::camera::CameraProjection;
     use bevy::mesh::VertexAttributeValues;

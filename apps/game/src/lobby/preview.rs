@@ -646,6 +646,7 @@ mod tests {
     use crate::choice::tests::offer_of;
     use crate::direct::tests::{develop, snap, studio_of};
     use crate::matter::Grains;
+    use crate::scenery::showroom::poses;
     use crate::set::tests::pipelines;
     use crate::settings::Theme;
     use crate::sunlight::tests::smooth;
@@ -1053,12 +1054,15 @@ mod tests {
         pass(&mut app, Duration::from_secs(1));
         let open = snap(&mut app);
         assert!(changed(&closed, &open, inside) > 0.3);
+        let posed = poses(app.world_mut());
         pass(&mut app, Duration::from_secs(1));
         let later = snap(&mut app);
-        // The virtual graphics card of the macOS runners loses parts of a kart, as in set.rs.
-        let least = if cfg!(target_os = "macos") { 0.0 } else { 0.03 };
-        let share = changed(&open, &later, inside);
-        assert!(share > least, "it stands still: {share}");
+        assert_ne!(poses(app.world_mut()), posed, "its parts stand still");
+        // The virtual graphics card of the macOS runners draws no kart, as in set.rs.
+        if !cfg!(target_os = "macos") {
+            let share = changed(&open, &later, inside);
+            assert!(share > 0.03, "it stands still: {share}");
+        }
         assert_eq!(changed(&open, &later, |at| !inside(at)), 0.0);
         assert_eq!(pipelines(&app)[known..], [""; 0]);
 
