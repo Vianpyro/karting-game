@@ -120,7 +120,6 @@ fn corners(top_left: bool, top_right: bool, bottom_right: bool, bottom_left: boo
 fn piece(border_radius: BorderRadius) -> Node {
     Node {
         flex_grow: 1.0,
-        flex_basis: vmin(0),
         border_radius,
         ..default()
     }
@@ -131,7 +130,6 @@ fn cloth(curtain: &mut ChildSpawnerCommands) {
     for leaf in [Leaf::Left, Leaf::Right] {
         let is_left = matches!(leaf, Leaf::Left);
         let half = Node {
-            right: if is_left { auto() } else { percent(0) },
             left: if is_left { percent(0) } else { auto() },
             width: percent(50.5),
             border_radius: corners(is_left, !is_left, !is_left, is_left),
