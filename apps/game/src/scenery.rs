@@ -333,6 +333,7 @@ impl Plan {
                 .translated_by(0.4 * Vec3::Y),
         );
         let spark = keep(Sphere::new(0.13).into());
+        // Until a race is on screen, the usual ones are enough to make every pipeline.
         for (model, kart) in self.karts {
             let Built {
                 shape,
@@ -344,7 +345,7 @@ impl Plan {
                     within.clone(),
                     model,
                     Rolls::default(),
-                    Visibility::default(),
+                    shown_if(model.vehicle == Entrant::of_place(model.place).vehicle),
                     Mesh3d(keep(shape)),
                     toy.clone(),
                 ))
@@ -375,7 +376,7 @@ impl Plan {
             commands.spawn((
                 within.clone(),
                 rider,
-                Visibility::default(),
+                shown_if(rider.driver == Entrant::of_place(rider.place).driver),
                 Mesh3d(keep(shape)),
                 toy.clone(),
             ));
