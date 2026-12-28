@@ -16,7 +16,7 @@ use super::front::{Goal, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
 use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
-use crate::cardboard::EDGE;
+use crate::cardboard::{EDGE, Tiled};
 use crate::choice::tests::offer_of;
 use crate::choice::{Offer, Steps};
 use crate::devices::{Device, Half};
@@ -393,7 +393,20 @@ fn laid(
     found
 }
 
-/// The size of a card, then where what it holds begins, and how large the holes are.
+fn maps(
+    In(from): In<Goal>,
+    targets: Query<(Entity, &Target)>,
+    children: Query<&Children>,
+    images: Query<&ImageNode, Without<Tiled>>,
+) -> Vec<AssetId<Image>> {
+    let (card, _) = targets.iter().find(|(_, target)| target.0 == from).unwrap();
+    let below = children.iter_descendants(card);
+    below
+        .filter_map(|id| Some(images.get(id).ok()?.image.id()))
+        .collect()
+}
+
+/// Where what a card holds begins, and how large its holes are.
 fn check_card(app: &mut App, card: Card, wanted: &[(&str, [f32; 4])]) {
     let world = app.world_mut();
     let found = world.run_system_once_with(laid, Goal::Card(card)).unwrap();
@@ -467,6 +480,13 @@ fn a_cup_has_holes_for_the_maps_to_come() {
         ("", [12.7, 26.1, 9.2, 13.6]),
     ];
     check_card(&mut app, Card::Cup(2), &tall);
+    let maps = app
+        .world_mut()
+        .run_system_once_with(maps, Goal::Card(Card::Cup(2)));
+    let [first, second] = maps.unwrap()[..] else {
+        panic!("a map for each track");
+    };
+    assert_ne!(first, second);
 }
 
 #[test]

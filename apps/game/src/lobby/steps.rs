@@ -149,13 +149,10 @@ fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, langu
     let words = Node {
         flex_direction: FlexDirection::Column,
         row_gap: vmin(1),
-        flex_shrink: 0.0,
         width: match look.beside {
             FlexDirection::Row => percent(28),
             _ => auto(),
         },
-        max_width: percent(100),
-        align_items: AlignItems::FlexStart,
         ..default()
     };
     let maps = Node {
@@ -171,7 +168,6 @@ fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, langu
                 column_gap: vmin(1.4),
                 row_gap: vmin(0.6),
                 flex_wrap: FlexWrap::Wrap,
-                align_items: AlignItems::Center,
                 ..default()
             };
             words.spawn(about).with_children(|about| {
@@ -204,8 +200,6 @@ fn share() -> Node {
     Node {
         flex_grow: 1.0,
         flex_basis: vmin(0),
-        min_width: vmin(0),
-        min_height: vmin(0),
         ..default()
     }
 }

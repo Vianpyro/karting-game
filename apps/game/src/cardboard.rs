@@ -174,7 +174,7 @@ fn squares() -> Image {
 
 /// Repeats a picture along a node, each time over this width.
 #[derive(Component)]
-struct Tiled(f32);
+pub(crate) struct Tiled(f32);
 
 fn tile(
     window: Query<&Window, With<PrimaryWindow>>,
