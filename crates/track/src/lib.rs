@@ -1,10 +1,12 @@
 //! Tracks described by data. A [`Track`] that exists is one the karts can race on.
 
+mod catalog;
 mod definition;
 mod fork;
 mod road;
 mod track;
 
+pub use catalog::{Catalog, CatalogError, Cup, CupId, Drafts, Entry, Name, Release, TrackId};
 pub use definition::{Tunnel, Wall};
 pub use track::{Place, Sample, Spot, Track, TrackError, Way};
 

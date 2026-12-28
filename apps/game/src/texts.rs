@@ -5,13 +5,14 @@ use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
 use sim::LAPS;
 use sound::Layer;
+use track::Name;
 
-use crate::devices::{Acceleration, Device, Half};
+use crate::devices::{Device, Half};
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
-    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Rate, Row,
-    Theme,
+    BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
+    Rate, Row, Theme,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -24,6 +25,14 @@ pub enum Language {
 }
 
 impl Language {
+    /// What something is called in this language.
+    pub(crate) fn of(self, name: &Name) -> &str {
+        match self {
+            Self::English => &name.en,
+            Self::French => &name.fr,
+        }
+    }
+
     /// The first language the system asks for that the game speaks.
     pub fn preferred(tags: impl IntoIterator<Item = String>) -> Self {
         let known = |tag: String| match tag.split(['-', '_', '.']).next() {
@@ -51,25 +60,7 @@ impl Language {
 
 /// Everything players read, except in the debug mode.
 pub struct Texts {
-    pub help: &'static str,
-    pub join: &'static str,
-    pub scan: &'static str,
-    pub no_phones: &'static str,
-    pub rooms: &'static str,
-    pub code: fn(&str) -> String,
-    pub wrong_code: &'static str,
-    pub entering: &'static str,
-    pub warming_up: &'static str,
-    pub room: fn(&str, Wait) -> String,
-    pub refused: fn(EntryRefusal) -> String,
     pub grid: fn(usize, usize) -> String,
-    pub resize: &'static str,
-    pub elsewhere: &'static str,
-    pub without_place: fn(&str) -> String,
-    pub phone: &'static str,
-    pub relayed_phone: &'static str,
-    pub device: fn(Device) -> &'static str,
-    pub accelerating: fn(&str, Acceleration) -> String,
     pub lap: fn(i32, i32, &str) -> String,
     pub ordinal: fn(usize) -> String,
     pub go: &'static str,
@@ -80,7 +71,95 @@ pub struct Texts {
     pub volume: fn(u8) -> String,
     pub presence: fn(Doing) -> String,
     pub course: fn(Course) -> String,
+    pub lobby: LobbyTexts,
     pub menu: MenuTexts,
+}
+
+/// The menu, except its settings.
+pub struct LobbyTexts {
+    pub play: &'static str,
+    /// On the same tile, in a room.
+    pub start: &'static str,
+    pub waiting: &'static str,
+    pub warming_up: &'static str,
+    pub online: &'static str,
+    pub create: &'static str,
+    pub join: &'static str,
+    pub no_server: &'static str,
+    pub settings: &'static str,
+    pub room: &'static str,
+    pub entering: &'static str,
+    pub wait: fn(Wait) -> &'static str,
+    pub refused: fn(EntryRefusal) -> &'static str,
+    pub screens: fn(usize) -> String,
+    pub leave_room: &'static str,
+    pub code: &'static str,
+    pub type_code: &'static str,
+    pub change: &'static str,
+    /// Over the step where the mode is chosen.
+    pub mode: &'static str,
+    pub grand_prix: &'static str,
+    pub about_grand_prix: &'static str,
+    pub tracks: fn(usize) -> String,
+    /// On what players do not have yet.
+    pub draft: &'static str,
+    pub leave_game: &'static str,
+    pub stay: &'static str,
+    pub leave: &'static str,
+    /// Before the keys that join.
+    pub scan: &'static str,
+    /// When there are too many players for the whole line.
+    pub scan_only: &'static str,
+    pub no_phones: &'static str,
+    pub device: fn(Device) -> &'static str,
+    pub phone: &'static str,
+    pub relayed_phone: &'static str,
+    pub elsewhere: &'static str,
+    pub manual: &'static str,
+    pub without_place: &'static str,
+    pub cap: fn(Cap) -> &'static str,
+    pub hint: fn(Hint) -> &'static str,
+}
+
+/// What is printed on a key or a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cap {
+    Enter,
+    Escape,
+    Tab,
+    Arrows,
+    Cross,
+    Space,
+    RightShift,
+    A,
+    B,
+    X,
+    Rb,
+    Rt,
+}
+
+/// What a key does, in the line at the bottom of the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hint {
+    Play,
+    PlayTogether,
+    HostStarts,
+    ChangeRace,
+    Create,
+    Join,
+    NoServer,
+    Settings,
+    LeaveRoom,
+    Quit,
+    Choose,
+    Stay,
+    HoldToLeave,
+    Change,
+    OtherPage,
+    Close,
+    Add,
+    Erase,
+    Back,
 }
 
 /// The screen of the settings.
@@ -96,6 +175,7 @@ pub struct MenuTexts {
     pub(crate) detail: fn(Detail) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
+    pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
@@ -112,57 +192,11 @@ pub enum Wait {
 }
 
 static ENGLISH: Texts = Texts {
-    help: "Keyboard, left half: WASD or ZQSD, drift with Space, acceleration or standings with E
-Keyboard, right half: arrows, drift with right Shift, acceleration or standings with right Ctrl
-Gamepad: stick, A and B, drift with R1, acceleration or standings with Y
-
-Enter or Start to go, Escape to come back here, F11 for the full screen
-F8 for the light or dark theme, F9 : Français, F10 to show what each driver presses
-Page Up and Page Down for the volume, F1 for all the settings",
-    join: "Press your drift button to play",
-    scan: "Or scan with a phone",
-    no_phones: "Phones: the server cannot be reached",
-    rooms: "F2 to play online with friends, F4 to join them with their code",
-    code: |typed| format!("Code of the room: {typed}_"),
-    wrong_code: "This is not the code of a room. F4 to try again",
-    entering: "Entering the room…",
-    warming_up: "Warming up the engines…",
-    room: |code, wait| {
-        let wait = match wait {
-            Wait::ForThisScreen => "you start the race",
-            Wait::ForTheFirstScreen => "the first screen of the room starts the race",
-            Wait::ForTheNextRace => "a race is being run, you will play in the next one",
-        };
-        format!("Room {code}: {wait}")
-    },
-    refused: |reason| {
-        let reason = match reason {
-            EntryRefusal::UnknownRoom => "No room has this code",
-            EntryRefusal::RoomFull => "This room is full",
-            EntryRefusal::Busy => "The server is busy, try again in a minute",
-            EntryRefusal::Version => "The game and the server do not have the same version",
-        };
-        format!("{reason}. Escape to come back")
-    },
     grid: |karts, bots| match (karts, bots) {
         (1, _) => "1 kart".into(),
         (_, 0) => format!("{karts} karts"),
         (_, 1) => format!("{karts} karts, with 1 bot"),
         _ => format!("{karts} karts, with {bots} bots"),
-    },
-    resize: "Up and Down to change",
-    elsewhere: "on another screen",
-    without_place: |controls| format!("{controls}, waiting for a place"),
-    phone: "phone",
-    relayed_phone: "phone, through the server",
-    device: |device| match device {
-        Device::Keyboard(Half::Left) => "keyboard, left half",
-        Device::Keyboard(Half::Right) => "keyboard, right half",
-        Device::Gamepad(_) => "gamepad",
-    },
-    accelerating: |device, acceleration| match acceleration {
-        Acceleration::Automatic => format!("{device}, automatic acceleration"),
-        Acceleration::Manual => format!("{device}, manual acceleration"),
     },
     lap: |lap, laps, clock| format!("Lap {lap}/{laps}   {clock}"),
     ordinal: |rank| {
@@ -198,6 +232,97 @@ Page Up and Page Down for the volume, F1 for all the settings",
             format!("Finished {} of {karts}", (ENGLISH.ordinal)(rank))
         }
     },
+    lobby: LobbyTexts {
+        play: "Play here",
+        start: "Start the race",
+        waiting: "Waiting",
+        warming_up: "Warming up the engines",
+        online: "Online",
+        create: "Create",
+        join: "Join",
+        no_server: "No server",
+        settings: "Settings",
+        room: "Room",
+        entering: "Entering the room…",
+        wait: |wait| match wait {
+            Wait::ForThisScreen => "You start the race",
+            Wait::ForTheFirstScreen => "The first screen starts the race",
+            Wait::ForTheNextRace => "A race is being run. You play in the next one",
+        },
+        refused: |reason| match reason {
+            EntryRefusal::UnknownRoom => "No room has this code",
+            EntryRefusal::RoomFull => "This room is full",
+            EntryRefusal::Busy => "The server is busy. Try again in a minute",
+            EntryRefusal::Version => "The game and the server do not have the same version",
+        },
+        screens: |screens| match screens {
+            1 => "1 screen".into(),
+            _ => format!("{screens} screens"),
+        },
+        leave_room: "Leave",
+        code: "Code of the room",
+        type_code: "Type the eight characters. The game enters with the last one.",
+        leave_game: "Leave the game?",
+        change: "Change",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Among friends",
+        tracks: |tracks| match tracks {
+            1 => "1 track".into(),
+            _ => format!("{tracks} tracks"),
+        },
+        draft: "Draft",
+        stay: "Stay",
+        leave: "Leave",
+        scan: "Scan with a phone, or press",
+        scan_only: "Scan to play",
+        no_phones: "Phones: the server cannot be reached",
+        device: |device| match device {
+            Device::Keyboard(Half::Left) => "Left keyboard",
+            Device::Keyboard(Half::Right) => "Right keyboard",
+            Device::Gamepad(_) => "Gamepad",
+        },
+        phone: "Phone",
+        relayed_phone: "Phone, by the server",
+        elsewhere: "Other screen",
+        manual: "manual",
+        without_place: "no place yet",
+        cap: |cap| match cap {
+            Cap::Enter => "Enter",
+            Cap::Escape => "Esc",
+            Cap::Tab => "Tab",
+            Cap::Arrows => "Arrows",
+            Cap::Cross => "D-pad",
+            Cap::Space => "Space",
+            Cap::RightShift => "Right Shift",
+            Cap::A => "A",
+            Cap::B => "B",
+            Cap::X => "X",
+            Cap::Rb => "RB",
+            Cap::Rt => "RT",
+        },
+        hint: |hint| match hint {
+            Hint::Play => "Starts a race on this screen",
+            Hint::PlayTogether => "Starts the race for the whole room",
+            Hint::HostStarts => "The first screen starts the race",
+            Hint::ChangeRace => "Change",
+            Hint::Create => "Opens a room for your friends, each at home",
+            Hint::Join => "Enters the room of a friend with its code",
+            Hint::NoServer => "The server cannot be reached",
+            Hint::Settings => "Language, picture, sounds and speed",
+            Hint::LeaveRoom => "Leaves the room",
+            Hint::Quit => "Leave the game",
+            Hint::Choose => "Choose",
+            Hint::Stay => "Stay",
+            Hint::HoldToLeave => "held: leave",
+            Hint::Change => "Change",
+            Hint::OtherPage => "Other page",
+            Hint::Close => "Close",
+            Hint::Add => "Add",
+            Hint::Erase => "Erase",
+            Hint::Back => "Back",
+        },
+    },
     menu: MenuTexts {
         page: |page| match page {
             Page::Game => "Game",
@@ -210,6 +335,7 @@ Page Up and Page Down for the volume, F1 for all the settings",
             Row::Detail => "Picture",
             Row::Headlights => "Headlights at night",
             Row::Inputs => "What each driver presses",
+            Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
@@ -219,6 +345,7 @@ Page Up and Page Down for the volume, F1 for all the settings",
             Row::Preset => "Preset",
             Row::Volume => "Volume",
             Row::Layer(layer) => match layer {
+                Layer::Menu => "Menu sounds",
                 Layer::OwnEngine => "My engine",
                 Layer::OtherEngines => "Other engines",
                 Layer::Rolling => "Wheels on the road",
@@ -258,6 +385,10 @@ Page Up and Page Down for the volume, F1 for all the settings",
             InputDisplay::Hidden => "Hidden",
             InputDisplay::Shown => "Shown",
         },
+        previews: |previews| match previews {
+            Previews::Moving => "On",
+            Previews::Still => "Off",
+        },
         discord: |status| match status {
             DiscordStatus::Shown => "Shown",
             DiscordStatus::Hidden => "Hidden",
@@ -277,57 +408,11 @@ Page Up and Page Down for the volume, F1 for all the settings",
 };
 
 static FRENCH: Texts = Texts {
-    help: "Clavier, moitié gauche : ZQSD ou WASD, dérapage Espace, accélération ou classement E
-Clavier, moitié droite : flèches, dérapage Maj droite, accélération ou classement Ctrl droit
-Manette : stick, A et B, dérapage R1, accélération ou classement Y
-
-Entrée ou Start pour partir, Échap pour revenir ici, F11 pour le plein écran
-F8 pour le thème clair ou sombre, F9: English, F10 pour montrer ce que chaque pilote presse
-Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
-    join: "Appuyez sur votre touche de dérapage pour jouer",
-    scan: "Ou scannez avec un téléphone",
-    no_phones: "Téléphones : serveur injoignable",
-    rooms: "F2 pour jouer en ligne avec des amis, F4 pour les rejoindre avec leur code",
-    code: |typed| format!("Code du salon : {typed}_"),
-    wrong_code: "Ce n'est pas un code de salon. F4 pour recommencer",
-    entering: "Connexion au salon…",
-    warming_up: "Les moteurs chauffent…",
-    room: |code, wait| {
-        let wait = match wait {
-            Wait::ForThisScreen => "vous lancez la course",
-            Wait::ForTheFirstScreen => "le premier écran du salon lance la course",
-            Wait::ForTheNextRace => "une course est en cours, vous jouerez la prochaine",
-        };
-        format!("Salon {code} : {wait}")
-    },
-    refused: |reason| {
-        let reason = match reason {
-            EntryRefusal::UnknownRoom => "Aucun salon n'a ce code",
-            EntryRefusal::RoomFull => "Ce salon est complet",
-            EntryRefusal::Busy => "Le serveur est occupé, réessayez dans une minute",
-            EntryRefusal::Version => "Le jeu et le serveur n'ont pas la même version",
-        };
-        format!("{reason}. Échap pour revenir")
-    },
     grid: |karts, bots| match (karts, bots) {
         (1, _) => "1 kart".into(),
         (_, 0) => format!("{karts} karts"),
         (_, 1) => format!("{karts} karts, dont 1 bot"),
         _ => format!("{karts} karts, dont {bots} bots"),
-    },
-    resize: "Haut et bas pour changer",
-    elsewhere: "sur un autre écran",
-    without_place: |controls| format!("{controls}, en attente d'une place"),
-    phone: "téléphone",
-    relayed_phone: "téléphone, par le serveur",
-    device: |device| match device {
-        Device::Keyboard(Half::Left) => "clavier, moitié gauche",
-        Device::Keyboard(Half::Right) => "clavier, moitié droite",
-        Device::Gamepad(_) => "manette",
-    },
-    accelerating: |device, acceleration| match acceleration {
-        Acceleration::Automatic => format!("{device}, accélération automatique"),
-        Acceleration::Manual => format!("{device}, accélération manuelle"),
     },
     lap: |lap, laps, clock| format!("Tour {lap}/{laps}   {clock}"),
     ordinal: |rank| match rank {
@@ -357,6 +442,97 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             format!("Arrivée : {} sur {karts}", (FRENCH.ordinal)(rank))
         }
     },
+    lobby: LobbyTexts {
+        play: "Jouer ici",
+        start: "Lancer la course",
+        waiting: "En attente",
+        warming_up: "Les moteurs chauffent",
+        online: "En ligne",
+        create: "Créer",
+        join: "Rejoindre",
+        no_server: "Pas de serveur",
+        settings: "Réglages",
+        room: "Salon",
+        entering: "Connexion au salon…",
+        wait: |wait| match wait {
+            Wait::ForThisScreen => "Vous lancez la course",
+            Wait::ForTheFirstScreen => "Le premier écran lance la course",
+            Wait::ForTheNextRace => "Une course est en cours. Vous jouerez la prochaine",
+        },
+        refused: |reason| match reason {
+            EntryRefusal::UnknownRoom => "Aucun salon n'a ce code",
+            EntryRefusal::RoomFull => "Ce salon est complet",
+            EntryRefusal::Busy => "Le serveur est occupé. Réessayez dans une minute",
+            EntryRefusal::Version => "Le jeu et le serveur n'ont pas la même version",
+        },
+        screens: |screens| match screens {
+            1 => "1 écran".into(),
+            _ => format!("{screens} écrans"),
+        },
+        leave_room: "Quitter",
+        code: "Code du salon",
+        type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
+        leave_game: "Quitter le jeu ?",
+        change: "Changer",
+        mode: "Mode",
+        grand_prix: "Grand Prix",
+        about_grand_prix: "Entre amis",
+        tracks: |tracks| match tracks {
+            1 => "1 piste".into(),
+            _ => format!("{tracks} pistes"),
+        },
+        draft: "En chantier",
+        stay: "Rester",
+        leave: "Quitter",
+        scan: "Scannez avec un téléphone, ou appuyez sur",
+        scan_only: "Scannez pour jouer",
+        no_phones: "Téléphones : serveur injoignable",
+        device: |device| match device {
+            Device::Keyboard(Half::Left) => "Clavier gauche",
+            Device::Keyboard(Half::Right) => "Clavier droit",
+            Device::Gamepad(_) => "Manette",
+        },
+        phone: "Téléphone",
+        relayed_phone: "Téléphone, serveur",
+        elsewhere: "Autre écran",
+        manual: "manuel",
+        without_place: "sans place",
+        cap: |cap| match cap {
+            Cap::Enter => "Entrée",
+            Cap::Escape => "Échap",
+            Cap::Tab => "Tab",
+            Cap::Arrows => "Flèches",
+            Cap::Cross => "Croix",
+            Cap::Space => "Espace",
+            Cap::RightShift => "Maj droite",
+            Cap::A => "A",
+            Cap::B => "B",
+            Cap::X => "X",
+            Cap::Rb => "RB",
+            Cap::Rt => "RT",
+        },
+        hint: |hint| match hint {
+            Hint::Play => "Lance une course sur cet écran",
+            Hint::PlayTogether => "Lance la course pour tout le salon",
+            Hint::HostStarts => "Le premier écran lance la course",
+            Hint::ChangeRace => "Changer",
+            Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
+            Hint::Join => "Entre dans le salon d'un ami avec son code",
+            Hint::NoServer => "Le serveur est injoignable",
+            Hint::Settings => "Langue, image, sons et vitesse",
+            Hint::LeaveRoom => "Quitte le salon",
+            Hint::Quit => "Quitter le jeu",
+            Hint::Choose => "Choisir",
+            Hint::Stay => "Rester",
+            Hint::HoldToLeave => "maintenu : quitter",
+            Hint::Change => "Régler",
+            Hint::OtherPage => "Autre page",
+            Hint::Close => "Fermer",
+            Hint::Add => "Ajouter",
+            Hint::Erase => "Effacer",
+            Hint::Back => "Retour",
+        },
+    },
     menu: MenuTexts {
         page: |page| match page {
             Page::Game => "Jeu",
@@ -369,6 +545,7 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             Row::Detail => "Image",
             Row::Headlights => "Phares de nuit",
             Row::Inputs => "Touches des pilotes",
+            Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
@@ -378,6 +555,7 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             Row::Preset => "Préréglage",
             Row::Volume => "Volume général",
             Row::Layer(layer) => match layer {
+                Layer::Menu => "Sons du menu",
                 Layer::OwnEngine => "Mon moteur",
                 Layer::OtherEngines => "Moteurs des autres",
                 Layer::Rolling => "Roulement",
@@ -417,6 +595,10 @@ Page précédente et Page suivante pour le volume, F1 pour tous les réglages",
             InputDisplay::Hidden => "Cachées",
             InputDisplay::Shown => "Montrées",
         },
+        previews: |previews| match previews {
+            Previews::Moving => "Oui",
+            Previews::Still => "Non",
+        },
         discord: |status| match status {
             DiscordStatus::Shown => "Affiché",
             DiscordStatus::Hidden => "Masqué",
@@ -451,6 +633,26 @@ mod tests {
             assert_ne!(language.next(), language);
             assert_eq!(language.next().next(), language);
         }
+    }
+
+    #[test]
+    fn one_screen_is_written_without_an_s() {
+        let screens = |texts: &Texts| [1, 2].map(texts.lobby.screens);
+        assert_eq!(screens(&ENGLISH), ["1 screen", "2 screens"]);
+        assert_eq!(screens(&FRENCH), ["1 écran", "2 écrans"]);
+        let tracks = |texts: &Texts| [1, 2].map(texts.lobby.tracks);
+        assert_eq!(tracks(&ENGLISH), ["1 track", "2 tracks"]);
+        assert_eq!(tracks(&FRENCH), ["1 piste", "2 pistes"]);
+    }
+
+    #[test]
+    fn a_track_has_a_name_in_each_language() {
+        let name = Name {
+            en: "The house".into(),
+            fr: "La maison".into(),
+        };
+        let names = [Language::English, Language::French].map(|language| language.of(&name));
+        assert_eq!(names, ["The house", "La maison"]);
     }
 
     #[test]
@@ -554,10 +756,10 @@ mod tests {
         for texts in [&ENGLISH, &FRENCH] {
             let gamepad = Device::Gamepad(bevy::prelude::Entity::PLACEHOLDER);
             let halves = [Half::Left, Half::Right].map(Device::Keyboard);
-            let [left, right] = halves.map(texts.device);
-            let gamepad = (texts.device)(gamepad);
+            let [left, right] = halves.map(texts.lobby.device);
+            let gamepad = (texts.lobby.device)(gamepad);
             assert!(left != right && right != gamepad && gamepad != left);
-            assert!(![left, right, gamepad].contains(&texts.phone));
+            assert!(![left, right, gamepad].contains(&texts.lobby.phone));
         }
     }
 }

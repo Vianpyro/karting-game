@@ -59,7 +59,8 @@ exclude_globs = [
   "crates/net/src/testing.rs",
   # Checked by the browser tests of the phone page.
   "apps/server/**",
-  "apps/game/src/{board,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/lobby/{code,help,leave,people,tiles}.rs",
   "apps/game/src/matter/noise.rs",
   "apps/game/src/sound.rs",
   "apps/game/src/menu.rs",

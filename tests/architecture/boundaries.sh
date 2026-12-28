@@ -17,8 +17,8 @@ declare -A allowed=(
   [sound]=""
   [replay]="input sim track"
   [net]="authority input net prediction protocol session sim track"
-  [server]="net"
-  [game]="authority bots prediction input net protocol replay shapes sim sound track"
+  [server]="net track"
+  [game]="authority bots director prediction input net protocol replay shapes sim sound track"
 )
 # Crates that only one component may use.
 declare -A owner=([bevy]=game [rodio]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net)

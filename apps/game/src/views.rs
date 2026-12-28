@@ -5,7 +5,8 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
-use sim::KartId;
+use director::Mount;
+use sim::{Body, KartId};
 
 use crate::Screen;
 use crate::direct::{self, Direct};
@@ -13,6 +14,7 @@ use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
 use crate::layout::field;
 use crate::matter;
+use crate::on_screen::OnScreen;
 use crate::race::{Driving, Follow, Show};
 use crate::set::{self, Stage};
 use crate::settings::Settings;
@@ -20,8 +22,6 @@ use crate::sunlight::{self, Shadows};
 use crate::table::Table;
 use crate::{engine, scenery};
 
-const BACK: f32 = 5.4;
-const ABOVE: f32 = 2.5;
 const AHEAD: f32 = 4.0;
 /// How quickly the camera comes behind the kart, per second.
 const SWING: f32 = 5.0;
@@ -49,7 +49,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (lay_out, headlights::dim, follow).run_if(resource_exists::<Driving>),
+                (lay_out, headlights::dim).run_if(resource_exists::<Driving>),
+                follow,
                 (
                     set::complete.run_if(resource_exists::<Driving>),
                     set::unveil,
@@ -59,10 +60,11 @@ pub fn plugin(app: &mut App) {
                         scenery::move_shadows,
                     )
                         .chain()
-                        .run_if(resource_exists::<Driving>.and_then(resource_exists::<Shadows>)),
+                        .run_if(resource_exists::<Shadows>),
                 )
                     .chain(),
-            ),
+            )
+                .in_set(Arrange),
         );
 }
 
@@ -73,16 +75,43 @@ fn keep_lights_unsorted(settings: Option<ResMut<GlobalClusterSettings>>) {
     }
 }
 
-/// Follows the kart of one local player.
+/// What one local player sees.
 #[derive(Component)]
 pub struct View {
     pub kart: KartId,
     /// Among the views of this station.
     pub(crate) rank: usize,
+}
+
+/// A camera that follows a kart.
+#[derive(Component, Debug, PartialEq)]
+pub(crate) struct Chase {
+    kart: KartId,
+    from: director::View,
     heading: f32,
     /// From 0 to 1, how much of a boost the field of view shows.
     rush: f32,
 }
+
+impl Chase {
+    /// As its player sees it.
+    pub(crate) fn behind(kart: KartId, body: &Body) -> Self {
+        Self::from(director::View::Carried(Mount::Behind), kart, body)
+    }
+
+    pub(crate) fn from(view: director::View, kart: KartId, body: &Body) -> Self {
+        Self {
+            kart,
+            from: view,
+            heading: course(body),
+            rush: 0.0,
+        }
+    }
+}
+
+/// Places the karts and the cameras. Whatever chooses the race on screen comes before.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, SystemSet)]
+pub(crate) struct Arrange;
 
 /// How a camera shows the race, whoever holds it.
 pub fn lens() -> impl Bundle {
@@ -108,12 +137,8 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
     for (rank, (kart, state)) in karts.enumerate() {
         commands.spawn((
             DespawnOnExit(Screen::Race),
-            View {
-                kart,
-                rank,
-                heading: state.body().heading,
-                rush: 0.0,
-            },
+            View { kart, rank },
+            Chase::behind(kart, state.body()),
             Direct,
             lens(),
             Camera {
@@ -160,32 +185,46 @@ fn lay_out(mut views: Query<(&View, &mut Camera)>) {
     }
 }
 
+/// A drifting kart faces the inside of the turn, while the player looks where it goes.
+fn course(body: &Body) -> f32 {
+    if body.speed() > MOVING {
+        body.velocity.x.atan2(-body.velocity.z)
+    } else {
+        body.heading
+    }
+}
+
 fn follow(
-    driving: Res<Driving>,
+    on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
-    mut views: Query<(&mut View, &mut Transform, &mut Projection)>,
+    mut views: Query<(&mut Chase, &mut Transform, &mut Projection)>,
 ) {
-    let now = driving.race().tick();
+    let Some(seen) = on_screen.seen() else { return };
+    let now = seen.race().tick();
     let settle = |rate: f32| 1.0 - (-rate * time.delta_secs()).exp();
     for (mut view, mut at, mut projection) in &mut views {
-        let found = driving.between(fixed.overstep_fraction());
+        let found = seen.between(fixed.overstep_fraction());
         let Some((_, kart, body)) = found.into_iter().find(|(id, ..)| *id == view.kart) else {
             continue;
         };
-        // A drifting kart faces the inside of the turn, while the player looks where it goes.
-        let wanted = if body.speed() > MOVING {
-            body.velocity.x.atan2(-body.velocity.z)
-        } else {
-            body.heading
-        };
-        let away = (wanted - view.heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        let away = (course(&body) - view.heading + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
         view.heading += away * settle(SWING);
 
         let forward = Vec3::new(view.heading.sin(), 0.0, -view.heading.cos());
-        *at = Transform::from_translation(body.position - forward * BACK + Vec3::Y * ABOVE)
-            .looking_at(body.position + forward * AHEAD + Vec3::Y * 0.6, Vec3::Y);
+        let eye = view.from.eye(body.position, forward);
+        let middle = director::middle(body.position);
+        if view.from != director::View::Carried(Mount::Behind) {
+            *at = Transform::from_translation(eye).looking_at(middle, Vec3::Y);
+            if let Projection::Perspective(lens) = &mut *projection {
+                let across = view.from.field(eye.distance(middle));
+                lens.fov = 2.0 * ((0.5 * across).tan() / lens.aspect_ratio).atan();
+            }
+            continue;
+        }
+        *at = Transform::from_translation(eye).looking_at(middle + forward * AHEAD, Vec3::Y);
         if let Projection::Perspective(lens) = &mut *projection {
             let rush = if kart.is_boosted(now) { 1.0 } else { 0.0 };
             view.rush += (rush - view.rush) * settle(4.0);

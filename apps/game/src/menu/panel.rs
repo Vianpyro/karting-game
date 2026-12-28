@@ -1,29 +1,39 @@
-//! Draws the settings, and follows the mouse on them.
+//! Draws the settings, and follows the mouse on their sliders.
 
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
-use super::desk::{Desk, Page};
-use crate::paint::{GameFont, Palette};
+use super::desk::{Chosen, Desk, Page, is_seen};
+use crate::cardboard::{self, Kit, Supplies, Workbench};
+use crate::lobby::{Build, Format, Goal, Target};
+use crate::paint::{GameFont, INK};
 use crate::settings::{Preset, Row, Settings, Theme};
-use crate::sound::Cards;
 use crate::texts::{Language, Texts};
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<GameFont>()
-        .add_systems(Update, (turn_page, drag, show, tell).chain());
+        .init_resource::<Supplies>()
+        .init_resource::<Format>()
+        .add_systems(
+            Update,
+            (drag, show, tell).chain().after(Build).run_if(is_seen),
+        );
 }
 
-/// The whole screen, with the page, the language and the theme it was written in.
+/// The settings over a race, and what they were written for.
 #[derive(Component, PartialEq)]
-struct Panel(Page, Language, Theme);
+struct Panel(Page, Language, Theme, Format);
 
 #[derive(Component)]
 struct Tab(Page);
 
 #[derive(Component)]
 struct Line(Row);
+
+/// Follows the colour of the text of its line.
+#[derive(Component)]
+struct Ink(Row);
 
 #[derive(Component)]
 struct Bar(Row);
@@ -34,18 +44,25 @@ struct Fill(Row);
 #[derive(Component)]
 struct Value(Row);
 
-const EDGE: f32 = 0.35;
+/// Rows in a column, on a screen that is wide enough for two.
+const ROWS: usize = 9;
 
 fn show(
     mut commands: Commands,
     desk: Res<Desk>,
-    settings: Res<Settings>,
-    font: Res<GameFont>,
+    bench: Workbench,
+    format: Res<Format>,
     panels: Query<(Entity, &Panel)>,
 ) {
+    let settings = &bench.settings;
     let wanted = match *desk {
         Desk::Closed => None,
-        Desk::Open(row) => Some(Panel(Page::of(row), settings.language(), settings.theme())),
+        Desk::Open(row) => Some(Panel(
+            Page::of(row),
+            settings.language(),
+            settings.theme(),
+            *format,
+        )),
     };
     let shown = panels.iter().next();
     if shown.map(|(_, panel)| panel) == wanted.as_ref() {
@@ -54,92 +71,123 @@ fn show(
     if let Some((entity, _)) = shown {
         commands.entity(entity).despawn();
     }
-    if let Some(panel) = wanted {
-        open(&mut commands, panel, &settings, &font);
-    }
-}
-
-fn open(commands: &mut Commands, panel: Panel, settings: &Settings, font: &GameFont) {
-    let texts = settings.texts();
-    let Panel(page, _, theme) = panel;
-    let palette = theme.palette();
-    let text = |words: String, size: f32| {
-        (
-            Text::new(words),
-            font.sized(FontSize::Vh(size)),
-            TextColor(palette.text),
-        )
-    };
-    let veil = palette.ground.with_alpha(0.6);
-    let whole = Node {
-        position_type: PositionType::Absolute,
-        width: percent(100),
-        height: percent(100),
+    let Some(panel) = wanted else { return };
+    let kit = bench.kit();
+    let page = panel.0;
+    let veil = Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        ..default()
+        ..cardboard::whole()
     };
-    let sheet = Node {
+    let place = Node {
+        width: percent(92),
+        max_width: vmin(130),
+        height: vmin(74),
         flex_direction: FlexDirection::Column,
-        padding: UiRect::axes(vh(4), vh(3)),
-        row_gap: vh(0.6),
-        border: UiRect::all(vh(EDGE)),
-        border_radius: BorderRadius::all(vh(2)),
+        padding: UiRect::axes(vmin(4), vmin(3)),
+        row_gap: vmin(2),
+        border_radius: BorderRadius::all(vmin(2)),
         ..default()
     };
+    let ground = kit.palette().ground;
     commands
-        .spawn((panel, GlobalZIndex(1), whole, BackgroundColor(veil)))
-        .with_children(|whole| {
-            whole
-                .spawn((
-                    sheet,
-                    BackgroundColor(palette.ground),
-                    BorderColor::all(palette.text),
-                ))
-                .with_children(|sheet| {
-                    let tabs = Node {
-                        column_gap: vh(5),
-                        ..default()
-                    };
-                    sheet.spawn(tabs).with_children(|tabs| {
-                        for tab in Page::ALL {
-                            let mut words = text((texts.menu.page)(tab).into(), 4.4);
-                            if tab != page {
-                                words.2 = TextColor(palette.text.with_alpha(0.45));
-                            }
-                            tabs.spawn((Tab(tab), words));
-                        }
-                    });
-                    for &row in page.rows() {
-                        line(sheet, row, settings.share(row).is_some(), palette, |size| {
-                            (
-                                text((texts.menu.row)(row).into(), size),
-                                text(String::new(), size),
-                            )
-                        });
-                    }
-                    sheet.spawn(text(texts.menu.keys.into(), 2.0));
+        .spawn((
+            panel,
+            GlobalZIndex(1),
+            veil,
+            BackgroundColor(ground.with_alpha(0.6)),
+        ))
+        .with_children(|veil| {
+            veil.spawn((place, BackgroundColor(ground)))
+                .with_children(|place| {
+                    sheet(&kit, place, page, *format, settings.texts());
+                    place.spawn(kit.text(settings.texts().menu.keys, 2.4));
                 });
         });
 }
 
-fn line<T: Bundle>(
-    sheet: &mut ChildSpawnerCommands,
-    row: Row,
-    has_slider: bool,
-    palette: Palette,
-    texts: impl Fn(f32) -> (T, T),
+/// The tabs and a page, one above the other.
+pub(crate) fn sheet(
+    kit: &Kit,
+    parent: &mut ChildSpawnerCommands,
+    page: Page,
+    format: Format,
+    texts: &Texts,
 ) {
-    let (name, value) = texts(2.6);
-    let place = |width| Node {
-        width: vh(width),
+    let row = Node {
+        column_gap: vmin(1),
+        ..default()
+    };
+    parent.spawn(row).with_children(|tabs| {
+        for tab in Page::ALL {
+            let node = Node {
+                padding: UiRect::axes(vmin(2.2), vmin(0.4)),
+                border_radius: BorderRadius::all(vmin(1)),
+                ..default()
+            };
+            tabs.spawn((
+                Tab(tab),
+                Target(Goal::Page(tab)),
+                node,
+                BackgroundColor(Color::NONE),
+            ))
+            .with_child(kit.text((texts.menu.page)(tab), 4.0));
+        }
+    });
+    let rows = page.rows();
+    let lines = match format {
+        Format::Tall => rows.len(),
+        Format::Square | Format::Wide => ROWS,
+    };
+    let (size, slider, gap) = match format {
+        Format::Tall => (2.2, 7.0, 0.0),
+        Format::Square => (2.2, 5.0, 0.6),
+        Format::Wide => (2.6, 11.0, 2.0),
+    };
+    let grid = Node {
+        display: Display::Grid,
+        flex_grow: 1.0,
+        flex_basis: vmin(0),
+        grid_auto_flow: GridAutoFlow::Column,
+        grid_template_rows: RepeatedGridTrack::flex(lines as u16, 1.0),
+        grid_auto_columns: vec![GridTrack::flex(1.0)],
+        column_gap: vmin(gap),
+        padding: UiRect::axes(vmin(2.6), vmin(2.2)),
+        ..default()
+    };
+    kit.card(parent, grid, (), |card| {
+        for &row in rows {
+            line(kit, card, row, (size, slider), texts);
+        }
+    });
+}
+
+fn line(
+    kit: &Kit,
+    card: &mut ChildSpawnerCommands,
+    row: Row,
+    (size, slider): (f32, f32),
+    texts: &Texts,
+) {
+    let whole = Node {
+        align_items: AlignItems::Center,
+        column_gap: vmin(1),
+        padding: UiRect::horizontal(vmin(1.2)),
+        border_radius: BorderRadius::all(vmin(0.8)),
+        min_width: vmin(0),
+        ..default()
+    };
+    let name = Node {
+        flex_grow: 1.0,
+        flex_basis: vmin(0),
+        min_width: vmin(0),
         ..default()
     };
     let bar = Node {
-        width: vh(36),
-        height: vh(2.4),
-        border: UiRect::all(vh(EDGE)),
+        width: vmin(slider),
+        height: vmin(1.5),
         border_radius: BorderRadius::MAX,
+        flex_shrink: 0.0,
         ..default()
     };
     let fill = Node {
@@ -147,102 +195,126 @@ fn line<T: Bundle>(
         border_radius: BorderRadius::MAX,
         ..default()
     };
-    let whole = Node {
-        align_items: AlignItems::Center,
-        column_gap: vh(2),
-        padding: UiRect::axes(vh(1.5), vh(0.5)),
-        border_radius: BorderRadius::all(vh(1)),
-        ..default()
-    };
-    sheet
-        .spawn((Line(row), whole, BackgroundColor(Color::NONE)))
-        .with_children(|line| {
-            line.spawn(place(34.0)).with_child(name);
-            // A choice has no slider, only its name to press.
-            if !has_slider {
-                line.spawn((Bar(row), place(50.0)))
-                    .with_child((Value(row), value));
-                return;
-            }
-            line.spawn((Bar(row), bar, BorderColor::all(palette.text)))
-                .with_child((Fill(row), fill, BackgroundColor(palette.text)));
-            line.spawn(place(12.0)).with_child((Value(row), value));
-        });
+    card.spawn((
+        Line(row),
+        Target(Goal::Row(row)),
+        whole,
+        BackgroundColor(Color::NONE),
+    ))
+    .with_children(|line| {
+        line.spawn((Ink(row), kit.text((texts.menu.row)(row), size), name));
+        let mut value = Node::default();
+        if row.has_slider() {
+            line.spawn((Bar(row), bar, BackgroundColor(Color::NONE)))
+                .with_child((Fill(row), fill, BackgroundColor(Color::NONE)));
+            value.width = vmin(2.5 * size);
+            value.justify_content = JustifyContent::End;
+        }
+        line.spawn(value).with_child((
+            Ink(row),
+            Value(row),
+            kit.text("", size),
+            TextLayout::no_wrap(),
+        ));
+    });
 }
 
-fn turn_page(
-    window: Single<&Window, With<PrimaryWindow>>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
-    mut desk: ResMut<Desk>,
-) {
-    if !buttons.just_pressed(MouseButton::Left) {
-        return;
-    }
-    let Some(cursor) = window.physical_cursor_position() else {
-        return;
-    };
-    let pressed = tabs
-        .iter()
-        .find(|(_, node, at)| node.contains_point(**at, cursor));
-    if let Some((Tab(page), ..)) = pressed {
-        *desk = page.open();
-    }
-}
+type Bars<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Bar,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        &'static InheritedVisibility,
+    ),
+>;
 
 fn drag(
-    window: Single<&Window, With<PrimaryWindow>>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    bars: Query<(&Bar, &ComputedNode, &UiGlobalTransform)>,
-    cards: Res<Cards>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    bars: Bars,
     mut held: Local<Option<Row>>,
     mut desk: ResMut<Desk>,
     mut settings: ResMut<Settings>,
 ) {
-    let Some(cursor) = window.physical_cursor_position() else {
+    let cursor = window
+        .single()
+        .ok()
+        .and_then(Window::physical_cursor_position);
+    let (Some(cursor), Some(buttons)) = (cursor, buttons) else {
         return;
     };
-    let begins = buttons.just_pressed(MouseButton::Left);
-    if begins {
-        let pressed = bars
-            .iter()
-            .find(|(_, node, at)| node.contains_point(**at, cursor));
+    let mut seen = bars.iter().filter(|(.., shown)| shown.get());
+    if buttons.just_pressed(MouseButton::Left) {
+        let pressed = seen
+            .clone()
+            .find(|(_, node, at, _)| node.contains_point(**at, cursor));
         *held = pressed.map(|(Bar(row), ..)| *row);
     } else if !buttons.pressed(MouseButton::Left) {
         *held = None;
     }
     let Some(row) = *held else { return };
-    let Some((_, node, at)) = bars.iter().find(|(bar, ..)| bar.0 == row) else {
+    let Some((_, node, at, _)) = seen.find(|(bar, ..)| bar.0 == row) else {
         return;
     };
-    desk.set_if_neq(Desk::Open(row));
+    if *desk != Desk::Closed {
+        desk.set_if_neq(Desk::Open(row));
+    }
     let mut moved = settings.clone();
-    if settings.share(row).is_some() {
-        // From the centre, half the width on each side.
-        if let Some(from) = node.normalize_point(*at, cursor) {
-            moved.put(row, from.x + 0.5);
-        }
-    } else if begins {
-        moved.turn(row, 1, cards.all());
+    // From the centre, half the width on each side.
+    if let Some(from) = node.normalize_point(*at, cursor) {
+        moved.put(row, from.x + 0.5);
     }
     settings.set_if_neq(moved);
 }
 
+type Colored<'w, 's, T> = Query<'w, 's, (&'static T, &'static mut BackgroundColor)>;
+
+type Fills<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Fill,
+        &'static mut BackgroundColor,
+        &'static mut Node,
+    ),
+>;
+type Tabs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Tab,
+        &'static mut BackgroundColor,
+        &'static Children,
+    ),
+>;
+
 fn tell(
-    desk: Res<Desk>,
+    chosen: Chosen,
     settings: Res<Settings>,
-    mut lines: Query<(&Line, &mut BackgroundColor)>,
-    mut fills: Query<(&Fill, &mut Node)>,
+    mut colors: ParamSet<(Colored<Line>, Colored<Bar>, Fills, Tabs)>,
+    mut inks: Query<(&Ink, &mut TextColor), Without<Tab>>,
     mut values: Query<(&Value, &mut Text)>,
+    mut titles: Query<&mut TextColor, Without<Ink>>,
 ) {
+    let on = chosen.row();
     let texts = settings.texts();
-    for (Line(row), mut ground) in &mut lines {
-        let is_chosen = *desk == Desk::Open(*row);
-        let alpha = if is_chosen { 0.16 } else { 0.0 };
-        let colour = settings.theme().palette().text.with_alpha(alpha);
-        ground.set_if_neq(BackgroundColor(colour));
+    let palette = settings.theme().palette();
+    let ink = |row| if on == Some(row) { INK } else { palette.text };
+    for (Line(row), mut ground) in &mut colors.p0() {
+        let paper = if on == Some(*row) {
+            palette.paper
+        } else {
+            Color::NONE
+        };
+        ground.set_if_neq(BackgroundColor(paper));
     }
-    for (Fill(row), mut node) in &mut fills {
+    for (Bar(row), mut ground) in &mut colors.p1() {
+        ground.set_if_neq(BackgroundColor(ink(*row).with_alpha(0.27)));
+    }
+    for (Fill(row), mut color, mut node) in &mut colors.p2() {
+        color.set_if_neq(BackgroundColor(ink(*row)));
         let Some(share) = settings.share(*row) else {
             continue;
         };
@@ -251,8 +323,28 @@ fn tell(
             node.width = width;
         }
     }
+    for (Tab(page), mut ground, title) in &mut colors.p3() {
+        let (paper, ink) = if on.map(Page::of) == Some(*page) {
+            (palette.text, palette.ground)
+        } else {
+            (Color::NONE, palette.text)
+        };
+        ground.set_if_neq(BackgroundColor(paper));
+        for text in title {
+            if let Ok(mut color) = titles.get_mut(*text) {
+                color.set_if_neq(TextColor(ink));
+            }
+        }
+    }
+    for (Ink(row), mut color) in &mut inks {
+        color.set_if_neq(TextColor(ink(*row)));
+    }
     for (Value(row), mut text) in &mut values {
-        text.set_if_neq(Text(value(*row, &settings, texts)));
+        let mut told = value(*row, &settings, texts);
+        if on == Some(*row) && !row.has_slider() {
+            told = format!("‹ {told} ›");
+        }
+        text.set_if_neq(Text(told));
     }
 }
 
@@ -264,6 +356,7 @@ fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
         Row::Detail => (menu.detail)(settings.detail).into(),
         Row::Headlights => (menu.headlights)(settings.headlights).into(),
         Row::Inputs => (menu.inputs)(settings.inputs).into(),
+        Row::Previews => (menu.previews)(settings.previews).into(),
         Row::Discord => (menu.discord)(settings.discord).into(),
         Row::Frames(moment) => (menu.rate)(settings.frames.rate(moment)),
         Row::BackgroundSound => (menu.background_sound)(settings.background_sound).into(),

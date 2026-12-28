@@ -1,8 +1,11 @@
 //! Turns keys, buttons and sticks into what a driver asks of a kart.
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use input::{Button, DriveInput, Pedal, Steer};
+
+use crate::texts::{Cap, LobbyTexts};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Half {
@@ -55,6 +58,38 @@ impl Half {
                 drift: KeyCode::ShiftRight,
                 option: KeyCode::ControlRight,
             },
+        }
+    }
+}
+
+/// What is printed on the keys of the left half that drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Letters {
+    Wasd,
+    Zqsd,
+}
+
+impl Letters {
+    /// The system only tells what a key writes when it is pressed.
+    pub(crate) fn told_by(key: &KeyboardInput) -> Option<Self> {
+        let Key::Character(letter) = &key.logical_key else {
+            return None;
+        };
+        match (key.key_code, letter.to_lowercase().as_str()) {
+            (KeyCode::KeyW, "z") | (KeyCode::KeyA, "q") => Some(Self::Zqsd),
+            (KeyCode::KeyW, "w") | (KeyCode::KeyA, "a") => Some(Self::Wasd),
+            _ => None,
+        }
+    }
+}
+
+impl Half {
+    /// The keys that drive, as a player reads them.
+    pub(crate) fn printed(self, letters: Letters, texts: &LobbyTexts) -> &'static str {
+        match (self, letters) {
+            (Self::Left, Letters::Wasd) => "WASD",
+            (Self::Left, Letters::Zqsd) => "ZQSD",
+            (Self::Right, _) => (texts.cap)(Cap::Arrows),
         }
     }
 }
@@ -139,17 +174,7 @@ impl Devices<'_, '_> {
     }
 
     pub fn starting(&self) -> bool {
-        self.starter(Half::default()).is_some()
-    }
-
-    /// What asks for the race. Enter belongs to no half, so the keyboard answers with this one.
-    pub fn starter(&self, half: Half) -> Option<Device> {
-        let pads = self.pads.iter();
-        let mut pads = pads.filter(|(_, pad)| pad.just_pressed(GamepadButton::Start));
-        let keyboard = self.keys.just_pressed(KeyCode::Enter);
-        keyboard
-            .then_some(Device::Keyboard(half))
-            .or_else(|| pads.next().map(|(pad, _)| Device::Gamepad(pad)))
+        self.keys.just_pressed(KeyCode::Enter) || self.any_pad_just_pressed(GamepadButton::Start)
     }
 
     /// The half of the keyboard with a key that has just been pressed.
@@ -166,15 +191,6 @@ impl Devices<'_, '_> {
             self.keys
                 .any_just_pressed([accelerate, brake, left, right, drift, option])
         })
-    }
-
-    /// How many karts are added to the next race, or removed from it.
-    pub fn resizing(&self) -> isize {
-        let pressed = |key, button| {
-            isize::from(self.keys.just_pressed(key) || self.any_pad_just_pressed(button))
-        };
-        pressed(KeyCode::ArrowUp, GamepadButton::DPadUp)
-            - pressed(KeyCode::ArrowDown, GamepadButton::DPadDown)
     }
 
     pub fn leaving(&self) -> bool {
@@ -204,8 +220,40 @@ impl Devices<'_, '_> {
 #[cfg(test)]
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
+    use bevy::input::ButtonState;
 
     use super::*;
+    use crate::texts::Language;
+
+    fn told_by(key_code: KeyCode, letter: &str) -> Option<Letters> {
+        Letters::told_by(&KeyboardInput {
+            key_code,
+            logical_key: Key::Character(letter.into()),
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        })
+    }
+
+    #[test]
+    fn a_letter_tells_what_the_driving_keys_read() {
+        assert_eq!(told_by(KeyCode::KeyW, "z"), Some(Letters::Zqsd));
+        assert_eq!(told_by(KeyCode::KeyA, "Q"), Some(Letters::Zqsd));
+        assert_eq!(told_by(KeyCode::KeyW, "W"), Some(Letters::Wasd));
+        assert_eq!(told_by(KeyCode::KeyA, "a"), Some(Letters::Wasd));
+        assert_eq!(told_by(KeyCode::KeyS, "s"), None);
+        assert_eq!(told_by(KeyCode::KeyW, "ц"), None);
+    }
+
+    #[test]
+    fn each_half_shows_the_keys_that_drive_it() {
+        let texts = &Language::English.texts().lobby;
+        let left = [Letters::Wasd, Letters::Zqsd].map(|letters| Half::Left.printed(letters, texts));
+        assert_eq!(left, ["WASD", "ZQSD"]);
+        let right = Half::Right.printed(Letters::Wasd, texts);
+        assert_eq!(right, (texts.cap)(Cap::Arrows));
+    }
 
     fn starts(key: Option<KeyCode>, button: Option<GamepadButton>) -> bool {
         let mut world = World::new();

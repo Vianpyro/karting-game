@@ -4,6 +4,7 @@
 use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
+use game::choice::Steps;
 use game::phones::{self, Phones};
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
@@ -38,6 +39,11 @@ fn main() -> AppExit {
     if let Some(file) = SettingsFile::of_the_player() {
         app.insert_resource(file);
     }
+    app.insert_resource(if cfg!(debug_assertions) {
+        Steps::All
+    } else {
+        Steps::OnlyChoices
+    });
     app.add_plugins((
         settings::plugin,
         pace::plugin,

@@ -24,6 +24,21 @@ pub enum Effect {
     Lap,
     LastLap,
     Finish(Finish),
+    /// In the menu.
+    Menu(Touch),
+}
+
+/// What the menu answers to a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    /// Goes to something else.
+    Move,
+    Press,
+    Back,
+    /// A race is asked for.
+    Start,
+    /// This cannot be pressed.
+    Refused,
 }
 
 /// How a race ended for a driver.
@@ -81,7 +96,7 @@ impl Finish {
 }
 
 impl Effect {
-    const KINDS: usize = 13;
+    const KINDS: usize = 18;
 
     fn kind(self) -> usize {
         match self {
@@ -95,6 +110,7 @@ impl Effect {
             Self::Lap => 7,
             Self::LastLap => 8,
             Self::Finish(finish) => 9 + finish as usize,
+            Self::Menu(touch) => 13 + touch as usize,
         }
     }
 
@@ -105,7 +121,13 @@ impl Effect {
             Self::Return => 2,
             // Players press on the first two and learn what the others mean, so they never change.
             Self::Count | Self::Go | Self::Lap | Self::LastLap | Self::Finish(_) => 1,
+            // What is heard at each press is recognised, and only its colour changes.
+            Self::Menu(_) => 1,
         }
+    }
+
+    fn varies(self) -> bool {
+        self.recipes() > 1 || matches!(self, Self::Menu(_))
     }
 
     fn seconds(self) -> f32 {
@@ -120,6 +142,7 @@ impl Effect {
             Self::Lap => lasting(LAP),
             Self::LastLap => lasting(LAST_LAP),
             Self::Finish(finish) => lasting(finish.tune()),
+            Self::Menu(_) => TOUCH,
         }
     }
 }
@@ -132,6 +155,7 @@ fn lasting(tune: Tune) -> f32 {
 
 const BOOST_END: f32 = 0.5;
 const FALL: f32 = 1.1;
+const TOUCH: f32 = 0.14;
 
 /// Chooses the recipes.
 pub(crate) struct Deck {
@@ -163,7 +187,7 @@ impl Deck {
     /// `wait` seconds from now.
     pub(crate) fn play(&mut self, effect: Effect, wait: f32) -> Voice {
         let recipe = self.draw(effect);
-        let varies = effect.recipes() > 1;
+        let varies = effect.varies();
         let dice = &mut self.dice;
         let mut about = |share: f32| {
             let moved = share * dice.noise();
@@ -244,6 +268,7 @@ impl Voice {
             Effect::Lap => bars(t, LAP),
             Effect::LastLap => bars(t, LAST_LAP),
             Effect::Finish(finish) => bars(t, finish.tune()),
+            Effect::Menu(touch) => self.touch(t, touch) * (1.0 - t / TOUCH),
         };
         sound * self.level
     }
@@ -393,6 +418,28 @@ impl Voice {
         0.45 * self.tone(hertz) * (-(t - from) * 9.0).exp() * (120.0 * t).min(1.0)
     }
 
+    /// Wood and cardboard: a short noise that two hollows colour, and a body under it.
+    fn touch(&mut self, t: f32, touch: Touch) -> f32 {
+        // The hollows in hertz, how long each part lasts, and how loud the body is.
+        let (hollows, strike, body, below) = match touch {
+            Touch::Move => ([1150.0, 2300.0], 0.004, (310.0, 0.008), 0.25),
+            Touch::Press => ([520.0, 1300.0], 0.011, (150.0, 0.022), 0.6),
+            Touch::Back => ([370.0, 920.0], 0.012, (105.0, 0.024), 0.6),
+            Touch::Start => ([330.0, 780.0], 0.017, (88.0, 0.040), 1.0),
+            Touch::Refused => ([170.0, 260.0], 0.012, (74.0, 0.018), 0.5),
+        };
+        let [luck, other] = self.luck;
+        let x = self.dice.noise() * blow(t, 0.0, strike);
+        self.first
+            .tune(hollows[0] * (0.94 + 0.12 * luck) * self.pitch, 0.22);
+        self.second
+            .tune(hollows[1] * (0.94 + 0.12 * other) * self.pitch, 0.3);
+        let struck = 2.0 * self.first.band(x) + 0.9 * self.second.band(x);
+        let (hertz, seconds) = body;
+        let sinking = 1.0 + 0.5 * (-90.0 * t).exp();
+        struck + below * self.tone(hertz * sinking) * blow(t, 0.0, seconds)
+    }
+
     /// A bar of wood, struck with something soft.
     fn bar(&mut self, t: f32, hertz: f32, seconds: f32) -> f32 {
         let note = self.tone(hertz) * blow(t, 0.0, seconds);
@@ -406,7 +453,7 @@ mod tests {
     use super::*;
     use crate::RATE;
 
-    const ALL: [Effect; 13] = [
+    const ALL: [Effect; 18] = [
         Effect::Boost(1.0),
         Effect::Hit(1.0),
         Effect::Landing,
@@ -420,6 +467,11 @@ mod tests {
         Effect::Finish(Finish::Podium),
         Effect::Finish(Finish::Middle),
         Effect::Finish(Finish::Last),
+        Effect::Menu(Touch::Move),
+        Effect::Menu(Touch::Press),
+        Effect::Menu(Touch::Back),
+        Effect::Menu(Touch::Start),
+        Effect::Menu(Touch::Refused),
     ];
 
     #[test]
@@ -440,7 +492,7 @@ mod tests {
 
     #[test]
     fn every_recipe_is_heard_and_ends_without_a_click() {
-        for effect in ALL {
+        let hear = |effect: Effect| {
             let mut deck = Deck::new(1);
             let mut seen = vec![false; effect.recipes()];
             for _ in 0..40 {
@@ -456,7 +508,12 @@ mod tests {
                 assert!(first.abs() < 0.02 && last.abs() < 0.02, "{name}: {last}");
             }
             assert!(seen.iter().all(|seen| *seen), "{effect:?}: {seen:?}");
-        }
+        };
+        std::thread::scope(|scope| {
+            for effect in ALL {
+                scope.spawn(move || hear(effect));
+            }
+        });
     }
 
     #[test]
@@ -471,10 +528,23 @@ mod tests {
     #[test]
     fn what_players_learn_never_changes() {
         let mut deck = Deck::new(4);
-        for effect in &ALL[5..] {
+        for effect in &ALL[5..13] {
             let effect = *effect;
             let first = sound(deck.play(effect, 0.0));
             assert_eq!(first, sound(deck.play(effect, 0.0)));
+        }
+    }
+
+    #[test]
+    fn the_menu_answers_shortly_and_never_twice_alike() {
+        let mut deck = Deck::new(4);
+        for effect in &ALL[13..] {
+            let [first, second] = [(); 2].map(|()| sound(deck.play(*effect, 0.0)));
+            assert!(first.len() < RATE as usize * 15 / 100, "{effect:?}");
+            assert_ne!(first, second, "{effect:?}");
+            let energy = |part: &[f32]| part.iter().map(|x| x * x).sum::<f32>();
+            let (start, end) = first.split_at(first.len() / 2);
+            assert!(energy(end) < energy(start) / 20.0, "{effect:?} is held");
         }
     }
 

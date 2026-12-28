@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sim::Race;
 use track::GRID_PLACES;
 
-use crate::lobby::CodeField;
+use crate::lobby::Front;
 use crate::race::{Driving, Follow, lap_of};
 use crate::settings::{DiscordStatus, Settings};
 use crate::table::{Server, Standing, Table, players};
@@ -163,7 +163,7 @@ fn show_on(app: &mut App, line: Sender<Option<Status>>, joins: Receiver<RoomCode
     app.insert_resource(Line(line))
         .insert_resource(Joins(SyncCell::new(joins)))
         .init_resource::<Settings>()
-        .init_resource::<CodeField>()
+        .init_resource::<Front>()
         .add_systems(
             Update,
             (
@@ -178,7 +178,7 @@ fn join(
     mut joins: ResMut<Joins>,
     server: Option<Res<Server>>,
     mut table: ResMut<Table>,
-    mut field: ResMut<CodeField>,
+    mut front: ResMut<Front>,
 ) {
     let Some(code) = joins.0.get().try_iter().last() else {
         return;
@@ -190,7 +190,7 @@ fn join(
     if table.standing() == Standing::In(code) {
         return;
     }
-    *field = CodeField::Closed;
+    *front = Front::default();
     if let Err(e) = table.go(&server, RoomRequest::Join { code }) {
         error!("the server cannot be used: {e}");
     }
@@ -332,6 +332,9 @@ mod tests {
     use track::Track;
 
     use super::*;
+    use crate::choice::Steps;
+    use crate::choice::tests::offer_of;
+    use crate::lobby::Draft;
     use crate::settings::Row;
 
     const LOBBY: Status = Status {
@@ -616,7 +619,7 @@ mod tests {
             let (line, wanted) = mpsc::channel();
             let (door, joins) = mpsc::channel();
             let mut app = App::new();
-            app.insert_resource(Table::new().unwrap())
+            app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap())
                 .insert_resource(server.clone());
             show_on(&mut app, line, joins);
             app.add_systems(
@@ -645,10 +648,10 @@ mod tests {
         host.0.world_mut().resource_mut::<Table>().bring(1);
         let first = invitation(&mut host, 1).await;
 
-        *friend.0.world_mut().resource_mut() = CodeField::Typing("K7".into());
+        *friend.0.world_mut().resource_mut() = Front::Code(Draft::default());
         friend.2.send(first.code).unwrap();
         friend.0.update();
-        assert_eq!(*friend.0.world().resource::<CodeField>(), CodeField::Closed);
+        assert_eq!(*friend.0.world().resource::<Front>(), Front::default());
         friend.0.world_mut().resource_mut::<Table>().bring(2);
         let same = invitation(&mut friend, 3).await;
         assert_eq!(same.code, first.code);
@@ -679,7 +682,7 @@ mod tests {
     fn the_status_follows_the_game_and_the_settings() {
         let (line, wanted) = mpsc::channel();
         let mut app = App::new();
-        app.insert_resource(Table::new().unwrap())
+        app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap())
             .insert_resource(Settings::in_language(Language::English));
         show_on(&mut app, line, mpsc::channel().1);
         let mut next = |change: fn(&mut World)| {

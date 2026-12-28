@@ -5,13 +5,15 @@
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
-use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
+use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use game::devices::{Acceleration, Device, Half};
-use game::lobby::CodeField;
+use game::lobby::{Answer, Entrance, Front, Tile};
 use game::phones::{self, Phones};
 use game::players::{LocalPlayer, LocalPlayers, Looking};
 use game::race::{Driving, Inputs};
@@ -59,22 +61,27 @@ impl Station {
         Self(app)
     }
 
+    fn tell(&mut self, key_code: KeyCode, logical_key: Key, state: ButtonState) {
+        self.0.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    /// The second frame shows what the first one asked for.
     fn press(&mut self, key: KeyCode) -> &mut Self {
-        self.0
-            .world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        // The input plugin forgets fresh presses at the start of a frame.
-        self.0.world_mut().run_schedule(Update);
+        self.tell(key, printed(key), ButtonState::Pressed);
+        self.0.update();
         self.0.update();
         self
     }
 
     fn release(&mut self, key: KeyCode) -> &mut Self {
-        self.0
-            .world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(key);
+        self.tell(key, printed(key), ButtonState::Released);
         self
     }
 
@@ -86,22 +93,27 @@ impl Station {
         self.0.world_mut().spawn(Gamepad::default()).id()
     }
 
+    fn push(&mut self, pad: Entity, button: GamepadButton, value: f32) {
+        let change = RawGamepadButtonChangedEvent::new(pad, button, value);
+        let change = RawGamepadEvent::Button(change);
+        self.0.world_mut().write_message(change);
+    }
+
     fn hold(&mut self, pad: Entity, button: GamepadButton) -> &mut Self {
-        let mut entity = self.0.world_mut().entity_mut(pad);
-        if let Some(mut pad) = entity.get_mut::<Gamepad>() {
-            pad.digital_mut().press(button);
-            pad.analog_mut().set(button, 1.0);
-        }
-        self.0.world_mut().run_schedule(Update);
+        self.push(pad, button, 1.0);
+        self.0.update();
         self.0.update();
         self
     }
 
     /// Lets go of every button, then presses this one.
     fn click(&mut self, pad: Entity, button: GamepadButton) -> &mut Self {
-        if let Some(mut pad) = self.0.world_mut().entity_mut(pad).get_mut::<Gamepad>() {
-            *pad = Gamepad::default();
+        let gamepad = self.0.world().entity(pad).get::<Gamepad>();
+        let held: Vec<_> = gamepad.map_or(vec![], |pad| pad.get_pressed().copied().collect());
+        for button in held {
+            self.push(pad, button, 0.0);
         }
+        self.0.update();
         self.hold(pad, button)
     }
 
@@ -151,12 +163,15 @@ impl Station {
         let aim = race.track().at(kart.progress().distance + 9.0).position - kart.body().position;
         let facing = kart.body().facing();
         let across = facing.x * aim.z - facing.z * aim.x;
-        self.release(KeyCode::KeyA).release(KeyCode::KeyD);
-        let mut keys = self.0.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        if across < -0.5 {
-            keys.press(KeyCode::KeyA);
-        } else if across > 0.5 {
-            keys.press(KeyCode::KeyD);
+        for (key, is_held) in [
+            (KeyCode::KeyA, across < -0.5),
+            (KeyCode::KeyD, across > 0.5),
+        ] {
+            let state = match is_held {
+                true => ButtonState::Pressed,
+                false => ButtonState::Released,
+            };
+            self.tell(key, printed(key), state);
         }
         self.0.update();
     }
@@ -177,19 +192,29 @@ impl Station {
         texts.iter(world).any(|text| text.0 == line)
     }
 
-    fn field(&self) -> &CodeField {
+    fn count(&mut self, line: &str) -> usize {
+        self.0.update();
+        let world = self.0.world_mut();
+        let mut texts = world.query::<&Text>();
+        texts.iter(world).filter(|text| text.0 == line).count()
+    }
+
+    fn karts(&mut self, more: &str) -> &mut Self {
+        self.write(Key::Character(more.into()))
+    }
+
+    /// By the tile that shows the room.
+    fn leave_room(&mut self) -> &mut Self {
+        self.tap(KeyCode::ArrowRight).tap(KeyCode::Enter)
+    }
+
+    fn front(&self) -> &Front {
         self.0.world().resource()
     }
 
     fn write(&mut self, key: Key) -> &mut Self {
-        self.0.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::F24,
-            logical_key: key,
-            state: ButtonState::Pressed,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
+        self.tell(KeyCode::F24, key.clone(), ButtonState::Pressed);
+        self.tell(KeyCode::F24, key, ButtonState::Released);
         self.0.update();
         self
     }
@@ -199,7 +224,7 @@ impl Station {
         for letter in code.chars() {
             self.write(Key::Character(letter.to_string().into()));
         }
-        self.write(Key::Enter)
+        self
     }
 
     /// Runs in real time, as a server does, until this is so.
@@ -219,6 +244,15 @@ impl Station {
 
     fn driving(&self) -> &Driving {
         self.0.world().resource::<Driving>()
+    }
+}
+
+fn printed(key: KeyCode) -> Key {
+    match key {
+        KeyCode::Escape => Key::Escape,
+        KeyCode::Enter => Key::Enter,
+        KeyCode::Space => Key::Space,
+        _ => Key::Unidentified(NativeKey::Unidentified),
     }
 }
 
@@ -526,7 +560,7 @@ async fn the_lobby_tells_which_phones_go_through_the_server() {
     phone.send(1, 0);
     phone.run(MOMENT).await;
     station.wait(0.1);
-    assert!(station.shows("1   téléphone, par le serveur"));
+    assert!(station.shows("Téléphone, serveur"));
 }
 
 #[tokio::test]
@@ -626,7 +660,10 @@ async fn online() -> [Station; 2] {
 async fn open_room(station: &mut Station) -> RoomCode {
     station.tap(KeyCode::F2);
     assert_ne!(station.table().standing(), Standing::Home);
-    let open = |s: &[&mut Station]| matches!(s[0].table().standing(), Standing::In(_));
+    let open = |s: &[&mut Station]| {
+        let table = s[0].table();
+        matches!(table.standing(), Standing::In(_)) && table.view().is_some()
+    };
     Station::play_until(&mut [station], "the room", open).await;
     let view = station.table().standing();
     let code = if let Standing::In(code) = view {
@@ -665,19 +702,17 @@ async fn a_split_screen_and_another_computer_race_together() {
     computer.tap(KeyCode::Space);
     let typed = code.to_string().to_lowercase();
     computer.write_code(&typed);
-    assert_eq!(*computer.field(), CodeField::Closed);
+    assert_eq!(*computer.front(), Front::Tiles(Tile::Play));
     let mut both = [&mut tv, &mut computer];
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [2, 1]);
     Station::play_until(&mut both, "both in the room", together).await;
     assert!(both[0].table().is_host() && !both[1].table().is_host());
     assert_eq!(both[1].table().places(), 2..10);
-    assert!(both[0].shows(&format!("Salon {code} : vous lancez la course")));
-    let waits = format!("Salon {code} : le premier écran du salon lance la course");
-    assert!(both[1].shows(&waits));
-    assert!(both[0].shows("3   sur un autre écran") && !both[0].shows("4   sur un autre écran"));
-    assert!(both[1].shows("1   sur un autre écran") && both[1].shows("2   sur un autre écran"));
-    assert!(both[1].shows("3   clavier, moitié gauche, accélération automatique"));
-    assert!(!both[1].shows("4   sur un autre écran"));
+    assert!(both[0].shows("Vous lancez la course") && both[0].shows("2 écrans"));
+    assert!(both[1].shows("Le premier écran lance la course"));
+    assert_eq!(both[0].count("Autre écran"), 1);
+    assert_eq!(both[1].count("Autre écran"), 2);
+    assert_eq!(both[1].count("Clavier gauche"), 1);
 
     both[1].tap(KeyCode::Enter);
     assert_eq!(both[1].screen(), Screen::Lobby, "only the first decides");
@@ -713,13 +748,13 @@ async fn a_split_screen_and_another_computer_race_together() {
     Station::play_until(&mut both, "the lobby", lobby).await;
     assert_eq!(both[1].0.world().resource::<Entered>().0, 1);
     assert_eq!(both[1].tick_length(), TICK);
-    both[1].tap(KeyCode::Escape);
+    both[1].leave_room();
     assert_eq!(both[1].table().standing(), Standing::Home);
     let alone = |s: &[&mut Station]| stations(s[0]) == [2];
     Station::play_until(&mut both, "the computer to leave", alone).await;
     assert_eq!(both[0].screen(), Screen::Lobby, "it does not go back");
 
-    both[1].tap(KeyCode::Enter);
+    both[1].tap(KeyCode::ArrowLeft).tap(KeyCode::Enter);
     assert_eq!(both[1].driving().views(), 0..1, "home again");
 }
 
@@ -732,11 +767,11 @@ async fn leaving_a_race_of_another_station_goes_home() {
     let mut both = [&mut host, &mut guest];
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [1, 1]);
     Station::play_until(&mut both, "both in the room", together).await;
-    both[1].tap(KeyCode::ArrowDown);
-    both[0].tap(KeyCode::ArrowDown);
+    both[1].karts("-");
+    both[0].karts("-");
     let smaller = |s: &[&mut Station]| s.iter().all(|s| karts(s) == Some(9));
     Station::play_until(&mut both, "one kart less", smaller).await;
-    assert!(both[0].shows("9 karts, dont 7 bots. Haut et bas pour changer"));
+    assert!(both[0].shows("9 karts, dont 7 bots"));
     assert!(both[1].shows("9 karts, dont 7 bots"));
     both[0].tap(KeyCode::Enter);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
@@ -750,12 +785,6 @@ async fn leaving_a_race_of_another_station_goes_home() {
 #[tokio::test]
 async fn a_code_is_typed_corrected_and_refused() {
     let [mut station, _] = online().await;
-    station.write_code("nope");
-    assert_eq!(*station.field(), CodeField::Wrong);
-    assert!(station.shows("Ce n'est pas un code de salon. F4 pour recommencer"));
-    station.tap(KeyCode::Escape);
-    assert_eq!(*station.field(), CodeField::Closed);
-
     station
         .tap(KeyCode::F4)
         .tap(KeyCode::Space)
@@ -764,25 +793,32 @@ async fn a_code_is_typed_corrected_and_refused() {
         station.devices().is_empty(),
         "the keys write, and do not play"
     );
-    for letter in ["a", "b"] {
-        station.write(Key::Character(letter.into()));
+    for _ in 0..7 {
+        station.write(Key::Character("7".into()));
     }
+    assert_eq!(station.count("7"), 15, "for a keyboard and for a gamepad");
     station.write(Key::Backspace);
-    assert_eq!(*station.field(), CodeField::Typing("a".into()));
-    assert!(station.shows("Code du salon : A_"));
-    station.write(Key::Character("0123456789abcdef".into()));
-    assert_eq!(*station.field(), CodeField::Typing("a0123456789a".into()));
+    assert_eq!(station.count("7"), 13);
+    assert!(matches!(station.front(), Front::Code(_)));
     station.write(Key::Escape);
-    assert_eq!(*station.field(), CodeField::Closed);
+    let join = Front::Tiles(Tile::Online(Entrance::Join));
+    assert_eq!(*station.front(), join);
 
     station.write_code("0000-0000");
     let refused = |s: &[&mut Station]| {
         s[0].table().standing() == Standing::Refused(EntryRefusal::UnknownRoom)
     };
     Station::play_until(&mut [&mut station], "the refusal", refused).await;
-    assert!(station.shows("Aucun salon n'a ce code. Échap pour revenir"));
-    station.tap(KeyCode::Escape);
+    assert!(station.shows("Aucun salon n'a ce code"));
+    assert_eq!(*station.front(), join, "the tile that tells why");
+    station.tap(KeyCode::Enter);
     assert_eq!(station.table().standing(), Standing::Home);
+
+    station.write_code("0000-0000");
+    Station::play_until(&mut [&mut station], "the refusal", refused).await;
+    assert!(station.shows("Aucun salon n'a ce code"));
+    station.tap(KeyCode::ArrowLeft).tap(KeyCode::Enter);
+    assert_eq!(station.screen(), Screen::Race, "at home, all the same");
 }
 
 #[tokio::test]
@@ -797,8 +833,7 @@ async fn who_arrives_during_a_race_plays_the_next_one() {
     let there = |s: &[&mut Station]| s[0].screen() == Screen::Race && stations(s[1]) == [1, 1];
     Station::play_until(&mut both, "the late station", there).await;
     assert_eq!(both[1].screen(), Screen::Lobby);
-    let waits = format!("Salon {code} : une course est en cours, vous jouerez la prochaine");
-    assert!(both[1].shows(&waits));
+    assert!(both[1].shows("Une course est en cours. Vous jouerez la prochaine"));
 
     both[0].tap(KeyCode::Escape);
     let over = |s: &[&mut Station]| {
@@ -834,7 +869,7 @@ async fn a_race_waits_for_a_server_that_is_gone() {
     station.wait(1.0);
     assert_eq!(station.driving().tick(), tick);
     assert_eq!(station.screen(), Screen::Race);
-    station.tap(KeyCode::Escape).tap(KeyCode::Escape);
+    station.tap(KeyCode::Escape).leave_room();
     assert_eq!(station.table().standing(), Standing::Home);
 }
 
@@ -843,22 +878,22 @@ fn rooms_need_a_server() {
     let mut station = Station::new();
     station.tap(KeyCode::F2).tap(KeyCode::F4);
     assert_eq!(station.table().standing(), Standing::Home);
-    assert_eq!(*station.field(), CodeField::Closed);
+    assert_eq!(*station.front(), Front::Tiles(Tile::Play));
 }
 
 #[test]
 fn the_lobby_is_written_again_in_another_language() {
     let mut station = Station::new();
     station.tap(KeyCode::Space);
-    assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
-    assert!(station.shows("1   clavier, moitié gauche, accélération automatique"));
+    let [french, english] = [
+        ["Jouer ici", "Clavier gauche"],
+        ["Play here", "Left keyboard"],
+    ];
+    let mut told = |lines: [&str; 2]| lines.map(|line| station.shows(line));
+    assert_eq!((told(french), told(english)), ([true; 2], [false; 2]));
     station.tap(KeyCode::F9);
-    assert!(station.shows("Press your drift button to play"));
-    assert!(station.shows("1   keyboard, left half, automatic acceleration"));
-    assert!(!station.shows("Appuyez sur votre touche de dérapage pour jouer"));
-    station.tap(KeyCode::F9);
-    assert!(station.shows("Appuyez sur votre touche de dérapage pour jouer"));
-    assert!(!station.shows("Press your drift button to play"));
+    let mut told = |lines: [&str; 2]| lines.map(|line| station.shows(line));
+    assert_eq!((told(french), told(english)), ([false; 2], [true; 2]));
 }
 
 fn karts(station: &Station) -> Option<usize> {
@@ -869,24 +904,97 @@ fn karts(station: &Station) -> Option<usize> {
 fn the_size_of_the_grid_is_chosen_in_the_lobby() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
-    assert!(station.shows("10 karts, dont 8 bots. Haut et bas pour changer"));
-    station.tap(KeyCode::ArrowUp);
+    assert!(station.shows("10 karts, dont 8 bots"));
+    station.karts("+");
     assert_eq!(karts(&station), Some(10), "a grid holds no more");
-    for _ in 0..7 {
-        station.tap(KeyCode::ArrowDown);
-    }
-    assert!(station.shows("3 karts, dont 1 bot. Haut et bas pour changer"));
-    station.tap(KeyCode::ArrowDown).tap(KeyCode::ArrowDown);
-    assert!(station.shows("2 karts. Haut et bas pour changer"));
+    (0..7).for_each(|_| _ = station.karts("-"));
+    assert!(station.shows("3 karts, dont 1 bot"));
+    station.karts("-").karts("-");
+    assert!(station.shows("2 karts"));
     let pad = station.gamepad();
-    station.click(pad, GamepadButton::DPadUp);
+    station.click(pad, GamepadButton::RightTrigger2);
     assert_eq!(
         karts(&station),
         Some(3),
         "nothing was kept below the players"
     );
-    station.click(pad, GamepadButton::DPadDown);
+    station.click(pad, GamepadButton::LeftTrigger2);
     assert_eq!(karts(&station), Some(2));
     station.tap(KeyCode::Enter);
     assert_eq!(station.driving().race().karts().count(), 2);
+}
+
+#[test]
+fn a_key_that_stays_down_goes_on() {
+    let mut station = Station::new();
+    let minus = Key::Character("-".into());
+    station.tell(KeyCode::Minus, minus.clone(), ButtonState::Pressed);
+    station.wait(0.3);
+    assert_eq!(karts(&station), Some(9));
+    station.wait(0.5);
+    let before = karts(&station).unwrap();
+    assert!((3..8).contains(&before), "{before}");
+    station.tell(KeyCode::Minus, minus, ButtonState::Released);
+    station.wait(0.5);
+    assert_eq!(karts(&station), Some(before));
+}
+
+fn closes(station: &Station) -> bool {
+    let closing = station
+        .0
+        .world()
+        .resource::<Messages<WindowCloseRequested>>();
+    !closing.is_empty()
+}
+
+#[test]
+fn the_game_closes_only_after_an_answer() {
+    let mut station = Station::new();
+    station
+        .0
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow));
+    let stay = Front::Leaving {
+        from: Tile::Play,
+        answer: Answer::Stay,
+    };
+    station.press(KeyCode::Escape).wait(2.0);
+    assert_eq!(*station.front(), stay, "the first press only asks");
+    station.release(KeyCode::Escape).tap(KeyCode::Enter);
+    assert_eq!(*station.front(), Front::Tiles(Tile::Play));
+
+    station.tap(KeyCode::Escape).tap(KeyCode::Escape).wait(1.5);
+    assert_eq!(
+        *station.front(),
+        Front::Tiles(Tile::Play),
+        "let go too soon"
+    );
+    station.tap(KeyCode::Escape).press(KeyCode::Escape);
+    station.wait(0.8);
+    assert!(!closes(&station));
+    station.wait(0.2);
+    assert!(closes(&station));
+
+    let mut station = Station::new();
+    station
+        .0
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow));
+    let pad = station.gamepad();
+    station.click(pad, GamepadButton::East);
+    station.click(pad, GamepadButton::DPadRight);
+    assert!(!closes(&station));
+    station.push(pad, GamepadButton::South, 1.0);
+    station.0.update();
+    assert!(closes(&station));
+}
+
+#[test]
+fn the_keys_of_a_race_mean_nothing_to_the_menu_after_it() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::Enter);
+    station.press(KeyCode::ArrowRight).tap(KeyCode::Escape);
+    station.wait(1.0);
+    assert_eq!(station.screen(), Screen::Lobby);
+    assert_eq!(*station.front(), Front::Tiles(Tile::Play));
 }

@@ -3557,6 +3557,7 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "bots",
+ "director",
  "directories",
  "discord-rich-presence",
  "input",
@@ -6424,6 +6425,7 @@ dependencies = [
  "net",
  "tokio",
  "tracing-subscriber",
+ "track",
 ]
 
 [[package]]

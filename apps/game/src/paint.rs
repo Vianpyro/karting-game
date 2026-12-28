@@ -25,6 +25,15 @@ pub(crate) const PLAYERS: [Color; 10] = [
 pub(crate) struct Palette {
     pub(crate) ground: Color,
     pub(crate) text: Color,
+    /// Cardboard, on which texts are in the same colour.
+    pub(crate) card: Color,
+    /// Where cardboard was cut, or drawn on.
+    pub(crate) cut: Color,
+    /// Paper glued on cardboard. Texts on it are in [`INK`].
+    pub(crate) paper: Color,
+    /// Around what is chosen.
+    pub(crate) mark: Color,
+    pub(crate) shadow: Color,
 }
 
 impl Theme {
@@ -33,10 +42,20 @@ impl Theme {
             Self::Light => Palette {
                 ground: PAPER,
                 text: INK,
+                card: Color::srgb_u8(216, 176, 128),
+                cut: Color::srgb_u8(168, 122, 72),
+                paper: Color::srgb_u8(255, 253, 246),
+                mark: Color::srgb_u8(226, 69, 44),
+                shadow: Color::srgba_u8(74, 48, 20, 82),
             },
             Self::Dark => Palette {
                 ground: Color::srgb_u8(16, 18, 37),
                 text: Color::srgb_u8(245, 234, 209),
+                card: Color::srgb_u8(94, 69, 43),
+                cut: Color::srgb_u8(141, 106, 68),
+                paper: Color::srgb_u8(245, 234, 209),
+                mark: Color::srgb_u8(255, 217, 138),
+                shadow: Color::srgba_u8(0, 0, 0, 140),
             },
         }
     }
@@ -128,8 +147,14 @@ mod tests {
     fn texts_can_be_read_in_both_themes() {
         for theme in [Theme::Light, Theme::Dark] {
             let palette = theme.palette();
-            let contrast = contrast(palette.ground, palette.text);
-            assert!(contrast >= 7.0, "{theme:?}: {contrast}");
+            for (ground, text) in [
+                (palette.ground, palette.text),
+                (palette.card, palette.text),
+                (palette.paper, INK),
+            ] {
+                let contrast = contrast(ground, text);
+                assert!(contrast >= 7.0, "{theme:?}: {contrast}");
+            }
         }
         let brightness = |theme: Theme| theme.palette().ground.luminance();
         assert!(brightness(Theme::Light) > brightness(Theme::Dark));

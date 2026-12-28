@@ -14,7 +14,7 @@ use rodio::{
 };
 use sound::{Acoustics, BLOCK, Frame, Mixer, RATE, Scene, Starter};
 
-use crate::menu::Desk;
+use crate::menu::Chosen;
 use crate::settings::Card;
 
 /// Samples the card asks for at once, 21 ms. Fewer would crackle on a busy computer.
@@ -37,11 +37,12 @@ impl Cards {
     }
 }
 
-pub(super) fn look_for_cards(desk: Res<Desk>, mut was: Local<Desk>, mut cards: ResMut<Cards>) {
-    let before = std::mem::replace(&mut *was, *desk);
-    if before == Desk::Closed && *desk != Desk::Closed {
+pub(super) fn look_for_cards(chosen: Chosen, mut was_open: Local<bool>, mut cards: ResMut<Cards>) {
+    let is_open = chosen.row().is_some();
+    if is_open && !*was_open {
         cards.search = Some(IoTaskPool::get().spawn(async { plugged_in() }));
     }
+    *was_open = is_open;
     if let Some(found) = cards.search.as_mut().and_then(check_ready) {
         cards.found = found;
         cards.search = None;

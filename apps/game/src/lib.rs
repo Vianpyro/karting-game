@@ -2,7 +2,10 @@
 
 pub mod ambience;
 pub mod board;
+mod cardboard;
 mod chart;
+pub mod choice;
+mod cutout;
 pub mod debug;
 pub mod devices;
 pub mod direct;
@@ -18,6 +21,7 @@ mod layout;
 pub mod lobby;
 pub mod matter;
 pub mod menu;
+mod on_screen;
 pub mod pace;
 mod paint;
 pub mod phones;

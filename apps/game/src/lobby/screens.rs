@@ -1,0 +1,579 @@
+//! Looks at every screen of the menu, in every shape of window.
+
+use std::time::{Duration, Instant};
+
+use bevy::ecs::system::RunSystemOnce;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use bevy::ui::UiGlobalTransform;
+use bevy::window::PrimaryWindow;
+use net::testing::start_server;
+use protocol::invitation::RoomRequest;
+
+use super::front::{Goal, Way};
+use super::hands::{Hand, Hands, Pointer, Target};
+use super::people::Panel;
+use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
+use crate::cardboard::{EDGE, Tiled};
+use crate::choice::tests::offer_of;
+use crate::choice::{Offer, Steps};
+use crate::devices::{Device, Half};
+use crate::direct::tests::{develop, snap, studio_of};
+use crate::menu::Page;
+use crate::players::LocalPlayers;
+use crate::settings::{Settings, Theme};
+use crate::table::{Server, Standing, Table};
+use crate::texts::Language;
+use crate::{Screen, engine, menu, race};
+
+fn game(size: UVec2, language: Language, theme: Theme) -> App {
+    game_with(offer_of(1, Steps::OnlyChoices), size, language, theme)
+}
+
+fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App {
+    let mut app = studio_of(size, engine::plugins());
+    app.init_state::<Screen>()
+        .insert_resource(offer)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+        .insert_resource(Settings::in_language(language).in_theme(theme))
+        .insert_resource(Server("http://127.0.0.1:9".into()))
+        .add_plugins((race::plugin, plugin, menu::plugin));
+    app.finish();
+    app.cleanup();
+    app.update();
+    app.update();
+    app
+}
+
+fn screens() -> [(Front, Hand); 7] {
+    [
+        (Front::Tiles(Tile::Play), Hand::Keyboard),
+        (Front::Tiles(Tile::Online(Entrance::Join)), Hand::Keyboard),
+        (Front::Settings(Page::Game.first()), Hand::Keyboard),
+        (Front::Settings(Page::Sound.first()), Hand::Keyboard),
+        (Front::Code(Draft::default()), Hand::Keyboard),
+        (
+            Front::Code(Draft::default()),
+            Hand::Gamepad(Entity::PLACEHOLDER),
+        ),
+        (
+            Front::Leaving {
+                from: Tile::Play,
+                answer: Answer::Stay,
+            },
+            Hand::Keyboard,
+        ),
+    ]
+}
+
+/// The most that the side of the menu has to hold.
+fn crowd(app: &mut App) {
+    let world = app.world_mut();
+    let pads: Vec<_> = (0..8).map(|_| world.spawn_empty().id()).collect();
+    let mut players = world.resource_mut::<LocalPlayers>();
+    let halves = [Half::Left, Half::Right].map(Device::Keyboard);
+    for device in halves
+        .into_iter()
+        .chain(pads.into_iter().map(Device::Gamepad))
+    {
+        players.toggle(device);
+        players.change_acceleration(device);
+    }
+    let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
+    let code = Node {
+        width: vmin(25),
+        height: vmin(25),
+        ..default()
+    };
+    world.entity_mut(panel.unwrap()).with_child(code);
+}
+
+fn show(app: &mut App, front: Front, hand: Hand) {
+    *app.world_mut().resource_mut::<Front>() = front;
+    app.world_mut().resource_mut::<Hands>().hand = hand;
+    app.update();
+    app.update();
+}
+
+type Written<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Text,
+        &'static ChildOf,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        &'static InheritedVisibility,
+    ),
+>;
+
+/// Each text that can be read, what holds it, and where it is.
+fn written(texts: Written) -> Vec<(String, Entity, Rect)> {
+    let seen = texts
+        .iter()
+        .filter(|(text, .., shown)| shown.get() && !text.0.is_empty());
+    seen.map(|(text, parent, node, at, _)| {
+        let place = Rect::from_center_size(at.translation, node.size());
+        // The line of a font is taller than its letters.
+        let letters = place.inflate(-0.12 * node.size().y);
+        (text.0.clone(), parent.0, letters)
+    })
+    .collect()
+}
+
+fn check_texts(size: UVec2) {
+    for language in [Language::French, Language::English] {
+        let mut app = game(size, language, Theme::Light);
+        crowd(&mut app);
+        for (front, hand) in screens() {
+            show(&mut app, front.clone(), hand);
+            check(&mut app, &format!("{front:?} at {size}, {language:?}"));
+        }
+    }
+}
+
+fn check(app: &mut App, on: &str) {
+    let texts = app.world_mut().run_system_once(written).unwrap();
+    assert!(texts.len() > 10);
+    let size = app.world_mut().query::<&Window>().single(app.world());
+    let window = Rect::from_corners(Vec2::ZERO, size.unwrap().physical_size().as_vec2());
+    for (n, (text, parent, place)) in texts.iter().enumerate() {
+        assert_eq!(window.union(*place), window, "{text:?} is out on {on}");
+        for (other, beside, under) in &texts[n + 1..] {
+            let is_free = parent == beside || place.intersect(*under).is_empty();
+            assert!(is_free, "{other:?} is over {text:?} on {on}");
+        }
+    }
+}
+
+/// The steps with every number of cards that changes how they are arranged.
+fn check_steps(size: UVec2) {
+    for (cups, language) in [
+        (1, Language::French),
+        (2, Language::English),
+        (4, Language::French),
+        (6, Language::French),
+        (7, Language::English),
+    ] {
+        let offer = offer_of(cups, Steps::All);
+        let mut app = game_with(offer, size, language, Theme::Light);
+        crowd(&mut app);
+        let last = Card::Cup(cups - 1);
+        let steps = [Card::Mode(0), Card::Cup(0), last].map(|card| Front::Choosing {
+            card,
+            then: Then::Tiles,
+        });
+        for front in [Front::default()].into_iter().chain(steps) {
+            show(&mut app, front.clone(), Hand::Keyboard);
+            check(
+                &mut app,
+                &format!("{front:?} of {cups} at {size}, {language:?}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart() {
+    check_steps(UVec2::new(1920, 1080));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_an_old_shape() {
+    check_steps(UVec2::new(1024, 768));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_a_square_window() {
+    check_steps(UVec2::new(1024, 1024));
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_a_tall_window() {
+    check_steps(UVec2::new(576, 1024));
+}
+
+/// The tile of the room, from the server that has it or that refuses.
+async fn check_room(size: UVec2) {
+    let server = start_server().await;
+    for language in [Language::French, Language::English] {
+        let mut app = game(size, language, Theme::Light);
+        app.insert_resource(Server(server.clone()));
+        crowd(&mut app);
+        let unknown = RoomRequest::Join {
+            code: "0000-0000".parse().unwrap(),
+        };
+        for entry in [RoomRequest::Create, unknown] {
+            let mut table = app.world_mut().resource_mut::<Table>();
+            table.go_home();
+            table.go(&Server(server.clone()), entry).unwrap();
+            let start = Instant::now();
+            while !has_settled(&app) {
+                assert!(start.elapsed() < Duration::from_secs(20));
+                app.update();
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            show(&mut app, Front::default(), Hand::Keyboard);
+            let on = format!("{:?} at {size}, {language:?}", standing(&app));
+            check(&mut app, &on);
+        }
+    }
+}
+
+fn has_settled(app: &App) -> bool {
+    let table = app.world().resource::<Table>();
+    match table.standing() {
+        Standing::Home | Standing::Refused(_) => true,
+        Standing::Connecting => false,
+        Standing::In(_) => table.view().is_some(),
+    }
+}
+
+fn standing(app: &App) -> Standing {
+    app.world().resource::<Table>().standing()
+}
+
+#[tokio::test]
+async fn the_texts_of_a_room_are_apart() {
+    for size in [UVec2::new(1920, 1080), UVec2::new(1024, 768)] {
+        check_room(size).await;
+    }
+}
+
+#[tokio::test]
+async fn the_texts_of_a_room_are_apart_in_a_narrow_window() {
+    for size in [UVec2::new(1024, 1024), UVec2::new(576, 1024)] {
+        check_room(size).await;
+    }
+}
+
+#[test]
+fn texts_are_apart_in_a_wide_window() {
+    check_texts(UVec2::new(1920, 1080));
+}
+
+#[test]
+fn texts_are_apart_in_a_window_of_a_laptop() {
+    check_texts(UVec2::new(1280, 800));
+}
+
+#[test]
+fn texts_are_apart_in_an_old_shape() {
+    check_texts(UVec2::new(1024, 768));
+}
+
+#[test]
+fn texts_are_apart_in_a_square_window() {
+    check_texts(UVec2::new(1024, 1024));
+}
+
+#[test]
+fn texts_are_apart_in_a_tall_window() {
+    check_texts(UVec2::new(576, 1024));
+}
+
+fn press(app: &mut App, key_code: KeyCode) {
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key: Key::Unidentified(NativeKey::Unidentified),
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
+
+#[test]
+fn the_frame_after_a_press_shows_the_whole_next_screen() {
+    use KeyCode::{ArrowRight, Escape, F1, F4, Tab};
+    let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
+    let mut before = develop(&mut app).pixels;
+    for key in [ArrowRight, F4, F1, Tab] {
+        // The code is left before the settings are opened.
+        if key == F1 {
+            *app.world_mut().resource_mut::<Front>() = Front::default();
+            before = develop(&mut app).pixels;
+        }
+        press(&mut app, key);
+        let first = snap(&mut app);
+        assert_ne!(first, before, "{key:?} does nothing");
+        before = develop(&mut app).pixels;
+        assert!(first == before, "{key:?} takes more than a frame");
+    }
+    press(&mut app, Escape);
+    app.update();
+    press(&mut app, Escape);
+    let first = snap(&mut app);
+    assert!(first == develop(&mut app).pixels);
+}
+
+fn aimed(targets: Query<(&Target, &UiGlobalTransform, &InheritedVisibility)>) -> Vec<(Goal, Vec2)> {
+    let seen = targets.iter().filter(|(.., shown)| shown.get());
+    seen.map(|(target, at, _)| (target.0, at.translation))
+        .collect()
+}
+
+fn pointed(pointer: Pointer) -> Option<Goal> {
+    pointer.goal()
+}
+
+#[test]
+fn the_mouse_reaches_whatever_can_be_pressed() {
+    let mut app = game(UVec2::new(1280, 704), Language::French, Theme::Light);
+    let mut reached = Vec::new();
+    for (front, hand) in screens() {
+        show(&mut app, front.clone(), hand);
+        for (goal, at) in app.world_mut().run_system_once(aimed).unwrap() {
+            let world = app.world_mut();
+            let mut window = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+            let mut window = window.single_mut(world).unwrap();
+            window.set_physical_cursor_position(Some(at.as_dvec2()));
+            let found = world.run_system_once(pointed).unwrap();
+            // The buttons of the grid lie on their tile.
+            assert_eq!(found, Some(goal), "{front:?}");
+            reached.push(goal);
+        }
+    }
+    let rows = Page::ALL.into_iter().flat_map(|page| page.rows()).copied();
+    let letters = (0..32).map(Goal::Letter);
+    let wanted = [
+        Goal::Tile(Tile::Play),
+        Goal::Tile(Tile::Online(Entrance::Create)),
+        Goal::Tile(Tile::Online(Entrance::Join)),
+        Goal::Tile(Tile::Settings),
+        Goal::Karts(-1),
+        Goal::Karts(1),
+        Goal::Stay,
+        Goal::Leave,
+        Goal::Back,
+    ];
+    for goal in wanted.into_iter().chain(rows.map(Goal::Row)).chain(letters) {
+        assert!(reached.contains(&goal), "{goal:?}");
+    }
+}
+
+type Pieces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        Option<&'static Text>,
+        Has<BackgroundGradient>,
+    ),
+>;
+
+/// Where the texts and the holes below a target are, from its corner, in hundredths of the smaller
+/// side of the window. The holes have no name.
+fn laid(
+    In(from): In<Goal>,
+    targets: Query<(Entity, &Target)>,
+    (pieces, children): (Pieces, Query<&Children>),
+    window: Single<&Window>,
+) -> Vec<(String, Rect)> {
+    let unit = window.physical_size().min_element() as f32 / 100.0;
+    let (card, _) = targets.iter().find(|(_, target)| target.0 == from).unwrap();
+    let (node, at, ..) = pieces.get(card).unwrap();
+    let (back, corner) = (at.affine().inverse(), 0.5 * node.size());
+    let mut found: Vec<(String, Rect)> = Vec::new();
+    let below = children.iter_descendants_depth_first(card);
+    for (node, at, text, is_hole) in below.filter_map(|id| pieces.get(id).ok()) {
+        if text.is_none() && !is_hole {
+            continue;
+        }
+        let middle = back.transform_point2(at.translation) + corner;
+        let place = Rect::from_center_size(middle / unit, node.size() / unit);
+        let name = text.map(|text| text.0.clone()).unwrap_or_default();
+        // The letters of a sticker lie on their own shadow.
+        found.pop_if(|(last, _)| !name.is_empty() && *last == name);
+        found.push((name, place));
+    }
+    found
+}
+
+fn maps(
+    In(from): In<Goal>,
+    targets: Query<(Entity, &Target)>,
+    children: Query<&Children>,
+    images: Query<&ImageNode, Without<Tiled>>,
+) -> Vec<AssetId<Image>> {
+    let (card, _) = targets.iter().find(|(_, target)| target.0 == from).unwrap();
+    let below = children.iter_descendants(card);
+    below
+        .filter_map(|id| Some(images.get(id).ok()?.image.id()))
+        .collect()
+}
+
+/// Where what a card holds begins, and how large its holes are.
+fn check_card(app: &mut App, card: Card, wanted: &[(&str, [f32; 4])]) {
+    let world = app.world_mut();
+    let found = world.run_system_once_with(laid, Goal::Card(card)).unwrap();
+    let names = |all: Vec<&str>| all.join("|");
+    assert_eq!(
+        names(found.iter().map(|(name, _)| name.as_str()).collect()),
+        names(wanted.iter().map(|(name, _)| *name).collect())
+    );
+    for ((name, place), (_, wanted)) in found.iter().zip(wanted) {
+        let size = if name.is_empty() {
+            place.size()
+        } else {
+            Vec2::ZERO
+        };
+        let place = [place.min.x, place.min.y, size.x, size.y];
+        let is_there = place.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.2);
+        assert!(
+            is_there,
+            "{name:?} of {card:?} is at {place:.2?}, not {wanted:?}"
+        );
+    }
+}
+
+fn choosing(cups: usize, size: UVec2, card: Card) -> App {
+    let offer = offer_of(cups, Steps::All);
+    let mut app = game_with(offer, size, Language::French, Theme::Light);
+    let then = Then::Tiles;
+    show(&mut app, Front::Choosing { card, then }, Hand::Keyboard);
+    app
+}
+
+const WIDE: UVec2 = UVec2::new(1600, 900);
+const SQUARE: UVec2 = UVec2::new(1000, 1000);
+const TALL: UVec2 = UVec2::new(900, 1600);
+
+#[test]
+fn a_cup_shows_its_name_above_its_maps_or_beside_them() {
+    let mut app = choosing(2, WIDE, Card::Cup(1));
+    let above = [
+        ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
+        ("1 piste", [2.4, 10.1, 0.0, 0.0]),
+        ("En chantier", [12.4, 10.2, 0.0, 0.0]),
+        ("", [2.4, 14.9, 28.7, 20.0]),
+        ("", [32.1, 14.9, 28.7, 20.0]),
+        ("", [2.4, 35.9, 28.7, 20.0]),
+        ("", [32.1, 35.9, 28.7, 20.0]),
+    ];
+    check_card(&mut app, Card::Cup(1), &above);
+    let mut app = choosing(4, WIDE, Card::Cup(1));
+    let beside = [
+        ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
+        ("1 piste", [2.4, 8.1, 0.0, 0.0]),
+        ("En chantier", [3.7, 12.1, 0.0, 0.0]),
+        ("", [20.8, 2.4, 19.5, 10.4]),
+        ("", [41.3, 2.4, 19.5, 10.4]),
+        ("", [20.8, 13.9, 19.5, 10.4]),
+        ("", [41.3, 13.9, 19.5, 10.4]),
+    ];
+    check_card(&mut app, Card::Cup(1), &beside);
+}
+
+#[test]
+fn a_cup_has_holes_for_the_maps_to_come() {
+    let mut app = choosing(6, TALL, Card::Cup(2));
+    let tall = [
+        ("Coupe 2", [2.4, 2.4, 0.0, 0.0]),
+        ("2 pistes", [2.4, 6.9, 0.0, 0.0]),
+        ("", [2.4, 11.6, 9.2, 13.6]),
+        ("", [12.7, 11.6, 9.2, 13.6]),
+        ("", [2.4, 26.1, 9.2, 13.6]),
+        ("", [12.7, 26.1, 9.2, 13.6]),
+    ];
+    check_card(&mut app, Card::Cup(2), &tall);
+    let maps = app
+        .world_mut()
+        .run_system_once_with(maps, Goal::Card(Card::Cup(2)));
+    let [first, second] = maps.unwrap()[..] else {
+        panic!("a map for each track");
+    };
+    assert_ne!(first, second);
+}
+
+#[test]
+fn the_mode_shows_the_start_of_a_track_above_its_name() {
+    let mut app = choosing(2, WIDE, Card::Mode(0));
+    let wanted = [
+        ("", [2.4, 2.4, 73.1, 40.8]),
+        ("Grand Prix", [2.4, 44.6, 0.0, 0.0]),
+        ("Entre amis", [2.4, 52.6, 0.0, 0.0]),
+    ];
+    check_card(&mut app, Card::Mode(0), &wanted);
+}
+
+/// Where the targets are in the window, in the same unit.
+fn aims(
+    targets: Query<(
+        &Target,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+    )>,
+    window: Single<&Window>,
+) -> Vec<(Goal, Rect)> {
+    let unit = window.physical_size().min_element() as f32 / 100.0;
+    let seen = targets.iter().filter(|(.., shown)| shown.get());
+    seen.map(|(target, node, at, _)| {
+        let place = Rect::from_center_size(at.translation / unit, node.size() / unit);
+        (target.0, place)
+    })
+    .collect()
+}
+
+#[test]
+fn cards_are_of_one_size_and_equally_far_apart() {
+    for (cups, size, columns, wanted) in [
+        (1, WIDE, 1, [31.0, 25.0, 108.8, 83.3]),
+        (1, SQUARE, 1, [5.0, 25.0, 57.0, 83.3]),
+        (1, TALL, 1, [5.0, 25.0, 57.0, 161.1]),
+        (4, WIDE, 2, [5.0, 25.0, 68.2, 51.6]),
+        (5, WIDE, 3, [5.0, 25.0, 46.0, 51.6]),
+        (5, TALL, 2, [5.0, 25.0, 29.3, 66.9]),
+    ] {
+        let mut app = choosing(cups, size, Card::Cup(0));
+        let aims = app.world_mut().run_system_once(aims).unwrap();
+        let place = |at| {
+            let mut aims = aims.iter();
+            aims.find(|(goal, _)| *goal == Goal::Card(Card::Cup(at)))
+                .unwrap()
+                .1
+        };
+        let first = place(0);
+        let found = [first.min.x, first.min.y, first.max.x, first.max.y];
+        let is_there = found.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.2);
+        assert!(
+            is_there,
+            "{found:.2?}, not {wanted:?} with {cups} at {size}"
+        );
+        for at in 1..cups {
+            let from = vec2((at % columns) as f32, (at / columns) as f32);
+            // The edge of the cardboard is below a card.
+            let step = first.size() + vec2(3.4, 3.4 + EDGE);
+            let away = (place(at).center() - first.center() - from * step).abs();
+            assert!(
+                away.max_element() < 1.0,
+                "card {at} of {cups} is {away} away"
+            );
+            let size = (place(at).size() - first.size()).abs();
+            assert!(
+                size.max_element() < 0.3,
+                "card {at} of {cups} is larger by {size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_arrows_of_the_pages_are_beside_the_title() {
+    // The arrow that leads nowhere keeps its place.
+    for (card, way, x) in [(0, Way::Right, 40.6), (6, Way::Left, 33.1)] {
+        let mut app = choosing(7, WIDE, Card::Cup(card));
+        let aims = app.world_mut().run_system_once(aims).unwrap();
+        let mut arrows = aims
+            .iter()
+            .filter(|(goal, _)| matches!(goal, Goal::Leaf(_)));
+        let (goal, at) = arrows.next().unwrap();
+        assert_eq!(*goal, Goal::Leaf(way));
+        assert!((at.min - vec2(x, 16.7)).abs().max_element() < 0.2, "{at:?}");
+        assert!(arrows.next().is_none());
+    }
+}

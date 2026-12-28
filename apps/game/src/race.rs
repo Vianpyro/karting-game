@@ -15,6 +15,7 @@ use replay::{Recording, Setup};
 use sim::{Body, Event, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tuning};
 
 use crate::Screen;
+use crate::choice::{self, Offer};
 use crate::devices::Devices;
 use crate::phones::Phones;
 use crate::players::{LocalPlayer, LocalPlayers};
@@ -26,11 +27,14 @@ use crate::table::Table;
 const TICKS_PER_FRAME: u32 = 15;
 
 pub fn plugin(app: &mut App) {
-    match Table::new() {
-        Ok(table) => {
+    choice::read_catalogue(app);
+    let offer = app.world().get_resource::<Offer>();
+    match offer.map(Table::new) {
+        Some(Ok(table)) => {
             app.insert_resource(table);
         }
-        Err(e) => error!("the track cannot be used: {e}"),
+        Some(Err(e)) => error!("the track cannot be used: {e}"),
+        None => {}
     }
     app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND.into()))
         .insert_resource(Time::<Virtual>::from_max_delta(

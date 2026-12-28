@@ -1,0 +1,10 @@
+# The cups and their tracks, in the order players see them. A track is the file of its id.
+# Ids are kept on the computers of players: a name can change, an id cannot.
+# `draft = true`, on a cup or on a track, leaves it out of what players download.
+
+[[cups]]
+id = "house"
+name = { en = "The house", fr = "La maison" }
+tracks = [
+  { id = "house", name = { en = "The house", fr = "La maison" } },
+]
