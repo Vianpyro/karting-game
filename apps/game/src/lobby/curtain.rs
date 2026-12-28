@@ -43,7 +43,7 @@ impl Curtain {
 }
 
 /// From 0 to 1, slower at both ends.
-fn stroke(age: Duration, lasts: Duration) -> f32 {
+pub(super) fn stroke(age: Duration, lasts: Duration) -> f32 {
     let done = age.div_duration_f32(lasts).min(1.0);
     done * done * (3.0 - 2.0 * done)
 }
