@@ -9,7 +9,7 @@ use net::testing::{
     play_socket, reach, serve_for, serve_on, start_server, until,
 };
 use protocol::pairing::{
-    Line, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, VERSION,
+    Line, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, VERSION,
 };
 
 const KEY: PhoneKey = PhoneKey::new([7; 16]);
@@ -133,6 +133,36 @@ async fn a_phone_is_told_each_change_of_the_standings() {
     phones.tell(finished.clone());
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.standings, [racing, finished]);
+    assert_eq!(phone.seats, [Seat::Waiting]);
+}
+
+#[tokio::test]
+async fn a_phone_starts_a_race_only_from_an_open_menu() {
+    let server = start_server().await;
+    let (phones, token) = open_station(&server).await;
+    let mut phone = FakePhone::join(&server, token, KEY).await;
+    phone.open().await;
+    phone.run(Duration::from_millis(100)).await;
+    phone.start();
+    phone.run(Duration::from_millis(100)).await;
+    phones.show(Menu::Open);
+    assert!(!phones.take_start(), "asked while it was closed");
+
+    phone.run(Duration::from_millis(100)).await;
+    phone.start();
+    phone.run(Duration::from_millis(100)).await;
+    phones.show(Menu::Open);
+    assert!(phones.take_start());
+    assert!(!phones.take_start(), "asked once");
+
+    phone.start();
+    phone.run(Duration::from_millis(100)).await;
+    phones.show(Menu::Closed);
+    phones.show(Menu::Open);
+    assert!(!phones.take_start(), "asked of the menu before");
+    phones.show(Menu::Closed);
+    phone.run(Duration::from_millis(100)).await;
+    assert_eq!(phone.menus, [Menu::Closed, Menu::Open, Menu::Closed]);
     assert_eq!(phone.seats, [Seat::Waiting]);
 }
 

@@ -58,6 +58,15 @@ test("the standings replace the controls after the finish", async ({ page, stati
   await expect.poll(() => station.inputs.at(-1), "nothing stays held").toBe("0.00 Accelerate Up");
 });
 
+test("a race is started from the open menu", async ({ page, station }) => {
+  await join(page, station.invitation);
+  await page.getByRole("button", { name: "Play" }).click();
+  const start = page.getByRole("button", { name: "Start" });
+  await start.click();
+  await expect.poll(() => station.inputs).toContain("start");
+  await expect(start).toBeHidden();
+});
+
 test("a kart whose player accelerates by hand waits for them", async ({ page, station }) => {
   await join(page, station.invitation);
   await page.getByText("By hand").click();

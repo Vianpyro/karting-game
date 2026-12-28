@@ -30,6 +30,7 @@ const number = element("number");
 const notice = element("notice");
 const rank = element("rank");
 const table = element("standings");
+const go = element("go");
 const buttons = [...drive.querySelectorAll<HTMLElement>("[data-button]")];
 
 const language = languageOf(navigator.languages);
@@ -59,6 +60,7 @@ const link = new Link(token, phoneKey(), showLink, (told) => {
 function showLink(state: LinkState): void {
   const open = state.type === "open";
   play.disabled = !open;
+  go.hidden = !open || state.menu === "closed";
   retry.hidden = state.type !== "failed";
   form.hidden = state.type === "failed";
   if (state.type === "failed") {
@@ -199,7 +201,7 @@ function send(): void {
 }
 
 drive.addEventListener("pointerdown", (event) => {
-  if ((event.target as Element).closest("#leave")) return;
+  if ((event.target as Element).closest("button")) return;
   event.preventDefault();
   const at = { x: event.clientX, y: event.clientY };
   const box = wheel.getBoundingClientRect();
@@ -242,7 +244,7 @@ for (const gesture of ["touchstart", "touchmove", "contextmenu", "gesturestart"]
   drive.addEventListener(
     gesture,
     (event) => {
-      if (!(event.target as Element).closest("#leave")) event.preventDefault();
+      if (!(event.target as Element).closest("button")) event.preventDefault();
     },
     { passive: false },
   );
@@ -277,6 +279,7 @@ form.addEventListener("submit", (event) => {
 });
 retry.addEventListener("click", () => link.start());
 element("leave").addEventListener("click", stopDriving);
+go.addEventListener("click", () => link.ask("start"));
 
 function check(name: keyof Settings): void {
   const choice = form.querySelector<HTMLInputElement>(`[name=${name}][value=${settings[name]}]`);

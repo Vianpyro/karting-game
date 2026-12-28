@@ -214,6 +214,26 @@ pub enum Seat {
     Waiting,
 }
 
+/// What the menu of a screen lets its phones do, sent to them on a channel of its own. An older page
+/// does not open it, and an older game ignores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum Menu {
+    /// A race is on, or another screen starts it.
+    Closed,
+    /// Any phone of the screen may start the race.
+    Open,
+}
+
+/// What a phone asks of an open menu, on the same channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum Ask {
+    Start,
+}
+
 /// The race on the screen of a station, sent to its phones on a channel of their own. An older page
 /// does not open it. Without a race there are no lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -258,6 +258,23 @@ fieldset input:focus-visible + span {
   font-variant-numeric: tabular-nums;
 }
 
+#go {
+  top: 42%;
+  left: 50%;
+  translate: -50%;
+  min-height: 3.25rem;
+  padding: 0 1.5rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 1.25rem;
+  background: var(--paper);
+}
+
+#go:active {
+  scale: 0.98;
+}
+
 #leave {
   top: 5%;
   left: 3.5rem;
@@ -356,6 +373,11 @@ fieldset input:focus-visible + span {
 }
 
 #drive[data-watching]:has(#notice:not(:empty)) #number {
+  display: none;
+}
+
+/* The button takes the place of the tilt. */
+#drive[data-steering="tilt"]:has(#go:not([hidden])) #wheel {
   display: none;
 }
 
