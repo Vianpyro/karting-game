@@ -863,6 +863,64 @@ mod tests {
     }
 
     #[test]
+    fn a_hole_opens_only_in_the_sheets_below_it() {
+        let mut app = menu_of(Theme::Light, |_| {});
+        let start = Instant::now();
+        while orders::<Onlooker>(&mut app).is_empty() {
+            assert!(start.elapsed() < LIMIT, "no race plays");
+            app.update();
+        }
+        check_filmed(&mut app, Tile::Play);
+
+        let unit = SIZE.y as f32 / 100.0;
+        let world = app.world_mut();
+        let mut rounded = world.query_filtered::<&ComputedNode, With<Picture>>();
+        for picture in rounded.iter(world) {
+            let corners = <[[f32; 4]; 2]>::from(picture.border_radius);
+            assert!(
+                corners
+                    .as_flattened()
+                    .iter()
+                    .all(|round| (round - 0.8 * unit).abs() < 1e-3),
+                "{corners:?}"
+            );
+        }
+
+        let mut holes = world.query::<(Entity, &Shows)>();
+        let (hole, _) = holes
+            .iter(world)
+            .find(|(_, shows)| shows.0 == Tile::Play)
+            .unwrap();
+        let mut parents = world.query::<&ChildOf>();
+        let below: Vec<_> = parents.query(world).iter_ancestors(hole).collect();
+        let mut papers = world.query::<(&ChildOf, &Visibility, &MaterialNode<Cutout>)>();
+        let cutouts = world.resource::<Assets<Cutout>>();
+        for (sheet, shown, cutout) in papers.iter(world) {
+            let is_cut = *shown != Visibility::Hidden;
+            assert_eq!(is_cut, below.contains(&sheet.0));
+            let Some(shadow) = world.get::<BoxShadow>(sheet.0) else {
+                continue;
+            };
+            let (Val::VMin(down), Val::VMin(blur)) = (shadow[0].y_offset, shadow[0].blur_radius)
+            else {
+                panic!("{shadow:?}");
+            };
+            let fall = vec2(down, blur) * unit;
+            let cut = cutouts.get(cutout).unwrap().cut;
+            let sheet = world.get::<ComputedNode>(sheet.0).unwrap();
+            let radii = vec2(sheet.border_radius.top_left.x, 0.8 * unit);
+            assert!(
+                cut.radii.abs_diff_eq(radii, 1e-3),
+                "its corners change when it is cut"
+            );
+            assert!(
+                cut.fall.abs_diff_eq(fall, 1e-3),
+                "the shadow of a card moves when it is cut"
+            );
+        }
+    }
+
+    #[test]
     fn the_camera_goes_from_tile_to_tile() {
         let mut app = menu_of(Theme::Light, |_| {});
         let shot = |app: &App| app.world().resource::<Demo>().running().unwrap().shot();
