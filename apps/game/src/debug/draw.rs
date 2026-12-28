@@ -251,7 +251,7 @@ fn pads(scene: Scene, mut lines: Lines) {
     let color = scene.color(Tool::Pads);
     let reach = scene.race().tuning().pad_reach;
     for pad in scene.race().track().boost_pads() {
-        lines.sphere(*pad, reach, color).resolution(24);
+        lines.sphere(pad.position, reach, color).resolution(24);
     }
 }
 

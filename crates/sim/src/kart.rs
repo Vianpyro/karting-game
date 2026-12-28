@@ -411,7 +411,7 @@ impl Kart {
             track, tuning, now, ..
         } = moment;
         let on_pad = |position: Vec3| {
-            let reached = |pad: &Vec3| pad.distance(position) < tuning.pad_reach;
+            let reached = |pad: &track::Sample| pad.position.distance(position) < tuning.pad_reach;
             track.boost_pads().iter().any(reached)
         };
         let (from, before) = (self.progress, self.body.position);

@@ -189,7 +189,7 @@ pub struct Track {
     samples: Vec<Sample>,
     length: f32,
     item_boxes: Vec<Vec3>,
-    boost_pads: Vec<Vec3>,
+    boost_pads: Vec<Sample>,
     forks: Vec<Fork>,
     tunnels: Vec<Tunnel>,
     walls: Vec<Wall>,
@@ -295,7 +295,8 @@ impl Track {
         &self.item_boxes
     }
 
-    pub fn boost_pads(&self) -> &[Vec3] {
+    /// Each one lies on its own road, whose centre is moved to that of the pad.
+    pub fn boost_pads(&self) -> &[Sample] {
         &self.boost_pads
     }
 
@@ -474,7 +475,7 @@ fn furnish(
     rows: &[ItemRow],
     pads: &[BoostPad],
     at: impl Fn(f32) -> Option<Sample>,
-) -> Result<(Vec<Vec3>, Vec<Vec3>), TrackError> {
+) -> Result<(Vec<Vec3>, Vec<Sample>), TrackError> {
     let mut boxes = Vec::new();
     for row in rows {
         let road = at(row.distance).filter(|_| BOXES.contains(&row.boxes));
@@ -486,7 +487,10 @@ fn furnish(
     let pads = pads.iter().map(|pad| {
         at(pad.distance)
             .filter(|road| pad.offset.abs() + HALF_BODY <= road.half_width)
-            .map(|road| road.across(pad.offset))
+            .map(|road| Sample {
+                position: road.across(pad.offset),
+                ..road
+            })
             .ok_or(TrackError::BoostPad(pad.distance))
     });
     Ok((boxes, pads.collect::<Result<_, _>>()?))

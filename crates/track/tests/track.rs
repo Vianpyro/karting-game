@@ -68,7 +68,7 @@ fn item_boxes_share_the_width_of_the_road() {
     for (offset, expected) in offsets.iter().zip([-8.0 / 3.0, 0.0, 8.0 / 3.0]) {
         assert!((offset - expected).abs() < 0.02, "{offsets:?}");
     }
-    let pad = track.place(track.boost_pads()[0], 60.0);
+    let pad = track.place(track.boost_pads()[0].position, 60.0);
     assert!((pad.offset + 1.0).abs() < 0.02 && (pad.distance - 60.0).abs() < 0.05);
 }
 
@@ -400,7 +400,9 @@ fn a_fork_leaves_the_lap_and_joins_it_again() {
     let [a, b] = [0, 1].map(|i| track.item_boxes()[i]);
     assert!(((a + b) / 2.0).distance(sixty.position) < 0.5);
     let seventy = road[(70.0 / step).round() as usize];
-    assert!(track.boost_pads()[0].distance(seventy.across(1.0)) < 0.5);
+    let pad = track.boost_pads()[0];
+    assert!(pad.position.distance(seventy.across(1.0)) < 0.5);
+    assert!(pad.up().dot(seventy.up()) > 0.999 && pad.forward.dot(seventy.forward) > 0.99);
 }
 
 #[test]

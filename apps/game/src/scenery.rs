@@ -198,6 +198,18 @@ pub(crate) struct Stock<'w> {
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
 }
 
+/// Of a boost pad, which goes deep enough into a road that bends under it.
+const PAD: Cuboid = Cuboid {
+    half_size: Vec3::new(1.2, 0.12, 1.4),
+};
+/// How much of it is above the road.
+const PAD_TOP: f32 = 0.03;
+
+fn lie(pad: &track::Sample) -> Transform {
+    let middle = pad.position + pad.up() * (PAD_TOP - PAD.half_size.y);
+    Transform::from_translation(middle).looking_to(pad.forward, pad.up())
+}
+
 /// Everything a race is drawn from that can be worked out beside the game.
 pub(crate) struct Plan {
     distance: Color,
@@ -240,14 +252,7 @@ impl Plan {
             around.soak(&mut casters).await;
             around.soak(&mut ground).await;
         }
-        let pads = track.boost_pads().iter().filter_map(|at| {
-            // Any pad is close to one sample.
-            let road = track.samples().iter().min_by(|a, b| {
-                let gap = |s: &track::Sample| s.position.distance_squared(*at);
-                gap(a).total_cmp(&gap(b))
-            })?;
-            Some(Transform::from_translation(*at).looking_to(road.forward, road.up()))
-        });
+        let pads = track.boost_pads().iter().map(lie);
         let chart = Chart::of(track);
         Self {
             chart,
@@ -256,7 +261,7 @@ impl Plan {
             casts: Casts::new(look, dress.light, casters, silhouettes(look)),
             ground,
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
-            pad: coated(Cuboid::new(2.4, 0.06, 2.8).into(), dress.boost),
+            pad: coated(PAD.into(), dress.boost),
             pads: pads.collect(),
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
@@ -895,6 +900,30 @@ mod tests {
     use bevy::mesh::VertexAttributeValues;
 
     use crate::sunlight::{KART_MIDDLE, KART_REACH, positions};
+
+    #[test]
+    fn each_pad_is_seen_whole_on_its_road() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let ways = || iter::once(track::Way::Lap).chain(track.openings().map(|(way, _)| way));
+        for pad in track.boost_pads() {
+            let spots = ways().flat_map(|way| {
+                (0..track.length() as u32).map(move |distance| track::Spot {
+                    distance: distance as f32,
+                    way,
+                })
+            });
+            let gap = |spot: &track::Spot| track.at(*spot).position.distance(pad.position);
+            let near = spots.min_by(|a, b| gap(a).total_cmp(&gap(b))).unwrap();
+            for (x, z) in [-1.0, 0.0, 1.0]
+                .into_iter()
+                .flat_map(|x| [-1.0, 0.0, 1.0].map(|z| (x, z)))
+            {
+                let top = lie(pad).transform_point(PAD.half_size * Vec3::new(x, 1.0, z));
+                let height = track.place(top, near).height;
+                assert!((0.005..0.1).contains(&height), "{near:?} {x} {z}: {height}");
+            }
+        }
+    }
 
     #[test]
     fn a_whole_kart_fits_in_its_shadow_map() {
