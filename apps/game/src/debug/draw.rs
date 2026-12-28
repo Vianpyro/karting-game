@@ -67,6 +67,7 @@ pub(super) fn plugin(app: &mut App) {
             (
                 velocity.run_if(while_racing(Tool::Velocity)),
                 forces.run_if(while_racing(Tool::Forces)),
+                balance.run_if(while_racing(Tool::Balance)),
                 contacts.run_if(while_racing(Tool::Contacts)),
                 ticks.run_if(while_racing(Tool::Ticks)),
                 trail.run_if(while_racing(Tool::Trail)),
@@ -78,7 +79,7 @@ pub(super) fn plugin(app: &mut App) {
             .iter()
             .filter(|t| matches!(t.describe().kind, Kind::Drawing(_)))
             .count()
-            == 15,
+            == 16,
         "each drawing has its system above"
     );
 }
@@ -312,15 +313,11 @@ fn velocity(scene: Scene, mut lines: Lines) {
 fn forces(scene: Scene, inputs: Res<Inputs>, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Forces);
-    for (id, body) in scene.bodies() {
+    for (id, _) in scene.bodies() {
         let input = input_of(&scene.driving, &inputs, id);
         let Some(forces) = scene.race().forces(id, input) else {
             continue;
         };
-        let centre = scene.race().chassis_of(id).centre_of_gravity;
-        lines
-            .sphere(body.position + body.orientation * centre, 0.08, color)
-            .resolution(8);
         for wheel in forces.wheels.iter().flatten() {
             let color = match wheel.ground {
                 Ground::Road => color,
@@ -332,6 +329,28 @@ fn forces(scene: Scene, inputs: Res<Inputs>, mut lines: Lines) {
             let up = Vec3::Y * wheel.load * WHEELS as f32 * FORCE;
             lines.arrow(wheel.at, wheel.at + up, color.with_alpha(0.5));
         }
+    }
+}
+
+fn balance(scene: Scene, mut lines: Lines) {
+    let _cost = scene.cost.measure();
+    let color = scene.color(Tool::Balance);
+    for (id, body) in scene.bodies() {
+        let chassis = scene.race().chassis_of(id);
+        let on_kart = |at: Vec3| body.position + body.orientation * at;
+        let centre = on_kart(chassis.centre_of_gravity);
+        lines.sphere(centre, 0.12, color).resolution(16);
+        lines.line(
+            centre,
+            centre - Vec3::Y * chassis.centre_of_gravity.y,
+            color,
+        );
+        let [front_left, front_right, rear_left, rear_right] =
+            chassis.wheels.map(|wheel| on_kart(wheel.at));
+        lines.linestrip(
+            [front_left, front_right, rear_right, rear_left, front_left],
+            color.with_alpha(0.6),
+        );
     }
 }
 
