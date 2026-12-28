@@ -10,8 +10,8 @@ use gltf::Node;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-/// One for each place of the grid.
-const NUMBERS: usize = 10;
+/// From zero to the last place of the grid.
+const NUMBERS: usize = 11;
 const WHEELS: [&str; 4] = [
     "wheel_front_left",
     "wheel_front_right",
@@ -142,14 +142,14 @@ impl<'a> Toys<'a> {
         };
         let seat = at(&self.take(&format!("{kart}/seat"))?);
         let front = self.place(&format!("{kart}/front"))?;
-        let rear = self.place(&format!("{kart}/rear"))?;
+        let speed = self.place(&format!("{kart}/speed"))?;
         let mut flames = self.place(&format!("{kart}/flame_1"))?;
         if self.nodes.contains_key(&*format!("{kart}/flame_2")) {
             write!(flames, ", {}", self.place(&format!("{kart}/flame_2"))?)?;
         }
         Ok(format!(
             "Kart {{ body: {body}, bonnet: {bonnet}, wheels: [{wheels}], key: {key}, seat: {seat}, \
-             front: {front}, rear: {rear}, flames: &[{flames}] }}"
+             front: {front}, speed: {speed}, flames: &[{flames}] }}"
         ))
     }
 }
@@ -218,7 +218,7 @@ fn main() -> Outcome<()> {
         code,
         "}}\npub(super) static NUMBERS: [Shape; {NUMBERS}] = ["
     )?;
-    for number in 1..=NUMBERS {
+    for number in 0..NUMBERS {
         writeln!(code, "{},", toys.shape(&format!("number/{number}"), SMALL)?)?;
     }
     writeln!(code, "];")?;

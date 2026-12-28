@@ -24,7 +24,6 @@ pub fn plugin(app: &mut App) {
 enum Label {
     Rank,
     Lap,
-    Speed,
     Centre,
 }
 
@@ -88,15 +87,6 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                     ],
                 ),
                 (corner(Val::Auto, px(20)), children![text(Label::Lap, 3.6)]),
-                (
-                    Node {
-                        position_type: PositionType::Absolute,
-                        bottom: px(16),
-                        left: px(20),
-                        ..default()
-                    },
-                    children![text(Label::Speed, 4.4)],
-                ),
                 text(Label::Centre, 12.0),
             ],
         ));
@@ -126,7 +116,6 @@ fn write(
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
-            Label::Speed => kilometres_per_hour(kart.body().speed()),
             Label::Centre => match time {
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
                 None if driving.is_waiting() => texts.lost.into(),
@@ -137,10 +126,6 @@ fn write(
             text.0 = line;
         }
     }
-}
-
-fn kilometres_per_hour(speed: f32) -> String {
-    format!("{:.0} km/h", speed.abs() * 3.6)
 }
 
 fn countdown(race: &Race, go: &str) -> String {
@@ -161,13 +146,6 @@ pub(crate) fn minutes(seconds: f32, decimals: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_kart_that_goes_backwards_has_a_speed_too() {
-        assert_eq!(kilometres_per_hour(25.0), "90 km/h");
-        assert_eq!(kilometres_per_hour(-2.5), "9 km/h");
-        assert_eq!(kilometres_per_hour(-0.01), "0 km/h");
-    }
 
     #[test]
     fn times_have_two_digits_of_seconds() {

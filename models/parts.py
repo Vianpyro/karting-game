@@ -2,6 +2,8 @@
 
 import math
 
+from mathutils import Euler, Vector
+
 from shapes import Coat, anchor, ball, box, join, ring, rod, tube
 
 PAINT = Coat("#ffffff", "lacquer", "paint")
@@ -15,7 +17,7 @@ GOLD, STEEL = Coat("#f2b632", "metal"), Coat("#c3ccd6", "metal")
 PLANK, PLANK_DARK = Coat("#c98d52", "wood"), Coat("#a9713f", "wood")
 WOOL, SNOW = Coat("#e9dcc2", "felt"), Coat("#efe9dc", "felt")
 INK, AUBURN = Coat("#33291f", "felt"), Coat("#a5512d", "felt")
-STRAW = Coat("#e8c572", "card")
+STRAW, CARD = Coat("#e8c572", "card"), Coat("#fff3d6", "card")
 
 SIDEWAYS = (0, math.pi / 2, 0)
 BACKWARDS = (math.pi / 2, 0, 0)
@@ -28,6 +30,23 @@ def plate(name, at, radius, lean, front=False):
     face = (0, (1 if front else -1) * math.sin(lean) * 0.022, math.cos(lean) * 0.022)
     anchor(name, [a + b for a, b in zip(at, face)], turn, radius)
     return tube(at, radius, 0.04, CREAM, turn, 24, 0.012)
+
+
+def scoreboard(name, at, lean, size=0.24):
+    """A board with three cards, each hung from a ring, for the digits of the speed. It is read from
+    behind."""
+    turn = (lean, 0, 0)
+    middle, turned = Vector(at), Euler(turn).to_matrix()
+
+    def on(x, y, z):
+        return tuple(middle + turned @ Vector((x, y, z)))
+
+    anchor(name, on(0, 0, 0.038), turn, size)
+    pieces = [box(at, (0.76, 0.36, 0.04), PLANK_DARK, 0.03, turn)]
+    for x in (-0.23, 0, 0.23):
+        pieces.append(box(on(x, -0.01, 0.026), (0.215, 0.29, 0.02), CARD, 0.012, turn))
+        pieces.append(ring(on(x, 0.145, 0.03), 0.034, 0.011, GOLD, (lean, math.pi / 2, 0), 8, 3))
+    return pieces
 
 
 def steering(seat, tilt=0.58):

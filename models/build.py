@@ -1,6 +1,6 @@
 """blender -b --python-exit-code 1 --python build.py -- OUTPUT
 
-Writes every kart, driver and race number in one glTF file. `apps/game/build.rs` checks it.
+Writes every kart, driver and number in one glTF file. `apps/game/build.rs` checks it.
 """
 
 import pathlib
@@ -48,7 +48,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 for kart in karts.KARTS:
     kart()
 drivers.build()
-for number in range(1, 11):
+for number in range(11):
     join(f"number/{number}", [text(str(number), 1.4, DARK, 0.05)])
 
 scene = bpy.context.scene

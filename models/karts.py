@@ -7,7 +7,7 @@ A driver sits at `seat`, from where its hands reach the steering wheel of every 
 import math
 
 from parts import (ACCENT, BACKWARDS, CREAM, DARK, GOLD, LAMP, LEATHER, PAINT, PLANK, PLANK_DARK, RED, STEEL, STRAW,
-                   axle, farm_wheel, plate, pram_wheel, steering, toy_wheel, wheels, wire_wheel)
+                   axle, farm_wheel, plate, pram_wheel, scoreboard, steering, toy_wheel, wheels, wire_wheel)
 from shapes import anchor, around, ball, box, join, loft, mesh, over, ring, rod, shell, tray, tube, wedge
 
 UPRIGHT = math.pi / 2
@@ -27,7 +27,7 @@ def clockwork():
         wedge((0.6, 0.0, 0.42), (0.3, 0.95, 0.28), ACCENT, (0.7, 0.7), 0.08),
         box((0, -0.62, 0.86), (0.86, 0.22, 0.74), PAINT, 0.11, (0.16, 0, 0)),
         box((0, -0.93, 0.36), (1.12, 0.14, 0.18), CREAM, 0.06),
-        plate("clockwork/rear", (0, -0.755, 1.0), 0.25, UPRIGHT + 0.16),
+        *scoreboard("clockwork/speed", (0, -0.755, 1.0), UPRIGHT + 0.16),
         axle(0.82, 0.32, 0.75),
         axle(-0.62, 0.34, 0.75),
         *steering(seat),
@@ -92,7 +92,7 @@ def soapbox():
     for i in range(3):
         pieces.append(box((0, 1.19, 0.5 + i * 0.13), (0.72, 0.05, 0.12), PAINT if i == 1 else PLANK, 0.014))
     pieces += [
-        plate("soapbox/rear", (0, -0.92, 0.95), 0.25, UPRIGHT),
+        *scoreboard("soapbox/speed", (0, -0.92, 0.95), UPRIGHT),
         tube((0, 1.3, 0.62), 0.13, 0.2, STEEL, BACKWARDS, 20, 0.012),
         tube((0, 1.405, 0.62), 0.11, 0.02, LAMP, BACKWARDS, 20),
         rod((0.37, -0.94, 0.5), (0.37, -1.02, 2.05), 0.022, PLANK_DARK, 8),
@@ -138,7 +138,7 @@ def racer():
             ACCENT, around(20),
         ),
         box((0, 0.57, 0.9), (0.4, 0.03, 0.17), STEEL, 0.012, (0.45, 0, 0)),
-        plate("racer/rear", (0, -1.09, 0.9), 0.24, UPRIGHT - 0.3),
+        *scoreboard("racer/speed", (0, -1.09, 0.9), UPRIGHT - 0.3),
         axle(0.86, 0.42, 0.78),
         axle(-0.68, 0.46, 0.78),
         *steering(seat),
@@ -186,7 +186,7 @@ def tractor():
         # The seat, a pan with a low back.
         box((0, -0.32, 0.66), (0.56, 0.5, 0.07), ACCENT, 0.03),
         box((0, -0.62, 0.9), (0.6, 0.09, 0.5), ACCENT, 0.04, (0.14, 0, 0), 3),
-        plate("tractor/rear", (0, -0.69, 0.93), 0.24, UPRIGHT + 0.14),
+        *scoreboard("tractor/speed", (0, -0.69, 0.93), UPRIGHT + 0.14),
         box((0, -0.86, 0.5), (0.14, 0.3, 0.05), DARK, 0.015),
         ball((0, -1.0, 0.56), 0.06, GOLD, segments=12, rings=8),
     ]

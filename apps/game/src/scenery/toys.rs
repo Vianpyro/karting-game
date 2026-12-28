@@ -96,9 +96,10 @@ pub(super) struct Kart {
     /// Of the spring.
     pub(super) key: Option<Part>,
     pub(super) seat: Vec3,
-    /// Where the race number goes on the bonnet, and behind the driver.
+    /// Where the race number goes on the bonnet.
     front: Transform,
-    rear: Transform,
+    /// Where the middle digit of the speed goes, behind the driver.
+    pub(super) speed: Transform,
     /// Where the flames of a boost leave from, along y.
     pub(super) flames: &'static [Transform],
 }
@@ -140,6 +141,11 @@ impl Toy {
         join(shape.0.iter().map(|layer| layer.mesh(self.coat(layer))))
     }
 
+    /// Lies flat, lit as something high on the kart.
+    pub(super) fn digit(self, digit: usize) -> Mesh {
+        carried(self.mesh(&NUMBERS[digit]), self.place, 1.0)
+    }
+
     /// Around their seat, which is about as high in every kart.
     pub(super) fn driver(self) -> Mesh {
         let driver = join([self.mesh(&PEG), self.mesh(self.hat)]);
@@ -148,18 +154,13 @@ impl Toy {
 
     /// What never moves, without the driver.
     fn body(self) -> Mesh {
-        let number = self.mesh(&NUMBERS[self.place]);
-        let whole = join([
-            self.mesh(&self.kart.body),
-            number.transformed_by(self.kart.rear),
-        ]);
-        carried(whole, self.place, 0.0)
+        carried(self.mesh(&self.kart.body), self.place, 0.0)
     }
 
     /// Around its hinge.
     pub(super) fn bonnet(self) -> Mesh {
         let bonnet = &self.kart.bonnet;
-        let number = self.mesh(&NUMBERS[self.place]);
+        let number = self.mesh(&NUMBERS[self.place + 1]);
         let number = number.transformed_by(self.kart.front);
         let whole = join([self.mesh(&bonnet.shape), number.translated_by(-bonnet.at)]);
         carried(whole, self.place, bonnet.at.y)
