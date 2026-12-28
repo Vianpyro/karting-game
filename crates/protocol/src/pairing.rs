@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::relay::RelayTicket;
 
 /// Part of the path a station connects to, so that a server refuses a game it no longer speaks to.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 
 /// The largest message either side accepts. A session description is about 1 kB.
 pub const MAX_MESSAGE: usize = 16_384;

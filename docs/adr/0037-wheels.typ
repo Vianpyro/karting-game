@@ -59,7 +59,7 @@ Two forces are weaker than in a real vehicle. A push away from the middle turns 
 
 === Consequences
 
-- The version of the messages and the format of the recordings go up. An older game cannot join, and older recordings are refused. The page of a phone sends the acceleration mode too. A page of the previous version is still accepted, and drives with automatic acceleration.
+- The version of the messages and the format of the recordings go up. An older game cannot join, and older recordings are refused. The page of a phone sends the acceleration mode too, so the version of the pairing goes up. The server has to be updated with the game, or phones and rooms do not connect.
 - A kart falls as soon as the wheels of one side pass the edge, where its middle had to pass it before.
 - Around the track of the house, races of bots last as long as before within 1 %, and vehicles stay within 2 % of each other. A test checks the second figure. Another one checks that ten bots finish without rolling over.
 - A tick with ten karts takes 12 µs on the desktop of the owner, against 6.5 µs before.

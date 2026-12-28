@@ -4,9 +4,6 @@ use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use thiserror::Error;
 
 pub const VERSION: u8 = 2;
-/// Without the acceleration, from the page of an older server.
-// shortcut: read as automatic, drop it when the version of the pairing goes up.
-const OLDER: u8 = 1;
 pub const PACKET_LEN: usize = 8;
 
 const STEER_STEPS: i16 = i16::MAX;
@@ -103,11 +100,10 @@ impl DrivePacket {
         else {
             return Err(PacketError::Length(bytes.len()));
         };
-        let known = match version {
-            VERSION => DRIFT_BIT | STANDINGS_BIT | MANUAL_BIT,
-            OLDER => DRIFT_BIT | STANDINGS_BIT,
-            other => return Err(PacketError::Version(other)),
-        };
+        if version != VERSION {
+            return Err(PacketError::Version(version));
+        }
+        let known = DRIFT_BIT | STANDINGS_BIT | MANUAL_BIT;
         let steer = i16::from_le_bytes([steer_low, steer_high]);
         if steer < -STEER_STEPS {
             return Err(PacketError::Steer);

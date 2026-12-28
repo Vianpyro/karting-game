@@ -71,18 +71,6 @@ fn bytes_are_stable() {
 }
 
 #[test]
-fn the_page_of_an_older_server_accelerates_by_itself() {
-    let mut bytes = packet(1, 0).encode();
-    bytes[0] = 1;
-    let older = DrivePacket::decode(&bytes).unwrap();
-    assert_eq!(older.acceleration, Acceleration::Automatic);
-    assert_eq!(older.encode()[1..], bytes[1..]);
-    bytes[5] |= 0b1_0000;
-    let refused = DrivePacket::decode(&bytes);
-    assert_eq!(refused, Err(PacketError::Controls(bytes[5])));
-}
-
-#[test]
 fn refuses_malformed_packets() {
     let good = packet(1, 0).encode();
     let with = |index: usize, value: u8| {
@@ -93,6 +81,7 @@ fn refuses_malformed_packets() {
     assert_eq!(DrivePacket::decode(&good[..7]), Err(PacketError::Length(7)));
     assert_eq!(DrivePacket::decode(&[1; 9]), Err(PacketError::Length(9)));
     assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(3)));
+    assert_eq!(with(0, VERSION - 1), Err(PacketError::Version(1)));
     assert_eq!(with(5, 3), Err(PacketError::Controls(3)));
     assert_eq!(with(5, 0b10_0000), Err(PacketError::Controls(32)));
     assert_eq!(with(7, 2), Err(PacketError::Throw(2)));
