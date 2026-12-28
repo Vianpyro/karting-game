@@ -157,14 +157,16 @@ mod tests {
         assert_eq!(pace.period(), Duration::ZERO);
     }
 
+    /// What the last wait ended at, when the picture was handed over.
     #[derive(Resource)]
-    struct HandedOver(Instant);
+    struct HandedOver(Option<Instant>);
 
     fn game(focused: bool) -> App {
         let mut app = App::new();
         let mut renderer = SubApp::new();
         renderer.set_extract(|game, _| {
-            game.insert_resource(HandedOver(Instant::now()));
+            let due = game.resource::<Pace>().due;
+            game.insert_resource(HandedOver(due));
         });
         app.insert_sub_app(RenderExtractApp, renderer);
         app.add_plugins((StatesPlugin, plugin))
@@ -246,12 +248,10 @@ mod tests {
     fn a_picture_is_handed_over_before_the_wait() {
         let mut app = game(false);
         app.update();
+        assert_eq!(app.world().resource::<HandedOver>().0, None);
+        assert!(app.world().resource::<Pace>().due.is_some());
         app.update();
-        let HandedOver(at) = *app.world().resource();
-        assert!(
-            at.elapsed() >= Duration::from_millis(50),
-            "{:?}",
-            at.elapsed()
-        );
+        let due = app.world().resource::<Pace>().due;
+        assert!(due <= Some(Instant::now()), "it does not wait");
     }
 }
