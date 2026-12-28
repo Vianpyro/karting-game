@@ -314,6 +314,33 @@ fn the_frame_after_a_press_shows_the_whole_next_screen() {
     assert!(first == develop(&mut app).pixels);
 }
 
+#[test]
+fn a_letter_held_with_f3_is_only_for_the_debug_mode() {
+    let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
+    let mut tap = |code, key: Key, state| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: code,
+            logical_key: key,
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        app.world().resource::<Front>().clone()
+    };
+    use ButtonState::{Pressed, Released};
+    let letter = |text: &str| Key::Character(text.into());
+    let garage = Front::Garage(Rack::Vehicles);
+    assert_eq!(tap(KeyCode::F3, Key::F3, Pressed), Front::default());
+    for (code, text) in [(KeyCode::KeyK, "k"), (KeyCode::KeyD, "d")] {
+        assert_eq!(tap(code, letter(text), Pressed), Front::default(), "{text}");
+        tap(code, letter(text), Released);
+    }
+    assert_eq!(tap(KeyCode::F3, Key::F3, Released), Front::default());
+    assert_eq!(tap(KeyCode::KeyK, letter("k"), Pressed), garage);
+}
+
 fn aimed(targets: Query<(&Target, &UiGlobalTransform, &InheritedVisibility)>) -> Vec<(Goal, Vec2)> {
     let seen = targets.iter().filter(|(.., shown)| shown.get());
     seen.map(|(target, at, _)| (target.0, at.translation))

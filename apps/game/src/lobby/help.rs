@@ -96,7 +96,7 @@ fn hints(front: &Front, hand: Hand, place: &Place, format: Format) -> Vec<(Cap, 
             let change = *tile == Tile::Play && place.can_change();
             let change = change.then_some((on(Cap::Tab, Cap::X), Hint::ChangeRace));
             let mut hints = vec![(press, does), (back, Hint::Quit)];
-            let karts = (on(Cap::F3, Cap::Select), Hint::Karts);
+            let karts = (on(Cap::K, Cap::Select), Hint::Karts);
             // Elsewhere the line is full, and the button says it.
             let has_room = *tile == Tile::Play && format == Format::Wide;
             let karts = has_room.then_some(karts);

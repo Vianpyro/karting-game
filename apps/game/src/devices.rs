@@ -114,6 +114,11 @@ pub struct Devices<'w, 's> {
 }
 
 impl Devices<'_, '_> {
+    /// While F3 is held, letters open the tools of the debug mode and mean nothing else.
+    pub(crate) fn letters_are_for_tools(&self) -> bool {
+        self.keys.pressed(KeyCode::F3)
+    }
+
     /// A gamepad that is unplugged asks for nothing.
     pub fn read(&self, device: Device, acceleration: Acceleration) -> Option<DriveInput> {
         let (steer, accelerate, brake, drift) = match device {

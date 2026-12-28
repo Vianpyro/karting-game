@@ -169,7 +169,13 @@ impl Pointer<'_, '_> {
 impl Events<'_, '_> {
     pub(super) fn read(&mut self, hands: &mut Hands) -> Vec<Event> {
         hands.half = self.devices.moving().unwrap_or(hands.half);
-        let mut events: Vec<_> = self.keys.read().cloned().map(Event::Key).collect();
+        let for_tools = self.devices.letters_are_for_tools();
+        let is_for_menu = |key: &&KeyboardInput| {
+            let is_letter = matches!(key.logical_key, Key::Character(_));
+            !(for_tools && is_letter && key.state == ButtonState::Pressed)
+        };
+        let keys = self.keys.read().filter(is_for_menu);
+        let mut events: Vec<_> = keys.cloned().map(Event::Key).collect();
         events.extend(self.buttons.read().copied().map(Event::Pad));
         for (pad, gamepad) in &self.pads {
             let before = hands.sticks.get(&pad).copied();
@@ -285,12 +291,12 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
         KeyCode::Tab => Act::Page,
         KeyCode::F1 => Act::Settings,
         KeyCode::F2 => Act::Create,
-        KeyCode::F3 => Act::Garage,
         KeyCode::F4 => Act::Join,
         _ => match &key.logical_key {
             Key::Character(text) if text == "-" => Act::Karts(-1),
             // The same key without Shift, on many keyboards.
             Key::Character(text) if text == "+" || text == "=" => Act::Karts(1),
+            Key::Character(text) if text.eq_ignore_ascii_case("k") => Act::Garage,
             _ => return None,
         },
     })
@@ -410,7 +416,6 @@ mod tests {
             ([KeyCode::Tab; 2], Act::Page),
             ([KeyCode::F1; 2], Act::Settings),
             ([KeyCode::F2; 2], Act::Create),
-            ([KeyCode::F3; 2], Act::Garage),
             ([KeyCode::F4; 2], Act::Join),
         ] {
             for code in codes {
@@ -421,6 +426,8 @@ mod tests {
             ("-", Some(Act::Karts(-1))),
             ("+", Some(Act::Karts(1))),
             ("=", Some(Act::Karts(1))),
+            ("k", Some(Act::Garage)),
+            ("K", Some(Act::Garage)),
             ("x", None),
         ] {
             let logical = Key::Character(text.into());
