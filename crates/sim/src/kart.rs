@@ -36,10 +36,11 @@ pub enum Side {
 }
 
 impl Side {
-    fn sign(self) -> f32 {
+    /// What goes to the right by this much, seen as going to this side, and the other way round.
+    pub fn towards(self, right: f32) -> f32 {
         match self {
-            Self::Left => -1.0,
-            Self::Right => 1.0,
+            Self::Left => -right,
+            Self::Right => right,
         }
     }
 }
@@ -327,7 +328,7 @@ impl Kart {
             Motion::Drifting { side, .. } => {
                 let speed = self.body.speed();
                 let turning = Turning::of(speed, input.acceleration, chassis, tuning);
-                let slide = side.sign() * turning.drifting(steer * side.sign()) / tuning.grip;
+                let slide = side.towards(turning.drifting(side.towards(steer))) / tuning.grip;
                 (true, wheels::lean(slide, speed, chassis, tuning))
             }
             _ => (false, steer * wheels::lock(self.body.speed(), tuning)),
@@ -337,7 +338,6 @@ impl Kart {
         let reach = match self.motion {
             _ if self.protection_left(now).is_some() => Reach::Steady,
             Motion::Drifting { .. } if is_automatic => Reach::Upright,
-            Motion::Drifting { .. } => Reach::Free,
             // The wheels that catch the kart at the end of a drift would throw it over.
             Motion::Settling => Reach::Steady,
             _ => Reach::Free,
@@ -547,7 +547,7 @@ impl Kart {
             Motion::Rolling => digest.word(2),
             Motion::Drifting { side, charge } => {
                 digest.word(3);
-                digest.float(side.sign());
+                digest.float(side.towards(1.0));
                 digest.word(charge.0);
             }
             Motion::Airborne { left } => {
@@ -630,6 +630,45 @@ mod tests {
         for (index, one) in all.iter().enumerate() {
             assert!(!all[..index].contains(one));
         }
+    }
+
+    #[test]
+    fn a_kart_is_above_the_road_when_its_weight_is() {
+        let track = crate::wheels::tests::road(0.0, |_| 3.0);
+        let kart = Kart::on_grid(&track.at(50.0), &track);
+        let moment = Moment {
+            track: &track,
+            tuning: &Tuning::default(),
+            chassis: crate::Vehicle::Clockwork.chassis(),
+            start: Tick(0),
+            now: Tick(1),
+        };
+        for (height, turned, is_above) in [
+            (-0.3, 0.0, true),
+            (-0.6, 0.0, false),
+            (0.3, std::f32::consts::PI, false),
+            (0.6, std::f32::consts::PI, true),
+        ] {
+            let mut kart = kart;
+            kart.body.position.y += height;
+            kart.body.orientation *= glam::Quat::from_rotation_z(turned);
+            assert_eq!(kart.footing(moment).is_above, is_above, "{height} {turned}");
+        }
+    }
+
+    #[test]
+    fn the_wheels_in_front_follow_the_course_of_a_drift() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let mut kart = Kart::on_grid(&track.grid()[0], &track);
+        kart.motion = Motion::Rolling;
+        kart.body.steer = 0.1;
+        kart.body.velocity = glam::Quat::from_rotation_y(-0.2) * kart.body.forward() * 20.0;
+        assert_eq!(kart.wheel_angle(), 0.1);
+        kart.motion = Motion::Drifting {
+            side: Side::Right,
+            charge: Charge::default(),
+        };
+        assert!((kart.wheel_angle() - 0.3).abs() < 1e-4);
     }
 
     #[test]

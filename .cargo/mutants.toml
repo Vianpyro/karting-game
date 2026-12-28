@@ -51,6 +51,10 @@ exclude_re = [
   "replace <impl UdpPoller for Writable>::poll_writable",
   # Only differs on the exact tick after 30 minutes.
   "replace > with == in Shop<'_>::act",
+  # They skip what is too far to touch, which only saves time: without them a tick of ten karts takes 15
+  # to 19 us instead of 12, and the races are the same.
+  "is_far -> bool with false|replace (\\|\\| with &&|[<>] with ==|\\+ with \\*) in Footing.*::is_far",
+  "replace > with == in (Body::hit_ground|collide)",
 ]
 # A test that never ends is stopped by .config/nextest.toml first, which counts as caught.
 minimum_test_timeout = 60

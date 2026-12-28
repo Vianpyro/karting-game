@@ -23,8 +23,7 @@ const MOST_EATEN: f32 = 0.75;
 /// Share of the tipping limit that a turn may reach.
 const UPRIGHT: f32 = 0.9;
 /// No part of a kart touches the ground this far under its road, or beside it.
-const DEEPEST: f32 = 3.0;
-const WIDEST: f32 = track::VERGE + 3.0;
+const FAR: f32 = 3.0;
 /// The wheels in front turn no further, in radians.
 const FURTHEST: f32 = 0.9;
 
@@ -157,24 +156,29 @@ pub(crate) struct Footing<'a> {
 }
 
 impl Footing<'_> {
+    /// Whether a point is too far for any ground, which is quicker than looking for it.
+    fn is_far(&self, from_road: Vec3) -> bool {
+        let aside = from_road.dot(self.road.right).abs();
+        from_road.dot(self.road.up()) < -FAR || aside > self.road.half_width + track::VERGE + FAR
+    }
+
     pub(crate) fn under(&self, point: Vec3) -> Option<Under> {
         let from_kart = point - self.road.position;
-        let aside = from_kart.dot(self.road.right).abs();
-        // The road of a kart is the closest, so there is no other one under a kart that falls.
-        if from_kart.dot(self.road.up()) < -DEEPEST || aside > self.road.half_width + WIDEST {
+        if self.is_far(from_kart) {
             return None;
         }
         let mut spot = self.spot;
         spot.distance += from_kart.dot(self.road.forward);
         let mut road = self.track.at(spot);
-        let across = |road: &Sample| (point - road.position).dot(road.right).abs();
-        if across(&road) > road.half_width {
+        let across = |road: &Sample| (point - road.position).dot(road.right);
+        if across(&road).abs() > road.half_width {
             // Another road may start or end here.
             road = self.track.at(self.track.place(point, self.spot).spot());
         }
         let up = road.up();
         let height = (point - road.position).dot(up);
-        let beyond = across(&road) - road.half_width;
+        let across = across(&road);
+        let beyond = across.abs() - road.half_width;
         let ground = match beyond {
             _ if beyond <= 0.0 => Ground::Road,
             _ if beyond <= track::VERGE => Ground::Verge,
@@ -198,9 +202,12 @@ impl Footing<'_> {
                 depth: below,
             }
         } else {
-            let side = (point - road.position).dot(road.right).signum();
             Under::Behind {
-                normal: road.right * side,
+                normal: if across < 0.0 {
+                    -road.right
+                } else {
+                    road.right
+                },
                 depth: aside,
             }
         })
@@ -555,7 +562,7 @@ fn spring(compression: f32, rising: f32, tuning: &Tuning) -> f32 {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use input::{Button, Steer};
     use proptest::prelude::*;
 
@@ -587,7 +594,7 @@ mod tests {
     }
 
     /// Almost straight, 10 metres wide.
-    fn road(bank: f32, height: impl Fn(f32) -> f32) -> Track {
+    pub(crate) fn road(bank: f32, height: impl Fn(f32) -> f32) -> Track {
         let points: String = (0..48)
             .map(|i| {
                 let angle = i as f32 / 48.0 * std::f32::consts::TAU;
@@ -687,6 +694,220 @@ mod tests {
         }
     }
 
+    fn under(track: &Track, distance: f32, point: Vec3, is_above: bool) -> Option<Under> {
+        let footing = Footing {
+            track,
+            spot: distance.into(),
+            road: track.at(distance),
+            is_above,
+        };
+        footing.under(point)
+    }
+
+    #[test]
+    fn the_road_is_found_from_anywhere_near() {
+        let house = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        for from in (0..700).step_by(7).map(|n| n as f32) {
+            for ahead in [-2.0, 2.0] {
+                let point = house.at(from + ahead).position;
+                let Some(Under::Surface { height, ground, .. }) = under(&house, from, point, true)
+                else {
+                    panic!("nothing at {from}");
+                };
+                assert!(height.abs() < 0.02, "{from} {height}");
+                assert_eq!(ground, Ground::Road);
+            }
+        }
+    }
+
+    #[test]
+    fn the_ground_beside_the_lap_may_be_that_of_a_fork() {
+        let house = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let has_road = |from: f32, side: f32| {
+            let lap = house.at(from);
+            let point = lap.across(side * (lap.half_width + track::VERGE + 0.5));
+            matches!(
+                under(&house, from, point, true),
+                Some(Under::Surface {
+                    ground: Ground::Road,
+                    ..
+                })
+            )
+        };
+        let leaves = (408..440).any(|n| has_road(n as f32, 1.0) || has_road(n as f32, -1.0));
+        assert!(leaves);
+        assert!(!(100..200).any(|n| has_road(n as f32, 1.0) || has_road(n as f32, -1.0)));
+    }
+
+    #[test]
+    fn a_point_in_the_road_leaves_it_by_the_way_it_came() {
+        #[derive(Debug, PartialEq)]
+        enum Way {
+            Up,
+            Down,
+            Aside,
+        }
+        // The edge of the verge is 7 metres from the middle.
+        for (inside, height, is_above, expected) in [
+            (3.0, -0.5, true, Some((Way::Up, 0.5))),
+            (0.4, -0.1, true, Some((Way::Up, 0.1))),
+            (0.4, -0.55, true, Some((Way::Aside, 0.4))),
+            (0.1, -0.3, true, Some((Way::Aside, 0.1))),
+            (0.1, -0.3, false, Some((Way::Aside, 0.1))),
+            (3.0, -0.5, false, Some((Way::Down, 0.1))),
+            (3.0, -0.2, false, Some((Way::Up, 0.2))),
+            (3.0, -0.7, true, None),
+            (3.0, -4.0, true, None),
+            (-0.1, -0.1, true, None),
+            (-4.0, 0.0, true, None),
+        ] {
+            for side in [-1.0, 1.0] {
+                let track = flat();
+                let road = track.at(50.0);
+                let point = road.across(side * (7.0 - inside)) + road.up() * height;
+                let found = under(&track, 50.0, point, is_above).map(|under| match under {
+                    Under::Surface { height, .. } => (Way::Up, -height),
+                    Under::Behind { normal, depth } if normal.dot(road.up()) < -0.9 => {
+                        (Way::Down, depth)
+                    }
+                    Under::Behind { normal, depth } => {
+                        assert!(normal.dot(road.right * side) > 0.99, "{normal}");
+                        (Way::Aside, depth)
+                    }
+                });
+                let is_right = match (&found, &expected) {
+                    (Some((way, depth)), Some((wanted, deep))) => {
+                        way == wanted && (depth - deep).abs() < 0.01
+                    }
+                    (None, None) => true,
+                    _ => false,
+                };
+                assert!(is_right, "{inside} {height} {is_above}: {found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wheel_over_the_edge_carries_nothing() {
+        let forces = Rig::moving(10.0).aside(6.8).forces(GO);
+        let stands = forces.wheels.map(|wheel| wheel.map(|wheel| wheel.ground));
+        let verge = Some(Ground::Verge);
+        assert_eq!(stands, [verge, None, verge, None]);
+    }
+
+    #[test]
+    fn a_leaning_wheel_reaches_less_far() {
+        let touches = |height: f32| {
+            let mut rig = Rig::moving(0.0).lifted(1.0);
+            // Its wheels behind are the lowest.
+            let lowest = rig.body.orientation * rig.chassis.wheels[2].at;
+            rig.body.position.y += height - lowest.y;
+            rig.forces(GO).touches()
+        };
+        assert!(touches(0.04) && !touches(0.07));
+    }
+
+    #[test]
+    fn a_sliding_wheel_holds_by_what_it_carries_and_stands_on() {
+        let tuning = Tuning::default();
+        for (offset, ground) in [(0.0, 1.0), (6.0, tuning.verge_hold)] {
+            let mut rig = Rig::moving(10.0).aside(offset);
+            rig.body.velocity += rig.body.orientation * Vec3::X * 15.0;
+            let forces = rig.forces(with(Pedal::Coast));
+            let wheels = [0, 2].map(|n| forces.wheels[n].unwrap());
+            for (wheel, axle) in wheels.iter().zip([1.0, tuning.rear_hold]) {
+                let hold = -wheel.force.dot(forces.right) / wheel.load;
+                assert!((hold - tuning.hold * ground * axle).abs() < 1e-2, "{hold}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drift_that_may_not_tip_the_kart_holds_less() {
+        let held = |reach| {
+            let mut rig = Rig::moving(20.0);
+            rig.body.velocity += rig.body.orientation * Vec3::X * 15.0;
+            let demand = Demand {
+                is_drifting: true,
+                reach,
+                ..with(Pedal::Coast)
+            };
+            rig.forces(demand).grip().abs() / Tuning::default().gravity
+        };
+        let tips = Vehicle::Clockwork.chassis().tipping();
+        assert!(held(Reach::Free) > 1.0);
+        let upright = held(Reach::Upright);
+        assert!(upright < tips && upright > 0.5, "{upright} {tips}");
+    }
+
+    #[test]
+    fn braking_and_pushing_move_the_weight() {
+        let tuning = Tuning::default();
+        let rig = Rig::moving(10.0);
+        let [push, brake] = [GO, with(Pedal::Brake)].map(|demand| {
+            let forces = rig.forces(demand);
+            let local = rig.body.orientation.inverse() * forces.twist * rig.chassis.inertia;
+            (forces.push, local.x)
+        });
+        let height = rig.chassis.centre_of_gravity.y;
+        let expected = tuning.dive * height * (push.0 - brake.0);
+        assert!((push.1 - brake.1 - expected).abs() < 0.05 * expected);
+    }
+
+    #[test]
+    fn a_turned_wheel_pushes_where_it_points() {
+        let mut rig = Rig::moving(10.0);
+        rig.chassis.drive = Drive::Front;
+        rig.body.steer = 0.4;
+        let push = rig.forces(GO).push;
+        assert!((push - Tuning::default().engine * 0.4_f32.cos()).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_wheel_is_where_its_kart_has_it() {
+        let rig = Rig::moving(10.0);
+        for (wheel, mount) in rig.forces(GO).wheels.iter().zip(&rig.chassis.wheels) {
+            let expected = rig.body.position + rig.body.orientation * mount.at;
+            assert!(wheel.unwrap().at.distance(expected) < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_kart_turns_as_fast_as_told() {
+        let tuning = Tuning::default();
+        let mut rig = Rig::moving(6.0);
+        rig.body.steer = lock(6.0, &tuning);
+        rig.run(with(Pedal::Coast), 0.3);
+        let speed = rig.body.speed();
+        let turning = Turning::of(speed, Acceleration::Automatic, &rig.chassis, &tuning);
+        let turns = -rig.body.spin.y;
+        assert!(
+            (turns / turning.rolling - 1.0).abs() < 0.1,
+            "{turns} {turning:?}"
+        );
+    }
+
+    #[test]
+    fn springs_without_bounce_come_to_rest_from_one_side() {
+        let lowest = |damping| {
+            let values = crate::Values {
+                damping,
+                ..crate::Values::default()
+            };
+            let tuning = Tuning::new(values).unwrap();
+            let (mut pressed, mut rising) = (0.05, 0.0);
+            let mut lowest = pressed;
+            for _ in 0..12_000 {
+                rising += (spring(tuning.sag + pressed, rising, &tuning) - tuning.gravity) * 1e-4;
+                pressed -= rising * 1e-4;
+                lowest = f32::min(lowest, pressed);
+            }
+            assert!(pressed.abs() < 1e-3, "{pressed}");
+            lowest
+        };
+        assert!(lowest(1.0) > -1e-4 && lowest(0.6) < -1e-3);
+    }
+
     #[test]
     fn wheels_in_the_air_neither_push_nor_brake() {
         let mut rig = Rig::moving(10.0);
@@ -707,7 +928,27 @@ mod tests {
             assert!(forces.touches());
             assert_eq!(forces.push, 0.0);
         }
+        let coasting = DriveInput {
+            pedal: Pedal::Coast,
+            ..GO.input
+        };
+        let released = Demand {
+            input: coasting,
+            ..BOOSTED
+        };
+        assert_eq!(
+            nose_down.forces(released).push,
+            0.0,
+            "nor does a boost brake"
+        );
+
+        // Every wheel brakes, and only those of the engine drive backwards.
         assert!(nose_down.forces(with(Pedal::Brake)).push < -5.0);
+        let too_fast = Rig::moving(30.0).lifted(-0.3);
+        assert!(too_fast.forces(GO).push < -1.0);
+        let backwards = with(Pedal::Brake);
+        assert!(Rig::moving(-1.0).forces(backwards).push < -5.0);
+        assert_eq!(Rig::moving(-1.0).lifted(-0.3).forces(backwards).push, 0.0);
 
         let mut pulled = nose_down;
         pulled.chassis.drive = Drive::Front;

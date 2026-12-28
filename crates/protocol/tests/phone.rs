@@ -98,6 +98,28 @@ fn refuses_malformed_packets() {
 }
 
 #[test]
+fn every_button_is_read_alone_and_with_the_others() {
+    let buttons = [Button::Up, Button::Down];
+    for drift in buttons {
+        for standings in buttons {
+            for acceleration in [Acceleration::Automatic, Acceleration::Manual] {
+                for pedal in [Pedal::Coast, Pedal::Accelerate, Pedal::Brake] {
+                    let packet = DrivePacket {
+                        steer: Steer::STRAIGHT,
+                        pedal,
+                        acceleration,
+                        drift,
+                        standings,
+                        ..packet(1, 0)
+                    };
+                    assert_eq!(DrivePacket::decode(&packet.encode()), Ok(packet));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn sequences_compare_across_the_wrap() {
     assert!(Sequence(1).is_newer_than(Sequence(0)));
     assert!(Sequence(3).is_newer_than(Sequence(u16::MAX)));

@@ -103,7 +103,7 @@ impl DrivePacket {
         if version != VERSION {
             return Err(PacketError::Version(version));
         }
-        let known = DRIFT_BIT | STANDINGS_BIT | MANUAL_BIT;
+        let known = DRIFT_BIT + STANDINGS_BIT + MANUAL_BIT;
         let steer = i16::from_le_bytes([steer_low, steer_high]);
         if steer < -STEER_STEPS {
             return Err(PacketError::Steer);

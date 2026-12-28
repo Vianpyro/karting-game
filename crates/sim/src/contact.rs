@@ -183,6 +183,67 @@ mod tests {
     }
 
     #[test]
+    fn karts_that_touch_part_by_as_much_as_they_overlap() {
+        for vehicles in [
+            [Vehicle::Clockwork; 2],
+            [Vehicle::Tractor, Vehicle::Soapbox],
+            [Vehicle::Soapbox, Vehicle::Racer],
+        ] {
+            // Far apart, neither moves.
+            let still = contact_of(vehicles, Vec3::X * 5.0, [Motion::Rolling; 2]);
+            let mut before = still;
+            before[1].body.position -= Vec3::X * 3.4;
+            let after = contact_of(vehicles, Vec3::X * 1.6, [Motion::Rolling; 2]);
+
+            let [a, b] = [0, 1].map(|n| placed(&before[n], vehicles[n].chassis()));
+            let Touch {
+                normal,
+                overlap,
+                at,
+            } = touch(&a, &b).unwrap();
+            let moved =
+                [0, 1].map(|n| (after[n].body.position - before[n].body.position).dot(normal));
+            assert!((moved[1] - moved[0] - overlap).abs() < 1e-3, "{moved:?}");
+            let weights = vehicles.map(|vehicle| vehicle.character().weight());
+            assert!((moved[0] * weights[0] + moved[1] * weights[1]).abs() < 1e-3);
+
+            // They meet at 10 m/s, and half of it is given back where they touch.
+            let [a, b] = after.map(|kart| kart.body.speed_at(at - kart.body.position).dot(normal));
+            assert!(
+                (b - a - 5.0 * normal.x).abs() < 1e-3,
+                "{vehicles:?} {a} {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_deepest_of_two_touches_counts_most() {
+        let ball = |x, z| Ball {
+            at: Vec3::new(x, 0.0, z),
+            radius: 1.0,
+        };
+        let found = touch(&[ball(0.0, 0.0)], &[ball(1.0, 0.0), ball(0.0, 1.9)]).unwrap();
+        assert!(found.normal.distance(Vec3::new(1.0, 0.0, 0.1).normalize()) < 1e-3);
+        assert_eq!(found.overlap, 1.0);
+    }
+
+    #[test]
+    fn karts_that_lean_towards_each_other_touch_from_further() {
+        let source = include_str!("../../../tracks/house.toml");
+        let track = Track::parse(source).unwrap();
+        let mut karts = [Kart::on_grid(&track.grid()[0], &track); 2];
+        karts[1].body.position += Vec3::X * 2.55;
+        for (kart, side) in karts.iter_mut().zip([-1.0, 1.0]) {
+            kart.motion = Motion::Rolling;
+            kart.body.orientation = glam::Quat::from_rotation_z(side * 1.57);
+        }
+        let mut events = Vec::new();
+        let clockwork = |_| Vehicle::Clockwork;
+        collide(&mut karts, clockwork, 0.5, Tick(1), &mut events);
+        assert_eq!(events.len(), 1);
+    }
+
+    #[test]
     fn a_heavy_kart_moves_a_light_one_more_than_itself() {
         let vehicles = [Vehicle::Tractor, Vehicle::Soapbox];
         let [heavy, light] = contact_of(vehicles, Vec3::X * 1.7, [Motion::Rolling; 2]);

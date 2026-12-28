@@ -127,6 +127,24 @@ fn a_kart_that_lands_on_its_wheels_drives_on() {
 }
 
 #[test]
+fn a_kart_is_stranded_by_its_body_on_the_ground_and_no_wheel_that_drives() {
+    let after = |lifted: f32, height: f32| {
+        let mut race = plain(1);
+        change(&mut race, 0, |kart| {
+            kart.body.position.y += height;
+            kart.body.orientation *= Quat::from_rotation_x(lifted);
+        });
+        race.step(|_| GO);
+        race.karts[0].motion()
+    };
+    // On its four wheels, so low that it scrapes.
+    assert_eq!(after(0.0, -0.27), Motion::Rolling);
+    // On its wheels in front, clear of the road.
+    assert_eq!(after(-0.2, 0.15), Motion::Rolling);
+    assert!(matches!(after(3.0, 1.1), Motion::Stranded { .. }));
+}
+
+#[test]
 fn the_brake_stops_a_kart_that_turns_in_the_air() {
     let spin = |input| {
         let mut race = fast(10.0);
@@ -137,7 +155,9 @@ fn the_brake_stops_a_kart_that_turns_in_the_air() {
         run(&mut race, input, 0.3);
         race.karts[0].body.spin.length()
     };
-    assert!(spin(BRAKE) < 0.3);
+    // 36 ticks, each one leaving 11 twelfths of it.
+    let left = spin(BRAKE) / 14.0_f32.sqrt();
+    assert!((left - (11.0_f32 / 12.0).powi(36)).abs() < 1e-3, "{left}");
     assert!((spin(GO) - 14.0_f32.sqrt()).abs() < 1e-3);
 }
 
@@ -192,6 +212,26 @@ fn a_drift_is_only_risky_in_a_tall_kart_with_the_accelerator_in_hand() {
         assert!(automatic > 0.98, "{vehicle:?} {automatic}");
         assert_eq!(manual < 0.9, TALL.contains(vehicle), "{vehicle:?} {manual}");
     }
+}
+
+#[test]
+fn an_automatic_drift_catches_a_slide_that_would_tip_the_kart() {
+    let tilt = |acceleration| {
+        let mut race = fast_in(Vehicle::Tractor, 25.0);
+        change(&mut race, 0, |kart| {
+            kart.body.velocity += kart.body.orientation * Vec3::X * 25.0;
+            kart.boost_for_test(1_000);
+        });
+        let drift = DriveInput {
+            steer: Steer::new(1.0),
+            drift: Button::Down,
+            acceleration,
+            ..GO
+        };
+        lowest(race, drift)
+    };
+    let (automatic, manual) = (tilt(Acceleration::Automatic), tilt(Acceleration::Manual));
+    assert!(automatic > 0.98 && manual < 0.0, "{automatic} {manual}");
 }
 
 #[test]

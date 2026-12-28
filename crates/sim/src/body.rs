@@ -166,6 +166,109 @@ mod tests {
 
     use super::*;
 
+    /// Three metres up, since the height of the road must not matter.
+    fn land(body: impl FnOnce(&mut Body), scrape: f32) -> (Body, Body, bool) {
+        let track = crate::wheels::tests::road(0.0, |_| 3.0);
+        let road = track.at(50.0);
+        let mut before = Body::at_rest(&road);
+        body(&mut before);
+        let footing = Footing {
+            track: &track,
+            spot: 50.0.into(),
+            road,
+            is_above: true,
+        };
+        let values = crate::Values {
+            scrape,
+            ..crate::Values::default()
+        };
+        let mut after = before;
+        let touches = after.hit_ground(CHASSIS, footing, &Tuning::new(values).unwrap());
+        (before, after, touches)
+    }
+
+    const CHASSIS: &Chassis = crate::Vehicle::Clockwork.chassis();
+
+    /// Leans on the edge of its roof, a corner first and that corner this far in the road.
+    fn on_a_corner(body: &mut Body, depth: f32) -> Vec3 {
+        body.orientation *= Quat::from_rotation_z(2.6) * Quat::from_rotation_x(0.3);
+        let arms = CHASSIS.corners.map(|corner| body.orientation * corner);
+        let lowest = arms.into_iter().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        body.position.y -= lowest.y + depth;
+        lowest
+    }
+
+    fn of_the_weight(body: &Body) -> Vec3 {
+        body.speed_at(body.orientation * CHASSIS.centre_of_gravity)
+    }
+
+    fn energy(body: &Body) -> f32 {
+        let spin = body.orientation.inverse() * body.spin;
+        of_the_weight(body).length_squared() + (spin * spin * CHASSIS.inertia).element_sum()
+    }
+
+    #[test]
+    fn a_corner_that_lands_bounces_a_little() {
+        let mut corner = Vec3::ZERO;
+        let falls = |body: &mut Body| {
+            corner = on_a_corner(body, 0.01);
+            body.velocity = Vec3::Y * -5.0;
+        };
+        let (before, after, touches) = land(falls, 0.5);
+        assert!(touches);
+        let bounce = after.speed_at(corner).y;
+        assert!((bounce - 5.0 * REBOUND).abs() < 1e-3, "{bounce}");
+        // Nothing slides before, so the ground only pushes up.
+        let push = of_the_weight(&after) - of_the_weight(&before);
+        assert!(push.y > 1.0 && push.with_y(0.0).length() < 1e-3, "{push}");
+        assert!(after.spin.length() > 1.0);
+        assert!(energy(&after) < energy(&before));
+        let raised = after.position - before.position;
+        assert!(raised.distance(Vec3::Y * 0.01) < 1e-3, "{raised}");
+    }
+
+    #[test]
+    fn a_corner_that_slides_rubs_at_most_as_hard_as_it_is_pressed() {
+        for (slide, grips) in [(20.0, false), (0.5, true)] {
+            let mut corner = Vec3::ZERO;
+            let slides = |body: &mut Body| {
+                corner = on_a_corner(body, 0.01);
+                body.velocity = Vec3::new(slide, -5.0, 0.0);
+            };
+            let (before, after, _) = land(slides, 0.4);
+            let push = of_the_weight(&after) - of_the_weight(&before);
+            assert!(push.z.abs() < 1e-2, "{push}");
+            let stops = slide / before.yields(corner, Vec3::X, CHASSIS);
+            let rub = if grips { stops } else { 0.4 * push.y };
+            assert!((push.x + rub).abs() < 1e-2, "{push} {rub}");
+            assert!(energy(&after) < energy(&before));
+        }
+    }
+
+    #[test]
+    fn a_body_is_raised_by_its_deepest_corner_only() {
+        let (before, after, touches) = land(|body| body.position.y -= 0.35, 0.5);
+        assert!(touches);
+        let raised = after.position - before.position;
+        assert!(raised.distance(Vec3::Y * 0.1) < 2e-3, "{raised}");
+        assert!(!land(|_| {}, 0.5).2);
+    }
+
+    #[test]
+    fn the_side_of_the_road_pushes_a_body_out() {
+        // The verge ends 7 metres from the middle, and the wheels behind reach 0.96 to the side.
+        let aside = |body: &mut Body| {
+            body.position += body.orientation * Vec3::new(7.0 + 0.96 - 0.35, -0.71, 0.0);
+            body.velocity = body.orientation * Vec3::X * -5.0;
+        };
+        let (before, after, touches) = land(aside, 0.5);
+        assert!(touches);
+        let right = before.orientation * Vec3::X;
+        let moved = after.position - before.position;
+        assert!(moved.distance(right * 0.35) < 1e-2, "{moved}");
+        assert!(of_the_weight(&after).dot(right) > 0.0);
+    }
+
     #[test]
     fn a_body_moves_between_two_ticks_but_not_across_a_return() {
         let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();

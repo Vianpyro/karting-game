@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use input::{Button, DriveInput, Pedal, Steer};
 use proptest::prelude::*;
-use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Race, TICKS_PER_SECOND, Tuning};
+use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Motion, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, Way};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -97,6 +97,34 @@ fn a_bot_goes_round_a_kart_that_stands_still() {
         let (_, bot) = race.karts().nth(standing).unwrap();
         assert!(bot.progress().distance > 200.0, "bot {standing}");
     }
+}
+
+#[test]
+fn a_bot_in_the_air_stops_its_kart_from_tumbling() {
+    let brake = DriveInput {
+        pedal: Pedal::Brake,
+        ..DriveInput::default()
+    };
+    let mut seen = [0, 0];
+    for steer in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+        let mut race = race(HOUSE, 1);
+        let player = DriveInput {
+            steer: Steer::new(steer),
+            pedal: Pedal::Accelerate,
+            ..DriveInput::default()
+        };
+        for _ in 0..12 * TICKS_PER_SECOND {
+            let (_, kart) = race.karts().next().unwrap();
+            let flies = matches!(kart.motion(), Motion::Airborne { .. });
+            if flies {
+                let tumbles = kart.body().spin.length() > 1.0;
+                assert_eq!(bots::complete(&race, &[])[0] == brake, tumbles);
+                seen[usize::from(tumbles)] += 1;
+            }
+            race.step(|_| if flies { brake } else { player });
+        }
+    }
+    assert!(seen.iter().all(|ticks| *ticks > 10), "{seen:?}");
 }
 
 #[test]

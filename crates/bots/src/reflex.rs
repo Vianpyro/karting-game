@@ -41,9 +41,9 @@ pub(crate) fn steer_and_push(
     let drift = drift(sight, motion, turning);
     let steer = match (drift, motion) {
         (Some(side), Motion::Drifting { .. }) => {
-            sign(side) * turning.steers_drift(sight.turn * sign(side))
+            side.towards(turning.steers_drift(side.towards(sight.turn)))
         }
-        (Some(side), _) => sign(side),
+        (Some(side), _) => side.towards(1.0),
         (None, _) => {
             let upright = sight.turn.clamp(-turning.upright, turning.upright);
             upright / turning.rolling
@@ -81,8 +81,8 @@ fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, turning: Turning) -> O
     // Shares of what the wheels can do, towards the side of the drift.
     let shares = |side: Side| {
         (
-            sign(side) / turning.rolling * bend,
-            sign(side) / turning.rolling * turn,
+            side.towards(bend) / turning.rolling,
+            side.towards(turn) / turning.rolling,
         )
     };
     if let Motion::Drifting { side, .. } = motion {
@@ -92,13 +92,6 @@ fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, turning: Turning) -> O
     let side = if bend < 0.0 { Side::Left } else { Side::Right };
     let (bend, turn) = shares(side);
     (bend > DRIFT_FROM || bend > DRIFT_UNTIL && turn > 1.0).then_some(side)
-}
-
-fn sign(side: Side) -> f32 {
-    match side {
-        Side::Left => -1.0,
-        Side::Right => 1.0,
-    }
 }
 
 fn button(pressed: bool) -> Button {
@@ -189,11 +182,11 @@ mod tests {
         for side in [Side::Left, Side::Right] {
             let steer = |turn: f32| {
                 let sight = Sight {
-                    turn: turn * sign(side),
-                    bend: 1.8 * sign(side),
+                    turn: side.towards(turn),
+                    bend: side.towards(1.8),
                     ..ROAD
                 };
-                act(sight, drifting(side)).steer.get() * sign(side)
+                side.towards(act(sight, drifting(side)).steer.get())
             };
             assert_eq!([2.0, 2.25, 1.75, 0.1].map(steer), [0.0, 0.5, -0.5, -1.0]);
         }
@@ -203,11 +196,11 @@ mod tests {
     fn a_drift_starts_in_a_sharp_turn_or_when_running_wide() {
         for side in [Side::Left, Side::Right] {
             let starts = |bend: f32, turn: f32| {
-                let (bend, turn) = (bend * sign(side), turn * sign(side));
+                let (bend, turn) = (side.towards(bend), side.towards(turn));
                 let sight = Sight { turn, bend, ..ROAD };
                 let input = act(sight, Motion::Rolling);
                 let is_down = input.drift == Button::Down;
-                assert!(!is_down || input.steer.get() == sign(side));
+                assert!(!is_down || input.steer.get() == side.towards(1.0));
                 is_down
             };
             assert!(starts(1.6, 0.0) && !starts(1.4, 0.0));
@@ -220,7 +213,7 @@ mod tests {
     fn a_drift_lasts_as_long_as_the_road_turns_to_its_side() {
         for side in [Side::Left, Side::Right] {
             let holds = |bend: f32, turn: f32| {
-                let (bend, turn) = (bend * sign(side), turn * sign(side));
+                let (bend, turn) = (side.towards(bend), side.towards(turn));
                 has_drift(Sight { turn, bend, ..ROAD }, drifting(side))
             };
             assert!(holds(1.0, 0.1) && !holds(0.8, 0.1));

@@ -179,8 +179,9 @@ impl Chassis {
         };
         let [a, b, c, d] = self.wheels.map(|wheel| {
             let out = wheel.at.x.abs() + wheel.width / 2.0 - wheel.radius;
+            let x = if wheel.at.x < 0.0 { -out } else { out };
             Ball {
-                at: Vec3::new(out * wheel.at.x.signum(), wheel.radius, wheel.at.z),
+                at: Vec3::new(x, wheel.radius, wheel.at.z),
                 radius: wheel.radius,
             }
         });
@@ -233,6 +234,7 @@ mod tests {
             for (ball, wheel) in wheels.iter().zip(&chassis.wheels) {
                 let side = wheel.at.x.abs() + wheel.width / 2.0;
                 assert!((ball.at.x.abs() + ball.radius - side).abs() < 1e-5);
+                assert!(ball.at.x * wheel.at.x > 0.0);
                 assert_eq!(ball.at.y, ball.radius);
             }
         }
