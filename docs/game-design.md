@@ -113,7 +113,9 @@ After a hit, a kart cannot be hit again for two seconds. With ten karts, a playe
 
 ## Tracks
 
-The first track is set in a house where the karts are toy-sized. The themes of the other three are chosen after it has been played. The roller coaster stands in the same house, with a cup of its own until a cup runs several races. It climbs 26 m, drops at 30°, and has two humps where a boosted kart takes off. Each track is a data file with its own scenery script, so no rule depends on the theme.
+The first track is set in a house where the karts are toy-sized. The themes of the other three are chosen after it has been played. The roller coaster stands in the same house, with a cup of its own until a cup runs several races. It climbs 26 m, drops at 30°, and has two humps where a boosted kart takes off.
+
+The camera leans with the slope of the road, so that it stays above it in a drop. It never turns with a kart that rolls over. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
 The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
 
