@@ -89,7 +89,7 @@ fn measure(
 
 /// What is left of the menu.
 #[derive(Component)]
-struct Growing {
+pub(crate) struct Growing {
     /// Sees nothing else.
     camera: Entity,
     since: Duration,
@@ -98,7 +98,7 @@ struct Growing {
 }
 
 impl Growing {
-    fn done(&self, now: Duration) -> f32 {
+    pub(crate) fn done(&self, now: Duration) -> f32 {
         stroke(now.saturating_sub(self.since), LASTS)
     }
 

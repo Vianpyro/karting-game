@@ -10,6 +10,8 @@ use crate::signal::pace;
 pub enum Layer {
     /// The answers of the menu.
     Menu,
+    /// The race behind the menu. The game turns all of it down by this.
+    Previews,
     OwnEngine,
     OtherEngines,
     Rolling,
@@ -29,8 +31,9 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Menu,
+        Self::Previews,
         Self::OwnEngine,
         Self::OtherEngines,
         Self::Rolling,
@@ -68,6 +71,14 @@ impl Taste {
         Self(Layer::ALL.map(of))
     }
 
+    /// All of it this much louder, as clear and as lively as before.
+    pub fn louder(self, by: f32) -> Self {
+        Self::new(|layer| match layer {
+            Layer::Echoes | Layer::Tone | Layer::Life => self[layer],
+            _ => self[layer] * by,
+        })
+    }
+
     /// Goes there during some blocks, since a jump would click.
     pub(crate) fn follow(&mut self, goal: &Self) {
         for (now, goal) in self.0.iter_mut().zip(goal.0) {
@@ -81,5 +92,22 @@ impl Index<Layer> for Taste {
 
     fn index(&self, layer: Layer) -> &f32 {
         &self.0[layer as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_louder_sound_keeps_its_character() {
+        let of = |layer| if layer == Layer::Drift { 0.5 } else { 2.0 };
+        let louder = Taste::new(of).louder(3.0);
+        assert_eq!(
+            [Layer::Drift, Layer::Rolling].map(|l| louder[l]),
+            [1.5, 6.0]
+        );
+        let kept = [Layer::Echoes, Layer::Tone, Layer::Life];
+        assert_eq!(kept.map(|layer| louder[layer]), [2.0; 3]);
     }
 }

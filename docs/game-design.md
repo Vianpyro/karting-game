@@ -64,7 +64,7 @@ F10 shows in each view what its driver presses, for a stream or to learn from an
 
 F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.
 
-Page Up and Page Down change the volume. On the page of the sound, each part of it has its own slider, from silence to half as much again, with three presets. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
+Page Up and Page Down change the volume. On the page of the sound, each part of it has its own slider, from silence to half as much again, with three presets. The race behind the menu has one too. A kart plays what is being set, or the race does when there is one. The computer keeps all of it.
 
 When Discord runs on the same computer, it shows the game on the profile of the player, with the time since the game was opened and whether they are in the lobby or in a race, and with how many players. In a race it adds the lap and the place of the best placed player of the screen, a few seconds late. A line of the settings turns it off, and the game then does not talk to Discord.
 
