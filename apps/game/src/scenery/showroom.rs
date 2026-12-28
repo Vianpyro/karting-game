@@ -375,6 +375,7 @@ fn visit(
 #[cfg(test)]
 mod tests {
     use bevy::camera::CameraProjection;
+    use bevy::mesh::VertexAttributeValues;
 
     use super::*;
 
@@ -419,6 +420,196 @@ mod tests {
         for age in [0.9, 3.0, 60.0] {
             assert!(height(age).is_some_and(|y| (y - settled).abs() < 0.031));
         }
+    }
+
+    /// Where a part is once the engine is out, at this turn of the engine.
+    fn settled(piece: Piece, run: f32) -> Transform {
+        piece.at(Moment { age: 9.0, run }).unwrap()
+    }
+
+    /// Between the angles of two parts, which only turn around one axis.
+    fn turned(from: Transform, to: Transform) -> Vec3 {
+        (to.rotation * from.rotation.inverse()).to_scaled_axis()
+    }
+
+    fn check(found: Vec3, wanted: Vec3, what: &str) {
+        assert!(found.abs_diff_eq(wanted, 1e-3), "{what}: {found}");
+    }
+
+    #[test]
+    fn the_nose_is_at_the_front_of_the_kart() {
+        let [bonnet, light] = [Piece::Bonnet, Piece::Light].map(|piece| settled(piece, 0.0));
+        assert!(bonnet.translation.z < 0.0);
+        assert!(light.translation.z < bonnet.translation.z);
+    }
+
+    #[test]
+    fn the_light_grows_while_the_bonnet_opens() {
+        let size = |share| {
+            let moment = Moment {
+                age: share * OPENS,
+                run: 0.0,
+            };
+            Piece::Light.at(moment).unwrap().scale
+        };
+        check(size(0.5), Vec3::splat(0.5), "half open");
+        assert_eq!([1.0, 9.0].map(size), [Vec3::ONE; 2]);
+    }
+
+    #[test]
+    fn the_engine_grows_turns_and_floats() {
+        let engine = |age| Piece::Engine.at(Moment { age, run: 0.0 }).unwrap();
+        // Half way, it is already a little too large.
+        let half = engine(RISE_BEGINS + 0.5 * RISES);
+        check(
+            half.translation - NOSE,
+            Vec3::Y * 0.6657,
+            "its height half way",
+        );
+        check(half.scale, Vec3::splat(1.2775), "its size half way");
+        check(
+            half.rotation.to_scaled_axis(),
+            Vec3::Y * -0.25,
+            "its turn half way",
+        );
+        for (age, floats) in [(2.5, 0.0), (3.125, 0.03), (3.75, 0.0), (4.375, -0.03)] {
+            let out = engine(age);
+            check(
+                out.translation - NOSE,
+                Vec3::Y * (0.62 + floats),
+                "its height",
+            );
+            check(out.scale, Vec3::splat(1.25), "its size");
+            check(out.rotation.to_scaled_axis(), Vec3::Y * 0.5, "its turn");
+        }
+        let [from, to] = [0.0, 0.25 * TURN].map(|run| settled(Piece::Engine, run));
+        check(turned(from, to), Vec3::Y * FRAC_PI_2, "a quarter of a turn");
+    }
+
+    #[test]
+    fn pistons_follow_each_other_by_a_third_of_a_turn() {
+        for (rank, across, first) in [(0, -0.17, 0.0), (1, 0.0, 2.0 / 3.0), (2, 0.17, 1.0 / 3.0)] {
+            for (part, height) in [(0.0, 0.17), (0.25, 0.22), (0.75, 0.12), (1.25, 0.22)] {
+                let at = settled(Piece::Piston(rank), first + part).translation;
+                check(at, Vec3::new(across, height, 0.0), "a piston");
+            }
+        }
+    }
+
+    #[test]
+    fn a_flywheel_turns_on_each_side() {
+        for side in [-1.0, 1.0] {
+            let at = |run| settled(Piece::Flywheel(side), run);
+            check(
+                at(0.0).translation,
+                Vec3::new(0.0, 0.03, 0.17 * side),
+                "a flywheel",
+            );
+            check(
+                at(0.0).rotation.to_scaled_axis(),
+                Vec3::Z * 0.4,
+                "its first turn",
+            );
+            check(
+                turned(at(0.0), at(1.0)),
+                Vec3::Z * FRAC_PI_2,
+                "a quarter of a turn",
+            );
+        }
+    }
+
+    #[test]
+    fn specks_go_up_around_the_engine_and_fade() {
+        for (rank, age, place, size) in [
+            (0, 1.25, Vec3::new(0.2488, 0.6000, 0.2318), 1.0000),
+            (1, 1.25, Vec3::new(-0.3737, 0.9810, -0.2448), 0.3652),
+            (0, 0.55, Vec3::new(0.2475, 0.3200, 0.0848), 0.3187),
+            (4, 3.0, Vec3::new(-0.1227, 0.8240, -0.3836), 0.7624),
+        ] {
+            let speck = Piece::Speck(rank).at(Moment { age, run: 0.0 }).unwrap();
+            check(speck.translation - NOSE, place, "a speck");
+            check(speck.scale, Vec3::splat(size), "its size");
+        }
+    }
+
+    #[test]
+    fn the_engine_is_built_whole() {
+        let mut world = World::new();
+        let set = world.spawn_empty().id();
+        let (toy, glow) = (MeshMaterial3d::default(), Handle::default());
+        let piece = Showpiece::new(Look::Night);
+        piece.raise(&mut world.commands(), set, &toy, glow, |_| {
+            Handle::default()
+        });
+        world.flush();
+        let mut pieces = world.query::<&Piece>();
+        let mut found: Vec<_> = pieces
+            .iter(&world)
+            .map(|piece| format!("{piece:?}"))
+            .collect();
+        let mut wanted: Vec<_> = all().map(|piece| format!("{piece:?}")).collect();
+        found.sort();
+        wanted.sort();
+        assert_eq!(found, wanted);
+    }
+
+    #[test]
+    fn the_light_widens_and_fades_on_its_way_up() {
+        let mesh = light();
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("it has no colour");
+        };
+        let mut widest = [0.0_f32; 2];
+        let mut narrowest = [f32::INFINITY; 2];
+        for (at, color) in positions(&mesh).iter().zip(colors) {
+            let at = Vec3::from(*at);
+            let is_up = at.y > 0.5 * BEAM;
+            let (end, glows) = if is_up { (BEAM, 0.0) } else { (0.0, 0.085) };
+            assert!((at.y - end).abs() < 1e-3, "{at}");
+            assert!((color[3] - glows).abs() < 1e-3, "{at}: {color:?}");
+            let away = at.xz().length();
+            let end = usize::from(is_up);
+            widest[end] = widest[end].max(away);
+            if away > 1e-3 {
+                narrowest[end] = narrowest[end].min(away);
+            }
+        }
+        for (found, wanted) in [
+            (widest, [0.26, 0.72]),
+            (narrowest, [0.26 / 7.0, 0.72 / 7.0]),
+        ] {
+            let away = Vec2::from(found).distance(Vec2::from(wanted));
+            assert!(away < 1e-3, "{found:?}, not {wanted:?}");
+        }
+        let glow = glow();
+        assert!(glow.unlit && glow.alpha_mode == AlphaMode::Add);
+        assert_eq!(glow.cull_mode, Some(Face::Front));
+    }
+
+    #[test]
+    fn the_camera_starts_and_stops_slowly() {
+        let at = |share: f32| {
+            let age = RISE_BEGINS + share * RISES;
+            eye(Moment { age, run: age }).translation
+        };
+        let way = at(0.0).distance(at(1.0));
+        assert!(at(0.5).distance(at(0.0).midpoint(at(1.0))) < 0.1 * way);
+        assert!(at(0.05).distance(at(0.0)) < 0.02 * way);
+        assert!(at(0.95).distance(at(1.0)) < 0.02 * way);
+        for share in [0.0, 1.0] {
+            let from = at(share);
+            assert!(from.z < NOSE.z && from.y > NOSE.y, "{from}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_picture_shows_as_much_from_side_to_side() {
+        for ratio in [1.2, 1.6, 2.4] {
+            assert!((field(ratio).to_degrees() - 34.0).abs() < 1e-3);
+        }
+        let across = |ratio: f32| (0.5 * field(ratio)).tan() * ratio;
+        assert!((across(0.6) - across(1.2)).abs() < 1e-5);
     }
 
     #[test]
