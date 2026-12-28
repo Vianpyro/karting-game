@@ -1,6 +1,6 @@
 //! The speed of each kart, on a wooden flip clock behind its driver.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::prelude::*;
 use track::GRID_PLACES;
@@ -116,15 +116,15 @@ impl Leaf {
             Hung::Falling if !is_falling => None,
             Hung::Falling => {
                 // It starts slowly, as what falls does.
-                let turned = (fall.age / FALL).powi(2) * 2.0;
-                Some(if turned < 1.0 {
+                let angle = 0.0.lerp(PI, (fall.age / FALL).powi(2));
+                Some(if angle < FRAC_PI_2 {
                     Pose {
-                        angle: turned * FRAC_PI_2,
+                        angle,
                         ..flat(before, Half::Top)
                     }
                 } else {
                     Pose {
-                        angle: (turned - 2.0) * FRAC_PI_2,
+                        angle: angle - PI,
                         ..flat(now, Half::Bottom)
                     }
                 })
