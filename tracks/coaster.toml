@@ -56,3 +56,8 @@ boost_pads = [
   { distance = 325, offset = 4 },
   { distance = 770, offset = -3 },
 ]
+
+# Over the bends that lead back to the start. A road that leans more leaves a gap under the roof.
+[[tunnels]]
+from = 928
+to = 986

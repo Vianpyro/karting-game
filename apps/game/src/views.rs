@@ -291,14 +291,20 @@ mod tests {
     use std::sync::Arc;
 
     use sim::{GridSize, Race, Tuning};
+    use sound::Solid;
 
     use super::*;
 
     #[test]
-    fn the_camera_stays_above_the_road_it_follows() {
+    fn the_camera_stays_above_the_road_and_out_of_the_walls() {
         let source = include_str!("../../../tracks/coaster.toml");
         let track = Arc::new(Track::parse(source).unwrap());
         let mut race = Race::new(track.clone(), GridSize::new(1).unwrap(), Tuning::default());
+        let solids: Vec<_> = shapes::blocks(&track).map(|block| block.solid).collect();
+        let is_inside = |eye: Vec3, solid: &Solid| {
+            let from_centre = solid.turn.inverse() * (eye - solid.centre);
+            (from_centre.abs() - solid.half).max_element() < 0.3
+        };
         let settled = 1.0 - (-SWING / 60.0).exp();
         let (mut slope, mut lowest, mut steepest) = (0.0, f32::MAX, 0.0_f32);
         while race.clock() < 45.0 {
@@ -313,6 +319,8 @@ mod tests {
             let at = chase(body.position, forward, slope);
             let spot = kart.progress().spot();
             lowest = lowest.min(track.place(at.translation, spot).height);
+            let hidden = solids.iter().any(|solid| is_inside(at.translation, solid));
+            assert!(!hidden, "in a wall at {} m", spot.distance);
         }
         assert!(steepest < -0.45, "{steepest}");
         assert!(lowest > 1.2, "{lowest}");
