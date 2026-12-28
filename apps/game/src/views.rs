@@ -205,7 +205,7 @@ fn course(body: &Body) -> f32 {
     if body.speed() > MOVING {
         body.velocity.x.atan2(-body.velocity.z)
     } else {
-        body.heading
+        body.heading()
     }
 }
 

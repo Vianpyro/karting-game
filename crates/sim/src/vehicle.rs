@@ -104,9 +104,9 @@ impl Tuning {
             verge_speed: (self.verge_speed * off_road).min(top_speed),
             engine: self.engine * engine,
             settle: self.settle * engine,
-            turn: self.turn * handling,
-            turn_response: self.turn_response * handling,
-            drift_turn: self.drift_turn * handling,
+            lock: self.lock * handling,
+            steer_response: self.steer_response * handling,
+            drift_angle: self.drift_angle * handling,
             drift_range: self.drift_range * handling,
             ..**self
         };
@@ -133,7 +133,7 @@ mod tests {
             (Quality::Acceleration, &["engine", "settle"]),
             (
                 Quality::Handling,
-                &["turn", "turn_response", "drift_turn", "drift_range"],
+                &["lock", "steer_response", "drift_angle", "drift_range"],
             ),
             (Quality::OffRoad, &["verge_speed"]),
         ] {

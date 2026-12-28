@@ -39,5 +39,7 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
         return reflex::start(-race.clock(), style.reaction, tuning);
     }
     let sight = Road::seen_from(race, id, kart, style).sight();
-    reflex::steer_and_push(sight, kart.motion(), kart.is_boosted(race.tick()), tuning)
+    let turning = race.turning(id, sight.speed);
+    let is_boosted = kart.is_boosted(race.tick());
+    reflex::steer_and_push(sight, kart.motion(), is_boosted, turning, tuning)
 }

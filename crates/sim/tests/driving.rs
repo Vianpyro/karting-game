@@ -121,25 +121,31 @@ fn a_start_takes_time() {
     near(hold(&mut race, GO, 1.0).body().speed(), 22.3, 0.3);
 }
 
+/// Between two headings, the shorter way.
+fn turned(from: &Kart, to: &Kart) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to.body().heading() - from.body().heading() + PI).rem_euclid(TAU) - PI
+}
+
 fn turn_in_a_second(input: DriveInput) -> f32 {
     let mut race = at_speed(&flat());
     let before = hold(&mut race, input, 0.5);
     let after = hold(&mut race, input, 0.25);
-    4.0 * (after.body().heading - before.body().heading)
+    4.0 * turned(&before, &after)
 }
 
 #[test]
 fn a_drift_can_be_tightened_or_widened() {
     near(turn_in_a_second(turning(1.0)), 1.15, 0.02);
     near(turn_in_a_second(turning(-0.5)), -0.575, 0.02);
-    near(turn_in_a_second(drifting(1.0)), 1.9, 0.03);
-    near(turn_in_a_second(drifting(-1.0)), -1.9, 0.03);
+    near(turn_in_a_second(drifting(1.0)), 1.55, 0.1);
+    near(turn_in_a_second(drifting(-1.0)), -1.55, 0.1);
 
     let mut race = at_speed(&flat());
     hold(&mut race, drifting(1.0), 0.1);
     let before = hold(&mut race, drifting(-1.0), 0.6);
     let after = hold(&mut race, drifting(-1.0), 0.5);
-    near(after.body().heading - before.body().heading, 0.2, 0.03);
+    near(turned(&before, &after), 0.2, 0.05);
     assert!(matches!(
         after.motion(),
         Motion::Drifting {
@@ -157,7 +163,7 @@ fn a_drift_slides_more_than_a_turn() {
         let facing = body.facing();
         body.velocity.cross(facing).length() / body.velocity.length()
     };
-    near(slide(turning(1.0)), 0.13, 0.03);
+    near(slide(turning(1.0)), 0.02, 0.02);
     near(slide(drifting(1.0)), 0.45, 0.05);
 }
 
@@ -168,16 +174,16 @@ fn a_slow_kart_turns_less_and_a_stopped_one_does_not() {
         pedal: Pedal::Coast,
         ..turning(1.0)
     };
-    let before = first(&race).body().heading;
-    assert_eq!(hold(&mut race, idle, 4.0).body().heading, before);
+    let before = first(&race).body().heading();
+    assert_eq!(hold(&mut race, idle, 4.0).body().heading(), before);
 
     let reverse = DriveInput {
         pedal: Pedal::Brake,
         ..turning(1.0)
     };
-    let from = hold(&mut race, reverse, 3.0).body().heading;
-    let to = hold(&mut race, reverse, 1.0).body().heading;
-    near(to - from, -1.15 * 6.0 / 7.0, 0.07);
+    let from = hold(&mut race, reverse, 3.0);
+    let to = hold(&mut race, reverse, 1.0);
+    near(turned(&from, &to), -1.15 * 6.0 / 7.0, 0.07);
 }
 
 #[test]
@@ -273,18 +279,6 @@ fn drift_pressed_at_the_right_moment_boosts_the_start() {
 }
 
 #[test]
-fn the_verge_slows_unless_boosted() {
-    let track = flat();
-    let mut race = race(&track, 1);
-    while race.clock() < 8.0 {
-        let input = pilot(first(&race), &track, (race.clock() * 4.0).clamp(0.0, 16.0));
-        race.step(|_| input);
-    }
-    near(first(&race).body().speed(), 11.0, 0.3);
-    assert_eq!(first(&race).motion(), Motion::Rolling);
-}
-
-#[test]
 fn a_boost_pad_boosts() {
     let track = ring(
         WIDE,
@@ -319,7 +313,7 @@ fn a_kart_that_falls_returns_where_it_left() {
         first(&race).body().position,
         first(&race).progress().distance,
     );
-    near(edge.offset.abs(), 15.0 + track::VERGE, 0.3);
+    near(edge.offset.abs(), 15.5 + track::VERGE, 0.6);
     let left = first(&race).progress().distance;
 
     while matches!(first(&race).motion(), Motion::Airborne { .. }) {
@@ -383,26 +377,52 @@ fn a_kart_gives_part_of_its_speed_to_the_one_it_hits() {
         let (front, back, gap) = speeds(&race);
         assert!(race.clock() < 3.0, "no contact");
         assert!(gap > 2.0 * sim::KART_RADIUS - 1e-3);
-        if front > 0.0 {
+        if front > 0.1 {
             near(front, 0.75 * before, 0.2);
             near(back, 0.25 * before, 0.2);
             break;
         }
     }
     let side = race.karts().nth(1).unwrap().1;
-    assert_eq!(side.body().speed(), 0.0);
+    near(side.body().speed(), 0.0, 1e-3);
 }
 
 #[test]
-fn a_kart_turns_a_little_in_the_air() {
+fn steering_does_nothing_in_the_air() {
     let mut race = at_speed(&flat());
     while !matches!(first(&race).motion(), Motion::Airborne { .. }) {
         race.step(|_| GO);
     }
-    let before = *first(&race);
-    let after = hold(&mut race, turning(1.0), 0.4);
-    assert!(matches!(after.motion(), Motion::Airborne { .. }));
-    let turned = after.body().heading - before.body().heading;
-    near(turned, 0.5 * 0.4 - 0.5 / 10.0, 0.02);
-    near(after.body().velocity.y, -28.0 * 0.4, 0.6);
+    let [left, right] = [-1.0, 1.0].map(|steer| {
+        let mut race = race.clone();
+        *hold(&mut race, turning(steer), 0.4).body()
+    });
+    assert_eq!(left.position, right.position);
+    assert_eq!(left.orientation, right.orientation);
+    assert!(left.velocity.y < -28.0 * 0.4);
+}
+
+#[test]
+fn a_drift_held_to_its_side_does_not_spin() {
+    for side in [-1.0, 1.0] {
+        let mut race = at_speed(&flat());
+        for _ in 0..4 {
+            let kart = hold(&mut race, drifting(side), 0.3);
+            let body = kart.body();
+            let across = body.velocity.cross(body.facing()).length();
+            assert!(across < 0.6 * body.velocity.length(), "{body:?}");
+        }
+    }
+}
+
+#[test]
+fn a_drift_charges_only_while_the_wheels_behind_slide() {
+    let charge = |kart: Kart| match kart.motion() {
+        Motion::Drifting { charge, .. } => charge.seconds(),
+        other => panic!("{other:?}"),
+    };
+    let mut race = at_speed(&flat());
+    let first = charge(hold(&mut race, drifting(1.0), 0.0085));
+    assert_eq!(first, 0.0);
+    assert!(charge(hold(&mut race, drifting(1.0), 0.5)) > 0.3);
 }

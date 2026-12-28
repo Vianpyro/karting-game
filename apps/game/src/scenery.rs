@@ -446,7 +446,7 @@ pub(crate) fn move_karts(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     paints: Res<SparkPaints>,
-    mut models: Query<(&Model, &mut Transform)>,
+    mut models: Query<(&Model, &mut Transform, &mut Rolls)>,
     mut riders: Query<(&Rider, &mut Transform), Without<Model>>,
     mut flames: Query<(&Flame, &mut Visibility), Without<Spark>>,
     mut sparks: Query<(
@@ -458,18 +458,18 @@ pub(crate) fn move_karts(
     let Some(seen) = on_screen.seen() else { return };
     let race = seen.race();
     for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
-        let up = race.track().at(kart.progress().distance).up();
-        let on_road = Transform::from_translation(body.position)
-            .looking_to(body.facing().reject_from(up), up);
-        for (_, mut at) in models
+        let placed = Transform::from_translation(body.position).with_rotation(body.orientation);
+        let road = race.track().at(kart.progress().spot());
+        for (_, mut at, mut rolls) in models
             .iter_mut()
-            .filter(|(model, _)| model.place == id.index() && model.is_in(race))
+            .filter(|(model, ..)| model.place == id.index() && model.is_in(race))
         {
-            *at = on_road;
+            *at = placed;
+            rolls.stand(kart.wheel_angle(), road.position, road.up());
         }
         for (rider, mut at) in riders.iter_mut().filter(|(r, _)| r.place == id.index()) {
             if let Some(vehicle) = rider.vehicle_in(race) {
-                *at = on_road * Transform::from_translation(kart_of(vehicle).seat);
+                *at = placed * Transform::from_translation(kart_of(vehicle).seat);
             }
         }
         for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {

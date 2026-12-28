@@ -6519,6 +6519,7 @@ version = "0.16.0"
 dependencies = [
  "glam",
  "input",
+ "proptest",
  "serde",
  "thiserror 2.0.24",
  "track",

@@ -7,13 +7,15 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
+use crate::chassis::Chassis;
 use crate::entrant::Grid;
 use crate::event::{Event, KartEvent};
 use crate::fingerprint::{Digest, Fingerprint};
-use crate::kart::{Forces, Kart, Moment};
+use crate::kart::{Kart, Moment};
 use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
 use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
+use crate::wheels::{Forces, Turning};
 
 pub const LAPS: i32 = 3;
 
@@ -120,6 +122,7 @@ impl Race {
             let moment = Moment {
                 track: &self.track,
                 tuning,
+                chassis: &Chassis::COMMON,
                 start: START,
                 now: self.tick,
             };
@@ -155,6 +158,7 @@ impl Race {
             Moment {
                 track: &self.track,
                 tuning: self.tuning_of(id),
+                chassis: self.chassis_of(id),
                 start: START,
                 now: self.tick,
             },
@@ -205,6 +209,15 @@ impl Race {
     /// The one that a kart drives with.
     pub fn tuning_of(&self, id: KartId) -> &Tuning {
         self.suited.get(id.0).unwrap_or(&self.tuning)
+    }
+
+    pub fn chassis_of(&self, _: KartId) -> &Chassis {
+        &Chassis::COMMON
+    }
+
+    /// How fast a kart can turn at this speed.
+    pub fn turning(&self, id: KartId, speed: f32) -> Turning {
+        Turning::of(speed, self.chassis_of(id), self.tuning_of(id))
     }
 
     pub fn grid(&self) -> GridSize {

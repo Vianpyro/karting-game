@@ -17,8 +17,8 @@ pub enum Unit {
     Seconds,
     Speed,
     Acceleration,
-    /// Radians per second.
-    TurnRate,
+    /// Radians.
+    Angle,
     PerSecond,
     Share,
 }
@@ -92,20 +92,33 @@ values! {
     /// How sharply the speed settles on its target.
     settle: PerSecond = 1.6, 0.1..=30.0;
 
-    /// Turning with the wheels fully turned.
-    turn: TurnRate = 1.15, 0.1..=6.0;
-    /// Below this speed a kart turns proportionally less, and not at all when stopped.
-    full_turn_speed: Speed = 7.0, 0.5..=30.0;
+    /// The furthest that the wheels in front turn when slow.
+    lock: Angle = 0.25, 0.02..=0.8;
+    /// Above this speed they turn less and less, so that the kart turns as quickly.
+    full_lock_speed: Speed = 7.0, 0.5..=30.0;
     /// How quickly the front wheels follow the driver.
-    turn_response: PerSecond = 10.0, 0.5..=60.0;
-    /// How quickly a kart stops sliding sideways.
-    grip: PerSecond = 9.0, 0.1..=60.0;
+    steer_response: PerSecond = 10.0, 0.5..=60.0;
+    /// How quickly a wheel stops sliding sideways.
+    grip: PerSecond = 20.0, 0.1..=60.0;
+    /// Strongest sideways hold of a wheel, as a share of what it carries.
+    hold: Share = 1.6, 0.1..=5.0;
+    /// Hold of the wheels behind compared with those in front. Above 1, a kart that slides
+    /// straightens instead of spinning.
+    rear_hold: Share = 1.2, 0.5..=2.0;
+    /// How much of its hold a wheel loses by pushing.
+    push_cost: Share = 0.5, 0.0..=1.0;
+    /// Hold left next to the road.
+    verge_hold: Share = 0.8, 0.05..=1.0;
+    /// How much a push or a drag on one side turns the kart.
+    one_sided: Share = 0.5, 0.0..=1.0;
+    /// How much braking moves the weight to the front, and pushing to the back.
+    dive: Share = 0.4, 0.0..=1.0;
 
-    /// Turning of a drift without steering.
-    drift_turn: TurnRate = 1.15, 0.1..=6.0;
+    /// How much the wheels in front slide in a drift. The kart turns more when they do.
+    drift_angle: Angle = 0.0575, 0.0..=0.3;
     /// Added when steering into the drift, removed when steering out.
-    drift_range: TurnRate = 0.75, 0.0..=6.0;
-    /// The grip during a drift.
+    drift_range: Angle = 0.0375, 0.0..=0.3;
+    /// The grip of the wheels behind during a drift.
     drift_grip: PerSecond = 3.5, 0.1..=60.0;
     /// Speed needed to start a drift.
     drift_start_speed: Speed = 12.0, 0.0..=60.0;
@@ -130,10 +143,12 @@ values! {
 
     /// Downward pull.
     gravity: Acceleration = 28.0, 1.0..=100.0;
-    /// Turning in the air.
-    air_turn: TurnRate = 0.5, 0.0..=6.0;
-    /// The wheels still hold the road at this height above it.
-    suspension: Metres = 0.25, 0.01..=2.0;
+    /// How far the weight of the kart presses its springs.
+    sag: Metres = 0.1, 0.02..=0.4;
+    /// How quickly the springs come to rest, 1 being without any bounce.
+    damping: Share = 0.6, 0.05..=1.0;
+    /// A kart whose wheels leave the road by less than this is not flying.
+    hop: Metres = 0.25, 0.01..=2.0;
     /// Height lost under the road before the kart is put back.
     fall: Metres = 5.0, 1.0..=50.0;
     /// Wait before driving again after a fall.

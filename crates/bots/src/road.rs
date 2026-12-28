@@ -77,7 +77,8 @@ impl<'a> Road<'a> {
 
     fn fastest(&self) -> f32 {
         let tuning = self.race.tuning_of(self.id);
-        let grip = tuning.drift_turn + tuning.drift_range / 2.0;
+        let turning = self.race.turning(self.id, self.speed);
+        let grip = turning.drift + turning.drift_range / 2.0;
         let mut from = self.here.forward;
         let mut sharpest = f32::EPSILON;
         for turn in 1..=TURNS {
@@ -249,8 +250,8 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
     #[test]
     fn a_turn_allows_the_speed_at_which_a_drift_follows_it() {
         let slippery = Tuning::new(sim::Values {
-            drift_turn: 0.3,
-            drift_range: 0.2,
+            drift_angle: 0.015,
+            drift_range: 0.01,
             ..Default::default()
         });
         let mut race = ring(1, "");
@@ -272,7 +273,8 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         };
         let grid = GridSize::new(1).unwrap();
         let mut race = Race::new(track.clone(), grid, Tuning::new(values).unwrap());
-        let grip = race.tuning().drift_turn + race.tuning().drift_range / 2.0;
+        let turning = race.turning(race.grid().kart(0).unwrap(), 20.0);
+        let grip = turning.drift + turning.drift_range / 2.0;
         let turn = |at: f32| angle(track.at(at).forward, track.at(at + 8.0).forward).abs() / 8.0;
         for i in 0..100 {
             let at = i as f32 * track.length() / 100.0;

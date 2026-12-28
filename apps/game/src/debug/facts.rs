@@ -52,7 +52,7 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
     let mut add = |value, text| facts.push(Fact { value, text });
     let [x, y, z] = body.position.to_array();
     add(Value::Position, format!("{x:.2}  {y:.2}  {z:.2} m"));
-    let facing = body.heading.to_degrees().rem_euclid(360.0);
+    let facing = body.heading().to_degrees().rem_euclid(360.0);
     add(Value::Heading, format!("{facing:.1}°"));
     add(Value::Speed, format!("{:.2} m/s", body.speed()));
     let [x, y, z] = body.velocity.to_array();
@@ -93,8 +93,10 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
             add(
                 Value::Forces,
                 format!(
-                    "moteur {:+.1}, adhérence {:+.1}, gravité {:+.1} m/s²",
-                    forces.push, forces.grip, forces.gravity
+                    "moteur {:+.1}, adhérence {:+.1} m/s², {} roues au sol",
+                    forces.push,
+                    forces.grip(),
+                    forces.wheels.iter().flatten().count()
                 ),
             );
             add(Value::Target, format!("{:.1} m/s", forces.target));

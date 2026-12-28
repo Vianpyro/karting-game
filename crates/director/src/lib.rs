@@ -294,7 +294,16 @@ mod tests {
 
     #[test]
     fn overtaking_is_foreseen() {
-        let future = Future::of(Demo::drawn(house(), 1));
+        let mut future = Future::of(Demo::drawn(house(), 1));
+        let mut found = 0;
+        for _ in 0..10 {
+            found += overtaken(&future);
+            (0..240).for_each(|_| future.step());
+        }
+        assert!(found > 0, "nobody overtakes in this race");
+    }
+
+    fn overtaken(future: &Future) -> u32 {
         let ahead = future.demo.race().tick().count() / BEAT * BEAT;
         let last = future.moments.back().unwrap().race.tick().count();
         let at = |tick: u32| future.moments.len() - 1 - (last - tick) as usize;
@@ -307,7 +316,7 @@ mod tests {
                 found += u32::from(worth > 0.0);
             }
         }
-        assert!(found > 0, "nobody overtakes in this race");
+        found
     }
 
     #[test]

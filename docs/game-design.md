@@ -76,9 +76,11 @@ Steering, brake, drift and item exist on every device. Keys and buttons can be c
 
 The phone is held in landscape. The left side steers by touch, or shows the tilt. The right side has drift, item and brake, and an accelerator in manual mode, with a smaller button for the standings above them. Buttons are large and keep clear of the edges, where iOS gestures start. Sliding down on the item button throws it backwards.
 
-Holding drift through a turn charges a boost in two levels, released with the button. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
+A kart is moved by its wheels, and each one acts through the ground under it (ADR-0037). Steering turns the front wheels, so it does nothing in the air or at a standstill. The engine only pushes through the wheels it turns, and only when they touch the ground.
 
-On each side of the road, two metres of ground slow the karts, unless they are boosted. Beyond them is the drop. Falling off returns it to the road after a short wait, at the point where it left.
+Holding drift through a turn charges a boost in two levels, released with the button. The charge waits while the wheels behind do not slide. Pressing drift at the right moment of the countdown gives a boosted start. It is on the drift button so that both acceleration modes have it.
+
+On each side of the road, two metres of ground slow the karts, unless they are boosted. With two wheels there, a kart is pulled to that side. Beyond them is the drop, where a kart falls once the wheels of one side pass the edge. Falling off returns it to the road after a short wait, at the point where it left.
 
 The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 

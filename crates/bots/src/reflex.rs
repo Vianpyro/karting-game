@@ -1,7 +1,7 @@
 //! From what a bot sees to what it does with its hands.
 
 use input::{Button, DriveInput, Pedal, Steer};
-use sim::{Motion, Side, Tuning};
+use sim::{Motion, Side, Tuning, Turning};
 
 /// A bot starts to drift in a turn that takes this share of what its wheels can do.
 const DRIFT_FROM: f32 = 0.75;
@@ -35,22 +35,25 @@ pub(crate) fn steer_and_push(
     sight: Sight,
     motion: Motion,
     is_boosted: bool,
+    turning: Turning,
     tuning: &Tuning,
 ) -> DriveInput {
-    let drift = drift(sight, motion, tuning);
+    let drift = drift(sight, motion, turning);
     let steer = match (drift, motion) {
         (Some(side), Motion::Drifting { .. }) => {
-            (sight.turn - sign(side) * tuning.drift_turn) / tuning.drift_range.max(f32::EPSILON)
+            (sight.turn - sign(side) * turning.drift) / turning.drift_range.max(f32::EPSILON)
         }
         (Some(side), _) => sign(side),
-        (None, _) => sight.turn / tuning.turn,
+        (None, _) => sight.turn / turning.rolling,
     };
     // Slower, a kart that runs wide comes back to its line with less room.
     let grip = match drift {
         Some(_) => 1.0,
-        None => (tuning.turn / sight.turn.abs()).min(1.0),
+        None => (turning.rolling / sight.turn.abs()).min(1.0),
     };
-    let allowed = sight.fastest.min(sight.speed * grip);
+    // Below this speed, the wheels turn no further.
+    let slowed = (sight.speed * grip).max(tuning.full_lock_speed);
+    let allowed = sight.fastest.min(slowed);
     DriveInput {
         steer: Steer::new(steer),
         pedal: pedal(sight.speed, allowed, is_boosted),
@@ -71,12 +74,12 @@ fn pedal(speed: f32, allowed: f32, is_boosted: bool) -> Pedal {
 }
 
 /// The side to drift to.
-fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, tuning: &Tuning) -> Option<Side> {
+fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, turning: Turning) -> Option<Side> {
     // Shares of what the wheels can do, towards the side of the drift.
     let shares = |side: Side| {
         (
-            sign(side) / tuning.turn * bend,
-            sign(side) / tuning.turn * turn,
+            sign(side) / turning.rolling * bend,
+            sign(side) / turning.rolling * turn,
         )
     };
     if let Motion::Drifting { side, .. } = motion {
@@ -123,14 +126,12 @@ mod tests {
 
     /// Wheels turn by 2 radians per second, and a drift by 1.5 to 2.5.
     fn act(sight: Sight, motion: Motion) -> DriveInput {
-        let values = Values {
-            turn: 2.0,
-            drift_turn: 2.0,
+        let turning = Turning {
+            rolling: 2.0,
+            drift: 2.0,
             drift_range: 0.5,
-            start_window: 0.4,
-            ..Values::default()
         };
-        steer_and_push(sight, motion, false, &Tuning::new(values).unwrap())
+        steer_and_push(sight, motion, false, turning, &Tuning::default())
     }
 
     fn has_drift(sight: Sight, motion: Motion) -> bool {

@@ -12,7 +12,7 @@ use track::{Track, TrackError};
 use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
-const FORMAT: u16 = 2;
+const FORMAT: u16 = 3;
 const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 

@@ -417,13 +417,13 @@ fn the_picture_turns_between_two_ticks() {
     station.press(KeyCode::KeyD).wait(0.5);
     let heading = |t: f32| {
         let bodies = station.driving().between(t);
-        bodies.first().map_or(f32::NAN, |(.., body)| body.heading)
+        bodies.first().map_or(f32::NAN, |(.., body)| body.heading())
     };
     let (from, to) = (heading(0.0), heading(1.0));
     assert!(to - from > 0.005 && to - from < 0.02, "{from} {to}");
     let mut karts = station.driving().race().karts();
     let first = karts.next().unwrap().1;
-    assert!((first.body().heading - to).abs() < 1e-5);
+    assert!((first.body().heading() - to).abs() < 1e-5);
     assert!((heading(0.25) - from - (to - from) / 4.0).abs() < 1e-5);
 }
 
@@ -632,7 +632,9 @@ fn a_race_at_home_is_never_corrected() {
         let driving = station.driving();
         assert!(!driving.is_waiting());
         for (_, kart, shown) in driving.between(1.0) {
-            assert_eq!(shown, *kart.body());
+            let body = kart.body();
+            assert_eq!(shown.position, body.position);
+            assert!(shown.orientation.abs_diff_eq(body.orientation, 1e-6));
         }
     }
     let driving = station.driving();

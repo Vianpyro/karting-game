@@ -507,17 +507,8 @@ mod tests {
         let boosted = |race: &mut Race| {
             let mut ticks = 0;
             while race.kart(first()).unwrap().boost_left(race.tick()) < 0.5 {
-                let steer = Steer::new(if race.clock() < 6.0 { 0.0 } else { 0.4 });
-                let drift = if ticks % 200 > 20 {
-                    input::Button::Down
-                } else {
-                    input::Button::Up
-                };
-                race.step(|_| DriveInput {
-                    steer,
-                    drift,
-                    ..AWAY
-                });
+                let input = bots::complete(race, &[None]);
+                race.step(|_| input[0]);
                 ticks += 1;
                 assert!(ticks < 4000, "no boost was earned");
             }

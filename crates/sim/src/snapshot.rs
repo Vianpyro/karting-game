@@ -93,7 +93,7 @@ mod tests {
             distance: 4.0,
             way: Way::Fork(200),
         };
-        let impossible: [Change; 12] = [
+        let impossible: [Change; 14] = [
             &|k| k.motion = Motion::Airborne { left: nowhere },
             &|k| {
                 k.motion = Motion::OnGrid {
@@ -106,8 +106,10 @@ mod tests {
             &|k| k.finished = Some(Tick(10)),
             &|k| k.body.position = Vec3::splat(nan),
             &|k| k.body.velocity = Vec3::splat(f32::INFINITY),
-            &|k| k.body.heading = nan,
-            &|k| k.body.turn = nan,
+            &|k| k.body.orientation.x = nan,
+            &|k| k.body.orientation *= 1.01,
+            &|k| k.body.spin = Vec3::splat(nan),
+            &|k| k.body.steer = nan,
             &|k| k.set_progress(0, nan),
             &|k| k.set_progress(10_001, 0.0),
         ];
