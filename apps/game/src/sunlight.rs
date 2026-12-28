@@ -531,8 +531,7 @@ fn map(size: UVec2) -> Image {
 
 fn extract(mut commands: Commands, shadows: Extract<Option<Res<Shadows>>>) {
     match &*shadows {
-        Some(shadows) if shadows.is_changed() => commands.insert_resource(Shadows::clone(shadows)),
-        Some(_) => {}
+        Some(shadows) => commands.insert_resource(Shadows::clone(shadows)),
         None => commands.remove_resource::<Shadows>(),
     }
 }
@@ -578,12 +577,14 @@ impl SpecializedMeshPipeline for Casters {
         Ok(RenderPipelineDescriptor {
             label: Some("shadows".into()),
             layout: vec![self.layout.clone()],
+            immediate_size: 0,
             vertex: VertexState {
                 shader: self.shader.clone(),
                 entry_point: Some(entry.into()),
                 buffers: vec![layout.0.get_layout(&[position])?],
                 ..default()
             },
+            primitive: default(),
             depth_stencil: Some(DepthStencilState {
                 format: MAP,
                 depth_write_enabled: Some(true),
@@ -591,7 +592,9 @@ impl SpecializedMeshPipeline for Casters {
                 stencil: default(),
                 bias: default(),
             }),
-            ..default()
+            multisample: default(),
+            fragment: None,
+            zero_initialize_workgroup_memory: false,
         })
     }
 }
@@ -646,6 +649,7 @@ fn cast(
         };
         let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
             label: Some("shadows"),
+            color_attachments: &[],
             depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                 view,
                 depth_ops: Some(Operations {
@@ -654,7 +658,9 @@ fn cast(
                 }),
                 stencil_ops: None,
             }),
-            ..default()
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
         });
         let span = recorder
             .as_deref()
@@ -698,8 +704,9 @@ pub(crate) mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
-    use crate::direct::Direct;
-    use crate::direct::tests::{SIDE, Shot, Way, shoot};
+    use crate::direct::tests::{SIDE, Shot, Way, compare, develop, shoot, studio};
+    use crate::direct::{self, Direct};
+    use crate::engine;
     use crate::matter::Matter;
     use crate::views::lens;
 
@@ -802,6 +809,23 @@ pub(crate) mod tests {
     #[test]
     fn plain_colours_keep_the_shadows() {
         check_shadows(|world| ground_under_two_karts(world, Look::Flat, Reach::Nothing));
+    }
+
+    #[test]
+    fn the_shadows_of_the_scenery_are_drawn_once() {
+        let mut app = studio(engine::plugins());
+        app.add_plugins((plugin, direct::plugin));
+        app.finish();
+        app.cleanup();
+        ground_under_two_karts(app.world_mut(), Look::Flat, Reach::Nothing);
+        let before = develop(&mut app);
+
+        let world = app.world_mut();
+        let roof = Mesh::from(Plane3d::default().mesh().size(20.0, 20.0));
+        let roof = roof.translated_by(Vec3::Y / 2.0);
+        let roof = world.resource_mut::<Assets<Mesh>>().add(roof);
+        world.resource_mut::<Shadows>().scenery = roof;
+        compare(&develop(&mut app), &before);
     }
 
     #[test]
@@ -966,6 +990,23 @@ pub(crate) mod tests {
             (Writes::Colors(Look::Flat), AlphaMode::Opaque)
         );
         assert_eq!(way(depth), (Writes::Depth, AlphaMode::Mask(0.5)));
+    }
+
+    #[test]
+    fn the_map_leaves_a_metre_around_the_scenery() {
+        let mesh = Mesh::from(Cuboid::from_length(1.0));
+        let (low, high) = bounds(&mesh, Mat4::from_translation(Vec3::X));
+        assert_eq!(low, Vec3::new(-0.5, -1.5, -1.5));
+        assert_eq!(high, Vec3::new(2.5, 1.5, 1.5));
+    }
+
+    #[test]
+    fn the_edges_of_the_shadows_are_smooth() {
+        let ImageSampler::Descriptor(sampler) = map(UVec2::ONE).sampler else {
+            panic!("a map has its own sampler");
+        };
+        assert_eq!(sampler.mag_filter, ImageFilterMode::Linear);
+        assert_eq!(sampler.min_filter, ImageFilterMode::Linear);
     }
 
     #[test]
