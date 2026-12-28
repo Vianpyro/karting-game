@@ -1,9 +1,8 @@
 use std::collections::HashMap;
-use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use authority::Room;
+use authority::{Courses, Room};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket};
 use protocol::pairing::{Pass, ServerNumber};
 use tokio::sync::{mpsc, watch};
@@ -28,7 +27,7 @@ pub(super) struct Rooms {
     state: Arc<Mutex<State>>,
     public: Arc<str>,
     certificate: Arc<[u8]>,
-    track: Arc<str>,
+    courses: Courses,
     number: ServerNumber,
     place: watch::Receiver<Place>,
 }
@@ -45,13 +44,12 @@ impl Rooms {
     /// Stations reach them at `public`, where `certificate` is shown.
     pub(super) fn new(
         public: &str,
-        track: String,
+        courses: Courses,
         certificate: &[u8],
         number: ServerNumber,
         place: watch::Receiver<Place>,
-    ) -> io::Result<Self> {
-        Room::new(&track).map_err(io::Error::other)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             state: Arc::new(Mutex::new(State {
                 rooms: HashMap::new(),
                 passes: HashMap::new(),
@@ -60,10 +58,10 @@ impl Rooms {
             })),
             public: public.into(),
             certificate: certificate.into(),
-            track: track.into(),
+            courses,
             number,
             place,
-        })
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -95,7 +93,7 @@ impl Rooms {
 
     fn create(&self) -> Result<RoomCode, EntryRefusal> {
         let code = RoomCode::new(random()?);
-        self.open(code, Room::new(&self.track).ok())?;
+        self.open(code, Room::new(&self.courses))?;
         Ok(code)
     }
 
@@ -105,12 +103,11 @@ impl Rooms {
         if self.lock().rooms.contains_key(&moved.code) {
             return true;
         }
-        let room = Room::moved(&self.track, moved.grid, &moved.stations);
-        self.open(moved.code, room.ok()).is_ok()
+        Room::moved(&self.courses, &moved.cup, moved.grid, &moved.stations)
+            .is_some_and(|room| self.open(moved.code, room).is_ok())
     }
 
-    fn open(&self, code: RoomCode, room: Option<Room>) -> Result<(), EntryRefusal> {
-        let room = room.ok_or(EntryRefusal::Busy)?;
+    fn open(&self, code: RoomCode, room: Room) -> Result<(), EntryRefusal> {
         let (notices, incoming) = mpsc::channel(room::QUEUE);
         let count = {
             let mut state = self.lock();
@@ -174,12 +171,13 @@ fn random<const N: usize>() -> Result<[u8; N], EntryRefusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use track::{Catalog, Drafts};
 
     fn rooms() -> Rooms {
-        let track = include_str!("../../../../tracks/house.toml");
+        let courses = Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap();
         let (number, place) = (ServerNumber::new([1; 2]), Place::Newest { elders: vec![] });
         let place = watch::channel(place).1;
-        Rooms::new("karts.example:53281", track.into(), &[], number, place).unwrap()
+        Rooms::new("karts.example:53281", courses, &[], number, place)
     }
 
     fn ticket(reply: RoomReply) -> Ticket {

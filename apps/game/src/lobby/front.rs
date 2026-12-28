@@ -737,7 +737,7 @@ impl Front {
 
 /// Rooms of the server race where it says, as long as nothing is sent about it.
 pub(crate) fn can_change(room: Room, offered: Offered) -> bool {
-    matches!(room, Room::Stranded | Room::Home | Room::Refused) && offered.has_choices()
+    room != Room::Guest && offered.has_choices()
 }
 
 fn resize(more: isize, around: Around) -> Reply {
@@ -1199,13 +1199,13 @@ mod tests {
     }
 
     #[test]
-    fn a_room_of_the_server_races_where_it_says() {
+    fn everyone_but_a_guest_changes_where_the_race_is() {
         let mut around = cups(3, Steps::All);
         for (room, can) in [
             (Room::Stranded, true),
             (Room::Home, true),
             (Room::Refused, true),
-            (Room::Host, false),
+            (Room::Host, true),
             (Room::Guest, false),
         ] {
             around.room = room;

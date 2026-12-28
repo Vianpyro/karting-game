@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use sim::{Grid, GridSize, Wish};
+use track::CupId;
 
 use crate::invitation::EntryRefusal;
 use crate::pairing::{Pass, StationKey};
@@ -30,6 +31,8 @@ pub enum StationMessage {
     Players(Vec<Wish>),
     /// Only the host is listened to, here and below. Bots drive the karts that no player has.
     Grid(GridSize),
+    /// Where the next race is.
+    Cup(CupId),
     /// Also races again once a race is over.
     Start,
     BackToLobby,
@@ -45,6 +48,8 @@ pub struct RoomView {
     pub host: u8,
     /// The karts of the next race.
     pub grid: GridSize,
+    /// Of the next race.
+    pub cup: CupId,
     pub stage: StageView,
 }
 

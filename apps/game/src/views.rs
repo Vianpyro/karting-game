@@ -7,7 +7,8 @@ use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 use director::Mount;
-use sim::{Body, KartId, Motion};
+use sim::{Body, Kart, KartId, Motion};
+use track::Track;
 
 use crate::Screen;
 use crate::direct::{self, Direct};
@@ -26,6 +27,8 @@ use crate::{engine, scenery};
 const AHEAD: f32 = 4.0;
 /// How quickly the camera comes behind the kart, per second.
 const SWING: f32 = 5.0;
+/// How much of the slope of the road the camera takes. The rest shows how steep it is.
+const LEAN: f32 = 0.75;
 /// Below this speed the direction of the movement says nothing.
 const MOVING: f32 = 4.0;
 
@@ -98,6 +101,8 @@ pub(crate) struct Chase {
     kart: KartId,
     from: director::View,
     heading: f32,
+    /// Of the road along the heading, in radians. None until the kart was seen once.
+    slope: Option<f32>,
     /// From 0 to 1, how much of a boost the field of view shows.
     rush: f32,
 }
@@ -113,6 +118,7 @@ impl Chase {
             kart,
             from: view,
             heading: body.heading(),
+            slope: None,
             rush: 0.0,
         }
     }
@@ -219,6 +225,22 @@ fn course(motion: Motion, body: &Body) -> Option<f32> {
     }
 }
 
+/// That of the road, since a kart that tumbles would turn the picture with it.
+fn slope(track: &Track, kart: &Kart, position: Vec3, forward: Vec3) -> f32 {
+    let place = track.place(position, kart.progress().spot());
+    let up = track.at(place.spot()).up();
+    (-up.dot(forward)).atan2(up.y)
+}
+
+/// Behind a kart that goes `forward` over the ground, on a road that climbs by `slope`.
+fn chase(position: Vec3, forward: Vec3, slope: f32) -> Transform {
+    let turn = Quat::from_axis_angle(forward.cross(Vec3::Y), slope * LEAN);
+    let eye = director::View::Carried(Mount::Behind).eye(position, forward);
+    let eye = position + turn * (eye - position);
+    let aim = director::middle(position) + turn * forward * AHEAD;
+    Transform::from_translation(eye).looking_at(aim, Vec3::Y)
+}
+
 fn follow(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
@@ -250,11 +272,70 @@ fn follow(
             }
             continue;
         }
-        *at = Transform::from_translation(eye).looking_at(middle + forward * AHEAD, Vec3::Y);
+        let wanted = slope(seen.race().track(), kart, body.position, forward);
+        let before = view.slope.unwrap_or(wanted);
+        let slope = before + (wanted - before) * settle(SWING);
+        view.slope = Some(slope);
+        *at = chase(body.position, forward, slope);
         if let Projection::Perspective(lens) = &mut *projection {
             let rush = if kart.is_boosted(now) { 1.0 } else { 0.0 };
             view.rush += (rush - view.rush) * settle(4.0);
             lens.fov = field(lens.aspect_ratio, view.rush);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use sim::{GridSize, Race, Tuning};
+    use sound::Solid;
+
+    use super::*;
+
+    #[test]
+    fn the_camera_stays_above_the_road_and_out_of_the_walls() {
+        let source = include_str!("../../../tracks/coaster.toml");
+        let track = Arc::new(Track::parse(source).unwrap());
+        let mut race = Race::new(track.clone(), GridSize::new(1).unwrap(), Tuning::default());
+        let solids: Vec<_> = shapes::blocks(&track).map(|block| block.solid).collect();
+        let is_inside = |eye: Vec3, solid: &Solid| {
+            let from_centre = solid.turn.inverse() * (eye - solid.centre);
+            (from_centre.abs() - solid.half).max_element() < 0.3
+        };
+        let settled = 1.0 - (-SWING / 60.0).exp();
+        let (mut slope, mut lowest, mut steepest) = (0.0, f32::MAX, 0.0_f32);
+        while race.clock() < 45.0 {
+            let inputs = bots::complete(&race, &[]);
+            race.step(|kart| inputs[kart.index()]);
+            let (_, kart) = race.karts().next().unwrap();
+            let body = kart.body();
+            let forward = body.facing();
+            let wanted = super::slope(&track, kart, body.position, forward);
+            slope += (wanted - slope) * settled;
+            steepest = steepest.min(wanted);
+            let at = chase(body.position, forward, slope);
+            let spot = kart.progress().spot();
+            lowest = lowest.min(track.place(at.translation, spot).height);
+            let hidden = solids.iter().any(|solid| is_inside(at.translation, solid));
+            assert!(!hidden, "in a wall at {} m", spot.distance);
+        }
+        assert!(steepest < -0.45, "{steepest}");
+        assert!(lowest > 1.2, "{lowest}");
+    }
+
+    #[test]
+    fn the_picture_does_not_turn_with_a_kart_that_tumbles() {
+        let source = include_str!("../../../tracks/house.toml");
+        let track = Arc::new(Track::parse(source).unwrap());
+        let race = Race::new(track.clone(), GridSize::new(1).unwrap(), Tuning::default());
+        let (_, kart) = race.karts().next().unwrap();
+        let (position, forward) = (kart.body().position, kart.body().facing());
+        assert!(slope(&track, kart, position, forward).abs() < 0.05);
+        let climbing = chase(position, forward, 0.5);
+        assert!(climbing.right().y.abs() < 1e-5, "it never rolls");
+        assert!(climbing.forward().y > chase(position, forward, 0.0).forward().y + 0.3);
     }
 }

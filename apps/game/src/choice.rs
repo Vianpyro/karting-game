@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use track::{Catalog, CatalogError, Cup, CupId, Drafts, Entry};
+use track::{Catalog, CatalogError, Cup, CupId, Drafts};
 
 use crate::settings::Settings;
 
@@ -68,18 +68,18 @@ impl Offer {
         }
     }
 
+    /// Shows what the room races on.
+    pub(crate) fn follow(&mut self, cup: &CupId) {
+        let place = self.cups().position(|listed| listed.id == *cup);
+        self.cup = place.unwrap_or(self.cup);
+    }
+
     pub(crate) fn cup(&self) -> &Cup {
         self.cups().nth(self.cup).unwrap_or(self.catalog.first())
     }
 
-    /// The one that is raced on. A Grand Prix is one race for now, on the first of its tracks.
-    pub fn track(&self) -> &Entry {
-        self.cup().first()
-    }
-
-    /// Where the rooms of the server race, as long as they are told nothing.
-    pub(crate) fn usual(&self) -> &Entry {
-        self.catalog.first().first()
+    pub(crate) fn catalog(&self) -> &Catalog {
+        &self.catalog
     }
 
     pub(crate) fn choice(&self) -> Choice {
@@ -129,7 +129,11 @@ pub(crate) mod tests {
                 held.join(", ")
             )
         });
-        let files: Vec<_> = tracks.iter().map(|id| (id.as_str(), HOUSE)).collect();
+        let roads: Vec<_> = tracks.iter().map(|id| format!("# {id}\n{HOUSE}")).collect();
+        let files = tracks.iter().zip(&roads);
+        let files: Vec<_> = files
+            .map(|(id, road)| (id.as_str(), road.as_str()))
+            .collect();
         let source: String = cups.collect();
         Offer::new(
             Catalog::parse(&source, &files, Drafts::Kept).unwrap(),
@@ -143,7 +147,7 @@ pub(crate) mod tests {
         let mut offer = offer_of(4, Steps::OnlyChoices);
         assert_eq!(offer.chosen(), 0);
         offer.choose(2);
-        assert_eq!(offer.track().id, offer.cups().nth(2).unwrap().first().id);
+        assert_eq!(offer.cup().id, offer.cups().nth(2).unwrap().id);
         offer.choose(9);
         assert_eq!(offer.chosen(), 2);
         let last = offer.choice();
@@ -158,8 +162,7 @@ pub(crate) mod tests {
     fn the_game_has_something_to_race_on() {
         for steps in [Steps::OnlyChoices, Steps::All] {
             let offer = read(steps, None).unwrap();
-            assert!(track::Track::parse(&offer.track().source).is_ok());
-            assert_eq!(offer.track(), offer.usual());
+            assert!(authority::Courses::of(offer.catalog()).is_ok());
         }
     }
 }

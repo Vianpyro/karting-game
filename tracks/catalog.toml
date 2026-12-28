@@ -8,3 +8,10 @@ name = { en = "The house", fr = "La maison" }
 tracks = [
   { id = "house", name = { en = "The house", fr = "La maison" } },
 ]
+
+[[cups]]
+id = "coaster"
+name = { en = "The roller coaster", fr = "Les montagnes russes" }
+tracks = [
+  { id = "coaster", name = { en = "The roller coaster", fr = "Les montagnes russes" } },
+]

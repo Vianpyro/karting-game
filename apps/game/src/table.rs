@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::ops::Range;
 
-use authority::{Room, StationId};
+use authority::{Courses, Room, StationId};
 use bevy::prelude::*;
 use input::DriveInput;
 use net::station::StationError;
@@ -14,7 +14,7 @@ use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 use sim::{GridSize, Wish};
-use track::GRID_PLACES;
+use track::{CupId, GRID_PLACES};
 
 use crate::choice::Offer;
 
@@ -33,14 +33,12 @@ pub struct Table {
     view: Option<RoomView>,
     /// A race this station went out of, which the server may still announce.
     left: Option<RaceId>,
-    /// The track file of the rooms of the server.
-    usual: String,
+    courses: Courses,
 }
 
 struct Home {
     room: Room,
     station: StationId,
-    track: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,27 +51,31 @@ pub enum Standing {
 
 impl Table {
     pub fn new(offer: &Offer) -> Result<Self, Box<dyn Error>> {
-        let home = Home::on(&offer.track().source)?;
+        let courses = Courses::of(offer.catalog())?;
+        let mut home = Home::with(&courses)?;
+        home.tell(StationMessage::Cup(offer.cup().id.clone()));
         Ok(Self {
             view: home.room.view(home.station),
             home,
             away: None,
             left: None,
-            usual: offer.usual().source.clone(),
+            courses,
         })
     }
 
-    /// Races on another track from now on, in the room of this station.
-    pub(crate) fn choose(&mut self, track: &str) -> Result<(), Box<dyn Error>> {
-        if self.home.track != track {
-            let grid = self.home.room.view(self.home.station).map(|view| view.grid);
-            self.home = Home::on(track)?;
-            if let Some(grid) = grid {
-                self.home.tell(StationMessage::Grid(grid));
-            }
-            self.refresh();
+    /// Races on this cup from the next race on, at home and in the room this station decides for.
+    pub(crate) fn choose(&mut self, cup: &CupId) {
+        self.home.tell(StationMessage::Cup(cup.clone()));
+        if let Some(online) = &self.away {
+            online.race_on(cup.clone());
         }
-        Ok(())
+        self.refresh();
+    }
+
+    /// The cup of the next race.
+    pub(crate) fn cup(&self) -> &CupId {
+        let known = self.view.as_ref().map(|view| &view.cup);
+        known.unwrap_or(self.home.room.cup())
     }
 
     /// Goes to a room of the server.
@@ -126,11 +128,11 @@ impl Table {
 
     /// The track file of the race, or of the next one.
     pub fn track(&self) -> &str {
-        let next = match self.away {
-            Some(_) => &self.usual,
-            None => &self.home.track,
-        };
-        self.race().map_or(next, |race| &race.track)
+        if let Some(race) = self.race() {
+            return &race.track;
+        }
+        let next = self.courses.find(self.cup());
+        next.unwrap_or(self.home.room.next()).source()
     }
 
     /// The places of the local players in the race, or in the next one.
@@ -246,14 +248,10 @@ pub(crate) fn players(view: &RoomView) -> usize {
 }
 
 impl Home {
-    fn on(track: &str) -> Result<Self, Box<dyn Error>> {
-        let mut room = Room::new(track)?;
+    fn with(courses: &Courses) -> Result<Self, Box<dyn Error>> {
+        let mut room = Room::new(courses);
         let station = room.enter(KEY)?;
-        Ok(Self {
-            room,
-            station,
-            track: track.into(),
-        })
+        Ok(Self { room, station })
     }
 
     fn tell(&mut self, message: StationMessage) {
@@ -286,20 +284,16 @@ mod tests {
     use crate::choice::tests::offer_of;
 
     #[test]
-    fn another_track_keeps_the_grid_and_the_same_one_changes_nothing() {
-        let offer = offer_of(1, Steps::OnlyChoices);
+    fn another_cup_keeps_the_grid_and_waits_for_the_next_race() {
+        let offer = offer_of(3, Steps::OnlyChoices);
         let mut table = Table::new(&offer).unwrap();
-        let house = table.track().to_owned();
+        let ids: Vec<_> = offer.cups().map(|cup| cup.id.clone()).collect();
+        let sources: Vec<_> = offer.cups().map(|cup| &cup.first().source).collect();
+        assert_eq!((table.cup(), table.track()), (&ids[0], sources[0].as_str()));
         table.resize(-4);
-        table.refresh();
-        let grid = table.view().unwrap().grid;
-        assert_eq!(grid.get(), GRID_PLACES - 4);
-
-        // The same road, written in another way.
-        let other = format!("# Another one.\n{house}");
-        table.choose(&other).unwrap();
-        assert_eq!(table.track(), other);
-        assert_eq!(table.view().unwrap().grid, grid);
+        table.choose(&ids[2]);
+        assert_eq!((table.cup(), table.track()), (&ids[2], sources[2].as_str()));
+        assert_eq!(table.view().unwrap().grid.get(), GRID_PLACES - 4);
 
         let wish = Wish {
             vehicle: Some(sim::Vehicle::Tractor),
@@ -307,11 +301,9 @@ mod tests {
         };
         table.bring(vec![wish]);
         table.start();
-        table.refresh();
-        let race = table.race().unwrap();
-        assert_eq!(race.grid.entrants()[0], wish.at(0));
-        table.choose(&other).unwrap();
-        assert!(table.race().is_some(), "the room was made again");
-        assert!(table.choose("not a track").is_err());
+        table.choose(&ids[0]);
+        assert_eq!(table.race().unwrap().grid.entrants()[0], wish.at(0));
+        assert_eq!(table.track(), sources[2], "the race goes on");
+        assert_eq!(table.cup(), &ids[0]);
     }
 }

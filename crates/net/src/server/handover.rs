@@ -19,12 +19,13 @@ use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tracing::warn;
+use track::CupId;
 
 use super::{Shared, finish, limited, receive_request};
 use crate::front::frame::Place;
 
 /// Of `MovedRoom`. A server that does not know it gets no room.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 /// Longer than a station may take to answer a phone.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// A room keeps its race for 15 minutes at most.
@@ -34,6 +35,7 @@ const LAST_CALL: Duration = Duration::from_secs(900);
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct MovedRoom {
     pub(super) code: RoomCode,
+    pub(super) cup: CupId,
     pub(super) grid: GridSize,
     /// In the order of their arrival.
     pub(super) stations: Vec<StationKey>,
@@ -135,6 +137,7 @@ impl Departure {
         }
         let moved = MovedRoom {
             code: self.code,
+            cup: room.cup().clone(),
             grid: room.grid(),
             stations: room.stations().collect(),
         };
@@ -154,9 +157,10 @@ impl Departure {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use authority::Courses;
+    use track::{Catalog, Drafts};
 
-    const TRACK: &str = include_str!("../../../../tracks/house.toml");
+    use super::*;
 
     #[tokio::test]
     async fn a_server_that_does_not_know_the_question_is_not_one_in_trouble() {
@@ -177,7 +181,8 @@ mod tests {
             .unwrap();
         let (sender, place) = watch::channel(Place::Newest { elders: vec![] });
         let mut departure = Departure::new(RoomCode::new([1; 5]), place);
-        let room = Room::new(TRACK).unwrap();
+        let courses = Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap();
+        let room = Room::new(&courses);
         assert!(!departure.is_near() && !departure.has_left(&room).await);
         sender.send_replace(Place::Leaving { newest: closed });
         assert!(departure.is_near() && !departure.has_left(&room).await);

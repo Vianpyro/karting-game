@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tracing::{debug, info};
+use track::CupId;
 
 use super::{StationError, web_socket};
 use crate::wire::{self, ALPN, NAME};
@@ -169,6 +170,11 @@ impl Online {
     /// Without effect unless this station is the host.
     pub fn resize(&self, grid: GridSize) {
         let _ = self.wishes.try_send(StationMessage::Grid(grid));
+    }
+
+    /// Without effect unless this station is the host.
+    pub fn race_on(&self, cup: CupId) {
+        let _ = self.wishes.try_send(StationMessage::Cup(cup));
     }
 
     /// Without effect unless this station is the host.

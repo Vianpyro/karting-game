@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use sim::{Event, GridSize, KartEvent, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Event, GridSize, KartEvent, Motion, Race, TICKS_PER_SECOND, Tuning};
 use track::{GRID_PLACES, Track, Way};
 
 const LONGEST: u32 = 300 * TICKS_PER_SECOND;
@@ -13,6 +13,7 @@ struct Tally {
     falls: u32,
     boosts: u32,
     verge: u32,
+    air: u32,
     forks: u32,
 }
 
@@ -46,18 +47,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             let road = race.track().at(place.spot());
             let is_beside = place.offset.abs() > road.half_width;
             tally.verge += u32::from(is_beside && kart.finished().is_none());
+            tally.air += u32::from(matches!(kart.motion(), Motion::Airborne { .. }));
             tally.forks += u32::from(before == Way::Lap && kart.progress().way != Way::Lap);
         }
     }
     for (kart, tally) in race.ranking().into_iter().map(|k| (k, tallies[k.index()])) {
         let time = race.kart(kart).and_then(|k| race.time_of(k));
         println!(
-            "kart {:2}: {:6.2} s, {} falls, {:2} boosts, {:4.1} s on the verge, {} forks",
+            "kart {:2}: {:6.2} s, {} falls, {:2} boosts, {:4.1} s on the verge, {:4.1} s in the air, {} forks",
             kart.index() + 1,
             time.unwrap_or(f32::NAN),
             tally.falls,
             tally.boosts,
             tally.verge as f32 / TICKS_PER_SECOND as f32,
+            tally.air as f32 / TICKS_PER_SECOND as f32,
             tally.forks,
         );
     }

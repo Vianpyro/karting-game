@@ -19,6 +19,7 @@ use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
+use track::{Catalog, Drafts};
 
 use crate::front::Front;
 use crate::server::{Access, Config, Play, serve};
@@ -69,7 +70,7 @@ pub fn serve_with(
         play: Play {
             access,
             public: public.to_string(),
-            track: include_str!("../../../tracks/house.toml").into(),
+            catalog: Catalog::of_the_game(Drafts::Left).unwrap(),
         },
     };
     let (stop, stopped) = oneshot::channel::<()>();

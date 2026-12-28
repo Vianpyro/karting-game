@@ -2,11 +2,13 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
 use session::{MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
 use sim::{GridSize, Wish};
-use track::GRID_PLACES;
+use track::{GRID_PLACES, Track};
 
 #[test]
 fn the_host_chooses_the_grid_and_players_always_have_a_place() {
@@ -26,6 +28,28 @@ fn the_host_chooses_the_grid_and_players_always_have_a_place() {
     session.resize(host, grid(10)).unwrap();
     let race = |session: &mut Session| session.racing_mut().unwrap().race().grid();
     assert_eq!(race(&mut session), grid(5), "from the next race on");
+}
+
+#[test]
+fn the_host_chooses_where_the_next_race_is() {
+    let source = include_str!("../../../tracks/coaster.toml");
+    let coaster = Arc::new(Track::parse(source).unwrap());
+    let mut session = session();
+    let [host, other] = [1, 1].map(|players| {
+        let station = session.join().unwrap();
+        session.bring(station, crew(players));
+        station
+    });
+    let refused = session.move_to(other, coaster.clone());
+    assert_eq!(refused, Err(Refusal::NotHost));
+    let raced = |session: &mut Session| {
+        session.start(host, NextPlayers::Rotate).unwrap();
+        session.racing_mut().unwrap().race().track().length()
+    };
+    assert_eq!(raced(&mut session), HOUSE.length());
+    session.back_to_lobby(host).unwrap();
+    session.move_to(host, coaster.clone()).unwrap();
+    assert_eq!(raced(&mut session), coaster.length());
 }
 
 #[test]

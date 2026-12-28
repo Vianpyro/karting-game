@@ -5,7 +5,10 @@ use thiserror::Error;
 
 const SOURCE: &str = include_str!("../../../tracks/catalog.toml");
 /// Every track file of the game, by its id.
-const FILES: [(&str, &str); 1] = [("house", include_str!("../../../tracks/house.toml"))];
+const FILES: [(&str, &str); 2] = [
+    ("house", include_str!("../../../tracks/house.toml")),
+    ("coaster", include_str!("../../../tracks/coaster.toml")),
+];
 
 /// Never changes, unlike a name, since computers keep it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

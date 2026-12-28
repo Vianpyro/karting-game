@@ -74,7 +74,7 @@ async fn run_server() -> Result<(), String> {
     let play = Play {
         access,
         public: variable("KARTING_PLAY").unwrap_or(format!("{host}:53281")),
-        track: catalog.first().first().source.clone(),
+        catalog,
     };
     let config = Config {
         play,

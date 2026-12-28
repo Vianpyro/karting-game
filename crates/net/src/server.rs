@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use authority::Courses;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
@@ -37,6 +38,7 @@ use tokio::time::{Instant, interval, timeout};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{info, warn};
+use track::Catalog;
 
 use behind::Behind;
 use handover::Answer;
@@ -68,8 +70,7 @@ pub struct Play {
     pub access: Access,
     /// Where stations reach it, such as `karts.example:53281`.
     pub public: String,
-    /// The track file.
-    pub track: String,
+    pub catalog: Catalog,
 }
 
 /// How packets reach the server.
@@ -99,7 +100,7 @@ pub async fn serve(
     let Play {
         access,
         public,
-        track,
+        catalog,
     } = config.play;
     let mut number = [0; 2];
     getrandom::fill(&mut number).map_err(std::io::Error::other)?;
@@ -116,13 +117,14 @@ pub async fn serve(
             (quic::listen(behind.clone(), number)?, Some((behind, front)))
         }
     };
+    let courses = Courses::of(&catalog).map_err(std::io::Error::other)?;
     let rooms = Rooms::new(
         &public,
-        track,
+        courses,
         &listening.certificate,
         number,
         place.clone(),
-    )?;
+    );
     let relay = Relay::new(&public, &listening.certificate, number);
     tokio::spawn(relay.clone().forward(listening.strays));
     tokio::spawn(quic::accept(

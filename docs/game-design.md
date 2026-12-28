@@ -40,7 +40,7 @@ Each copy of the game then adds its local players, from one to ten. Each one pic
 
 A race is chosen in two steps, the mode then the cup. A step with a single choice is skipped, so today the game starts its only cup at once. The game remembers the last race started on the computer and offers it first (ADR-0030).
 
-The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
+The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. That player also chooses the cup, between two races as well. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
 
 The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The first two show a race of bots in still pictures, and the race plays in the tile that is chosen, unless the settings say otherwise. In the one of the settings, a kart opens its bonnet on a toy engine (ADR-0031). When a race starts, the first tile grows until it is the whole screen, while the countdown has already begun. The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.
 
@@ -113,7 +113,9 @@ After a hit, a kart cannot be hit again for two seconds. With ten karts, a playe
 
 ## Tracks
 
-The first track is set in a house where the karts are toy-sized. The themes of the other three are chosen after it has been played. Each track is a data file with its own scenery script, so no rule depends on the theme.
+The first track is set in a house where the karts are toy-sized. The themes of the other three are chosen after it has been played. The roller coaster stands in the same house, with a cup of its own until a cup runs several races. It climbs 26 m, drops at 30°, and has two humps where a boosted kart takes off.
+
+The camera leans with the slope of the road, so that it stays above it in a drop. It never turns with a kart that rolls over. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
 The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
 
