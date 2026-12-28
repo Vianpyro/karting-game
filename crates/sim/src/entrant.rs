@@ -139,10 +139,13 @@ mod tests {
 
     #[test]
     fn whoever_chooses_nothing_differs_from_the_others() {
-        let all: HashSet<_> = (0..GRID_PLACES)
-            .map(|n| Wish::default().at(n).driver)
-            .collect();
-        assert_eq!(all.len(), GRID_PLACES);
+        let usual: Vec<_> = (0..GRID_PLACES).map(|n| Wish::default().at(n)).collect();
+        let drivers: HashSet<_> = usual.iter().map(|one| one.driver).collect();
+        assert_eq!(drivers.len(), GRID_PLACES);
+        for neighbours in usual.windows(Vehicle::ALL.len()) {
+            let vehicles: HashSet<_> = neighbours.iter().map(|one| one.vehicle).collect();
+            assert_eq!(vehicles.len(), Vehicle::ALL.len());
+        }
         let wish = Wish {
             driver: Some(Driver::Wizard),
             ..Wish::default()
@@ -176,6 +179,16 @@ mod tests {
             let different: HashSet<_> = drivers(&grid).into_iter().collect();
             assert_eq!(different.len(), GRID_PLACES, "{players} players");
         }
+        let chosen = [Driver::Helmet, Driver::Wizard].map(|driver| Entrant {
+            driver,
+            ..Entrant::of_place(0)
+        });
+        let grid = Grid::filled(chosen, GridSize::FULL);
+        assert_eq!(
+            grid.entrants()[8].driver,
+            Driver::Aviator,
+            "the only one left"
+        );
         let chosen = Entrant {
             driver: Driver::Crown,
             ..Entrant::of_place(0)
@@ -184,6 +197,13 @@ mod tests {
         let mut expected = Driver::ALL.to_vec();
         expected.swap(0, 3);
         assert_eq!(drivers(&grid), expected, "only one bot gives way");
+    }
+
+    #[test]
+    fn a_grid_of_a_size_only_has_the_usual_vehicle() {
+        let grid = Grid::from(GridSize::FULL);
+        let vehicles = grid.entrants().iter().map(|one| one.vehicle);
+        assert!(vehicles.eq([Vehicle::Clockwork; GRID_PLACES]));
     }
 
     #[test]

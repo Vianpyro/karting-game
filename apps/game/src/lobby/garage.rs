@@ -8,7 +8,7 @@ use bevy::render::render_resource::TextureFormat;
 use protocol::pairing::PhoneKey;
 use sim::{Driver, Entrant, Grid, GridSize, Quality, Race, Vehicle};
 use sound::Touch;
-use track::GRID_PLACES;
+use track::{GRID_PLACES, Track};
 
 use super::demo::Demo;
 use super::front::{Goal, Pick, Rack, Way, line};
@@ -20,6 +20,7 @@ use crate::Screen;
 use crate::cardboard::{self, Kit, Workbench};
 use crate::devices::Device;
 use crate::direct::Direct;
+use crate::dress::dress;
 use crate::paint::INK;
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayers};
@@ -331,18 +332,84 @@ fn stands(rack: Rack, taken: &[(usize, Entrant)]) -> Vec<(usize, Entrant)> {
     picks.iter().copied().filter_map(offered).collect()
 }
 
-/// Lines them up before the start.
-fn line_up(at_rest: &Race, stands: &[(usize, Entrant)]) -> Race {
+/// Where the sun shines on the side of a kart that is filmed. The brightest place comes first, then
+/// those whose road goes the most in the same way, which are lit alike. Each one is told by how far
+/// it is from the start line.
+fn spots(track: &Track, sun: Vec3, is_clear: impl Fn(Vec3, Vec3) -> bool) -> Vec<f32> {
+    struct Spot {
+        at: f32,
+        /// Whether the camera and the sun reach it.
+        fits: (bool, bool),
+        forward: Vec3,
+        light: f32,
+    }
+    /// Further than any shadow reaches.
+    const FAR: f32 = 200.0;
+    /// Around a kart, which has to be wholly in the light.
+    const CORNERS: [Vec3; 5] = [
+        Vec3::new(-1.3, 0.2, -1.6),
+        Vec3::new(1.3, 0.2, -1.6),
+        Vec3::new(-1.3, 0.2, 1.6),
+        Vec3::new(1.3, 0.2, 1.6),
+        Vec3::new(0.0, 2.2, 0.5),
+    ];
+    let sun = sun.normalize_or(Vec3::Y);
+    let eye = Framing::Kart.eye(0.0).translation;
+    let samples = track.samples();
+    let spacing = track.length() / samples.len() as f32;
+    let mut found: Vec<_> = samples
+        .iter()
+        .enumerate()
+        .map(|(n, road)| {
+            let kart =
+                Transform::from_translation(road.position).looking_to(road.forward, road.up());
+            let [eye, head] = [eye, CORNERS[4]].map(|at| kart.transform_point(at));
+            let is_lit = CORNERS.iter().all(|corner| {
+                let corner = kart.transform_point(*corner);
+                is_clear(corner, corner + sun * FAR)
+            });
+            let is_seen = is_clear(eye, head);
+            let light = (eye - road.position).normalize_or(Vec3::Y).dot(sun);
+            Spot {
+                at: n as f32 * spacing,
+                fits: (is_seen, is_lit),
+                forward: road.forward,
+                light,
+            }
+        })
+        .collect();
+    let bright = |a: &&Spot, b: &&Spot| a.fits.cmp(&b.fits).then(a.light.total_cmp(&b.light));
+    let Some(best) = found.iter().max_by(bright).map(|best| best.forward) else {
+        return Vec::new();
+    };
+    let alike = |spot: &Spot| spot.forward.dot(best);
+    found.sort_by(|a, b| b.fits.cmp(&a.fits).then(alike(b).total_cmp(&alike(a))));
+    let mut spots: Vec<f32> = Vec::with_capacity(GRID_PLACES);
+    for Spot { at, .. } in found {
+        let is_apart = |other: &f32| {
+            let gap = (at - other).abs();
+            gap.min(track.length() - gap) >= GAP
+        };
+        if spots.len() < GRID_PLACES && spots.iter().all(is_apart) {
+            spots.push(at);
+        }
+    }
+    spots
+}
+
+fn line_up(at_rest: &Race, stands: &[(usize, Entrant)], spots: &[f32]) -> Race {
     let mut entrants: Vec<_> = (0..GRID_PLACES).map(Entrant::of_place).collect();
     for (place, entrant) in stands {
         entrants[*place] = *entrant;
     }
     let mut race = at_rest.with(Grid::filled(entrants, GridSize::FULL));
     let seen = |place: usize| stands.iter().position(|(stand, _)| *stand == place);
+    let mut left = stands.len()..;
     for kart in GridSize::FULL.karts() {
-        // Those that are not seen wait behind.
-        let rank = seen(kart.index()).unwrap_or(GRID_PLACES + kart.index());
-        race.place(kart, -GAP * (rank + 1) as f32);
+        let rank = seen(kart.index()).or_else(|| left.next());
+        if let Some(spot) = rank.and_then(|rank| spots.get(rank)) {
+            race.place(kart, *spot);
+        }
     }
     race
 }
@@ -352,6 +419,7 @@ fn stock(
     demo: Res<Demo>,
     stills: Res<Stills>,
     (players, table): (Res<LocalPlayers>, Res<Table>),
+    settings: Res<Settings>,
     mut shelf: ResMut<Shelf>,
 ) {
     // The pictures of the tiles are taken with other karts.
@@ -365,8 +433,11 @@ fn stock(
     let now = stands(*rack, &players.entrants(table.places()));
     let is_known = matches!(&*shelf, Shelf::Open { stands, .. } if *stands == now);
     if !is_known {
+        let at_rest = running.at_rest();
+        let sun = dress(settings.look()).light.from;
+        let spots = spots(at_rest.track(), sun, |from, to| running.is_clear(from, to));
         *shelf = Shelf::Open {
-            race: Box::new(line_up(running.at_rest(), &now)),
+            race: Box::new(line_up(at_rest, &now, &spots)),
             stands: now,
         };
     }
@@ -489,7 +560,7 @@ mod tests {
     use super::*;
     use crate::devices::Half;
     use crate::direct::tests::develop;
-    use crate::settings::Theme;
+    use crate::settings::{Look, Theme};
     use bevy::ui::UiGlobalTransform;
 
     const LEFT: Device = Device::Keyboard(Half::Left);
@@ -560,6 +631,38 @@ mod tests {
         }
         let drivers = stands(Rack::Drivers, &same[..1]);
         assert!(drivers.iter().all(|(_, one)| one.vehicle == Racer));
+    }
+
+    #[test]
+    fn the_sun_shines_alike_on_the_whole_shelf() {
+        let track = Track::parse(include_str!("../../../../tracks/house.toml")).unwrap();
+        let space = sound::Space::new(shapes::solids(&track));
+        let is_clear = |from: Vec3, to: Vec3| {
+            let way = to - from;
+            let hit = space.hit(from, way.normalize(), way.length());
+            hit.is_none()
+        };
+        for look in [Look::Workshop, Look::Night, Look::Flat] {
+            let sun = dress(look).light.from.normalize();
+            let spots = spots(&track, sun, is_clear);
+            assert_eq!(spots.len(), GRID_PLACES);
+            let mut ways: Vec<Vec3> = Vec::new();
+            for (n, at) in spots.iter().enumerate() {
+                let samples = track.samples();
+                let nearest = (at / track.length() * samples.len() as f32).round() as usize;
+                let road = &samples[nearest % samples.len()];
+                let head = road.position + road.up() * 1.5;
+                assert!(is_clear(head, head + sun * 200.0), "{at} in {look:?}");
+                ways.push(road.forward);
+                let others = &spots[..n];
+                assert!(others.iter().all(|other| (at - other).abs() >= GAP), "{at}");
+            }
+            let turned = ways
+                .iter()
+                .map(|way| way.angle_between(ways[0]).to_degrees());
+            let most = turned.fold(0.0, f32::max);
+            assert!(most < 30.0, "{most} degrees in {look:?}");
+        }
     }
 
     /// How much of each window changed, once the first player chose this.

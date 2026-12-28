@@ -36,9 +36,9 @@ pub(crate) enum Framing {
 
 impl Framing {
     /// In the kart, this long after the start.
-    fn eye(self, seconds: f32) -> Transform {
+    pub(crate) fn eye(self, seconds: f32) -> Transform {
         let (target, away) = match self {
-            Self::Kart => (Vec3::new(0.0, 0.78, 0.0), Vec3::new(0.0, 1.0, -4.6)),
+            Self::Kart => (Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -5.1)),
             Self::Driver => (Vec3::new(0.0, 1.35, 0.45), Vec3::new(0.0, 0.45, -4.1)),
         };
         let angle = FACING + WIDE * (TAU * seconds / SWING).sin();
