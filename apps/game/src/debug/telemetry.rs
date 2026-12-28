@@ -210,6 +210,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: Button::Up,
         item: None,
+        acceleration: input::Acceleration::Automatic,
     };
 
     #[test]

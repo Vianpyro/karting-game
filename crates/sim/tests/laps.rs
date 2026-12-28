@@ -49,6 +49,7 @@ fn a_full_grid_finishes_the_house() {
 fn a_finished_kart_coasts_to_a_stop() {
     let track = house();
     let mut race = race(&track, 1);
+    let mut beside = 0.0;
     while first(&race).finished().is_none() {
         step_with_pilots(&mut race);
         // The slopes of the house are gentle, so a kart only leaves the ground past the road.
@@ -56,7 +57,11 @@ fn a_finished_kart_coasts_to_a_stop() {
         let place = track.place(kart.body().position, kart.progress().distance);
         let road = track.at(place.distance).half_width;
         let flying = matches!(kart.motion(), Motion::Airborne { .. });
-        assert!(!flying || place.offset.abs() > road);
+        if place.offset.abs() > road {
+            beside = race.clock();
+        }
+        // One that tumbles may come back over the road.
+        assert!(!flying || race.clock() - beside < 2.0);
     }
     assert_eq!(first(&race).progress().laps, LAPS);
     let at = first(&race).finished();

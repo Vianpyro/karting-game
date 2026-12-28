@@ -1,6 +1,7 @@
 //! The track, built from plain shapes until the models replace them, and the karts on it.
 
 use std::collections::VecDeque;
+use std::f32::consts::TAU;
 use std::iter;
 use std::sync::Arc;
 
@@ -187,6 +188,14 @@ pub(crate) struct SparkPaints {
     large: Handle<StandardMaterial>,
 }
 
+/// What karts are drawn with.
+#[derive(Resource)]
+pub(crate) struct KartPaints {
+    solid: MeshMaterial3d<sunlight::Toy>,
+    /// While others pass through the kart.
+    sieve: MeshMaterial3d<sunlight::Toy>,
+}
+
 /// Where everything that is built goes.
 #[derive(SystemParam)]
 pub(crate) struct Stock<'w> {
@@ -209,6 +218,9 @@ fn lie(pad: &track::Sample) -> Transform {
     let middle = pad.position + pad.up() * (PAD_TOP - PAD.half_size.y);
     Transform::from_translation(middle).looking_to(pad.forward, pad.up())
 }
+
+/// A kart that is seen through, for a rehearsal without any.
+type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 
 /// Everything a race is drawn from that can be worked out beside the game.
 pub(crate) struct Plan {
@@ -276,7 +288,11 @@ impl Plan {
 
     /// Puts everything in the world, hidden, below the entity it returns. The shapes are still to
     /// be delivered to the graphics card.
-    pub(crate) fn raise(self, commands: &mut Commands, stock: &mut Stock) -> (Entity, Shapes) {
+    pub(crate) fn raise(
+        self,
+        commands: &mut Commands,
+        stock: &mut Stock,
+    ) -> (Entity, Shapes, Sample) {
         let Stock {
             grains,
             meshes,
@@ -303,6 +319,7 @@ impl Plan {
             .spawn((Transform::default(), Visibility::Hidden))
             .id();
         let within = ChildOf(set);
+        let sieve = MeshMaterial3d(toys.add(shadows.sieve()));
         commands.spawn((within.clone(), shadows.scenery(toys)));
         commands.insert_resource(shadows);
         for mesh in iter::once(self.ground).chain(self.bulbs) {
@@ -334,19 +351,22 @@ impl Plan {
         );
         let spark = keep(Sphere::new(0.13).into());
         // Until a race is on screen, the usual ones are enough to make every pipeline.
+        let mut sample = Mesh3d::default();
         for (model, kart) in self.karts {
             let Built {
                 shape,
                 rolling,
                 flames,
             } = kart;
+            let shape = Mesh3d(keep(shape));
+            sample = shape.clone();
             commands
                 .spawn((
                     within.clone(),
                     model,
                     Rolls::default(),
                     shown_if(model.vehicle == Entrant::of_place(model.place).vehicle),
-                    Mesh3d(keep(shape)),
+                    shape,
                     toy.clone(),
                 ))
                 .with_children(|kart| {
@@ -382,9 +402,14 @@ impl Plan {
             ));
         }
         commands.insert_resource(sparks);
+        let sample = (sample, sieve.clone());
+        commands.insert_resource(KartPaints {
+            solid: toy.clone(),
+            sieve,
+        });
         let glow = materials.add(showroom::glow());
         self.showpiece.raise(commands, set, &toy, glow, keep);
-        (set, shapes)
+        (set, shapes, sample)
     }
 }
 
@@ -493,6 +518,44 @@ pub(crate) fn move_karts(
     }
 }
 
+/// A kart that waits on the road is seen through.
+pub(crate) fn paint_karts(
+    on_screen: OnScreen,
+    paints: Res<KartPaints>,
+    models: Query<(Entity, &Model)>,
+    riders: Query<(Entity, &Rider)>,
+    parts: Query<&Children>,
+    mut painted: Query<&mut MeshMaterial3d<sunlight::Toy>>,
+) {
+    let Some(seen) = on_screen.seen() else { return };
+    let race = seen.race();
+    for (id, kart) in race.karts() {
+        let paint = match kart.motion() {
+            Motion::Respawning { .. } => &paints.sieve,
+            _ => &paints.solid,
+        };
+        let place = id.index();
+        let models = models
+            .iter()
+            .filter(|(_, m)| m.place == place && m.is_in(race));
+        let riders = riders.iter().filter(|(_, r)| r.place == place);
+        for kart in models.map(|(e, _)| e).chain(riders.map(|(e, _)| e)) {
+            for part in iter::once(kart).chain(parts.iter_descendants(kart)) {
+                if let Ok(mut material) = painted.get_mut(part) {
+                    material.set_if_neq(paint.clone());
+                }
+            }
+        }
+    }
+}
+
+/// How much a kart that nothing can tip glows, softly enough for everyone's eyes.
+fn glow(protection_left: Option<f32>) -> f32 {
+    /// In a second.
+    const PULSES: f32 = 2.0;
+    protection_left.map_or(0.0, |left| 0.5 - 0.5 * (TAU * PULSES * left).cos())
+}
+
 /// Tells the shadows where [`move_karts`] put the karts.
 pub(crate) fn move_shadows(
     shadows: Res<Shadows>,
@@ -510,6 +573,7 @@ pub(crate) fn move_shadows(
         Some((
             at,
             places.of(kart.progress().spot(), length, at.translation),
+            glow(kart.protection_left(race.tick())),
         ))
     });
     shadows.place(karts, reach(&settings, &dimmer), &mut buffers);
@@ -924,6 +988,16 @@ mod tests {
                 assert!((0.005..0.1).contains(&height), "{near:?} {x} {z}: {height}");
             }
         }
+    }
+
+    #[test]
+    fn only_a_protected_kart_glows_and_it_starts_and_ends_dark() {
+        assert_eq!(glow(None), 0.0);
+        let protection = sim::Tuning::default().protection;
+        for left in [protection, protection - 0.5, 0.0] {
+            assert!(glow(Some(left)) < 1e-3, "{left}");
+        }
+        assert!(glow(Some(protection - 0.25)) > 0.99);
     }
 
     #[test]

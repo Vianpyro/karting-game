@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use replay::{DecodeError, Divergence, Intervention, MAX_TICKS, Recording, Setup, Timeline};
 use sim::{Entrant, Grid, GridSize, KartId, TICKS_PER_SECOND, Tuning, Values};
@@ -27,6 +27,11 @@ fn inputs(tick: usize, karts: usize) -> Vec<DriveInput> {
                 0 => Pedal::Brake,
                 1 => Pedal::Coast,
                 _ => Pedal::Accelerate,
+            },
+            acceleration: if phase == 2 {
+                Acceleration::Manual
+            } else {
+                Acceleration::Automatic
             },
             drift: if phase > 4 { Button::Down } else { Button::Up },
             item: match phase {

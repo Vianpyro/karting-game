@@ -232,12 +232,24 @@ function showSteer(): void {
 
 function send(): void {
   if (drive.hidden) return;
-  const accelerates = settings.acceleration === "automatic" || held.has("accelerate");
+  const { acceleration } = settings;
+  const accelerates = acceleration === "automatic" || held.has("accelerate");
   const pedal: Packet["pedal"] = held.has("brake") ? "brake" : accelerates ? "accelerate" : "coast";
   sequence = (sequence + 1) % 65536;
   const drift = held.has("drift") ? "down" : "up";
   const standings = held.has("standings") ? "down" : "up";
-  link.send(encode({ sequence, steer, pedal, drift, itemUses: 0, throw: "forward", standings }));
+  link.send(
+    encode({
+      sequence,
+      steer,
+      pedal,
+      acceleration,
+      drift,
+      itemUses: 0,
+      throw: "forward",
+      standings,
+    }),
+  );
 }
 
 drive.addEventListener("pointerdown", (event) => {

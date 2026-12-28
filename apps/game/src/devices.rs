@@ -3,6 +3,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
+pub use input::Acceleration;
 use input::{Button, DriveInput, Pedal, Steer};
 
 use crate::texts::{Cap, LobbyTexts};
@@ -20,13 +21,6 @@ pub enum Device {
     Keyboard(Half),
     /// The entity stays the same when the gamepad is unplugged and plugged back.
     Gamepad(Entity),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Acceleration {
-    #[default]
-    Automatic,
-    Manual,
 }
 
 /// Positions on the keyboard, whatever is printed on the keys.
@@ -153,6 +147,7 @@ impl Devices<'_, '_> {
                 Acceleration::Manual if accelerate => Pedal::Accelerate,
                 Acceleration::Manual => Pedal::Coast,
             },
+            acceleration,
             drift: if drift { Button::Down } else { Button::Up },
             item: None,
         })

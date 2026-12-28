@@ -97,6 +97,8 @@ pub struct Light {
 pub enum Writes {
     Depth,
     Colors(Look),
+    /// Every other pixel only.
+    Sieve(Look),
 }
 
 /// Lit by the sun and by what [`Ambience`] tells. The colour of a vertex holds the number of its
@@ -185,7 +187,7 @@ impl Material for Toy {
     /// The masked objects are drawn before the opaque ones.
     fn alpha_mode(&self) -> AlphaMode {
         match self.writes {
-            Writes::Depth => AlphaMode::Mask(0.5),
+            Writes::Depth | Writes::Sieve(_) => AlphaMode::Mask(0.5),
             Writes::Colors(_) => AlphaMode::Opaque,
         }
     }
@@ -196,14 +198,20 @@ impl Material for Toy {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        let look = |look| match look {
+            Look::Workshop => None,
+            Look::Night => Some("NIGHT"),
+            Look::Flat => Some("FLAT"),
+        };
         let writes = match key.bind_group_data {
-            Writes::Depth => Some("DEPTH"),
-            Writes::Colors(Look::Workshop) => None,
-            Writes::Colors(Look::Night) => Some("NIGHT"),
-            Writes::Colors(Look::Flat) => Some("FLAT"),
+            Writes::Depth => [Some("DEPTH"), None],
+            Writes::Colors(colors) => [look(colors), None],
+            Writes::Sieve(colors) => [look(colors), Some("SIEVE")],
         };
         if let Some(fragment) = &mut descriptor.fragment {
-            fragment.shader_defs.extend(writes.map(Into::into));
+            fragment
+                .shader_defs
+                .extend(writes.into_iter().flatten().map(Into::into));
             if key.bind_group_data == Writes::Depth {
                 for target in fragment.targets.iter_mut().flatten() {
                     target.write_mask = ColorWrites::empty();
@@ -354,6 +362,18 @@ impl Shadows {
         self.toy.clone()
     }
 
+    /// For the karts that others pass through.
+    pub(crate) fn sieve(&self) -> Toy {
+        let writes = match self.toy.writes {
+            Writes::Colors(look) | Writes::Sieve(look) => Writes::Sieve(look),
+            Writes::Depth => Writes::Depth,
+        };
+        Toy {
+            writes,
+            ..self.toy()
+        }
+    }
+
     /// The scenery, whose depth is drawn first so that no hidden surface is lit.
     pub fn scenery(&self, toys: &mut Assets<Toy>) -> impl Bundle {
         let depth = Toy {
@@ -367,10 +387,10 @@ impl Shadows {
         )
     }
 
-    /// Tells where the karts are in this frame, and what reaches them there.
+    /// Tells where the karts are in this frame, what reaches them there and how much they glow.
     pub fn place<'a>(
         &self,
-        karts: impl Iterator<Item = (&'a Transform, Ambience)>,
+        karts: impl Iterator<Item = (&'a Transform, Ambience, f32)>,
         headlights: Reach,
         buffers: &mut Assets<ShaderBuffer>,
     ) {
@@ -386,13 +406,16 @@ impl Shadows {
         cells.fill(0);
         let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
         let beams = beams.as_chunks_mut::<MATRIX>().0.iter_mut();
-        for (index, ((place, beam), (kart, ambience))) in places.zip(beams).zip(karts).enumerate() {
+        for (index, ((place, beam), (kart, ambience, glow))) in
+            places.zip(beams).zip(karts).enumerate()
+        {
             let sun_from_kart = self.sun_from_world * kart.to_matrix();
             let sun_from_middle = sun_from_kart * Mat4::from_translation(KART_MIDDLE);
             *place = words(sun_from_middle);
             // The last row of a place is of no use otherwise.
             place[3] = ambience.open.to_bits();
             place[7] = ambience.lamps.to_bits();
+            place[11] = glow.to_bits();
             let mut touch = |row: usize, columns: RangeInclusive<usize>, bit: usize| {
                 for cell in &mut cells[row * CELLS..][columns] {
                     *cell |= 1 << bit;
@@ -757,7 +780,7 @@ pub(crate) mod tests {
                 &mut buffers,
             );
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
-            let karts = karts.iter().map(|kart| (kart, Ambience::OPEN));
+            let karts = karts.iter().map(|kart| (kart, Ambience::OPEN, 0.0));
             shadows.place(karts, headlights, &mut buffers);
             shadows.seat(0..2);
             commands.spawn(shadows.scenery(&mut toys));
@@ -863,7 +886,7 @@ pub(crate) mod tests {
             &mut buffers,
         );
         let karts = [(6.0, 5.0), (-4.0, 1.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
-        let placed = karts.iter().map(|kart| (kart, Ambience::OPEN));
+        let placed = karts.iter().map(|kart| (kart, Ambience::OPEN, 0.0));
         shadows.place(placed, Reach::Road, &mut buffers);
 
         let mut buffer = buffers.get_mut(&shadows.toy.sun).unwrap();

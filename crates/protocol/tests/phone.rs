@@ -1,4 +1,4 @@
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::phone::{DrivePacket, PACKET_LEN, PacketError, PhoneInput, Sequence, VERSION};
 use serde::Deserialize;
@@ -8,6 +8,7 @@ fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
         sequence: Sequence(sequence),
         steer: Steer::new(-0.5),
         pedal: Pedal::Accelerate,
+        acceleration: Acceleration::Automatic,
         drift: Button::Down,
         item_uses,
         throw: Throw::Backward,
@@ -21,6 +22,7 @@ struct Vector {
     sequence: u16,
     steer: f32,
     pedal: String,
+    acceleration: String,
     drift: String,
     item_uses: u8,
     #[serde(rename = "throw")]
@@ -50,6 +52,11 @@ fn bytes_are_stable() {
                 "brake" => Pedal::Brake,
                 other => panic!("{other}"),
             },
+            acceleration: match vector.acceleration.as_str() {
+                "automatic" => Acceleration::Automatic,
+                "manual" => Acceleration::Manual,
+                other => panic!("{other}"),
+            },
             drift: button(&vector.drift),
             item_uses: vector.item_uses,
             throw: match vector.direction.as_str() {
@@ -64,6 +71,18 @@ fn bytes_are_stable() {
 }
 
 #[test]
+fn the_page_of_an_older_server_accelerates_by_itself() {
+    let mut bytes = packet(1, 0).encode();
+    bytes[0] = 1;
+    let older = DrivePacket::decode(&bytes).unwrap();
+    assert_eq!(older.acceleration, Acceleration::Automatic);
+    assert_eq!(older.encode()[1..], bytes[1..]);
+    bytes[5] |= 0b1_0000;
+    let refused = DrivePacket::decode(&bytes);
+    assert_eq!(refused, Err(PacketError::Controls(bytes[5])));
+}
+
+#[test]
 fn refuses_malformed_packets() {
     let good = packet(1, 0).encode();
     let with = |index: usize, value: u8| {
@@ -73,9 +92,9 @@ fn refuses_malformed_packets() {
     };
     assert_eq!(DrivePacket::decode(&good[..7]), Err(PacketError::Length(7)));
     assert_eq!(DrivePacket::decode(&[1; 9]), Err(PacketError::Length(9)));
-    assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(2)));
+    assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(3)));
     assert_eq!(with(5, 3), Err(PacketError::Controls(3)));
-    assert_eq!(with(5, 0b10000), Err(PacketError::Controls(16)));
+    assert_eq!(with(5, 0b10_0000), Err(PacketError::Controls(32)));
     assert_eq!(with(7, 2), Err(PacketError::Throw(2)));
 
     let full_left = DrivePacket {

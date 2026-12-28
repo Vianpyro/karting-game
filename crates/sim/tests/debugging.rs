@@ -193,7 +193,10 @@ fn forces_are_those_that_move_the_kart() {
         let forces = race.forces(id, input);
         let calm = race.step(|_| input).is_empty();
         let kart = first(&race);
-        let rolling = matches!(kart.motion(), Motion::Rolling | Motion::Drifting { .. });
+        let rolling = matches!(
+            kart.motion(),
+            Motion::Rolling | Motion::Drifting { .. } | Motion::Settling
+        );
         let Some(forces) = forces.filter(|_| calm && rolling) else {
             continue;
         };

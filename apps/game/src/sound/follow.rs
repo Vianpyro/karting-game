@@ -292,7 +292,7 @@ fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Wh
             Some(Boost::Small) => Hum::Charged,
             Some(Boost::Large) => Hum::FullyCharged,
         },
-        Motion::Airborne { .. } => Hum::Airborne,
+        Motion::Airborne { .. } | Motion::Stranded { .. } => Hum::Airborne,
         _ => Hum::Rolling,
     };
     let track = race.track();
@@ -359,6 +359,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: input::Button::Up,
         item: None,
+        acceleration: input::Acceleration::Automatic,
     };
 
     fn effects(cues: Option<Vec<Cue>>) -> Vec<Effect> {

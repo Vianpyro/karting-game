@@ -27,6 +27,28 @@ const BEAM_REACH: f32 = 18.0;
 const BEAM_START: f32 = 0.25;
 const BEAM_SPREAD: f32 = 0.5;
 
+/// How much light a kart that glows adds to its colours.
+const GLOW: f32 = 0.35;
+
+/// Leaves out every other pixel of what others pass through.
+@if(SIEVE)
+fn sift(at: vec4<f32>) {
+    let pixel = vec2<u32>(at.xy);
+    if (pixel.x + pixel.y) % 2u == 0u {
+        discard;
+    }
+}
+@if(!SIEVE)
+fn sift(at: vec4<f32>) {}
+
+/// How much a part of a kart glows. The rest of the world has no number.
+fn glow(lamps: f32) -> f32 {
+    if lamps < 0.0 {
+        return sun.karts[u32(-lamps - 0.5)][2].w;
+    }
+    return 0.0;
+}
+
 /// The filter of Bevy: https://web.archive.org/web/20230210095515/http://the-witness.net/news/2013/09/shadow-mapping-summary-part-1
 fn lit(map: texture_depth_2d, at: vec3<f32>) -> f32 {
     let size = vec2<f32>(textureDimensions(map));
@@ -172,6 +194,7 @@ fn fragment() {}
 @if(FLAT)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    sift(in.position);
     let color = in.color.rgb;
     if u32(round(in.color.a)) == BULB {
         return vec4(color, 1.0);
@@ -182,12 +205,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     if facing > 0.0 {
         light += sun.color.rgb * facing * sunlit(spot(in.world_position.xyz, N), N);
     }
-    return vec4(color * light, 1.0);
+    return vec4(mix(color * light, vec3(1.0), GLOW * glow(in.uv_b.y)), 1.0);
 }
 
 @if(!FLAT && !DEPTH)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    sift(in.position);
     // Without the rounding, NVIDIA cards read the layer from the sum before it is cut.
     let matter = u32(round(in.color.a));
     let grain = textureSample(grains, repeated, in.uv, matter);
@@ -217,6 +241,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
 
     var open = in.uv_b.x;
     var lamps = in.uv_b.y;
+    let glows = GLOW * glow(lamps);
     // A kart moves, and carries its number instead.
     if lamps < 0.0 {
         let kart = sun.karts[u32(-lamps - 0.5)];
@@ -263,5 +288,5 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         // The colour of the sun already has the pi of the diffuse light.
         light += (base + specular * 3.1416) * NdotL * sun.color.rgb * sunlight;
     }
-    return vec4(shown(light), 1.0);
+    return vec4(mix(shown(light), vec3(1.0), glows), 1.0);
 }

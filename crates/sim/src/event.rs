@@ -25,7 +25,9 @@ pub enum KartEvent {
     LeftGround,
     Landed,
     Fell,
-    /// Drives again after a fall.
+    /// Waits on the road, having been unable to drive.
+    PutBack,
+    /// Drives again after waiting.
     Returned,
     /// Crossed the start line forwards, with this many laps completed.
     Lap(i32),

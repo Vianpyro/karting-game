@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::race::{
     Inputs, MAX_DATAGRAM, MAX_LEAD, RaceId, State, WireInput, WireInputError, decode, encode,
@@ -20,12 +20,14 @@ fn input() -> impl Strategy<Value = DriveInput> {
     (
         -1.0_f32..=1.0,
         prop::sample::select(vec![Pedal::Coast, Pedal::Accelerate, Pedal::Brake]),
+        prop::sample::select(vec![Acceleration::Automatic, Acceleration::Manual]),
         prop::sample::select(vec![Button::Up, Button::Down]),
         prop::sample::select(vec![None, Some(Throw::Forward), Some(Throw::Backward)]),
     )
-        .prop_map(|(steer, pedal, drift, item)| DriveInput {
+        .prop_map(|(steer, pedal, acceleration, drift, item)| DriveInput {
             steer: Steer::new(steer),
             pedal,
+            acceleration,
             drift,
             item,
         })
@@ -118,12 +120,12 @@ fn unknown_input_bytes_are_refused() {
         [0, 0, 0b111],
         [1, 0, 0b11],
         [0, 0, 0b1_1000],
-        [0, 0, 0x20],
+        [0, 0, 0x40],
         [0, 0x80, 0],
     ] {
         assert_eq!(WireInput::try_from(bytes), Err(WireInputError));
     }
-    assert!(WireInput::try_from([1, 0x80, 0b1_0110]).is_ok());
+    assert!(WireInput::try_from([1, 0x80, 0b11_0110]).is_ok());
 }
 
 #[test]

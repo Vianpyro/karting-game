@@ -155,8 +155,10 @@ impl Builder<'_, '_> {
         *self.stage = match mem::take(&mut *self.stage) {
             Stage::Preparing { key, work } => match block_on(work) {
                 Ok(plan) => {
-                    let (set, shapes) = plan.raise(&mut self.commands, &mut self.stock);
+                    let (set, shapes, sample) = plan.raise(&mut self.commands, &mut self.stock);
                     let camera = self.commands.spawn((ChildOf(set), rehearsal())).id();
+                    let in_sight = Transform::from_xyz(0.0, 0.0, -10.0);
+                    self.commands.spawn((ChildOf(camera), sample, in_sight));
                     Stage::Delivering {
                         key,
                         set,

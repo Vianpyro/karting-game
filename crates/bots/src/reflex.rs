@@ -41,15 +41,18 @@ pub(crate) fn steer_and_push(
     let drift = drift(sight, motion, turning);
     let steer = match (drift, motion) {
         (Some(side), Motion::Drifting { .. }) => {
-            (sight.turn - sign(side) * turning.drift) / turning.drift_range.max(f32::EPSILON)
+            sign(side) * turning.steers_drift(sight.turn * sign(side))
         }
         (Some(side), _) => sign(side),
-        (None, _) => sight.turn / turning.rolling,
+        (None, _) => {
+            let upright = sight.turn.clamp(-turning.upright, turning.upright);
+            upright / turning.rolling
+        }
     };
     // Slower, a kart that runs wide comes back to its line with less room.
     let grip = match drift {
         Some(_) => 1.0,
-        None => (turning.rolling / sight.turn.abs()).min(1.0),
+        None => (turning.rolling.min(turning.upright) / sight.turn.abs()).min(1.0),
     };
     // Below this speed, the wheels turn no further.
     let slowed = (sight.speed * grip).max(tuning.full_lock_speed);
@@ -58,7 +61,7 @@ pub(crate) fn steer_and_push(
         steer: Steer::new(steer),
         pedal: pedal(sight.speed, allowed, is_boosted),
         drift: button(drift.is_some()),
-        item: None,
+        ..DriveInput::default()
     }
 }
 
@@ -128,8 +131,10 @@ mod tests {
     fn act(sight: Sight, motion: Motion) -> DriveInput {
         let turning = Turning {
             rolling: 2.0,
+            upright: 4.0,
             drift: 2.0,
-            drift_range: 0.5,
+            tighter: 0.5,
+            wider: 0.5,
         };
         steer_and_push(sight, motion, false, turning, &Tuning::default())
     }
@@ -162,6 +167,21 @@ mod tests {
             let input = act(Sight { turn, ..ROAD }, Motion::Rolling);
             assert_eq!((input.steer.get(), input.drift), (steer, Button::Up));
         }
+    }
+
+    #[test]
+    fn a_turn_that_would_tip_the_kart_is_held_back() {
+        let turning = Turning {
+            rolling: 2.0,
+            upright: 1.0,
+            drift: 2.0,
+            tighter: 0.5,
+            wider: 0.5,
+        };
+        let sight = Sight { turn: 1.8, ..ROAD };
+        let tuning = Tuning::default();
+        let input = steer_and_push(sight, Motion::Rolling, false, turning, &tuning);
+        assert_eq!((input.steer.get(), input.pedal), (0.5, Pedal::Brake));
     }
 
     #[test]

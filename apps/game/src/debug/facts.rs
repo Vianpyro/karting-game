@@ -17,6 +17,7 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
             race.tick().seconds_since(at)
         ),
         Motion::Rolling => "roule".into(),
+        Motion::Settling => "sort d'un dérapage".into(),
         Motion::Drifting { side, charge } => format!(
             "dérape à {} depuis {:.2} s, {}",
             match side {
@@ -32,6 +33,12 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
         ),
         Motion::Airborne { left } => {
             format!("en l'air, a quitté la route à {:.1} m", left.distance)
+        }
+        Motion::Stranded { since } => {
+            format!(
+                "sans roue motrice depuis {:.2} s",
+                race.tick().seconds_since(since)
+            )
         }
         Motion::Respawning { until } => {
             format!("revient dans {:.2} s", until.seconds_since(race.tick()))

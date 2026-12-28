@@ -112,7 +112,7 @@ values! {
     /// How much a push or a drag on one side turns the kart.
     one_sided: Share = 0.5, 0.0..=1.0;
     /// How much braking moves the weight to the front, and pushing to the back.
-    dive: Share = 0.4, 0.0..=1.0;
+    dive: Share = 0.2, 0.0..=1.0;
 
     /// How much the wheels in front slide in a drift. The kart turns more when they do.
     drift_angle: Angle = 0.0575, 0.0..=0.3;
@@ -147,12 +147,22 @@ values! {
     sag: Metres = 0.1, 0.02..=0.4;
     /// How quickly the springs come to rest, 1 being without any bounce.
     damping: Share = 0.6, 0.05..=1.0;
+    /// How much a kart resists leaning, compared with its springs alone.
+    roll_bar: Share = 2.0, 0.0..=4.0;
     /// A kart whose wheels leave the road by less than this is not flying.
     hop: Metres = 0.25, 0.01..=2.0;
+    /// How quickly the brake stops a kart that turns in the air.
+    air_brake: PerSecond = 10.0, 0.0..=60.0;
+    /// How much the body rubs on the ground, as a share of its weight.
+    scrape: Share = 0.5, 0.0..=2.0;
+    /// A kart that cannot drive is put back on the road after this long.
+    stranded: Seconds = 1.0, 0.1..=10.0;
     /// Height lost under the road before the kart is put back.
     fall: Metres = 5.0, 1.0..=50.0;
-    /// Wait before driving again after a fall.
+    /// Wait before driving again once put back.
     respawn: Seconds = 1.2, 0.0..=10.0;
+    /// How long nothing can tip a kart that was put back.
+    protection: Seconds = 2.0, 0.0..=8.0;
 
     /// Share of the closing speed given back by a contact.
     bounce: Share = 0.5, 0.0..=1.0;

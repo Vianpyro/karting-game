@@ -5,13 +5,16 @@ mod reflex;
 mod road;
 mod style;
 
-use input::DriveInput;
+use input::{DriveInput, Pedal};
 use sim::{Kart, KartId, Motion, Race};
 
 use road::Road;
 use style::Style;
 
 pub use style::Styles;
+
+/// A bot in the air stops its kart from turning faster than this, in radians per second.
+const TUMBLES: f32 = 1.0;
 
 /// What each kart is asked, a bot driving those nobody asks anything.
 pub fn complete(race: &Race, asked: &[Option<DriveInput>]) -> Vec<DriveInput> {
@@ -37,6 +40,14 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     let tuning = race.tuning_of(id);
     if let Motion::OnGrid { .. } = kart.motion() {
         return reflex::start(-race.clock(), style.reaction, tuning);
+    }
+    if let Motion::Airborne { .. } = kart.motion()
+        && kart.body().spin.length() > TUMBLES
+    {
+        return DriveInput {
+            pedal: Pedal::Brake,
+            ..DriveInput::default()
+        };
     }
     let sight = Road::seen_from(race, id, kart, style).sight();
     let turning = race.turning(id, sight.speed);

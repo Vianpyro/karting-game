@@ -1,12 +1,13 @@
 //! What each wheel does to its kart. Forces are given for each kilogram, as accelerations.
 
+use std::array;
+
 use glam::{Quat, Vec3};
-use input::{DriveInput, Pedal};
+use input::{Acceleration, DriveInput, Pedal};
 use track::{Sample, Spot, Track};
 
+use crate::body::Body;
 use crate::chassis::{Axle, Chassis, Mount, WHEELS};
-use crate::kart::Body;
-use crate::time::STEP;
 use crate::tuning::{ROAD_THICKNESS, Tuning};
 
 /// Compression that the springs take before they harden, beyond that of a kart at rest.
@@ -19,6 +20,11 @@ const HARDEST: f32 = 700.0;
 const FLATTEST: f32 = 0.3;
 /// Share of the grip that pushing can take at most.
 const MOST_EATEN: f32 = 0.75;
+/// Share of the tipping limit that a turn may reach.
+const UPRIGHT: f32 = 0.9;
+/// No part of a kart touches the ground this far under its road, or beside it.
+const DEEPEST: f32 = 3.0;
+const WIDEST: f32 = track::VERGE + 3.0;
 /// The wheels in front turn no further, in radians.
 const FURTHEST: f32 = 0.9;
 
@@ -78,6 +84,12 @@ impl Forces {
         self.wheels.iter().any(Option::is_some)
     }
 
+    /// Whether a wheel that the engine turns is on the ground.
+    pub(crate) fn drives(&self, chassis: &Chassis) -> bool {
+        let mut wheels = self.wheels.iter().zip(&chassis.wheels);
+        wheels.any(|(wheel, mount)| wheel.is_some() && chassis.drive.turns(mount.axle))
+    }
+
     pub(crate) fn slides_behind(&self) -> bool {
         /// In metres per second.
         const SLIDES: f32 = 0.5;
@@ -95,6 +107,31 @@ pub(crate) struct Demand {
     pub(crate) input: DriveInput,
     pub(crate) is_boosted: bool,
     pub(crate) is_drifting: bool,
+    /// How far the grip may go.
+    pub(crate) reach: Reach,
+}
+
+/// What limits the grip of a kart besides its wheels.
+#[derive(Clone, Copy)]
+pub(crate) enum Reach {
+    Free,
+    /// It turns without tipping.
+    Upright,
+    /// It is stopped from any slide without tipping.
+    Steady,
+}
+
+impl Reach {
+    /// As a share of what each wheel carries.
+    fn limit(self, chassis: &Chassis) -> f32 {
+        /// A kart that is stopped at once leans further than one that turns.
+        const STEADY: f32 = 0.75;
+        match self {
+            Self::Free => f32::INFINITY,
+            Self::Upright => UPRIGHT * chassis.tipping(),
+            Self::Steady => STEADY * chassis.tipping(),
+        }
+    }
 }
 
 /// The place of the kart, from which its wheels look for the ground.
@@ -107,8 +144,13 @@ pub(crate) struct Footing<'a> {
 
 impl Footing<'_> {
     /// The road under a wheel, and how high the wheel is above it.
-    fn under(&self, point: Vec3) -> Option<(Vec3, f32, Ground)> {
+    pub(crate) fn under(&self, point: Vec3) -> Option<(Vec3, f32, Ground)> {
         let from_kart = point - self.road.position;
+        let aside = from_kart.dot(self.road.right).abs();
+        // The road of a kart is the closest, so there is no other one under a kart that falls.
+        if from_kart.dot(self.road.up()) < -DEEPEST || aside > self.road.half_width + WIDEST {
+            return None;
+        }
         let mut spot = self.spot;
         spot.distance += from_kart.dot(self.road.forward);
         let mut road = self.track.at(spot);
@@ -137,19 +179,56 @@ pub(crate) fn lock(speed: f32, tuning: &Tuning) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turning {
     pub rolling: f32,
+    /// The fastest that does not tip the kart.
+    pub upright: f32,
     /// In a drift that is not steered.
     pub drift: f32,
-    /// Added or removed by steering the drift.
-    pub drift_range: f32,
+    /// Added by steering the drift to its side.
+    pub tighter: f32,
+    /// Removed by steering it to the other side.
+    pub wider: f32,
 }
 
 impl Turning {
-    pub(crate) fn of(speed: f32, chassis: &Chassis, tuning: &Tuning) -> Self {
+    pub(crate) fn of(
+        speed: f32,
+        acceleration: Acceleration,
+        chassis: &Chassis,
+        tuning: &Tuning,
+    ) -> Self {
+        let upright =
+            UPRIGHT * chassis.tipping() * tuning.gravity / speed.abs().max(tuning.full_lock_speed);
+        let fastest = match acceleration {
+            Acceleration::Automatic => upright,
+            Acceleration::Manual => f32::INFINITY,
+        };
+        let drift = (tuning.drift_angle * tuning.grip).min(fastest);
+        let range = tuning.drift_range * tuning.grip;
         Self {
             rolling: lock(speed, tuning).tan() * speed.abs() / chassis.base(),
-            drift: tuning.drift_angle * tuning.grip,
-            drift_range: tuning.drift_range * tuning.grip,
+            upright,
+            drift,
+            tighter: range.min(fastest - drift),
+            wider: range,
         }
+    }
+
+    /// In a drift steered by this much to its side, or to the other one when negative.
+    pub(crate) fn drifting(&self, steer: f32) -> f32 {
+        self.drift
+            + steer
+                * if steer > 0.0 {
+                    self.tighter
+                } else {
+                    self.wider
+                }
+    }
+
+    /// How much to steer a drift so that it turns this fast.
+    pub fn steers_drift(&self, wanted: f32) -> f32 {
+        let more = wanted - self.drift;
+        let range = if more > 0.0 { self.tighter } else { self.wider };
+        (more / range.max(f32::EPSILON)).clamp(-1.0, 1.0)
     }
 }
 
@@ -171,6 +250,60 @@ pub(crate) fn angle(body: &Body, is_drifting: bool) -> f32 {
     (course + body.steer).clamp(-FURTHEST, FURTHEST)
 }
 
+/// A wheel on the ground.
+#[derive(Clone, Copy)]
+struct Stand {
+    /// From the position of the kart.
+    arm: Vec3,
+    normal: Vec3,
+    ground: Ground,
+    velocity: Vec3,
+    compression: f32,
+    load: f32,
+}
+
+/// How a wheel on the ground moves over it.
+#[derive(Clone, Copy)]
+struct Slip {
+    ahead: Vec3,
+    /// To its right.
+    aside: Vec3,
+    slide: f32,
+    /// What would stop the slide.
+    side: f32,
+}
+
+/// Two wheels side by side, tied so that the kart leans less. The one that is lower gives some of
+/// its load to the other.
+fn level(pair: &mut [Option<Stand>; 2], tuning: &Tuning) {
+    let [Some(left), Some(right)] = pair else {
+        return;
+    };
+    let given = tuning.roll_bar * stiffness(tuning) / WHEELS as f32
+        * (left.compression - right.compression)
+        / 2.0;
+    let given = given.clamp(-left.load, right.load);
+    left.load += given;
+    right.load -= given;
+}
+
+fn stand(wheel: Vec3, body: &Body, footing: Footing, tuning: &Tuning) -> Option<Stand> {
+    let arm = body.orientation * wheel;
+    let (normal, height, ground) = footing.under(body.position + arm)?;
+    let velocity = body.speed_at(arm);
+    let leaning = (body.orientation * Vec3::Y).dot(normal);
+    let compression = tuning.sag - height / leaning.max(FLATTEST);
+    let load = spring(compression, velocity.dot(normal), tuning);
+    (leaning > FLATTEST && compression > 0.0).then_some(Stand {
+        arm,
+        normal,
+        ground,
+        velocity,
+        compression,
+        load,
+    })
+}
+
 pub(crate) fn weigh(
     body: &Body,
     chassis: &Chassis,
@@ -189,6 +322,7 @@ pub(crate) fn weigh(
     let steering = Quat::from_rotation_y(-angle(body, demand.is_drifting));
     let speed = body.velocity.dot(forward);
     let climb = gravity.dot(forward);
+    let furthest = demand.reach.limit(chassis);
 
     let mut forces = Forces {
         forward,
@@ -200,27 +334,81 @@ pub(crate) fn weigh(
         twist: Vec3::ZERO,
     };
     let mut moment = Vec3::ZERO;
-    for (wheel, mount) in forces.wheels.iter_mut().zip(&chassis.wheels) {
-        let arm = body.orientation * mount.at;
-        let at = body.position + arm;
-        let Some((normal, height, ground)) = footing.under(at) else {
-            continue;
-        };
-        let velocity = body.velocity + body.spin.cross(arm);
-        let load = spring(body, normal, height, velocity, tuning);
-        if load <= 0.0 {
-            continue;
-        }
+    let mut standing = chassis
+        .wheels
+        .map(|mount| stand(mount.at, body, footing, tuning));
+    for pair in standing.as_chunks_mut::<2>().0 {
+        level(pair, tuning);
+    }
+    let carried = |axle: Axle| -> f32 {
+        let wheels = chassis.wheels.iter().zip(&standing);
+        let of_axle = wheels.filter(|(mount, _)| mount.axle == axle);
+        of_axle
+            .filter_map(|(_, stands)| Some(stands.as_ref()?.load))
+            .sum()
+    };
+    let weight: f32 = standing.iter().flatten().map(|wheel| wheel.load).sum();
+    let slip = |mount: &Mount, stands: &Stand| {
         let points = match mount.axle {
             Axle::Front => body.orientation * (steering * Vec3::NEG_Z),
             Axle::Rear => body.forward(),
         };
-        let ahead = points.reject_from(normal).normalize_or(forward);
-        let aside = ahead.cross(normal);
+        let ahead = points.reject_from(stands.normal).normalize_or(forward);
+        let aside = ahead.cross(stands.normal);
+        let grip = match mount.axle {
+            Axle::Rear if demand.is_drifting => tuning.drift_grip,
+            _ => tuning.grip,
+        };
+        let slide = stands.velocity.dot(aside);
+        // Sharing between the axles too would spin a kart that brakes in a turn, its weight going
+        // ahead.
+        let share = 0.5 * stands.load / carried(mount.axle).max(f32::EPSILON);
+        let side = (-slide * grip - gravity.dot(aside)) * share;
+        Slip {
+            ahead,
+            aside,
+            slide,
+            side,
+        }
+    };
+    let slips: [Option<Slip>; WHEELS] =
+        array::from_fn(|n| standing[n].map(|stands| slip(&chassis.wheels[n], &stands)));
+    let sides: f32 = slips.iter().flatten().map(|slip| slip.side).sum();
+    // Limiting each wheel alone would leave nothing to straighten a kart that slides, which only a
+    // drift wants.
+    let (held_back, each) = if demand.is_drifting {
+        (1.0, furthest)
+    } else {
+        let all = furthest * weight / sides.abs().max(f32::EPSILON);
+        (all.min(1.0), f32::INFINITY)
+    };
+    let wheels = forces.wheels.iter_mut().zip(&chassis.wheels);
+    for ((wheel, mount), (stands, slip)) in wheels.zip(standing.iter().zip(&slips)) {
+        let (Some(stands), Some(slip)) = (stands, slip) else {
+            continue;
+        };
+        let Stand {
+            arm,
+            normal,
+            ground,
+            load,
+            ..
+        } = *stands;
+        let Slip {
+            ahead,
+            aside,
+            slide,
+            side,
+        } = *slip;
 
         let (target, strongest) = engine(demand, ground, tuning);
         let wanted = (target - speed) * tuning.settle - climb;
-        let (push, eaten) = pushed(mount, chassis, demand, speed, wanted, strongest, tuning);
+        let (push, towards, eaten) =
+            match pushed(mount, chassis, demand, speed, wanted, strongest, tuning) {
+                Push::Engine(push) => (push, ahead, push.abs()),
+                // Along the wheels, brakes would spin a kart that slides.
+                Push::Brakes(push) => (push, body.forward().reject_from(normal), 0.0),
+            };
 
         let hold = tuning.hold
             * load
@@ -233,34 +421,26 @@ pub(crate) fn weigh(
                 Axle::Rear => tuning.rear_hold,
             };
         let eaten = (tuning.push_cost * eaten / hold).min(MOST_EATEN);
-        let hold = hold * (1.0 - eaten * eaten).sqrt();
-        let grip = match mount.axle {
-            Axle::Rear if demand.is_drifting => tuning.drift_grip,
-            _ => tuning.grip,
-        };
-        let slide = velocity.dot(aside);
-        // Following the load here would spin a kart that brakes in a turn, its weight going ahead.
-        let side = (-slide * grip - gravity.dot(aside)) / WHEELS as f32;
-        let side = side.clamp(-hold, hold);
+        let hold = (hold * (1.0 - eaten * eaten).sqrt()).min(each * load);
+        let side = (side * held_back).clamp(-hold, hold);
 
-        let along = ahead * push;
+        let along = towards * push;
         let across = normal * load + aside * side;
         let from_centre = arm - centre;
         // Closer to the centre, a push turns the kart and moves its weight less.
         let closer = right * from_centre.dot(right) * (1.0 - tuning.one_sided)
             + normal * from_centre.dot(normal) * (1.0 - tuning.dive);
         moment += from_centre.cross(across) + (from_centre - closer).cross(along);
-        forces.push += push * ahead.dot(forward);
+        forces.push += push * towards.dot(forward);
         *wheel = Some(Wheel {
-            at,
+            at: body.position + arm,
             ground,
             load,
             force: along + across,
             slide,
         });
     }
-    let local = body.orientation.inverse() * moment;
-    forces.twist = body.orientation * (local / (chassis.spread * chassis.spread));
+    forces.twist = body.turned_by(moment, chassis);
     forces
 }
 
@@ -275,8 +455,13 @@ fn engine(demand: Demand, ground: Ground, tuning: &Tuning) -> (f32, f32) {
     }
 }
 
-/// What a wheel gives along its direction, and what of it comes from the engine. Every wheel
-/// brakes, but only some are turned by the engine.
+/// What moves a wheel along.
+enum Push {
+    Engine(f32),
+    Brakes(f32),
+}
+
+/// Every wheel brakes, but only some are turned by the engine.
 fn pushed(
     mount: &Mount,
     chassis: &Chassis,
@@ -285,7 +470,7 @@ fn pushed(
     wanted: f32,
     strongest: f32,
     tuning: &Tuning,
-) -> (f32, f32) {
+) -> Push {
     let brakes = match demand.input.pedal {
         Pedal::Coast if !demand.is_boosted => Some(strongest),
         Pedal::Brake if speed > 0.0 => Some(strongest),
@@ -293,53 +478,32 @@ fn pushed(
         _ => (wanted < 0.0).then_some(tuning.brake),
     };
     if let Some(strongest) = brakes {
-        return (wanted.clamp(-strongest, strongest) / WHEELS as f32, 0.0);
+        return Push::Brakes(wanted.clamp(-strongest, strongest) / WHEELS as f32);
     }
     if !chassis.drive.turns(mount.axle) {
-        return (0.0, 0.0);
+        return Push::Engine(0.0);
     }
     let driven = chassis
         .wheels
         .iter()
         .filter(|m| chassis.drive.turns(m.axle))
         .count();
-    let push = wanted.clamp(-strongest, strongest) / driven as f32;
-    (push, push.abs())
+    Push::Engine(wanted.clamp(-strongest, strongest) / driven as f32)
 }
 
-/// What a wheel carries, 0 in the air.
-fn spring(body: &Body, normal: Vec3, height: f32, velocity: Vec3, tuning: &Tuning) -> f32 {
-    let leaning = (body.orientation * Vec3::Y).dot(normal);
-    if leaning < FLATTEST {
-        return 0.0;
-    }
-    let compression = tuning.sag - height / leaning;
-    if compression <= 0.0 {
-        return 0.0;
-    }
-    let stiffness = tuning.gravity / tuning.sag;
-    let softened = stiffness.min(HARDEST);
+fn stiffness(tuning: &Tuning) -> f32 {
+    (tuning.gravity / tuning.sag).min(HARDEST)
+}
+
+/// What a wheel carries.
+fn spring(compression: f32, rising: f32, tuning: &Tuning) -> f32 {
+    let stiffness = stiffness(tuning);
     let beyond = (compression - tuning.sag - TRAVEL).max(0.0);
-    let damping = 2.0 * tuning.damping * softened.sqrt();
+    let damping = 2.0 * tuning.damping * stiffness.sqrt();
     let carried =
-        softened * (compression - tuning.sag) + tuning.gravity + HARDENING * softened * beyond
-            - damping * velocity.dot(normal);
+        stiffness * (compression - tuning.sag) + tuning.gravity + HARDENING * stiffness * beyond
+            - damping * rising;
     carried.max(0.0) / WHEELS as f32
-}
-
-impl Body {
-    /// Moves freely for a tick under these forces.
-    pub(crate) fn move_by(&mut self, total: Vec3, twist: Vec3, chassis: &Chassis) {
-        let centre = self.orientation * chassis.centre_of_gravity;
-        let velocity = self.velocity + self.spin.cross(centre) + total * STEP;
-        let middle = self.position + centre + velocity * STEP;
-        self.spin += twist * STEP;
-        let turned = Quat::from_scaled_axis(self.spin * STEP) * self.orientation;
-        self.orientation = turned.normalize();
-        let centre = self.orientation * chassis.centre_of_gravity;
-        self.position = middle - centre;
-        self.velocity = velocity - self.spin.cross(centre);
-    }
 }
 
 #[cfg(test)]
@@ -350,16 +514,19 @@ mod tests {
 
     use super::*;
     use crate::chassis::Drive;
+    use crate::time::STEP;
 
     const GO: Demand = Demand {
         input: DriveInput {
             steer: Steer::STRAIGHT,
             pedal: Pedal::Accelerate,
+            acceleration: Acceleration::Automatic,
             drift: Button::Up,
             item: None,
         },
         is_boosted: false,
         is_drifting: false,
+        reach: Reach::Free,
     };
     const BOOSTED: Demand = Demand {
         is_boosted: true,
@@ -541,6 +708,23 @@ mod tests {
             let forces = held(drive, GO);
             assert!((forces[free] - coasting[free]).abs() < 1e-3);
             assert!(forces[pushing] < 0.99 * coasting[pushing]);
+        }
+    }
+
+    #[test]
+    fn a_drift_turns_as_much_as_it_is_steered() {
+        let of = |acceleration| {
+            let tuning = Tuning::default();
+            Turning::of(24.0, acceleration, &Chassis::COMMON, &tuning)
+        };
+        let (automatic, manual) = (of(Acceleration::Automatic), of(Acceleration::Manual));
+        assert!(automatic.drifting(1.0) <= automatic.upright + 1e-4);
+        assert!(manual.drifting(1.0) > manual.upright);
+        for turning in [automatic, manual] {
+            for steer in [-1.0, -0.3, 0.0, 0.6, 1.0] {
+                let back = turning.steers_drift(turning.drifting(steer));
+                assert!((back - steer).abs() < 1e-3, "{steer} {back}");
+            }
         }
     }
 

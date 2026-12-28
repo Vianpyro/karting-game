@@ -35,7 +35,7 @@ fn whole_race(race: &mut Race) -> (Vec<Event>, usize) {
 }
 
 fn falls(events: &[Event]) -> usize {
-    let fell = |e: &&Event| matches!(e, Event::Kart(_, KartEvent::Fell));
+    let fell = |e: &&Event| matches!(e, Event::Kart(_, KartEvent::Fell | KartEvent::PutBack));
     events.iter().filter(fell).count()
 }
 
@@ -105,7 +105,7 @@ fn only_karts_that_nobody_drives_are_given_to_bots() {
         steer: Steer::new(-0.5),
         pedal: Pedal::Brake,
         drift: Button::Down,
-        item: None,
+        ..DriveInput::default()
     };
     let inputs = bots::complete(&race, &[None, Some(player)]);
     assert_eq!(inputs.len(), 3);
@@ -135,7 +135,7 @@ proptest! {
                 steer: Steer::new(steer),
                 pedal: if brakes { Pedal::Brake } else { Pedal::Accelerate },
                 drift: if drifts { Button::Down } else { Button::Up },
-                item: None,
+                ..DriveInput::default()
             };
             (0..60).for_each(|_| { step(&mut race, &[Some(input)]); });
         }

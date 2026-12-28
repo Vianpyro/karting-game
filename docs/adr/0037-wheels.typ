@@ -21,23 +21,33 @@ Until now a kart was a point with a heading. Steering turned the heading at a ra
 
 === Decision
 
-`Body` has an orientation, a spin and the angle of its front wheels. At each tick, every wheel looks for the road under it. A spring carries the kart there, a sideways force resists sliding, and the engine or the brakes push along the wheel. The sum of these forces moves and turns the body, and no other code sets its heading. Contacts between karts are still those of spheres.
+`Body` has an orientation, a spin and the angle of its front wheels. At each tick, every wheel looks for the road under it. A spring carries the kart there, a sideways force resists sliding, and the engine or the brakes push along the wheel. The sum of these forces moves and turns the body, and no other code sets its heading. Each kart has two balls for its contacts with others, one in front and one behind, so that a push on a corner turns it.
 
 The driver turns the front wheels. The furthest angle shrinks with speed, so that full steering turns a kart as fast as before without making it slide. In a drift the front wheels point where the kart is going and the driver steers from there, which keeps the drift from growing into a spin. The charge of a drift only grows while a wheel behind slides.
 
 A driven wheel in the air loses its share of the push. Every wheel on the ground brakes. A wheel that pushes holds the kart less sideways.
 
-`Chassis` says where the wheels and the weight are, and which axle the engine turns. Every vehicle has the same one for now, with a weight too low to tip on a flat road.
+`Chassis` says where the wheels and the weight are, and which axle the engine turns. Every vehicle has the same one for now. It tips beyond 1.2 times gravity sideways, which full steering only reaches with a boost. A bar between the two wheels of an axle keeps the kart from leaning much before that.
+
+The body touches the ground at twelve points. A kart whose body touches it while no driven wheel does is stranded. After one second it goes back to the middle of the road where it is, waits as after a fall, and is protected for two seconds, during which contacts push it without turning it. In the air, the brake stops the rotation of a kart and steering does nothing.
+
+Three limits on the sideways force keep beginners on their wheels:
+
+- With automatic acceleration, a drift turns no faster than what tips the kart. With manual acceleration it has no such limit, and a drift held to its side for a second rolls the kart over. The input says which one the player uses.
+- A kart that comes out of a drift, or was touched at less than 10 m/s, settles. Until its slide ends, its wheels hold it with three quarters of what would tip it. A harder contact has no limit.
+- The same limit applies to a protected kart.
+
+While a kart settles, its four wheels are limited together. Limiting each of them alone left no difference between the axles to straighten the kart, and one that braked out of a drift spun around, then tipped. For the same reason the brakes push along the kart, whatever the angle of its front wheels.
 
 Two forces are weaker than in a real vehicle. A push away from the middle turns the kart by half of what it should, or two wheels on the verge would throw a beginner off the road. Braking moves the weight ahead by less than half, because a kart that braked in a turn used to spin. Both are knobs of the workshop.
 
 === Consequences
 
-- The version of the messages and the format of the recordings go up. An older game cannot join, and older recordings are refused.
+- The version of the messages and the format of the recordings go up. An older game cannot join, and older recordings are refused. The page of a phone sends the acceleration mode too. A page of the previous version is still accepted, and drives with automatic acceleration.
 - A kart falls as soon as the wheels of one side pass the edge, where its middle had to pass it before.
-- Around the track of the house, races of bots are 1.4 to 2.5 % shorter, and vehicles stay within 2 % of each other. A test checks the second figure.
-- A tick with ten karts takes 10 µs on the desktop of the owner, against 6.5 µs before.
-- A long drift steered to its side loses less speed than before, 21 m/s in place of 17, and its circle is wider.
+- Around the track of the house, races of bots last as long as before within 1 %, and vehicles stay within 2 % of each other. A test checks the second figure. Another one checks that ten bots finish without rolling over.
+- A tick with ten karts takes 12 µs on the desktop of the owner, against 6.5 µs before.
+- A drift with automatic acceleration can hardly be tightened at full speed, since a drift that is not steered is already close to the limit.
 
 #validation("V-0037")[
   The owner finds driving at least as good as before on a keyboard, a gamepad and a phone. New players finish their first race without asking how to stay on the road.
