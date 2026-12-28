@@ -1,4 +1,6 @@
-use protocol::pairing::{PairReply, PairRequest, Pass, PhoneKey, SecretError, ServerNumber, Token};
+use protocol::pairing::{
+    Ask, Menu, PairReply, PairRequest, Pass, PhoneKey, SecretError, ServerNumber, Token,
+};
 
 #[test]
 fn a_secret_is_written_in_hexadecimal() {
@@ -56,4 +58,13 @@ fn a_pass_tells_which_server_gave_it() {
     assert_eq!(pass, Pass::new(bytes));
     assert_eq!(ServerNumber::read(&bytes), Some(number));
     assert_eq!(ServerNumber::read(&[7]), None);
+}
+
+#[test]
+fn a_menu_lets_phones_ask_for_what_it_can_do() {
+    for ask in [Ask::Start, Ask::Left, Ask::Press, Ask::Back, Ask::Page] {
+        assert!(!Menu::Closed.allows(ask), "{ask:?}");
+        assert!(Menu::Open.allows(ask), "{ask:?}");
+        assert_eq!(Menu::Guest.allows(ask), ask != Ask::Start, "{ask:?}");
+    }
 }

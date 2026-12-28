@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
-use sim::{GridSize, KNOBS, Tuning, TuningError, Values};
+mod common;
+
+use sim::{Grid, GridSize, KNOBS, Race, Tuning, TuningError, Values};
 
 fn changed(change: impl Fn(&mut Values)) -> Result<Tuning, TuningError> {
     let mut values = Values::default();
@@ -107,4 +109,15 @@ fn a_knob_is_equal_to_itself_only() {
 fn a_grid_keeps_its_size() {
     let sizes = [1, 7, 10].map(|karts| GridSize::new(karts).unwrap().get());
     assert_eq!(sizes, [1, 7, 10]);
+}
+
+#[test]
+fn each_kart_drives_with_the_character_of_its_vehicle() {
+    let grid = Grid::filled([], GridSize::FULL);
+    let race = Race::new(common::house(), grid, Tuning::default());
+    for (id, entrant) in race.grid().karts().zip(race.entrants().entrants()) {
+        let tuning = race.tuning_of(id);
+        let wanted = Tuning::default().suited(entrant.vehicle.character());
+        assert_eq!(*tuning, wanted, "{entrant:?}");
+    }
 }

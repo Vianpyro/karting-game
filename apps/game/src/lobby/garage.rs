@@ -666,10 +666,12 @@ mod tests {
             let before = rack.pick_of(Wish::default().at(place));
             let changes = changed_by(&mut app, pick);
             assert_eq!(changes.len(), rack.picks().len());
+            // The virtual graphics card of the macOS runners draws no kart, as in set.rs.
+            let least = if cfg!(target_os = "macos") { 0.01 } else { 0.1 };
             // The others may show a neighbour that changed.
             for (one, share) in changes {
                 assert!(
-                    one != before && one != pick || share > 0.1,
+                    one != before && one != pick || share > least,
                     "{one:?}: {share}"
                 );
             }
