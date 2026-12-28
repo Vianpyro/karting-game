@@ -24,7 +24,7 @@ use crate::settings::{Look, Settings};
 use crate::sunlight::{self, Casts, Shadows};
 use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 use showroom::Showpiece;
-use speed::Digits;
+use speed::{Clock, Faces, Leaves};
 use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
@@ -233,7 +233,7 @@ pub(crate) struct Plan {
     pad: Mesh,
     pads: Vec<Transform>,
     karts: Vec<(Model, Built)>,
-    digits: [[Mesh; 10]; GRID_PLACES],
+    leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
     showpiece: Showpiece,
     places: Places,
@@ -281,7 +281,9 @@ impl Plan {
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
                 .collect(),
-            digits: Digits::shapes(|place| Toy::of(place, Entrant::of_place(place), look)),
+            leaves: std::array::from_fn(|place| {
+                Toy::of(place, Entrant::of_place(place), look).leaves()
+            }),
             riders: Rider::all()
                 .map(|rider| (rider, rider.shape(look)))
                 .collect(),
@@ -356,7 +358,7 @@ impl Plan {
         let spark = keep(Sphere::new(0.13).into());
         // Until a race is on screen, the usual ones are enough to make every pipeline.
         let mut sample = Mesh3d::default();
-        let digits = Digits::new(self.digits, &mut keep);
+        let faces = Faces::new(self.leaves, &mut keep);
         for (model, kart) in self.karts {
             let Built {
                 shape,
@@ -380,9 +382,12 @@ impl Plan {
                         let at = Transform::from_translation(at);
                         kart.spawn((rolls, at, Mesh3d(keep(shape)), toy.clone()));
                     }
-                    for card in digits.cards(model.place, speed) {
-                        kart.spawn((card, toy.clone()));
-                    }
+                    kart.spawn((Clock::of(model), speed, Visibility::default()))
+                        .with_children(|clock| {
+                            for leaf in faces.leaves(model.place) {
+                                clock.spawn((leaf, toy.clone()));
+                            }
+                        });
                     for at in flames {
                         kart.spawn((
                             Flame(model.place),
@@ -411,7 +416,7 @@ impl Plan {
             ));
         }
         commands.insert_resource(sparks);
-        commands.insert_resource(digits);
+        commands.insert_resource(faces);
         let sample = (sample, sieve.clone());
         commands.insert_resource(KartPaints {
             solid: toy.clone(),

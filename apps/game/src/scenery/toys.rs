@@ -20,7 +20,7 @@ mod made {
 
     include!(concat!(env!("OUT_DIR"), "/toys.rs"));
 }
-use made::{NUMBERS, PEG, hats};
+use made::{LEAVES, NUMBERS, PEG, hats};
 
 static VERTICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vertices.bin"));
 static INDICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/indices.bin"));
@@ -98,7 +98,7 @@ pub(super) struct Kart {
     pub(super) seat: Vec3,
     /// Where the race number goes on the bonnet.
     front: Transform,
-    /// Where the middle digit of the speed goes, behind the driver.
+    /// Where the clock that tells the speed is, behind the driver.
     pub(super) speed: Transform,
     /// Where the flames of a boost leave from, along y.
     pub(super) flames: &'static [Transform],
@@ -141,9 +141,13 @@ impl Toy {
         join(shape.0.iter().map(|layer| layer.mesh(self.coat(layer))))
     }
 
-    /// Lies flat, lit as something high on the kart.
-    pub(super) fn digit(self, digit: usize) -> Mesh {
-        carried(self.mesh(&NUMBERS[digit]), self.place, 1.0)
+    /// The top and the bottom of each face of its clock, lit as something high on the kart.
+    pub(super) fn leaves(self) -> [[Mesh; 2]; LEAVES.len()] {
+        LEAVES.each_ref().map(|halves| {
+            halves
+                .each_ref()
+                .map(|leaf| carried(self.mesh(leaf), self.place, 1.0))
+        })
     }
 
     /// Around their seat, which is about as high in every kart.
@@ -160,7 +164,7 @@ impl Toy {
     /// Around its hinge.
     pub(super) fn bonnet(self) -> Mesh {
         let bonnet = &self.kart.bonnet;
-        let number = self.mesh(&NUMBERS[self.place + 1]);
+        let number = self.mesh(&NUMBERS[self.place]);
         let number = number.transformed_by(self.kart.front);
         let whole = join([self.mesh(&bonnet.shape), number.translated_by(-bonnet.at)]);
         carried(whole, self.place, bonnet.at.y)

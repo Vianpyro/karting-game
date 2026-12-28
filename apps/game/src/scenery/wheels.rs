@@ -16,7 +16,7 @@ pub(super) struct Built {
     pub(super) shape: Mesh,
     /// Each one with where it goes on the kart.
     pub(super) rolling: Vec<(Rolling, Vec3, Mesh)>,
-    /// Where the middle digit of the speed goes.
+    /// Where the clock that tells the speed is.
     pub(super) speed: Transform,
     pub(super) flames: &'static [Transform],
 }

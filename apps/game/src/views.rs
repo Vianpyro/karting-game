@@ -1,14 +1,11 @@
 //! One chase camera per local player.
 
-use std::time::Duration;
-
 use bevy::camera::Viewport;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
-use bevy::time::common_conditions::on_timer;
 use director::Mount;
 use sim::{Body, Kart, KartId, Motion};
 use track::Track;
@@ -34,9 +31,6 @@ const SWING: f32 = 5.0;
 const LEAN: f32 = 0.75;
 /// Below this speed the direction of the movement says nothing.
 const MOVING: f32 = 4.0;
-
-/// How long a speed stays, so that it can be read.
-const READABLE: Duration = Duration::from_millis(100);
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((
@@ -73,7 +67,7 @@ pub fn plugin(app: &mut App) {
                 (
                     scenery::seat_karts,
                     scenery::move_karts,
-                    scenery::speed::turn_cards.run_if(on_timer(READABLE)),
+                    scenery::speed::tell,
                     scenery::paint_karts,
                     scenery::wheels::roll,
                     scenery::move_shadows,

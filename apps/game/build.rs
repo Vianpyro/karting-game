@@ -10,8 +10,10 @@ use gltf::Node;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-/// From zero to the last place of the grid.
-const NUMBERS: usize = 11;
+/// One for each place of the grid.
+const NUMBERS: usize = 10;
+/// The faces of a flip clock, where the blank one comes last.
+const FACES: [&str; 11] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "blank"];
 const WHEELS: [&str; 4] = [
     "wheel_front_left",
     "wheel_front_right",
@@ -218,8 +220,18 @@ fn main() -> Outcome<()> {
         code,
         "}}\npub(super) static NUMBERS: [Shape; {NUMBERS}] = ["
     )?;
-    for number in 0..NUMBERS {
+    for number in 1..=NUMBERS {
         writeln!(code, "{},", toys.shape(&format!("number/{number}"), SMALL)?)?;
+    }
+    writeln!(
+        code,
+        "];\npub(super) static LEAVES: [[Shape; 2]; {}] = [",
+        FACES.len()
+    )?;
+    for face in FACES {
+        let top = toys.shape(&format!("leaf/{face}_top"), SMALL)?;
+        let bottom = toys.shape(&format!("leaf/{face}_bottom"), SMALL)?;
+        writeln!(code, "[{top}, {bottom}],")?;
     }
     writeln!(code, "];")?;
     if let Some(name) = toys.nodes.keys().next() {

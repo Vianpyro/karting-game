@@ -4,7 +4,7 @@ import math
 
 from mathutils import Euler, Vector
 
-from shapes import Coat, anchor, ball, box, join, ring, rod, tube
+from shapes import Coat, anchor, ball, box, cut, join, ring, rod, text, tube
 
 PAINT = Coat("#ffffff", "lacquer", "paint")
 ACCENT = Coat("#ffffff", "lacquer", "accent")
@@ -17,7 +17,7 @@ GOLD, STEEL = Coat("#f2b632", "metal"), Coat("#c3ccd6", "metal")
 PLANK, PLANK_DARK = Coat("#c98d52", "wood"), Coat("#a9713f", "wood")
 WOOL, SNOW = Coat("#e9dcc2", "felt"), Coat("#efe9dc", "felt")
 INK, AUBURN = Coat("#33291f", "felt"), Coat("#a5512d", "felt")
-STRAW, CARD = Coat("#e8c572", "card"), Coat("#fff3d6", "card")
+STRAW, BEECH = Coat("#e8c572", "card"), Coat("#f3d9ae", "wood")
 
 SIDEWAYS = (0, math.pi / 2, 0)
 BACKWARDS = (math.pi / 2, 0, 0)
@@ -32,21 +32,34 @@ def plate(name, at, radius, lean, front=False):
     return tube(at, radius, 0.04, CREAM, turn, 24, 0.012)
 
 
-def scoreboard(name, at, lean, size=0.24):
-    """A board with three cards, each hung from a ring, for the digits of the speed. It is read from
-    behind."""
+def flip_clock(name, at, lean, size=0.24):
+    """A wooden case for the leaves that tell the speed, which hang from a brass pin. It is read
+    from behind."""
     turn = (lean, 0, 0)
     middle, turned = Vector(at), Euler(turn).to_matrix()
 
     def on(x, y, z):
         return tuple(middle + turned @ Vector((x, y, z)))
 
-    anchor(name, on(0, 0, 0.038), turn, size)
-    pieces = [box(at, (0.76, 0.36, 0.04), PLANK_DARK, 0.03, turn)]
-    for x in (-0.23, 0, 0.23):
-        pieces.append(box(on(x, -0.01, 0.026), (0.215, 0.29, 0.02), CARD, 0.012, turn))
-        pieces.append(ring(on(x, 0.145, 0.03), 0.034, 0.011, GOLD, (lean, math.pi / 2, 0), 8, 3))
+    anchor(name, on(0, 0, 0.04), turn, size)
+    pieces = [box(at, (0.78, 0.37, 0.04), PLANK_DARK, 0.02, turn)]
+    for side in (-1, 1):
+        pieces.append(box(on(side * 0.37, 0, 0.04), (0.04, 0.37, 0.06), PLANK_DARK, 0, turn))
+        pieces.append(box(on(0, side * 0.17, 0.04), (0.72, 0.03, 0.06), PLANK_DARK, 0, turn))
+    pieces.append(rod(on(-0.36, 0, 0.045), on(0.36, 0, 0.045), 0.011, GOLD, 6))
     return pieces
+
+
+def leaves():
+    """The two halves of every card of a flip clock, around the pin they hang from."""
+    for face in (*"0123456789", "blank"):
+        for half, side in (("top", 1), ("bottom", -1)):
+            pieces = [box((0, side * 0.315, 0), (0.9, 0.57, 0.06), BEECH, 0)]
+            if face != "blank":
+                digit = text(face, 1.4, DARK, 0.02)
+                digit.location.z = 0.035
+                pieces.append(cut(digit, side))
+            join(f"leaf/{face}_{half}", pieces)
 
 
 def steering(seat, tilt=0.58):
