@@ -744,6 +744,10 @@ mod tests {
         let mut app = begun(Theme::Light, |_| {});
         update_until(&mut app, Stills::are_posing);
         app.update();
+        assert!(
+            !app.world().resource::<Preview>().is_playing(),
+            "it does not wait for its picture"
+        );
         assert_eq!(orders::<Photographer>(&mut app), [-2; 3]);
         assert_eq!(pictures(&mut app), [Visibility::Hidden; 3]);
         let world = app.world_mut();
