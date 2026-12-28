@@ -12,12 +12,12 @@ use bevy::window::PrimaryWindow;
 use net::testing::{FakePhone, open_station, start_server};
 use protocol::invitation::RoomRequest;
 use protocol::pairing::{Menu, PhoneKey};
-use sim::Vehicle;
+use sim::{Driver, Vehicle};
 
-use super::front::{Goal, Way};
+use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
-use super::{Answer, Card, Draft, Entrance, Front, Then, Tile, plugin};
+use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
 use crate::cardboard::{EDGE, Tiled};
 use crate::choice::tests::offer_of;
 use crate::choice::{Offer, Steps};
@@ -50,13 +50,14 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app
 }
 
-fn screens() -> [(Front, Hand); 8] {
+fn screens() -> [(Front, Hand); 9] {
     [
         (Front::Tiles(Tile::Play), Hand::Keyboard),
         (Front::Tiles(Tile::Online(Entrance::Join)), Hand::Keyboard),
         (Front::Settings(Page::Game.first()), Hand::Keyboard),
         (Front::Settings(Page::Sound.first()), Hand::Keyboard),
-        (Front::Garage, Hand::Keyboard),
+        (Front::Garage(Rack::Vehicles), Hand::Keyboard),
+        (Front::Garage(Rack::Drivers), Hand::Keyboard),
         (Front::Code(Draft::default()), Hand::Keyboard),
         (
             Front::Code(Draft::default()),
@@ -350,7 +351,9 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Karts(-1),
         Goal::Karts(1),
         Goal::Garage,
-        Goal::Vehicle(Vehicle::Tractor),
+        Goal::Rack(Rack::Drivers),
+        Goal::Pick(Pick::Vehicle(Vehicle::Tractor)),
+        Goal::Pick(Pick::Driver(Driver::Propeller)),
         Goal::Stay,
         Goal::Leave,
         Goal::Back,

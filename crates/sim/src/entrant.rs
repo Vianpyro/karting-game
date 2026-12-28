@@ -1,0 +1,199 @@
+//! Who takes part in a race: a driver in a vehicle, on each place of the grid.
+
+use serde::{Deserialize, Serialize};
+use track::GRID_PLACES;
+
+use crate::race::{GridSize, GridSizeError};
+use crate::vehicle::Vehicle;
+
+macro_rules! drivers {
+    ($($name:ident)*) => {
+        /// Who sits in a vehicle, named after what they wear. It changes nothing to how it drives.
+        /// A new one is a name here, a hat in `models/drivers.py` and a name in the texts.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum Driver {
+            $($name,)*
+        }
+
+        impl Driver {
+            /// In the order players see them.
+            pub const ALL: &[Self] = &[$(Self::$name,)*];
+        }
+    };
+}
+
+drivers! { Helmet Aviator Chef Crown Beanie Straw Buns Curls Wizard Propeller }
+
+const _: () = assert!(
+    Driver::ALL.len() >= GRID_PLACES,
+    "a full grid has different drivers"
+);
+
+/// On one place of the grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Entrant {
+    pub vehicle: Vehicle,
+    pub driver: Driver,
+}
+
+impl Entrant {
+    /// For a place where nobody chose. Vehicles take turns along the grid, and drivers differ.
+    pub fn of_place(place: usize) -> Self {
+        Self {
+            vehicle: Vehicle::ALL[place % Vehicle::ALL.len()],
+            driver: Driver::ALL[place % Driver::ALL.len()],
+        }
+    }
+}
+
+/// What a player chose so far. The rest depends on their place, so that friends who choose
+/// nothing differ even when they play from several stations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wish {
+    pub vehicle: Option<Vehicle>,
+    pub driver: Option<Driver>,
+}
+
+impl Wish {
+    pub fn at(self, place: usize) -> Entrant {
+        let usual = Entrant::of_place(place);
+        Entrant {
+            vehicle: self.vehicle.unwrap_or(usual.vehicle),
+            driver: self.driver.unwrap_or(usual.driver),
+        }
+    }
+}
+
+/// The entrant of each kart of a race.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<Entrant>", into = "Vec<Entrant>")]
+pub struct Grid(Vec<Entrant>);
+
+impl Grid {
+    pub fn size(&self) -> GridSize {
+        // Checked when it was made.
+        GridSize::new(self.0.len()).unwrap_or(GridSize::FULL)
+    }
+
+    pub fn entrants(&self) -> &[Entrant] {
+        &self.0
+    }
+
+    /// `players` come first, and bots have the other places. They leave its driver to a player.
+    pub fn filled(players: impl IntoIterator<Item = Entrant>, size: GridSize) -> Self {
+        let mut all: Vec<_> = players.into_iter().take(size.get()).collect();
+        let bots = (all.len()..size.get()).map(Entrant::of_place);
+        let players = all.clone();
+        let is_taken = |driver| players.iter().any(|player| player.driver == driver);
+        let is_usual = |driver| bots.clone().any(|bot| bot.driver == driver);
+        let free = Driver::ALL.iter().copied();
+        let mut free = free.filter(|driver| !is_taken(*driver) && !is_usual(*driver));
+        all.extend(bots.clone().map(|bot| {
+            Entrant {
+                driver: Some(bot.driver)
+                    .filter(|driver| !is_taken(*driver))
+                    .or_else(|| free.next())
+                    .unwrap_or(bot.driver),
+                ..bot
+            }
+        }));
+        Self(all)
+    }
+}
+
+impl TryFrom<Vec<Entrant>> for Grid {
+    type Error = GridSizeError;
+
+    fn try_from(entrants: Vec<Entrant>) -> Result<Self, GridSizeError> {
+        match entrants.len() {
+            1..=GRID_PLACES => Ok(Self(entrants)),
+            _ => Err(GridSizeError),
+        }
+    }
+}
+
+impl From<Grid> for Vec<Entrant> {
+    fn from(grid: Grid) -> Self {
+        grid.0
+    }
+}
+
+/// Karts that all drive as the [`Tuning`](crate::Tuning) says.
+impl From<GridSize> for Grid {
+    fn from(size: GridSize) -> Self {
+        let vehicle = Vehicle::Clockwork;
+        let places = (0..size.get()).map(Entrant::of_place);
+        Self(places.map(|usual| Entrant { vehicle, ..usual }).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    fn drivers(grid: &Grid) -> Vec<Driver> {
+        grid.entrants().iter().map(|one| one.driver).collect()
+    }
+
+    #[test]
+    fn whoever_chooses_nothing_differs_from_the_others() {
+        let all: HashSet<_> = (0..GRID_PLACES)
+            .map(|n| Wish::default().at(n).driver)
+            .collect();
+        assert_eq!(all.len(), GRID_PLACES);
+        let wish = Wish {
+            driver: Some(Driver::Wizard),
+            ..Wish::default()
+        };
+        let usual = Entrant::of_place(3);
+        assert_eq!(wish.at(3).driver, Driver::Wizard);
+        assert_eq!(wish.at(3).vehicle, usual.vehicle);
+    }
+
+    #[test]
+    fn players_come_before_the_bots() {
+        let size = GridSize::new(6).unwrap();
+        let player = Entrant {
+            vehicle: Vehicle::Tractor,
+            driver: Driver::Helmet,
+        };
+        let grid = Grid::filled([player; 2], size);
+        let mut expected: Vec<_> = (0..6).map(Entrant::of_place).collect();
+        expected[..2].fill(player);
+        assert_eq!(grid.entrants(), expected);
+        assert_eq!(grid.size(), size);
+        assert_eq!(Grid::filled([player; 12], size).entrants(), [player; 6]);
+    }
+
+    #[test]
+    fn bots_never_have_the_driver_of_a_player_nor_of_each_other() {
+        for players in 0..=GRID_PLACES {
+            // Those that the last places usually have.
+            let chosen = (0..players).map(|n| Entrant::of_place(GRID_PLACES - 1 - n));
+            let grid = Grid::filled(chosen, GridSize::FULL);
+            let different: HashSet<_> = drivers(&grid).into_iter().collect();
+            assert_eq!(different.len(), GRID_PLACES, "{players} players");
+        }
+        let chosen = Entrant {
+            driver: Driver::Crown,
+            ..Entrant::of_place(0)
+        };
+        let grid = Grid::filled([chosen], GridSize::FULL);
+        let mut expected = Driver::ALL.to_vec();
+        expected.swap(0, 3);
+        assert_eq!(drivers(&grid), expected, "only one bot gives way");
+    }
+
+    #[test]
+    fn a_grid_travels_as_its_entrants() {
+        for count in [0, 11] {
+            let entrants = vec![Entrant::of_place(0); count];
+            assert_eq!(Grid::try_from(entrants), Err(GridSizeError));
+        }
+        let entrants: Vec<_> = (1..3).map(Entrant::of_place).collect();
+        let grid = Grid::try_from(entrants.clone()).unwrap();
+        assert_eq!(Vec::from(grid), entrants);
+    }
+}

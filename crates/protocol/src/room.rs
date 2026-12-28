@@ -1,7 +1,7 @@
 //! What a station and the server say to each other on the reliable stream of a room.
 
 use serde::{Deserialize, Serialize};
-use sim::{Grid, GridSize, Vehicle};
+use sim::{Grid, GridSize, Wish};
 
 use crate::invitation::EntryRefusal;
 use crate::pairing::{Pass, StationKey};
@@ -26,8 +26,8 @@ pub enum ServerMessage {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StationMessage {
-    /// What each person who plays on this station drives.
-    Players(Vec<Vehicle>),
+    /// What each person who plays on this station chose.
+    Players(Vec<Wish>),
     /// Only the host is listened to, here and below. Bots drive the karts that no player has.
     Grid(GridSize),
     /// Also races again once a race is over.

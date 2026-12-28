@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy::prelude::Resource;
 use protocol::invitation::RoomCode;
-use sim::Vehicle;
+use sim::{Driver, Entrant, Vehicle, Wish};
 use sound::Touch;
 
 use crate::choice::Steps;
@@ -28,8 +28,8 @@ pub enum Front {
         card: Card,
         then: Then,
     },
-    /// Players take their vehicles, all at the same time.
-    Garage,
+    /// Players choose from a shelf, all at the same time.
+    Garage(Rack),
     /// The code of a room is being typed.
     Code(Draft),
     Leaving {
@@ -53,6 +53,69 @@ pub enum Card {
     Mode(usize),
     /// Of a Grand Prix.
     Cup(usize),
+}
+
+/// A shelf of the garage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rack {
+    Vehicles,
+    Drivers,
+}
+
+/// What a player takes from a shelf.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    Vehicle(Vehicle),
+    Driver(Driver),
+}
+
+impl Rack {
+    pub(crate) const ALL: [Self; 2] = [Self::Vehicles, Self::Drivers];
+
+    pub(crate) fn other(self) -> Self {
+        match self {
+            Self::Vehicles => Self::Drivers,
+            Self::Drivers => Self::Vehicles,
+        }
+    }
+
+    /// In the order they are seen.
+    pub(crate) fn picks(self) -> Vec<Pick> {
+        match self {
+            Self::Vehicles => Vehicle::ALL.iter().copied().map(Pick::Vehicle).collect(),
+            Self::Drivers => Driver::ALL.iter().copied().map(Pick::Driver).collect(),
+        }
+    }
+
+    /// The one that this entrant has.
+    pub(crate) fn pick_of(self, entrant: Entrant) -> Pick {
+        match self {
+            Self::Vehicles => Pick::Vehicle(entrant.vehicle),
+            Self::Drivers => Pick::Driver(entrant.driver),
+        }
+    }
+}
+
+impl Pick {
+    pub(crate) fn rack(self) -> Rack {
+        match self {
+            Self::Vehicle(_) => Rack::Vehicles,
+            Self::Driver(_) => Rack::Drivers,
+        }
+    }
+
+    pub(crate) fn wished(self, wish: Wish) -> Wish {
+        match self {
+            Self::Vehicle(vehicle) => Wish {
+                vehicle: Some(vehicle),
+                ..wish
+            },
+            Self::Driver(driver) => Wish {
+                driver: Some(driver),
+                ..wish
+            },
+        }
+    }
 }
 
 /// What the last step leads to.
@@ -149,7 +212,8 @@ pub(crate) enum Goal {
     /// Other cards of the same step.
     Leaf(Way),
     Garage,
-    Vehicle(Vehicle),
+    Rack(Rack),
+    Pick(Pick),
     Row(Row),
     Page(Page),
     Stay,
@@ -189,9 +253,9 @@ pub(crate) enum Order {
     Turn(Row, i8),
     /// Whoever has no player yet gets one, who chooses there.
     EnterGarage,
-    /// The player of this device takes the vehicle beside theirs, or this one.
-    Browse(Way),
-    Take(Vehicle),
+    /// The player of this device takes what is beside theirs on this shelf, or this one.
+    Browse(Rack, Way),
+    Take(Pick),
     Create,
     Enter(RoomCode),
     LeaveRoom,
@@ -311,7 +375,8 @@ pub(crate) fn line(cards: usize, columns: Columns) -> usize {
     match (columns, cards) {
         (_, 0 | 1) => 1,
         (Columns::Two, 2..=4) => 2,
-        (Columns::Two, _) => 3,
+        (Columns::Two, 5 | 6) => 3,
+        (Columns::Two, _) => 5,
         (Columns::One, 2 | 3) => 1,
         (Columns::One, _) => 2,
     }
@@ -372,7 +437,10 @@ impl Front {
                 let (card, then) = (*card, *then);
                 self.on_steps(card, then, act, around)
             }
-            Self::Garage => self.on_garage(act),
+            Self::Garage(rack) => {
+                let rack = *rack;
+                self.on_garage(rack, act)
+            }
             Self::Code(_) => self.on_code(act),
             Self::Leaving { from, answer } => {
                 let (from, answer) = (*from, *answer);
@@ -403,6 +471,7 @@ impl Front {
             (Self::Tiles(on), Goal::Tile(tile)) => *on == tile,
             (Self::Settings(on), Goal::Row(row)) => *on == row,
             (Self::Settings(on), Goal::Page(page)) => Page::of(*on) == page,
+            (Self::Garage(on), Goal::Rack(rack)) => *on == rack,
             (Self::Choosing { card: on, .. }, Goal::Card(card)) => *on == card,
             (Self::Code(draft), Goal::Letter(at)) => draft.at == at,
             (Self::Leaving { answer, .. }, Goal::Stay) => *answer == Answer::Stay,
@@ -454,7 +523,7 @@ impl Front {
             Act::Create | Act::Join => Reply::heard(Touch::Refused),
             Act::Settings => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             Act::Garage | Act::Click(Goal::Garage) => {
-                *self = Self::Garage;
+                *self = Self::Garage(Rack::Vehicles);
                 Reply::ask(Order::EnterGarage, Touch::Press)
             }
             Act::Back | Act::Click(Goal::Back) => {
@@ -544,10 +613,15 @@ impl Front {
         Reply::ask(Order::Choose(cup, then), touch)
     }
 
-    fn on_garage(&mut self, act: Act) -> Reply {
+    fn on_garage(&mut self, rack: Rack, act: Act) -> Reply {
         match act {
-            Act::Move(way) => Reply::ask(Order::Browse(way), Touch::Move),
-            Act::Click(Goal::Vehicle(vehicle)) => Reply::ask(Order::Take(vehicle), Touch::Press),
+            Act::Move(way) => Reply::ask(Order::Browse(rack, way), Touch::Move),
+            Act::Click(Goal::Pick(pick)) => Reply::ask(Order::Take(pick), Touch::Press),
+            Act::Page => self.go(Self::Garage(rack.other()), Touch::Move),
+            Act::Click(Goal::Rack(rack)) => self.go(Self::Garage(rack), Touch::Move),
+            Act::Press if rack == Rack::Vehicles => {
+                self.go(Self::Garage(Rack::Drivers), Touch::Press)
+            }
             Act::Press | Act::Garage => self.go(Self::Tiles(Tile::Play), Touch::Press),
             Act::Back | Act::Click(Goal::Back) => self.go(Self::Tiles(Tile::Play), Touch::Back),
             _ => Reply::NOTHING,
@@ -800,23 +874,38 @@ mod tests {
         ] {
             for act in [Act::Garage, Act::Click(Goal::Garage)] {
                 let entered = after(PLAY, &[act], room);
-                assert_eq!(entered, (Front::Garage, Some(Order::EnterGarage)));
+                let vehicles = Front::Garage(Rack::Vehicles);
+                assert_eq!(entered, (vehicles, Some(Order::EnterGarage)));
             }
         }
-        let inside = |act| after(Front::Garage, &[act], Room::Home);
-        for (act, order) in [
-            (Act::Move(Way::Down), Order::Browse(Way::Down)),
-            (
-                Act::Click(Goal::Vehicle(Vehicle::Racer)),
-                Order::Take(Vehicle::Racer),
-            ),
-        ] {
-            assert_eq!(inside(act), (Front::Garage, Some(order)));
+        for rack in Rack::ALL {
+            let here = Front::Garage(rack);
+            let inside = |act| after(here.clone(), &[act], Room::Home);
+            for pick in rack.picks() {
+                let taken = (here.clone(), Some(Order::Take(pick)));
+                assert_eq!(inside(Act::Click(Goal::Pick(pick))), taken);
+            }
+            let browsed = (here.clone(), Some(Order::Browse(rack, Way::Down)));
+            assert_eq!(inside(Act::Move(Way::Down)), browsed);
+            let other = (Front::Garage(rack.other()), None);
+            for act in [Act::Page, Act::Click(Goal::Rack(rack.other()))] {
+                assert_eq!(inside(act), other);
+            }
+            assert!(here.is_on(Goal::Rack(rack)) && !here.is_on(Goal::Rack(rack.other())));
+            for act in [Act::Back, Act::Garage, Act::Click(Goal::Back)] {
+                assert_eq!(inside(act), (PLAY, None), "{act:?}");
+            }
+            assert_eq!(inside(Act::Start), (PLAY, Some(Order::Start)));
         }
-        for act in [Act::Press, Act::Back, Act::Garage, Act::Click(Goal::Back)] {
-            assert_eq!(inside(act), (PLAY, None), "{act:?}");
-        }
-        assert_eq!(inside(Act::Start), (PLAY, Some(Order::Start)));
+        let pressed = |count| {
+            after(
+                Front::Garage(Rack::Vehicles),
+                &[Act::Press; 2][..count],
+                Room::Home,
+            )
+            .0
+        };
+        assert_eq!([1, 2].map(pressed), [Front::Garage(Rack::Drivers), PLAY]);
     }
 
     #[test]

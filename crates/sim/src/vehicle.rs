@@ -2,9 +2,7 @@
 //! `models/karts.py` and a name in the texts of the game.
 
 use serde::{Deserialize, Serialize};
-use track::GRID_PLACES;
 
-use crate::race::{GridSize, GridSizeError, KartId};
 use crate::tuning::{Tuning, Values};
 
 /// What a vehicle can be better or worse at.
@@ -91,13 +89,6 @@ vehicles! {
     Tractor: 2, 4, 2, 4;
 }
 
-impl Vehicle {
-    /// For a kart that nobody chose. They take turns along the grid.
-    pub fn of_place(place: usize) -> Self {
-        Self::ALL[place % Self::ALL.len()]
-    }
-}
-
 impl Tuning {
     /// The same values for a vehicle of this character.
     pub fn suited(&self, character: Character) -> Self {
@@ -120,61 +111,6 @@ impl Tuning {
             ..**self
         };
         Self::within(values)
-    }
-}
-
-/// The vehicle of each kart of a race.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<Vehicle>", into = "Vec<Vehicle>")]
-pub struct Grid(Vec<Vehicle>);
-
-impl Grid {
-    pub fn size(&self) -> GridSize {
-        // Checked when it was made.
-        GridSize::new(self.0.len()).unwrap_or(GridSize::FULL)
-    }
-
-    pub fn vehicle(&self, kart: KartId) -> Vehicle {
-        let known = self.0.get(kart.index()).copied();
-        known.unwrap_or_else(|| Vehicle::of_place(kart.index()))
-    }
-
-    pub fn vehicles(&self) -> &[Vehicle] {
-        &self.0
-    }
-
-    /// `chosen` come first, and the other places have those nobody chose.
-    pub fn filled(chosen: impl IntoIterator<Item = Vehicle>, size: GridSize) -> Self {
-        let others = (0..).map(Vehicle::of_place);
-        let mut vehicles: Vec<_> = others.take(size.get()).collect();
-        for (place, vehicle) in vehicles.iter_mut().zip(chosen) {
-            *place = vehicle;
-        }
-        Self(vehicles)
-    }
-}
-
-impl TryFrom<Vec<Vehicle>> for Grid {
-    type Error = GridSizeError;
-
-    fn try_from(vehicles: Vec<Vehicle>) -> Result<Self, GridSizeError> {
-        match vehicles.len() {
-            1..=GRID_PLACES => Ok(Self(vehicles)),
-            _ => Err(GridSizeError),
-        }
-    }
-}
-
-impl From<Grid> for Vec<Vehicle> {
-    fn from(grid: Grid) -> Self {
-        grid.0
-    }
-}
-
-/// Karts that all drive as the [`Tuning`] says.
-impl From<GridSize> for Grid {
-    fn from(size: GridSize) -> Self {
-        Self(vec![Vehicle::Clockwork; size.get()])
     }
 }
 
@@ -231,28 +167,5 @@ mod tests {
                 assert_eq!(Tuning::new(*suited), Ok(suited), "{vehicle:?}");
             }
         }
-    }
-
-    #[test]
-    fn chosen_vehicles_come_before_the_others() {
-        let size = GridSize::new(6).unwrap();
-        let grid = Grid::filled([Vehicle::Tractor, Vehicle::Tractor], size);
-        let mut expected: Vec<_> = (0..6).map(Vehicle::of_place).collect();
-        expected[..2].fill(Vehicle::Tractor);
-        assert_eq!(grid.vehicles(), expected);
-        assert_eq!(grid.size(), size);
-        let crowd = [Vehicle::Racer; 12];
-        assert_eq!(Grid::filled(crowd, size).vehicles(), &crowd[..6]);
-    }
-
-    #[test]
-    fn a_grid_travels_as_its_vehicles() {
-        for count in [0, 11] {
-            let vehicles = vec![Vehicle::Racer; count];
-            assert_eq!(Grid::try_from(vehicles), Err(GridSizeError));
-        }
-        let vehicles = vec![Vehicle::Racer, Vehicle::Soapbox];
-        let grid = Grid::try_from(vehicles.clone()).unwrap();
-        assert_eq!(Vec::from(grid), vehicles);
     }
 }

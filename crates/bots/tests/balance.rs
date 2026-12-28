@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::thread;
 
 use bots::Styles;
-use sim::{Grid, Quality, Race, Tuning, Vehicle};
+use sim::{Entrant, Grid, Quality, Race, Tuning, Vehicle};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -13,7 +13,8 @@ const RACES: u16 = 24;
 /// Mean time of a whole race alone on the track, over the same drivers for each vehicle.
 fn time(track: &Arc<Track>, vehicle: Vehicle) -> f32 {
     let times = (0..RACES).map(|seed| {
-        let grid = Grid::try_from(vec![vehicle]).unwrap();
+        let usual = Entrant::of_place(0);
+        let grid = Grid::try_from(vec![Entrant { vehicle, ..usual }]).unwrap();
         let mut race = Race::new(track.clone(), grid, Tuning::default());
         let kart = race.grid().kart(0).unwrap();
         let styles = Styles::drawn(seed);

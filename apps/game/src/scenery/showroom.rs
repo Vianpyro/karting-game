@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
-use sim::Vehicle;
+use sim::{Entrant, Vehicle};
 
 use super::toys::{Toy, kart_of};
 use super::{BRASS, GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
@@ -161,7 +161,11 @@ pub(super) struct Showpiece {
 
 impl Showpiece {
     pub(super) fn new(look: Look) -> Self {
-        let kart = Toy::of(0, OPENED, look);
+        let entrant = Entrant {
+            vehicle: OPENED,
+            ..Entrant::of_place(0)
+        };
+        let kart = Toy::of(0, entrant, look);
         let flat = Quat::from_rotation_x(FRAC_PI_2);
         let part = |shape: Mesh, coat: Coat, at: Vec3| coated(shape, coat).translated_by(at);
         // The engine floats far enough from the ground to be fully lit.

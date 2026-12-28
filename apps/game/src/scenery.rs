@@ -9,7 +9,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
-use sim::{Boost, Motion, Race, Vehicle};
+use sim::{Boost, Driver, Entrant, Motion, Race, Vehicle};
 use sound::Space;
 use track::{GRID_PLACES, Spot, Track, VERGE, Way};
 
@@ -23,7 +23,7 @@ use crate::settings::{Look, Settings};
 use crate::sunlight::{self, Casts, Shadows};
 use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 use showroom::Showpiece;
-use toys::Toy;
+use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
 pub(crate) mod showroom;
@@ -90,8 +90,55 @@ pub(crate) struct Model {
     vehicle: Vehicle,
 }
 
+/// Every place has each driver ready too, who sits in any vehicle.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(crate) struct Rider {
+    place: usize,
+    driver: Driver,
+}
+
+impl Rider {
+    fn all() -> impl Iterator<Item = Self> {
+        let drivers = |place| {
+            let all = Driver::ALL.iter().copied();
+            all.map(move |driver| Self { place, driver })
+        };
+        (0..GRID_PLACES).flat_map(drivers)
+    }
+
+    fn shape(self, look: Look) -> Mesh {
+        let entrant = Entrant {
+            driver: self.driver,
+            ..Entrant::of_place(self.place)
+        };
+        Toy::of(self.place, entrant, look).driver()
+    }
+
+    /// In the race, with what they drive there.
+    fn vehicle_in(self, race: &Race) -> Option<Vehicle> {
+        let entrant = race.entrants().entrants().get(self.place)?;
+        (entrant.driver == self.driver).then_some(entrant.vehicle)
+    }
+}
+
+/// The shapes that cast a shadow, in the order of [`silhouette`]. Colours change nothing to them.
+fn silhouettes(look: Look) -> Vec<Mesh> {
+    let vehicles = Vehicle::ALL.iter().copied();
+    let entrants = vehicles.flat_map(|vehicle| {
+        let drivers = Driver::ALL.iter().copied();
+        drivers.map(move |driver| Entrant { vehicle, driver })
+    });
+    entrants
+        .map(|entrant| Toy::of(0, entrant, look).whole())
+        .collect()
+}
+
+/// Which of the shapes of [`Shadows`] is the one of this entrant.
+pub(crate) fn silhouette(entrant: Entrant) -> usize {
+    entrant.vehicle as usize * Driver::ALL.len() + entrant.driver as usize
+}
+
 impl Model {
-    /// In the order of [`Self::shape`].
     fn all() -> impl Iterator<Item = Self> {
         let vehicles = |place| {
             let all = Vehicle::ALL.iter();
@@ -104,21 +151,20 @@ impl Model {
     }
 
     /// Those of a race, in the order of its places.
-    pub(crate) fn of(race: &Race) -> impl Iterator<Item = Self> {
-        let vehicles = race.vehicles().vehicles().iter().enumerate();
-        vehicles.map(|(place, vehicle)| Self {
+    fn of(race: &Race) -> impl Iterator<Item = Self> {
+        let entrants = race.entrants().entrants().iter().enumerate();
+        entrants.map(|(place, entrant)| Self {
             place,
-            vehicle: *vehicle,
+            vehicle: entrant.vehicle,
         })
     }
 
-    /// Which of the shapes of [`Shadows`] is its own.
-    pub(crate) fn shape(self) -> usize {
-        self.place * Vehicle::ALL.len() + self.vehicle as usize
-    }
-
     fn toy(self, look: Look) -> Toy {
-        Toy::of(self.place, self.vehicle, look)
+        let entrant = Entrant {
+            vehicle: self.vehicle,
+            ..Entrant::of_place(self.place)
+        };
+        Toy::of(self.place, entrant, look)
     }
 
     fn is_in(self, race: &Race) -> bool {
@@ -161,6 +207,7 @@ pub(crate) struct Plan {
     pad: Mesh,
     pads: Vec<Transform>,
     karts: Vec<(Model, Built)>,
+    riders: Vec<(Rider, Mesh)>,
     showpiece: Showpiece,
     places: Places,
     chart: Chart,
@@ -206,18 +253,16 @@ impl Plan {
             chart,
             map: chart.draw(track),
             distance: dress.distance,
-            casts: Casts::new(
-                look,
-                dress.light,
-                casters,
-                Model::all().map(|model| model.toy(look).whole()).collect(),
-            ),
+            casts: Casts::new(look, dress.light, casters, silhouettes(look)),
             ground,
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(Cuboid::new(2.4, 0.06, 2.8).into(), dress.boost),
             pads: pads.collect(),
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
+                .collect(),
+            riders: Rider::all()
+                .map(|rider| (rider, rider.shape(look)))
                 .collect(),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
@@ -321,6 +366,15 @@ impl Plan {
                     }
                 });
         }
+        for (rider, shape) in self.riders {
+            commands.spawn((
+                within.clone(),
+                rider,
+                Visibility::default(),
+                Mesh3d(keep(shape)),
+                toy.clone(),
+            ));
+        }
         commands.insert_resource(sparks);
         let glow = materials.add(showroom::glow());
         self.showpiece.raise(commands, set, &toy, glow, keep);
@@ -364,12 +418,20 @@ fn shown_if(yes: bool) -> Visibility {
 }
 
 /// Those that do not race are hidden.
-pub(crate) fn seat_karts(on_screen: OnScreen, mut models: Query<(&Model, &mut Visibility)>) {
+pub(crate) fn seat_karts(
+    on_screen: OnScreen,
+    mut models: Query<(&Model, &mut Visibility)>,
+    mut riders: Query<(&Rider, &mut Visibility), Without<Model>>,
+) {
     let Some(seen) = on_screen.seen() else { return };
     // Another one, whose nose opens, is in the place of the first kart.
     let first = usize::from(matches!(seen, Seen::Showroom(_)));
     for (model, mut shown) in &mut models {
         let is_seen = model.place >= first && model.is_in(seen.race());
+        shown.set_if_neq(shown_if(is_seen));
+    }
+    for (rider, mut shown) in &mut riders {
+        let is_seen = rider.place >= first && rider.vehicle_in(seen.race()).is_some();
         shown.set_if_neq(shown_if(is_seen));
     }
 }
@@ -379,6 +441,7 @@ pub(crate) fn move_karts(
     fixed: Res<Time<Fixed>>,
     paints: Res<SparkPaints>,
     mut models: Query<(&Model, &mut Transform)>,
+    mut riders: Query<(&Rider, &mut Transform), Without<Model>>,
     mut flames: Query<(&Flame, &mut Visibility), Without<Spark>>,
     mut sparks: Query<(
         &Spark,
@@ -390,12 +453,18 @@ pub(crate) fn move_karts(
     let race = seen.race();
     for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
         let up = race.track().at(kart.progress().distance).up();
+        let on_road = Transform::from_translation(body.position)
+            .looking_to(body.facing().reject_from(up), up);
         for (_, mut at) in models
             .iter_mut()
             .filter(|(model, _)| model.place == id.index() && model.is_in(race))
         {
-            *at = Transform::from_translation(body.position)
-                .looking_to(body.facing().reject_from(up), up);
+            *at = on_road;
+        }
+        for (rider, mut at) in riders.iter_mut().filter(|(r, _)| r.place == id.index()) {
+            if let Some(vehicle) = rider.vehicle_in(race) {
+                *at = on_road * Transform::from_translation(kart_of(vehicle).seat);
+            }
         }
         for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {
             flame.set_if_neq(shown_if(kart.is_boosted(race.tick())));
@@ -829,17 +898,28 @@ mod tests {
 
     #[test]
     fn a_whole_kart_fits_in_its_shadow_map() {
-        for place in 0..GRID_PLACES {
-            let furthest =
-                positions(&Toy::of(place, Vehicle::of_place(place), Look::Night).whole())
-                    .iter()
-                    .map(|at| Vec3::from_array(*at).distance(KART_MIDDLE))
-                    .fold(0.0, f32::max);
+        for (n, shape) in silhouettes(Look::Night).iter().enumerate() {
+            let furthest = positions(shape)
+                .iter()
+                .map(|at| Vec3::from_array(*at).distance(KART_MIDDLE))
+                .fold(0.0, f32::max);
             // Room for the filter around the shadow.
             assert!(
                 (1.0..KART_REACH * 0.96).contains(&furthest),
-                "{place}: {furthest}"
+                "{n}: {furthest}"
             );
+        }
+    }
+
+    #[test]
+    fn each_entrant_casts_its_own_shadow() {
+        let shapes = silhouettes(Look::Night);
+        assert_eq!(shapes.len(), Vehicle::ALL.len() * Driver::ALL.len());
+        for place in 0..GRID_PLACES {
+            let entrant = Entrant::of_place(place);
+            let own = Toy::of(0, entrant, Look::Night).whole();
+            let cast = &shapes[silhouette(entrant)];
+            assert!(positions(cast) == positions(&own), "{entrant:?}");
         }
     }
 

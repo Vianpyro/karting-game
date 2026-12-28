@@ -13,7 +13,7 @@ use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, Connection, Endpoint, TransportConfig, VarInt};
-use sim::{GridSize, Vehicle};
+use sim::{GridSize, Wish};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -44,7 +44,7 @@ pub enum Link {
 #[derive(Debug)]
 pub struct Online {
     shared: Arc<Shared>,
-    players: watch::Sender<Vec<Vehicle>>,
+    players: watch::Sender<Vec<Wish>>,
     wishes: mpsc::Sender<StationMessage>,
     inputs: watch::Sender<Option<Inputs>>,
 }
@@ -77,7 +77,7 @@ struct Received {
 
 /// What the game asks the thread.
 struct Asked {
-    players: watch::Receiver<Vec<Vehicle>>,
+    players: watch::Receiver<Vec<Wish>>,
     wishes: mpsc::Receiver<StationMessage>,
     inputs: watch::Receiver<Option<Inputs>>,
 }
@@ -153,7 +153,7 @@ impl Online {
     }
 
     /// What each player of this station drives. The server is told again after a cut.
-    pub fn bring(&self, players: Vec<Vehicle>) {
+    pub fn bring(&self, players: Vec<Wish>) {
         self.players.send_if_modified(|told| {
             let changed = *told != players;
             *told = players;

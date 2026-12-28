@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sim::{
-    Event, Grid, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuning, Vehicle,
+    Entrant, Event, Grid, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuning, Wish,
 };
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
@@ -56,7 +56,7 @@ enum Presence {
 struct Member {
     station: StationId,
     /// One per player.
-    wanted: Vec<Vehicle>,
+    wanted: Vec<Wish>,
     presence: Presence,
 }
 
@@ -259,8 +259,8 @@ impl Session {
             || self.audience.as_ref().is_some_and(|a| a.has(station))
     }
 
-    /// What the players of a friend drive, from the next race on. A viewer is always alone.
-    pub fn bring(&mut self, station: StationId, mut players: Vec<Vehicle>) {
+    /// What the players of a friend chose, from the next race on. A viewer is always alone.
+    pub fn bring(&mut self, station: StationId, mut players: Vec<Wish>) {
         if let Some(member) = self.member_mut(station) {
             players.truncate(GRID_PLACES);
             member.wanted = players;
@@ -293,7 +293,7 @@ impl Session {
         if line_up.iter().all(|(_, karts)| karts.is_empty()) {
             return Err(Refusal::NoPlayer);
         }
-        let grid = Grid::filled(self.vehicles(&line_up), self.grid());
+        let grid = Grid::filled(self.entrants(&line_up), self.grid());
         let rotation = self.rotation(next);
         self.count_race();
         if let (Some(audience), Some(rotation)) = (&mut self.audience, rotation) {
@@ -346,12 +346,12 @@ impl Session {
     }
 
     /// Those of the players, who have the first karts of the grid.
-    fn vehicles(&self, line_up: &[(StationId, Range<usize>)]) -> Vec<Vehicle> {
+    fn entrants(&self, line_up: &[(StationId, Range<usize>)]) -> Vec<Entrant> {
         let of = |(station, karts): &(StationId, Range<usize>)| {
             let member = self.members.iter().find(|m| m.station == *station);
             let wanted = member.map_or(&[][..], |m| &m.wanted);
             let places = karts.clone().enumerate();
-            places.map(|(n, place)| wanted.get(n).copied().unwrap_or(Vehicle::of_place(place)))
+            places.map(|(n, place)| wanted.get(n).copied().unwrap_or_default().at(place))
         };
         line_up.iter().flat_map(of).collect()
     }

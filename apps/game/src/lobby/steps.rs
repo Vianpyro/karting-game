@@ -203,7 +203,7 @@ fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, langu
 }
 
 /// As much room as its neighbours, whatever is inside.
-fn share() -> Node {
+pub(super) fn share() -> Node {
     Node {
         flex_grow: 1.0,
         flex_basis: vmin(0),

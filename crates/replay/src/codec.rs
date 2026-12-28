@@ -2,7 +2,10 @@
 //! the sizes it announces, only from the bytes it holds.
 
 use input::{Button, DriveInput, Pedal, Steer, Throw};
-use sim::{Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values, Vehicle};
+use sim::{
+    Driver, Entrant, Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values,
+    Vehicle,
+};
 use thiserror::Error;
 use track::{Track, TrackError};
 
@@ -39,7 +42,9 @@ impl Recording {
         put_length(&mut out, self.setup.source().len());
         out.extend(self.setup.source().bytes());
         out.push(self.setup.grid().get() as u8);
-        out.extend(self.setup.vehicles().iter().map(|vehicle| *vehicle as u8));
+        for one in self.setup.entrants() {
+            out.extend([one.vehicle as u8, one.driver as u8]);
+        }
         put_tuning(&mut out, self.setup.tuning());
         put_length(&mut out, self.len());
         put_length(&mut out, self.interventions.len());
@@ -80,9 +85,9 @@ impl Recording {
         let source = std::str::from_utf8(reader.slice(length)?)
             .map_err(|_| DecodeError::Invalid("track text"))?;
         let grid = GridSize::new(reader.byte()?.into()).ok_or(DecodeError::Invalid("grid"))?;
-        let vehicles: Result<Vec<_>, _> = (0..grid.get()).map(|_| reader.vehicle()).collect();
-        let vehicles = Grid::try_from(vehicles?).map_err(|_| DecodeError::Invalid("grid"))?;
-        let setup = Setup::new(source, vehicles, reader.tuning()?)?;
+        let entrants: Result<Vec<_>, _> = (0..grid.get()).map(|_| reader.entrant()).collect();
+        let entrants = Grid::try_from(entrants?).map_err(|_| DecodeError::Invalid("grid"))?;
+        let setup = Setup::new(source, entrants, reader.tuning()?)?;
 
         let ticks = reader.length(MAX_TICKS, "duration")?;
         let changes = reader.length(usize::MAX, "number of changes")?;
@@ -186,9 +191,13 @@ impl<'a> Reader<'a> {
         Ok(Tuning::new(values)?)
     }
 
-    fn vehicle(&mut self) -> Result<Vehicle, DecodeError> {
+    fn entrant(&mut self) -> Result<Entrant, DecodeError> {
         let vehicle = Vehicle::ALL.get(usize::from(self.byte()?));
-        vehicle.copied().ok_or(DecodeError::Invalid("vehicle"))
+        let driver = Driver::ALL.get(usize::from(self.byte()?));
+        Ok(Entrant {
+            vehicle: *vehicle.ok_or(DecodeError::Invalid("vehicle"))?,
+            driver: *driver.ok_or(DecodeError::Invalid("driver"))?,
+        })
     }
 
     fn input(&mut self) -> Result<DriveInput, DecodeError> {

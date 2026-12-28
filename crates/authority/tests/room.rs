@@ -8,7 +8,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
 use protocol::room::{RaceView, StageView, StationMessage::*};
 use session::{Refusal, StationId};
-use sim::{GridSize, Race, Tick, Tuning, Vehicle};
+use sim::{GridSize, Race, Tick, Tuning, Wish};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -17,8 +17,8 @@ fn key(index: u8) -> StationKey {
     StationKey::new([index; 16])
 }
 
-fn crew(players: u8) -> Vec<Vehicle> {
-    vec![Vehicle::Clockwork; players.into()]
+fn crew(players: u8) -> Vec<Wish> {
+    vec![Wish::default(); players.into()]
 }
 
 fn room(players: &[u8]) -> (Room, Vec<StationId>) {

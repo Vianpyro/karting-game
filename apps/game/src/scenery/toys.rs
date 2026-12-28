@@ -6,7 +6,7 @@ use std::ops::Range;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use sim::Vehicle;
+use sim::{Driver, Entrant, Vehicle};
 
 use super::{carried, join, vertex_color};
 use crate::dress::{Coat, HEADLIGHT};
@@ -20,7 +20,7 @@ mod made {
 
     include!(concat!(env!("OUT_DIR"), "/toys.rs"));
 }
-use made::{HATS, NUMBERS, PEG};
+use made::{NUMBERS, PEG, hats};
 
 static VERTICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vertices.bin"));
 static INDICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/indices.bin"));
@@ -31,10 +31,22 @@ const OAK: Color = Color::srgb_u8(213, 154, 94);
 const CHERRY: Color = Color::srgb_u8(184, 105, 63);
 const WALNUT: Color = Color::srgb_u8(125, 81, 54);
 const ASH: Color = Color::srgb_u8(243, 214, 174);
-/// The wood of the driver under each hat.
-const SKINS: [Color; 10] = [
-    BEECH, OAK, ASH, CHERRY, BEECH, WALNUT, ASH, OAK, BEECH, CHERRY,
-];
+
+/// What a driver wears, and the wood they are made of. The names come from the models.
+fn figure_of(driver: Driver) -> (&'static Shape, Color) {
+    match driver {
+        Driver::Helmet => (&hats::HELMET, BEECH),
+        Driver::Aviator => (&hats::AVIATOR, OAK),
+        Driver::Chef => (&hats::CHEF, ASH),
+        Driver::Crown => (&hats::CROWN, CHERRY),
+        Driver::Beanie => (&hats::BEANIE, BEECH),
+        Driver::Straw => (&hats::STRAW, WALNUT),
+        Driver::Buns => (&hats::BUNS, ASH),
+        Driver::Curls => (&hats::CURLS, OAK),
+        Driver::Wizard => (&hats::WIZARD, BEECH),
+        Driver::Propeller => (&hats::PROPELLER, CHERRY),
+    }
+}
 
 /// The names come from the models.
 pub(super) fn kart_of(vehicle: Vehicle) -> &'static Kart {
@@ -83,7 +95,7 @@ pub(super) struct Kart {
     pub(super) wheels: [Part; 4],
     /// Of the spring.
     pub(super) key: Option<Part>,
-    seat: Vec3,
+    pub(super) seat: Vec3,
     /// Where the race number goes on the bonnet, and behind the driver.
     front: Transform,
     rear: Transform,
@@ -96,14 +108,19 @@ pub(super) struct Kart {
 pub(super) struct Toy {
     pub(super) kart: &'static Kart,
     place: usize,
+    hat: &'static Shape,
+    skin: Color,
     look: Look,
 }
 
 impl Toy {
-    pub(super) fn of(place: usize, vehicle: Vehicle, look: Look) -> Self {
+    pub(super) fn of(place: usize, entrant: Entrant, look: Look) -> Self {
+        let (hat, skin) = figure_of(entrant.driver);
         Self {
-            kart: kart_of(vehicle),
+            kart: kart_of(entrant.vehicle),
             place,
+            hat,
+            skin,
             look,
         }
     }
@@ -114,7 +131,7 @@ impl Toy {
             (Role::Fixed | Role::Lamp, _) => Color::WHITE,
             (Role::Paint, _) => PLAYERS[self.place],
             (Role::Accent, _) => ACCENTS[self.place],
-            (Role::Skin, _) => SKINS[self.place],
+            (Role::Skin, _) => self.skin,
         };
         (color, layer.matter)
     }
@@ -123,13 +140,17 @@ impl Toy {
         join(shape.0.iter().map(|layer| layer.mesh(self.coat(layer))))
     }
 
-    /// What never moves.
+    /// Around their seat, which is about as high in every kart.
+    pub(super) fn driver(self) -> Mesh {
+        let driver = join([self.mesh(&PEG), self.mesh(self.hat)]);
+        carried(driver, self.place, self.kart.seat.y)
+    }
+
+    /// What never moves, without the driver.
     fn body(self) -> Mesh {
-        let driver = join([self.mesh(&PEG), self.mesh(&HATS[self.place])]);
         let number = self.mesh(&NUMBERS[self.place]);
         let whole = join([
             self.mesh(&self.kart.body),
-            driver.translated_by(self.kart.seat),
             number.transformed_by(self.kart.rear),
         ]);
         carried(whole, self.place, 0.0)
@@ -158,14 +179,15 @@ impl Toy {
         }
     }
 
-    /// On its wheels, without its bonnet.
+    /// On its wheels with its driver, without its bonnet.
     pub(super) fn standing(self) -> Mesh {
+        let driver = self.driver().translated_by(self.kart.seat);
         let turning = self.kart.wheels.iter().chain(&self.kart.key);
         let turning = turning.map(|part| self.turning(part).translated_by(part.at));
-        join([self.body()].into_iter().chain(turning))
+        join([self.body(), driver].into_iter().chain(turning))
     }
 
-    /// With its bonnet, without what turns.
+    /// With its bonnet, without its driver nor what turns.
     pub(super) fn closed(self) -> Mesh {
         join([self.body(), self.shut()])
     }
@@ -223,14 +245,14 @@ mod tests {
     use crate::sunlight::positions;
 
     fn toys() -> impl Iterator<Item = Toy> {
-        let all = Vehicle::ALL.iter().enumerate();
-        all.map(|(place, vehicle)| Toy::of(place, *vehicle, Look::Workshop))
+        let all = (0..track::GRID_PLACES).map(|place| (place, Entrant::of_place(place)));
+        all.map(|(place, entrant)| Toy::of(place, entrant, Look::Workshop))
     }
 
     fn layers() -> impl Iterator<Item = (Coat, &'static Layer)> {
         toys().flat_map(|toy| {
             let kart = toy.kart;
-            let shapes = [&kart.body, &kart.bonnet.shape, &PEG, &HATS[toy.place]];
+            let shapes = [&kart.body, &kart.bonnet.shape, &PEG, toy.hat];
             let layers = shapes.into_iter().flat_map(|shape| shape.0);
             layers.map(move |layer| (toy.coat(layer), layer))
         })

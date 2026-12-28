@@ -1,4 +1,4 @@
-//! What goes around a kart at rest, for whoever chooses one.
+//! What goes around a kart at rest, for whoever chooses one or its driver.
 
 use std::f32::consts::TAU;
 
@@ -23,16 +23,28 @@ pub(crate) struct Turntable {
     /// On the grid.
     pub(crate) place: usize,
     pub(crate) vehicle: Vehicle,
+    pub(crate) framing: Framing,
     pub(crate) turns: bool,
 }
 
-/// In the kart, this long after the start.
-fn eye(seconds: f32) -> Transform {
-    const TARGET: Vec3 = Vec3::new(0.0, 0.78, 0.0);
-    const AWAY: Vec3 = Vec3::new(0.0, 1.0, -4.6);
-    let angle = FACING + WIDE * (TAU * seconds / SWING).sin();
-    let from = TARGET + Quat::from_rotation_y(-angle) * AWAY;
-    Transform::from_translation(from).looking_at(TARGET, Vec3::Y)
+/// What fills the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Framing {
+    Kart,
+    Driver,
+}
+
+impl Framing {
+    /// In the kart, this long after the start.
+    fn eye(self, seconds: f32) -> Transform {
+        let (target, away) = match self {
+            Self::Kart => (Vec3::new(0.0, 0.78, 0.0), Vec3::new(0.0, 1.0, -4.6)),
+            Self::Driver => (Vec3::new(0.0, 1.35, 0.45), Vec3::new(0.0, 0.45, -4.1)),
+        };
+        let angle = FACING + WIDE * (TAU * seconds / SWING).sin();
+        let from = target + Quat::from_rotation_y(-angle) * away;
+        Transform::from_translation(from).looking_at(target, Vec3::Y)
+    }
 }
 
 /// Up and down, wide enough for the whole kart in a narrow picture.
@@ -66,7 +78,7 @@ fn turn(
         } else {
             0.0
         };
-        at.set_if_neq(*kart * eye(seconds));
+        at.set_if_neq(*kart * table.framing.eye(seconds));
         if let Projection::Perspective(lens) = &mut *projection {
             lens.fov = field(lens.aspect_ratio);
         }

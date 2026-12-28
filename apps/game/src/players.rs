@@ -4,10 +4,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use input::Button;
 use protocol::pairing::{PhoneKey, Seat};
-use sim::Vehicle;
+use sim::{Entrant, Wish};
 use track::GRID_PLACES;
 
 use crate::devices::{Acceleration, Device, Devices};
+use crate::lobby::Pick;
 use crate::paint::PLAYERS;
 use crate::phones::Phones;
 use crate::texts::LobbyTexts;
@@ -15,7 +16,7 @@ use crate::texts::LobbyTexts;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalPlayer {
     pub control: Control,
-    pub vehicle: Vehicle,
+    pub wish: Wish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,11 +77,9 @@ impl LocalPlayers {
     }
 
     fn join(&mut self, control: Control) {
-        let place = self.0.len();
-        if place < GRID_PLACES {
-            // Friends have different ones even if nobody chooses.
-            let vehicle = Vehicle::of_place(place);
-            self.0.push(LocalPlayer { control, vehicle });
+        if self.0.len() < GRID_PLACES {
+            let wish = Wish::default();
+            self.0.push(LocalPlayer { control, wish });
         }
     }
 
@@ -114,19 +113,22 @@ impl LocalPlayers {
         })
     }
 
-    pub(crate) fn vehicle(&self, place: usize) -> Option<Vehicle> {
-        self.0.get(place).map(|player| player.vehicle)
+    /// Who each one is on the grid, among the places of this station.
+    pub(crate) fn entrants(&self, places: Range<usize>) -> Vec<(usize, Entrant)> {
+        let players = places.zip(&self.0);
+        players
+            .map(|(place, player)| (place, player.wish.at(place)))
+            .collect()
     }
 
-    pub(crate) fn take(&mut self, place: usize, vehicle: Vehicle) {
-        if let Some(player) = self.0.get_mut(place) {
-            player.vehicle = vehicle;
+    pub(crate) fn take(&mut self, player: usize, pick: Pick) {
+        if let Some(player) = self.0.get_mut(player) {
+            player.wish = pick.wished(player.wish);
         }
     }
 
-    /// What each one drives.
-    pub fn vehicles(&self) -> Vec<Vehicle> {
-        self.0.iter().map(|player| player.vehicle).collect()
+    pub fn wishes(&self) -> Vec<Wish> {
+        self.0.iter().map(|player| player.wish).collect()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &LocalPlayer> {

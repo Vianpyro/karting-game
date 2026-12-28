@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::front::{Front, Goal, Room};
+use super::front::{Front, Goal, Rack, Room};
 use super::hands::{Hand, Hands, Target};
 use super::{Entrance, Format, Place, Tile};
 use crate::cardboard::{self, Workbench};
@@ -108,8 +108,15 @@ fn hints(front: &Front, hand: Hand, place: &Place, format: Format) -> Vec<(Cap, 
             (on(Cap::Tab, Cap::Rt), Hint::OtherPage),
             (back, Hint::Close),
         ],
-        Front::Garage => vec![
+        Front::Garage(rack) => vec![
             (on(Cap::Arrows, Cap::Cross), Hint::Choose),
+            (
+                on(Cap::Tab, Cap::Rt),
+                match rack {
+                    Rack::Vehicles => Hint::Drivers,
+                    Rack::Drivers => Hint::Karts,
+                },
+            ),
             (back, Hint::Back),
         ],
         Front::Choosing { .. } => vec![(press, Hint::Choose), (back, Hint::Back)],

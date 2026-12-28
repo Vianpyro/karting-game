@@ -13,7 +13,7 @@ use net::testing::{ORIGIN, connect, play_socket, serve_for, start_server, until}
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
-use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Vehicle};
+use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Wish};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
@@ -36,7 +36,7 @@ async fn room(online: &Online, what: &str, wanted: impl Fn(&RoomView) -> bool) -
 
 async fn host(server: &str, players: u8) -> (Online, RoomCode) {
     let online = Online::open(server, RoomRequest::Create).unwrap();
-    online.bring(vec![Vehicle::Clockwork; players.into()]);
+    online.bring(vec![Wish::default(); players.into()]);
     room(&online, "the room", |room| room.stations == [players]).await;
     match online.link() {
         Link::Open { code, .. } => (online, code),
@@ -46,7 +46,7 @@ async fn host(server: &str, players: u8) -> (Online, RoomCode) {
 
 fn join(server: &str, code: RoomCode, players: u8) -> Online {
     let online = Online::open(server, RoomRequest::Join { code }).unwrap();
-    online.bring(vec![Vehicle::Clockwork; players.into()]);
+    online.bring(vec![Wish::default(); players.into()]);
     online
 }
 
@@ -185,7 +185,7 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
     let (online, _) = host(&server, 1).await;
     let retry = ANSWER.load(Ordering::Relaxed) >> 4;
     assert_eq!(retry, 0b1111, "an address is checked before anything else");
-    online.bring(vec![Vehicle::Clockwork; 2]);
+    online.bring(vec![Wish::default(); 2]);
     room(&online, "the second player", |r| r.stations == [2]).await;
     online.start();
     let before = room(&online, "the race", |r| race_of(r).is_some()).await;

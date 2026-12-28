@@ -11,7 +11,7 @@ use prediction::Prediction;
 use protocol::pairing::StationKey;
 use protocol::race::MAX_LEAD;
 use protocol::room::{StageView, StationMessage};
-use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Vehicle};
+use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Wish};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -75,7 +75,7 @@ fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Err
     let ticks = SECONDS * TICKS_PER_SECOND as usize;
     let mut room = Room::new(HOUSE)?;
     let station = room.enter(StationKey::new([0; 16]))?;
-    let crew = vec![Vehicle::Clockwork; players.into()];
+    let crew = vec![Wish::default(); players.into()];
     room.receive(station, StationMessage::Players(crew))?;
     room.receive(station, StationMessage::Start)?;
     let Some(StageView::Race(view)) = room.view(station).map(|view| view.stage) else {

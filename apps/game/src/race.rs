@@ -318,7 +318,7 @@ fn begin(
     mut next: ResMut<NextState<Screen>>,
 ) {
     if table.race().is_none() {
-        table.bring(players.vehicles());
+        table.bring(players.wishes());
         table.start();
         table.refresh();
     }
@@ -427,7 +427,7 @@ fn follow(
     screen: Res<State<Screen>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
-    table.bring(players.vehicles());
+    table.bring(players.wishes());
     table.refresh();
     if !matches!(*next, NextState::Unchanged) {
         return;

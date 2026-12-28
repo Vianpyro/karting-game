@@ -1,20 +1,20 @@
-//! Where each player takes a vehicle, from a shelf that shows what they are good at.
+//! Where each player takes a vehicle and a driver, from two shelves. The first one shows what the
+//! vehicles are good at.
 
 use bevy::camera::RenderTarget;
-use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use protocol::pairing::PhoneKey;
-use sim::{Grid, GridSize, Quality, Race, Vehicle};
+use sim::{Driver, Entrant, Grid, GridSize, Quality, Race, Vehicle};
 use sound::Touch;
 use track::GRID_PLACES;
 
 use super::demo::Demo;
-use super::front::{Goal, Way, line};
-use super::hands::way;
+use super::front::{Goal, Pick, Rack, Way, line};
+use super::hands::{Target, way};
 use super::preview::Stills;
-use super::steps::cards;
+use super::steps::{cards, share};
 use super::{Format, Front, Touched, people};
 use crate::Screen;
 use crate::cardboard::{self, Kit, Workbench};
@@ -23,19 +23,19 @@ use crate::direct::Direct;
 use crate::paint::INK;
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayers};
-use crate::scenery::turntable::Turntable;
+use crate::scenery::turntable::{Framing, Turntable};
 use crate::settings::{Previews, Settings};
 use crate::table::Table;
 use crate::texts::LobbyTexts;
 use crate::views::{Arrange, lens};
 
-/// Between two karts of the shelf, in metres.
+/// Between two karts of a shelf, in metres.
 const GAP: f32 = 8.0;
 const HOLES: u8 = sim::Character::MOST;
 const PEG: Color = Color::srgb_u8(226, 69, 44);
 const _: () = assert!(
-    Vehicle::ALL.len() <= GRID_PLACES,
-    "each vehicle of the shelf stands on a place of the grid"
+    Vehicle::ALL.len() <= GRID_PLACES && Driver::ALL.len() <= GRID_PLACES,
+    "each kart of a shelf stands on a place of the grid"
 );
 
 pub(super) fn plugin(app: &mut App) {
@@ -55,40 +55,41 @@ pub(super) fn plugin(app: &mut App) {
         });
 }
 
-/// The karts behind the cards. Each one is at rest, driven by the first player who took it.
+/// The karts behind the cards, at rest. Each one shows what a card offers, as the first player who
+/// took it has it.
 #[derive(Default, Resource)]
 pub(crate) enum Shelf {
     #[default]
     Closed,
     Open {
         race: Box<Race>,
-        /// Who is seen in each vehicle, by their places.
-        drivers: Vec<(usize, Vehicle)>,
+        /// The place and the entrant of each card.
+        stands: Vec<(usize, Entrant)>,
     },
 }
 
-/// Through which a vehicle is seen.
+/// Through which this is seen.
 #[derive(Component)]
-struct Window(Vehicle);
+struct Window(Pick);
 
-/// Films the vehicle of a window.
+/// Films what is behind a window.
 #[derive(Component)]
 struct Portrait {
-    vehicle: Vehicle,
+    pick: Pick,
     size: UVec2,
 }
 
-/// The players who took this vehicle, by their numbers.
+/// The players who took this, by their numbers.
 #[derive(Component)]
-struct Riders {
-    vehicle: Vehicle,
+struct Takers {
+    pick: Pick,
     places: Vec<usize>,
 }
 
 /// The one a press reaches from another one.
-pub(super) fn beside(vehicle: Vehicle, way: Way, format: Format) -> Option<Vehicle> {
-    let all = Vehicle::ALL;
-    let at = all.iter().position(|one| *one == vehicle)?;
+pub(super) fn beside(pick: Pick, way: Way, format: Format) -> Option<Pick> {
+    let all = pick.rack().picks();
+    let at = all.iter().position(|one| *one == pick)?;
     let line = line(all.len(), format.columns());
     let next = match way {
         Way::Left => at.checked_sub(1)?,
@@ -103,12 +104,75 @@ pub(super) fn spawn(
     kit: &Kit,
     place: &mut ChildSpawnerCommands,
     format: Format,
+    rack: Rack,
     texts: &LobbyTexts,
 ) {
-    place.spawn((kit.text(texts.garage, 5.4), TextLayout::no_wrap()));
-    let goals: Vec<_> = Vehicle::ALL.iter().copied().map(Goal::Vehicle).collect();
-    cards(kit, place, format, &goals, |card, at| {
-        vehicle(kit, card, format, Vehicle::ALL[at], texts);
+    let tabs = Node {
+        column_gap: vmin(3),
+        align_items: AlignItems::Center,
+        ..default()
+    };
+    place.spawn(tabs).with_children(|tabs| {
+        for tab in Rack::ALL {
+            let label = match tab {
+                Rack::Vehicles => texts.karts,
+                Rack::Drivers => texts.drivers,
+            };
+            if tab == rack {
+                tabs.spawn((
+                    Target(Goal::Rack(tab)),
+                    kit.text(label, 5.4),
+                    TextLayout::no_wrap(),
+                ));
+            } else {
+                kit.button(tabs, label, Goal::Rack(tab), ());
+            }
+        }
+    });
+    let picks = rack.picks();
+    let goals: Vec<_> = picks.iter().copied().map(Goal::Pick).collect();
+    cards(kit, place, format, &goals, |card, at| match picks[at] {
+        Pick::Vehicle(one) => vehicle(kit, card, format, one, texts),
+        Pick::Driver(one) => driver(kit, card, format, one, texts),
+    });
+}
+
+/// What is offered, with the numbers of those who took it.
+fn window(kit: &Kit, place: &mut ChildSpawnerCommands, pick: Pick) {
+    let takers = Node {
+        top: auto(),
+        left: vmin(0.6),
+        bottom: vmin(0.6),
+        column_gap: vmin(0.4),
+        row_gap: vmin(0.4),
+        flex_wrap: FlexWrap::WrapReverse,
+        ..cardboard::whole()
+    };
+    kit.hole(place, share(), None, Window(pick), |hole| {
+        let places = Vec::new();
+        hole.spawn((Takers { pick, places }, takers));
+    });
+}
+
+fn driver(
+    kit: &Kit,
+    card: &mut ChildSpawnerCommands,
+    format: Format,
+    driver: Driver,
+    texts: &LobbyTexts,
+) {
+    window(kit, card, Pick::Driver(driver));
+    let size = match format {
+        Format::Wide => 2.9,
+        Format::Square => 1.9,
+        Format::Tall => 2.4,
+    };
+    let name = Node {
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    card.spawn(name).with_children(|name| {
+        kit.sticker(name, (texts.driver)(driver), size, ());
     });
 }
 
@@ -124,13 +188,6 @@ fn vehicle(
         Format::Square => (2.6, 1.9),
         Format::Tall => (2.6, 1.8),
     };
-    let share = Node {
-        flex_grow: 1.0,
-        flex_basis: vmin(0),
-        min_width: vmin(0),
-        min_height: vmin(0),
-        ..default()
-    };
     let body = Node {
         flex_direction: match format {
             Format::Tall => FlexDirection::Column,
@@ -138,7 +195,7 @@ fn vehicle(
         },
         column_gap: vmin(1.6),
         row_gap: vmin(1.4),
-        ..share.clone()
+        ..share()
     };
     let words = Node {
         flex_direction: FlexDirection::Column,
@@ -150,20 +207,8 @@ fn vehicle(
         flex_shrink: 0.0,
         ..default()
     };
-    let riders = Node {
-        top: auto(),
-        left: vmin(0.6),
-        bottom: vmin(0.6),
-        column_gap: vmin(0.4),
-        row_gap: vmin(0.4),
-        flex_wrap: FlexWrap::WrapReverse,
-        ..cardboard::whole()
-    };
     card.spawn(body).with_children(|body| {
-        kit.hole(body, share, None, Window(vehicle), |hole| {
-            let places = Vec::new();
-            hole.spawn((Riders { vehicle, places }, riders));
-        });
+        window(kit, body, Pick::Vehicle(vehicle));
         body.spawn(words).with_children(|words| {
             kit.sticker(words, (texts.vehicle)(vehicle), title, ());
             let character = vehicle.character();
@@ -219,11 +264,12 @@ fn lean(
     front: Res<Front>,
     phones: Option<Res<Phones>>,
     format: Res<Format>,
+    table: Res<Table>,
     mut players: ResMut<LocalPlayers>,
     mut leaning: Local<HashMap<PhoneKey, Way>>,
     mut touched: MessageWriter<Touched>,
 ) {
-    let Some(phones) = phones.filter(|_| *front == Front::Garage) else {
+    let (Some(phones), Front::Garage(rack)) = (phones, &*front) else {
         leaning.clear();
         return;
     };
@@ -246,52 +292,53 @@ fn lean(
             None => leaning.remove(&key),
         };
         if let Some(way) = now
-            && let Some(place) = players.phone(key)
-            && let Some(now) = players.vehicle(place)
-            && let Some(next) = beside(now, way, *format)
+            && let Some(player) = players.phone(key)
+            && let Some((_, now)) = players.entrants(table.places()).get(player)
+            && let Some(next) = beside(rack.pick_of(*now), way, *format)
         {
-            players.take(place, next);
+            players.take(player, next);
             touched.write(Touched(Touch::Move));
         }
     }
 }
 
-/// Where each player of this station is on the grid, with what they drive.
-#[derive(SystemParam)]
-struct Drivers<'w> {
-    players: Res<'w, LocalPlayers>,
-    table: Res<'w, Table>,
-}
-
-impl Drivers<'_> {
-    fn all(&self) -> impl Iterator<Item = (usize, Vehicle)> {
-        let vehicles = self.players.iter().map(|player| player.vehicle);
-        self.table.places().zip(vehicles)
-    }
-}
-
-/// One for each vehicle. Those nobody took have the driver of a place that is left.
-fn drivers(taken: &[(usize, Vehicle)]) -> Vec<(usize, Vehicle)> {
-    let first = |vehicle| taken.iter().find(|(_, theirs)| *theirs == vehicle);
-    let used: Vec<_> = Vehicle::ALL.iter().filter_map(|v| first(*v)).collect();
+/// One for each card of the shelf. What nobody took is shown on a place that is left, with the
+/// kart of the first player under each driver.
+fn stands(rack: Rack, taken: &[(usize, Entrant)]) -> Vec<(usize, Entrant)> {
+    let picks = rack.picks();
+    let first = |pick| taken.iter().find(|(_, one)| rack.pick_of(*one) == pick);
+    let used: Vec<_> = picks.iter().filter_map(|pick| first(*pick)).collect();
     let mut left = (0..GRID_PLACES).filter(|place| used.iter().all(|(used, _)| used != place));
-    let all = Vehicle::ALL.iter().copied();
-    all.filter_map(|vehicle| {
-        let place = first(vehicle).map(|(place, _)| *place);
-        Some((place.or_else(|| left.next_back())?, vehicle))
-    })
-    .collect()
+    let usual = taken
+        .first()
+        .map_or(Vehicle::ALL[0], |(_, one)| one.vehicle);
+    let offered = |pick| {
+        first(pick).copied().or_else(|| {
+            let place = left.next_back()?;
+            let entrant = match pick {
+                Pick::Vehicle(vehicle) => Entrant {
+                    vehicle,
+                    ..Entrant::of_place(place)
+                },
+                Pick::Driver(driver) => Entrant {
+                    vehicle: usual,
+                    driver,
+                },
+            };
+            Some((place, entrant))
+        })
+    };
+    picks.iter().copied().filter_map(offered).collect()
 }
 
 /// Lines them up before the start.
-fn line_up(at_rest: &Race, drivers: &[(usize, Vehicle)]) -> Race {
-    let mut vehicles: Vec<_> = (0..GRID_PLACES).map(Vehicle::of_place).collect();
-    for (place, vehicle) in drivers {
-        vehicles[*place] = *vehicle;
+fn line_up(at_rest: &Race, stands: &[(usize, Entrant)]) -> Race {
+    let mut entrants: Vec<_> = (0..GRID_PLACES).map(Entrant::of_place).collect();
+    for (place, entrant) in stands {
+        entrants[*place] = *entrant;
     }
-    let grid = Grid::filled(vehicles, GridSize::FULL);
-    let mut race = at_rest.with(grid);
-    let seen = |place: usize| drivers.iter().position(|(driver, _)| *driver == place);
+    let mut race = at_rest.with(Grid::filled(entrants, GridSize::FULL));
+    let seen = |place: usize| stands.iter().position(|(stand, _)| *stand == place);
     for kart in GridSize::FULL.karts() {
         // Those that are not seen wait behind.
         let rank = seen(kart.index()).unwrap_or(GRID_PLACES + kart.index());
@@ -304,60 +351,63 @@ fn stock(
     front: Res<Front>,
     demo: Res<Demo>,
     stills: Res<Stills>,
-    taken: Drivers,
+    (players, table): (Res<LocalPlayers>, Res<Table>),
     mut shelf: ResMut<Shelf>,
 ) {
     // The pictures of the tiles are taken with other karts.
     let running = demo.running().filter(|_| stills.are_taken());
-    let Some(running) = running.filter(|_| *front == Front::Garage) else {
+    let (Some(running), Front::Garage(rack)) = (running, &*front) else {
         if let Shelf::Open { .. } = *shelf {
             *shelf = Shelf::Closed;
         }
         return;
     };
-    let now = drivers(&taken.all().collect::<Vec<_>>());
-    let is_known = matches!(&*shelf, Shelf::Open { drivers, .. } if *drivers == now);
+    let now = stands(*rack, &players.entrants(table.places()));
+    let is_known = matches!(&*shelf, Shelf::Open { stands, .. } if *stands == now);
     if !is_known {
         *shelf = Shelf::Open {
             race: Box::new(line_up(running.at_rest(), &now)),
-            drivers: now,
+            stands: now,
         };
     }
 }
 
-/// A camera for each window, as long as the shelf is open.
+/// A camera for each window of the shelf that is seen.
 fn film(
     mut commands: Commands,
-    shelf: Res<Shelf>,
+    (front, shelf): (Res<Front>, Res<Shelf>),
     settings: Res<Settings>,
     windows: Query<(Entity, &Window, &ComputedNode)>,
     mut portraits: Query<(Entity, &Portrait, &mut Turntable)>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let Shelf::Open { drivers, .. } = &*shelf else {
-        for (portrait, ..) in &portraits {
-            commands.entity(portrait).despawn();
+    let seen = match (&*front, &*shelf) {
+        (Front::Garage(rack), Shelf::Open { stands, .. }) => Some((*rack, stands)),
+        _ => None,
+    };
+    for (camera, portrait, _) in &portraits {
+        if seen.is_none_or(|(rack, _)| portrait.pick.rack() != rack) {
+            commands.entity(camera).despawn();
         }
-        return;
-    };
-    let place_of = |vehicle| {
-        let theirs = drivers.iter().find(|(_, one)| *one == vehicle);
-        theirs.map(|(place, _)| *place)
-    };
+    }
+    let Some((rack, stands)) = seen else { return };
     let turns = settings.previews == Previews::Moving;
-    for (window, Window(vehicle), node) in &windows {
+    for (window, Window(pick), node) in &windows {
         let size = node.size().as_uvec2();
-        let Some(place) = place_of(*vehicle).filter(|_| size.min_element() > 0) else {
+        let stand = stands.iter().find(|(_, one)| rack.pick_of(*one) == *pick);
+        let Some((place, entrant)) = stand.filter(|_| size.min_element() > 0) else {
             continue;
         };
         let wanted = Turntable {
-            place,
-            vehicle: *vehicle,
+            place: *place,
+            vehicle: entrant.vehicle,
+            framing: match rack {
+                Rack::Vehicles => Framing::Kart,
+                Rack::Drivers => Framing::Driver,
+            },
             turns,
         };
-        let known = portraits
-            .iter_mut()
-            .find(|(_, one, _)| one.vehicle == *vehicle);
+        let known = portraits.iter_mut().find(|(_, one, _)| one.pick == *pick);
         if let Some((camera, portrait, mut turntable)) = known {
             if portrait.size == size {
                 turntable.set_if_neq(wanted);
@@ -369,10 +419,7 @@ fn film(
         let picture = images.add(Image::new_target_texture(size.x, size.y, format, None));
         commands.spawn((
             DespawnOnExit(Screen::Lobby),
-            Portrait {
-                vehicle: *vehicle,
-                size,
-            },
+            Portrait { pick: *pick, size },
             wanted,
             Direct,
             lens(),
@@ -392,19 +439,22 @@ fn film(
     }
 }
 
-/// Puts the number of each player on what they drive.
+/// Puts the number of each player on what they took.
 fn seat(
     mut commands: Commands,
-    drivers: Drivers,
+    (players, table): (Res<LocalPlayers>, Res<Table>),
     bench: Workbench,
-    mut riders: Query<(Entity, &mut Riders)>,
+    mut takers: Query<(Entity, &mut Takers)>,
 ) {
-    let all: Vec<_> = drivers.all().collect();
+    let all = players.entrants(table.places());
     let kit = bench.kit();
-    for (row, mut riders) in &mut riders {
-        let theirs = all.iter().filter(|(_, vehicle)| *vehicle == riders.vehicle);
+    for (row, mut takers) in &mut takers {
+        let rack = takers.pick.rack();
+        let theirs = all
+            .iter()
+            .filter(|(_, one)| rack.pick_of(*one) == takers.pick);
         let places: Vec<_> = theirs.map(|(place, _)| *place).collect();
-        if places == riders.places {
+        if places == takers.places {
             continue;
         }
         commands
@@ -415,7 +465,7 @@ fn seat(
                     people::badge(&kit, row, Some(*place));
                 }
             });
-        riders.places = places;
+        takers.places = places;
     }
 }
 
@@ -433,6 +483,7 @@ pub(super) fn chooser(players: &LocalPlayers, device: Device) -> usize {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use Vehicle::{Clockwork, Racer, Soapbox, Tractor};
+    use sim::Wish;
 
     use super::super::preview::tests::{SIZE, menu_of};
     use super::*;
@@ -445,9 +496,11 @@ mod tests {
     const RIGHT: Device = Device::Keyboard(Half::Right);
 
     #[test]
-    fn arrows_reach_every_vehicle() {
-        for format in [Format::Wide, Format::Square, Format::Tall] {
-            let mut reached = vec![Vehicle::ALL[0]];
+    fn arrows_reach_everything_on_a_shelf() {
+        let formats = [Format::Wide, Format::Square, Format::Tall];
+        for (format, rack) in formats.into_iter().flat_map(|f| Rack::ALL.map(|r| (f, r))) {
+            let picks = rack.picks();
+            let mut reached = vec![picks[0]];
             let mut at = 0;
             while let Some(from) = reached.get(at).copied() {
                 at += 1;
@@ -456,11 +509,12 @@ mod tests {
                     reached.extend(next);
                 }
             }
-            assert_eq!(reached.len(), Vehicle::ALL.len(), "{format:?}");
+            assert_eq!(reached.len(), picks.len(), "{format:?} {rack:?}");
         }
-        assert_eq!(beside(Clockwork, Way::Left, Format::Wide), None);
-        assert_eq!(beside(Clockwork, Way::Down, Format::Wide), Some(Racer));
-        assert_eq!(beside(Tractor, Way::Up, Format::Wide), Some(Soapbox));
+        let from = |one, way| beside(Pick::Vehicle(one), way, Format::Wide);
+        assert_eq!(from(Clockwork, Way::Left), None);
+        assert_eq!(from(Clockwork, Way::Down), Some(Pick::Vehicle(Racer)));
+        assert_eq!(from(Tractor, Way::Up), Some(Pick::Vehicle(Soapbox)));
     }
 
     #[test]
@@ -477,51 +531,86 @@ mod tests {
     }
 
     #[test]
-    fn each_vehicle_has_a_driver_of_its_own() {
-        let alone = drivers(&[]);
-        assert_eq!(
-            alone,
-            [(9, Clockwork), (8, Soapbox), (7, Racer), (6, Tractor)]
-        );
-        let same: Vec<_> = (0..GRID_PLACES).map(|place| (place, Racer)).collect();
-        let crowd = drivers(&same);
-        assert_eq!(
-            crowd,
-            [(9, Clockwork), (8, Soapbox), (0, Racer), (7, Tractor)]
-        );
+    fn each_card_shows_what_it_offers_on_a_place_of_its_own() {
+        let same: Vec<_> = (0..GRID_PLACES)
+            .map(|place| {
+                let vehicle = Racer;
+                (
+                    place,
+                    Entrant {
+                        vehicle,
+                        ..Entrant::of_place(0)
+                    },
+                )
+            })
+            .collect();
+        for rack in Rack::ALL {
+            for taken in [&[][..], &same] {
+                let stands = stands(rack, taken);
+                let shown: Vec<_> = stands.iter().map(|(_, one)| rack.pick_of(*one)).collect();
+                assert_eq!(shown, rack.picks());
+                let mut places: Vec<_> = stands.iter().map(|(place, _)| *place).collect();
+                places.sort_unstable();
+                places.dedup();
+                assert_eq!(places.len(), shown.len(), "{rack:?}");
+                if let Some(first) = taken.first() {
+                    assert!(stands.contains(first), "{rack:?}");
+                }
+            }
+        }
+        let drivers = stands(Rack::Drivers, &same[..1]);
+        assert!(drivers.iter().all(|(_, one)| one.vehicle == Racer));
     }
 
-    #[test]
-    fn the_shelf_shows_what_players_take() {
-        let mut app = menu_of(Theme::Light, |settings| settings.previews = Previews::Still);
-        app.world_mut().resource_mut::<LocalPlayers>().toggle(LEFT);
-        *app.world_mut().resource_mut::<Front>() = Front::Garage;
-        let before = develop(&mut app).pixels;
-        app.world_mut()
-            .resource_mut::<LocalPlayers>()
-            .take(0, Tractor);
-        let after = develop(&mut app).pixels;
-
+    /// How much of each window changed, once the first player chose this.
+    fn changed_by(app: &mut App, pick: Pick) -> Vec<(Pick, f32)> {
+        *app.world_mut().resource_mut::<Front>() = Front::Garage(pick.rack());
+        let before = develop(app).pixels;
+        app.world_mut().resource_mut::<LocalPlayers>().take(0, pick);
+        let after = develop(app).pixels;
         let world = app.world_mut();
-        let mut windows = world.query::<(&Window, &ComputedNode, &UiGlobalTransform)>();
-        assert_eq!(windows.iter(world).count(), Vehicle::ALL.len());
-        // The others may show a neighbour that changed.
-        let changed = [Clockwork, Tractor];
-        for (Window(vehicle), node, at) in windows
-            .iter(world)
-            .filter(|(one, ..)| changed.contains(&one.0))
-        {
+        let mut windows = world.query::<(
+            &Window,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &InheritedVisibility,
+        )>();
+        let seen = windows.iter(world).filter(|(.., shown)| shown.get());
+        seen.map(|(Window(pick), node, at, _)| {
             let place = Rect::from_center_size(at.translation, node.size());
-            let (mut seen, mut changed) = (0, 0);
+            let (mut all, mut changed) = (0, 0);
             for (n, (a, b)) in before.chunks(4).zip(after.chunks(4)).enumerate() {
                 let at = UVec2::new(n as u32 % SIZE.x, n as u32 / SIZE.x);
                 if place.contains(at.as_vec2()) {
-                    seen += 1;
+                    all += 1;
                     changed += usize::from(a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 6));
                 }
             }
-            let share = changed as f32 / seen as f32;
-            assert!(share > 0.1, "{vehicle:?}: {share}");
+            (*pick, changed as f32 / all as f32)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_shelf_shows_what_players_take() {
+        let mut app = menu_of(Theme::Light, |settings| settings.previews = Previews::Still);
+        app.world_mut().resource_mut::<LocalPlayers>().toggle(LEFT);
+        for pick in [Pick::Vehicle(Tractor), Pick::Driver(Driver::Wizard)] {
+            let rack = pick.rack();
+            let place = app.world().resource::<Table>().places().start;
+            let before = rack.pick_of(Wish::default().at(place));
+            let changes = changed_by(&mut app, pick);
+            assert_eq!(changes.len(), rack.picks().len());
+            // The others may show a neighbour that changed.
+            for (one, share) in changes {
+                assert!(
+                    one != before && one != pick || share > 0.1,
+                    "{one:?}: {share}"
+                );
+            }
+            let world = app.world_mut();
+            let portraits = world.query::<&Portrait>().iter(world).count();
+            assert_eq!(portraits, rack.picks().len(), "only this shelf is filmed");
         }
 
         *app.world_mut().resource_mut::<Front>() = Front::default();

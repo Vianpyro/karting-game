@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::{LAPS, Quality, Vehicle};
+use sim::{Driver, LAPS, Quality, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -103,10 +103,11 @@ pub struct LobbyTexts {
     pub tracks: fn(usize) -> String,
     /// On what players do not have yet.
     pub draft: &'static str,
-    /// The button that opens the garage, and its title.
+    /// The button that opens the garage, and its first shelf.
     pub karts: &'static str,
-    pub garage: &'static str,
+    pub drivers: &'static str,
     pub vehicle: fn(Vehicle) -> &'static str,
+    pub driver: fn(Driver) -> &'static str,
     pub quality: fn(Quality) -> &'static str,
     pub leave_game: &'static str,
     pub stay: &'static str,
@@ -153,6 +154,7 @@ pub enum Hint {
     HostStarts,
     ChangeRace,
     Karts,
+    Drivers,
     Create,
     Join,
     NoServer,
@@ -273,12 +275,24 @@ static ENGLISH: Texts = Texts {
         code: "Code of the room",
         type_code: "Type the eight characters. The game enters with the last one.",
         karts: "Karts",
-        garage: "Pick your kart",
+        drivers: "Drivers",
         vehicle: |vehicle| match vehicle {
             Vehicle::Clockwork => "Wind-up",
             Vehicle::Soapbox => "Soapbox",
             Vehicle::Racer => "Racer",
             Vehicle::Tractor => "Tractor",
+        },
+        driver: |driver| match driver {
+            Driver::Helmet => "Helmet",
+            Driver::Aviator => "Goggles",
+            Driver::Chef => "Chef",
+            Driver::Crown => "Crown",
+            Driver::Beanie => "Beanie",
+            Driver::Straw => "Straw",
+            Driver::Buns => "Buns",
+            Driver::Curls => "Curls",
+            Driver::Wizard => "Wizard",
+            Driver::Propeller => "Propeller",
         },
         quality: |quality| match quality {
             Quality::Speed => "Speed",
@@ -333,6 +347,7 @@ static ENGLISH: Texts = Texts {
             Hint::HostStarts => "The first screen starts the race",
             Hint::ChangeRace => "Change",
             Hint::Karts => "Karts",
+            Hint::Drivers => "Drivers",
             Hint::Create => "Opens a room for your friends, each at home",
             Hint::Join => "Enters the room of a friend with its code",
             Hint::NoServer => "The server cannot be reached",
@@ -511,12 +526,24 @@ static FRENCH: Texts = Texts {
         code: "Code du salon",
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
         karts: "Karts",
-        garage: "À chacun son kart",
+        drivers: "Pilotes",
         vehicle: |vehicle| match vehicle {
             Vehicle::Clockwork => "Mécanique",
             Vehicle::Soapbox => "Caisse à savon",
             Vehicle::Racer => "Bolide",
             Vehicle::Tractor => "Tracteur",
+        },
+        driver: |driver| match driver {
+            Driver::Helmet => "Casque",
+            Driver::Aviator => "Lunettes",
+            Driver::Chef => "Toque",
+            Driver::Crown => "Couronne",
+            Driver::Beanie => "Bonnet",
+            Driver::Straw => "Paille",
+            Driver::Buns => "Macarons",
+            Driver::Curls => "Boucles",
+            Driver::Wizard => "Magie",
+            Driver::Propeller => "Hélice",
         },
         quality: |quality| match quality {
             Quality::Speed => "Vitesse",
@@ -571,6 +598,7 @@ static FRENCH: Texts = Texts {
             Hint::HostStarts => "Le premier écran lance la course",
             Hint::ChangeRace => "Changer",
             Hint::Karts => "Karts",
+            Hint::Drivers => "Pilotes",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
             Hint::Join => "Entre dans le salon d'un ami avec son code",
             Hint::NoServer => "Le serveur est injoignable",

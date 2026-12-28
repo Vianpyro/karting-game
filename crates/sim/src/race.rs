@@ -7,13 +7,13 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
+use crate::entrant::Grid;
 use crate::event::{Event, KartEvent};
 use crate::fingerprint::{Digest, Fingerprint};
 use crate::kart::{Forces, Kart, Moment};
 use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
 use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
-use crate::vehicle::Grid;
 
 pub const LAPS: i32 = 3;
 
@@ -106,7 +106,7 @@ impl Race {
         self.with(self.grid.clone())
     }
 
-    /// As [`Self::again`], with other vehicles.
+    /// As [`Self::again`], with other entrants.
     pub fn with(&self, grid: Grid) -> Self {
         Self::new(self.track.clone(), grid, self.tuning)
     }
@@ -211,7 +211,7 @@ impl Race {
         self.grid.size()
     }
 
-    pub fn vehicles(&self) -> &Grid {
+    pub fn entrants(&self) -> &Grid {
         &self.grid
     }
 
@@ -270,7 +270,7 @@ impl Race {
 }
 
 fn suited(grid: &Grid, tuning: &Tuning) -> Vec<Tuning> {
-    let characters = grid.vehicles().iter().map(|vehicle| vehicle.character());
+    let characters = grid.entrants().iter().map(|one| one.vehicle.character());
     characters
         .map(|character| tuning.suited(character))
         .collect()

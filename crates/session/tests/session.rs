@@ -5,7 +5,7 @@ mod common;
 use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
 use session::{MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
-use sim::GridSize;
+use sim::{GridSize, Wish};
 use track::GRID_PLACES;
 
 #[test]
@@ -241,9 +241,24 @@ proptest! {
 
 #[test]
 fn players_race_with_what_they_chose() {
-    use sim::Vehicle::{Clockwork, Racer, Soapbox, Tractor};
+    use sim::Driver::{Chef, Wizard};
+    use sim::Vehicle::{Racer, Soapbox, Tractor};
+    let nothing = Wish::default();
+    let kart = |vehicle| Wish {
+        vehicle: Some(vehicle),
+        ..nothing
+    };
+    let driven = |vehicle, driver| Wish {
+        driver: Some(driver),
+        ..kart(vehicle)
+    };
     let mut session = session();
-    let [host, idle, other] = [vec![Racer, Tractor], vec![], vec![Racer]].map(|crew| {
+    let crews = [
+        vec![driven(Racer, Wizard), kart(Tractor)],
+        vec![],
+        vec![nothing],
+    ];
+    let [host, idle, other] = crews.map(|crew| {
         let station = session.join().unwrap();
         session.bring(station, crew);
         station
@@ -251,19 +266,24 @@ fn players_race_with_what_they_chose() {
     session.resize(host, grid(4)).unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     let racing = session.racing_mut().unwrap();
-    let last = sim::Vehicle::of_place(3);
     assert_eq!(
-        racing.race().vehicles().vehicles(),
-        [Racer, Tractor, Racer, last]
+        racing.race().entrants().entrants(),
+        [
+            driven(Racer, Wizard).at(0),
+            kart(Tractor).at(1),
+            nothing.at(2),
+            nothing.at(3)
+        ]
     );
 
     while !racing.is_over() {
         advance(racing, 3);
     }
-    session.bring(host, vec![Soapbox]);
+    session.bring(host, vec![kart(Soapbox)]);
     session.lose(idle);
-    session.bring(other, vec![Clockwork]);
+    session.bring(other, vec![driven(Tractor, Chef)]);
     session.start(host, NextPlayers::Rotate).unwrap();
     let race = session.racing_mut().unwrap().race();
-    assert_eq!(race.vehicles().vehicles()[..2], [Soapbox, Clockwork]);
+    let expected = [kart(Soapbox).at(0), driven(Tractor, Chef).at(1)];
+    assert_eq!(race.entrants().entrants()[..2], expected);
 }

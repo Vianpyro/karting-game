@@ -23,7 +23,7 @@ The owner chose four shapes of kart and ten wooden peg drivers from their render
 
 The scripts of `models/` write every part once in a single glTF file: bodies, bonnets, wheels, the peg, hats and numbers. The name of a material holds what the surface is made of, and what gives it its colour: itself, the kart, the accent, the wood of the driver or the headlights. The scripts bake only the shade of the creases, on each part alone because parts move.
 
-The build script of `apps/game` takes the place of the manifest of #adr("0006"). It refuses a file with a part missing, a part the game does not know or a part over its budget of triangles, then writes the parts as constants. The game joins them for each place of the grid. A kart is one shape with its driver, and its wheels and its key are others that turn. Each kart casts its own shadow.
+The build script of `apps/game` takes the place of the manifest of #adr("0006"). It refuses a file with a part missing, a part the game does not know or a part over its budget of triangles, then writes the parts as constants. The game joins them for each place of the grid. A kart is one shape, its wheels and its key are others that turn, and its driver is one more on its seat, so that any driver goes with any kart. Each kart casts one shadow with its driver.
 
 A wheel turns by the distance that its kart covers on the screen, so the simulation, the recordings and the network know nothing of wheels.
 

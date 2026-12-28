@@ -10,19 +10,8 @@ use gltf::Node;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-/// In the order of the places of the grid.
-const HATS: [&str; 10] = [
-    "helmet",
-    "aviator",
-    "chef",
-    "crown",
-    "beanie",
-    "straw",
-    "buns",
-    "curls",
-    "wizard",
-    "propeller",
-];
+/// One for each place of the grid.
+const NUMBERS: usize = 10;
 const WHEELS: [&str; 4] = [
     "wheel_front_left",
     "wheel_front_right",
@@ -44,6 +33,14 @@ struct Toys<'a> {
 }
 
 impl<'a> Toys<'a> {
+    /// Those that `part` finds in the names of the nodes.
+    fn names(&self, part: fn(&str) -> Option<&str>) -> Vec<String> {
+        let found = self.nodes.keys().filter_map(|name| part(name));
+        let mut names: Vec<_> = found.map(str::to_owned).collect();
+        names.sort_unstable();
+        names
+    }
+
     fn take(&mut self, name: &str) -> Outcome<Node<'a>> {
         let node = self.nodes.remove(name);
         node.ok_or_else(|| format!("{name} is missing from the models").into())
@@ -195,20 +192,15 @@ fn main() -> Outcome<()> {
         indices: Vec::new(),
     };
 
-    let mut karts: Vec<_> = toys.nodes.keys().copied().collect();
-    karts.retain_mut(|name| {
-        name.strip_suffix("/body")
-            .map(|kart| *name = kart)
-            .is_some()
-    });
-    karts.sort_unstable();
+    let karts = toys.names(|name| name.strip_suffix("/body"));
+    let hats = toys.names(|name| name.strip_prefix("hat/"));
     let mut code = String::new();
     for kart in karts {
         let name = kart.to_uppercase();
         writeln!(
             code,
             "pub(super) static {name}: Kart = {};",
-            toys.kart(kart)?
+            toys.kart(&kart)?
         )?;
     }
     writeln!(
@@ -216,16 +208,17 @@ fn main() -> Outcome<()> {
         "pub(super) static PEG: Shape = {};",
         toys.shape("peg", SMALL)?
     )?;
-    writeln!(code, "pub(super) static HATS: [Shape; {}] = [", HATS.len())?;
-    for hat in HATS {
-        writeln!(code, "{},", toys.shape(&format!("hat/{hat}"), HAT)?)?;
+    writeln!(code, "pub(super) mod hats {{ use super::*;")?;
+    for hat in hats {
+        let name = hat.to_uppercase();
+        let shape = toys.shape(&format!("hat/{hat}"), HAT)?;
+        writeln!(code, "pub(in super::super) static {name}: Shape = {shape};")?;
     }
     writeln!(
         code,
-        "];\npub(super) static NUMBERS: [Shape; {}] = [",
-        HATS.len()
+        "}}\npub(super) static NUMBERS: [Shape; {NUMBERS}] = ["
     )?;
-    for number in 1..=HATS.len() {
+    for number in 1..=NUMBERS {
         writeln!(code, "{},", toys.shape(&format!("number/{number}"), SMALL)?)?;
     }
     writeln!(code, "];")?;

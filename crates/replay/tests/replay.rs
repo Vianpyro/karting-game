@@ -3,7 +3,7 @@
 use input::{Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use replay::{DecodeError, Divergence, Intervention, MAX_TICKS, Recording, Setup, Timeline};
-use sim::{Grid, GridSize, KartId, TICKS_PER_SECOND, Tuning, Values, Vehicle};
+use sim::{Entrant, Grid, GridSize, KartId, TICKS_PER_SECOND, Tuning, Values};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 const SECOND: usize = TICKS_PER_SECOND as usize;
@@ -204,7 +204,7 @@ fn a_file_gives_the_same_race() {
 /// Where the inputs start in a file.
 fn head(karts: usize) -> usize {
     let tuning = sim::KNOBS.len() * 4;
-    4 + 2 + 4 + HOUSE.len() + 1 + karts + tuning + 4 + 4
+    4 + 2 + 4 + HOUSE.len() + 1 + 2 * karts + tuning + 4 + 4
 }
 
 #[test]
@@ -244,8 +244,9 @@ fn a_damaged_file_is_refused() {
     let grid = 10 + HOUSE.len();
     assert_eq!(with(grid, &[11]), DecodeError::Invalid("grid"));
     assert_eq!(with(grid + 1, &[99]), DecodeError::Invalid("vehicle"));
+    assert_eq!(with(grid + 2, &[99]), DecodeError::Invalid("driver"));
     let nan = f32::NAN.to_le_bytes();
-    assert!(matches!(with(grid + 2, &nan), DecodeError::Tuning(_)));
+    assert!(matches!(with(grid + 3, &nan), DecodeError::Tuning(_)));
     assert_eq!(
         with(head(1) - 8, &[255; 4]),
         DecodeError::Invalid("duration")
@@ -294,13 +295,14 @@ fn a_file_keeps_the_tuning_of_the_start() {
 }
 
 #[test]
-fn a_file_keeps_the_vehicles() {
-    let grid = Grid::filled(Vehicle::ALL.iter().copied(), GridSize::new(4).unwrap());
-    let setup = Setup::new(HOUSE, grid, Tuning::default()).unwrap();
+fn a_file_keeps_the_entrants() {
+    let entrants: Vec<_> = (3..10).map(Entrant::of_place).collect();
+    let grid = Grid::try_from(entrants.clone()).unwrap();
+    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default()).unwrap();
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
-    assert_eq!(recording.setup().vehicles(), Vehicle::ALL);
-    assert_eq!(recording.setup().race().vehicles().vehicles(), Vehicle::ALL);
+    assert_eq!(recording.setup().entrants(), entrants);
+    assert_eq!(recording.setup().race().entrants(), &grid);
 }
 
 #[test]

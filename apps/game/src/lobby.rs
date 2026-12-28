@@ -39,9 +39,9 @@ use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
-pub(crate) use front::Goal;
 use front::{Act, Around, Columns, LEAF, Offered, Order, Room, can_change};
-pub use front::{Answer, Card, Draft, Entrance, Front, Then, Tile};
+pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
+pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
 
@@ -218,7 +218,7 @@ impl Station<'_, '_> {
                 if self.players.is_empty() {
                     self.players.toggle(device);
                 }
-                self.table.bring(self.players.vehicles());
+                self.table.bring(self.players.wishes());
                 self.table.start();
             }
             Order::Choose(cup, then) => {
@@ -240,16 +240,17 @@ impl Station<'_, '_> {
                     self.players.toggle(device);
                 }
             }
-            Order::Browse(way) => {
+            Order::Browse(rack, way) => {
                 let chooser = garage::chooser(&self.players, device);
-                let now = self.players.vehicle(chooser);
+                let entrants = self.players.entrants(self.table.places());
+                let now = entrants.get(chooser).map(|(_, now)| rack.pick_of(*now));
                 if let Some(next) = now.and_then(|now| garage::beside(now, way, *self.format)) {
                     self.players.take(chooser, next);
                 }
             }
-            Order::Take(vehicle) => {
+            Order::Take(pick) => {
                 let chooser = garage::chooser(&self.players, device);
-                self.players.take(chooser, vehicle);
+                self.players.take(chooser, pick);
             }
             Order::Create => self.go(RoomRequest::Create),
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
@@ -357,7 +358,7 @@ enum View {
     Modes,
     /// Some of the cups.
     Cups(usize),
-    Garage,
+    Garage(Rack),
 }
 
 impl View {
@@ -372,7 +373,8 @@ impl View {
             Self::Grid,
             Self::Typing,
             Self::Leaving,
-            Self::Garage,
+            Self::Garage(Rack::Drivers),
+            Self::Garage(Rack::Vehicles),
             Self::Page(Page::Sound),
             Self::Page(Page::Game),
             Self::Tiles,
@@ -388,7 +390,7 @@ impl View {
                 Card::Mode(_) => Self::Modes,
                 Card::Cup(_) => Self::Cups(card.leaf()),
             },
-            (Front::Garage, _) => Self::Garage,
+            (Front::Garage(rack), _) => Self::Garage(*rack),
             (Front::Code(_), Hand::Gamepad(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
@@ -545,7 +547,7 @@ fn furnish(
             View::Page(page) => menu::sheet(&kit, place, page, *format, texts),
             View::Typing => code::typing(&kit, place, *format, texts),
             View::Grid => code::grid(&kit, place, *format, texts),
-            View::Garage => garage::spawn(&kit, place, *format, &texts.lobby),
+            View::Garage(rack) => garage::spawn(&kit, place, *format, rack, &texts.lobby),
             View::Leaving => leave::spawn(&kit, place, *format, texts),
             View::Modes => steps::modes(&kit, place, *format, &texts.lobby),
             View::Cups(leaf) => steps::cups(&kit, place, *format, &offer, leaf, language),

@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 
 use input::{DriveInput, Pedal};
 use session::{Racing, Session};
-use sim::{GridSize, Vehicle};
+use sim::{GridSize, Wish};
 use track::Track;
 
 pub(crate) static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
@@ -16,8 +16,8 @@ pub(crate) fn session() -> Session {
     Session::new(HOUSE.clone())
 }
 
-pub(crate) fn crew(players: usize) -> Vec<Vehicle> {
-    vec![Vehicle::Clockwork; players]
+pub(crate) fn crew(players: usize) -> Vec<Wish> {
+    vec![Wish::default(); players]
 }
 
 pub(crate) fn grid(karts: usize) -> GridSize {

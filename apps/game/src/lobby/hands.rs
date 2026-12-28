@@ -297,7 +297,10 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
 }
 
 fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
-    let has_pages = matches!(front, Front::Settings(_) | Front::Choosing { .. });
+    let has_pages = matches!(
+        front,
+        Front::Settings(_) | Front::Choosing { .. } | Front::Garage(_)
+    );
     Some(match button {
         GamepadButton::DPadLeft => Act::Move(Way::Left),
         GamepadButton::DPadRight => Act::Move(Way::Right),

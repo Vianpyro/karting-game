@@ -11,7 +11,7 @@ use track::{GRID_PLACES, Track, TrackError};
 use crate::engine::Pictures;
 use crate::on_screen::OnScreen;
 use crate::race::Driving;
-use crate::scenery::{Model, Plan, Shapes, Stock};
+use crate::scenery::{Plan, Shapes, Stock, silhouette};
 use crate::settings::{Look, Settings};
 use crate::sunlight::Shadows;
 use crate::table::Table;
@@ -233,7 +233,10 @@ pub(crate) fn unveil(
 ) {
     let Some(set) = stage.set() else { return };
     let karts: Vec<_> = match on_screen.seen() {
-        Some(seen) => Model::of(seen.race()).map(Model::shape).collect(),
+        Some(seen) => {
+            let entrants = seen.race().entrants().entrants().iter();
+            entrants.map(|one| silhouette(*one)).collect()
+        }
         None if stage.is_rehearsed() => (0..GRID_PLACES).collect(),
         None => Vec::new(),
     };
@@ -331,7 +334,7 @@ pub(crate) mod tests {
 
     fn start(world: &mut World) {
         let mut table = world.resource_mut::<Table>();
-        table.bring(vec![sim::Vehicle::Clockwork]);
+        table.bring(vec![sim::Wish::default()]);
         table.start();
         table.refresh();
     }

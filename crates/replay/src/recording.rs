@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use input::DriveInput;
-use sim::{Event, Fingerprint, Grid, GridSize, KartId, Race, TICKS_PER_SECOND, Tuning, Vehicle};
+use sim::{Entrant, Event, Fingerprint, Grid, GridSize, KartId, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, TrackError};
 
 /// Half an hour. What comes after is raced but not recorded.
@@ -42,8 +42,8 @@ impl Setup {
         self.grid.size()
     }
 
-    pub fn vehicles(&self) -> &[Vehicle] {
-        self.grid.vehicles()
+    pub fn entrants(&self) -> &[Entrant] {
+        self.grid.entrants()
     }
 
     pub fn tuning(&self) -> &Tuning {
