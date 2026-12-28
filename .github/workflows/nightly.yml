@@ -4,7 +4,9 @@ name: Nightly
 on:
   schedule:
     - cron: "23 4 * * *"
+    # Every three days and a half.
     - cron: "53 4 * * 0"
+    - cron: "53 16 * * 3"
   workflow_dispatch:
 
 permissions: {}
@@ -15,7 +17,7 @@ concurrency:
 
 jobs:
   advisories:
-    if: github.event.schedule != '53 4 * * 0'
+    if: github.event.schedule == '23 4 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -40,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -60,9 +62,35 @@ jobs:
 
       - uses: ./.github/actions/game-libraries
 
-      # A crate without the feature would not build, and its mutants would count as unviable.
-      - env:
+      - name: Crates
+        env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          cargo mutants --workspace --exclude 'apps/game/**' --shard "$SHARD/8" --test-tool nextest --output target
-          cargo mutants --package game --features workshop --shard "$SHARD/8" --test-tool nextest --output target
+        run: cargo mutants --workspace --exclude 'apps/game/**' --shard "$SHARD/16" --test-tool nextest --output target
+
+      # A crate without the feature would not build, and its mutants would count as unviable.
+      - name: Game
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: cargo mutants --package game --features workshop --shard "$SHARD/16" --test-tool nextest --output target
+
+  # Nothing waits for these mutants, so nobody would see them fail. A group that is too long is cancelled.
+  report:
+    needs: mutants
+    if: always() && github.event_name == 'schedule' && contains(fromJSON('["failure", "cancelled"]'), needs.mutants.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh issue create --repo "$GITHUB_REPOSITORY"
+          --title "Mutants missed or not finished on $(date --iso-8601)"
+          --body "A missed mutant is a missing test: $RUN"
