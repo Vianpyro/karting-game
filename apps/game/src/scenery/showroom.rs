@@ -102,7 +102,7 @@ impl Piece {
             }
             Self::Flywheel(side) => {
                 let turned = Quat::from_rotation_z(TAU * run / 4.0 + 0.4);
-                Some(Transform::from_xyz(0.0, 0.03, 0.17 * side).with_rotation(turned))
+                Some(Transform::from_xyz(0.0, 0.03, side * 0.17).with_rotation(turned))
             }
             Self::Speck(rank) => {
                 let rank = rank as f32;
@@ -253,7 +253,7 @@ fn light() -> Mesh {
             height: BEAM,
         });
         let cone = cone.translated_by(Vec3::Y * 0.5 * BEAM);
-        let fades = |[_, y, _]: &[f32; 3]| [1.0, 0.8, 0.4, 0.085 * (1.0 - y / BEAM).max(0.0)];
+        let fades = |[_, y, _]: &[f32; 3]| [1.0, 0.8, 0.4, 0.085 * (1.0 - y / BEAM)];
         let colors: Vec<_> = positions(&cone).iter().map(fades).collect();
         cone.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     }))
@@ -393,9 +393,12 @@ pub(crate) fn poses(world: &mut World) -> Vec<GlobalTransform> {
 #[cfg(test)]
 mod tests {
     use bevy::camera::CameraProjection;
+    use bevy::math::DVec2;
     use bevy::mesh::VertexAttributeValues;
+    use bevy::window::WindowResolution;
 
     use super::*;
+    use crate::lobby::Tile;
 
     const CLOSED: Moment = Moment { age: 0.0, run: 0.0 };
 
@@ -680,6 +683,41 @@ mod tests {
         throttle.turn(None, FRAME);
         throttle.turn(Some(Vec2::splat(9.0)), FRAME);
         assert!(throttle.haste < before, "a mouse that comes back jumps");
+    }
+
+    #[test]
+    fn the_mouse_is_as_quick_in_a_window_of_any_size() {
+        const FRAME: Duration = Duration::from_millis(100);
+        let run = |height: u32| {
+            let mut world = World::new();
+            world.init_resource::<Moment>();
+            world.insert_resource(Time::new_with(Real::default()));
+            world.insert_resource(Preview::Playing {
+                tile: Tile::Settings,
+                since: Duration::ZERO,
+            });
+            let resolution = WindowResolution::new(2 * height, height);
+            let window = Window {
+                resolution,
+                ..default()
+            };
+            let window = world.spawn((window, PrimaryWindow)).id();
+            let advance = world.register_system(advance);
+            for share in [0.2, 0.35] {
+                let at = DVec2::splat(share * f64::from(height));
+                let mut window = world.get_mut::<Window>(window).unwrap();
+                window.set_physical_cursor_position(Some(at));
+                world.resource_mut::<Time<Real>>().advance_by(FRAME);
+                world.run_system(advance).unwrap();
+            }
+            world.resource::<Moment>().run
+        };
+        // It crosses 0.15 of the height each way in 0.1 s, slower than what counts as the fastest.
+        let haste = 7.0 * 0.15 * 2_f32.sqrt() / 0.1 / 3.0 * (1.0 - (-0.1_f32 / 0.04).exp());
+        for height in [360, 720, 1440] {
+            let run = run(height);
+            assert!((run - 0.2 - 0.1 * haste).abs() < 1e-3, "{height}: {run}");
+        }
     }
 
     #[test]
