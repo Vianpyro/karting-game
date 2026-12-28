@@ -7,7 +7,7 @@ use protocol::room::{RoomView, StageView};
 use super::front::{Goal, Room};
 use super::hands::Target;
 use super::preview::Shows;
-use super::{Entrance, Format, Place, Tile, code, offered, shown};
+use super::{Copied, Entrance, Format, Place, Tile, code, offered, shown};
 use crate::cardboard::{self, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
@@ -340,7 +340,7 @@ fn away(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, title: &str,
     };
     card.spawn(head).with_children(|head| {
         kit.sticker(head, title, small_title(format), ());
-        head.spawn((Part::Code, Node::default()))
+        head.spawn((Part::Code, Node::default(), Target(Goal::Code)))
             .with_children(|place| code::cells(kit, place, code::Cells::Room, format));
     });
     card.spawn((Part::Wait, kit.text("", 2.8)));
@@ -406,6 +406,7 @@ pub(super) fn tell(
 
 pub(super) fn tell_room(
     table: Res<Table>,
+    (copied, time): (Res<Copied>, Res<Time<Real>>),
     settings: Res<Settings>,
     mut lines: Query<(&Part, &mut Text)>,
     mut places: Query<(&Part, &mut Node)>,
@@ -420,7 +421,10 @@ pub(super) fn tell_room(
     for (part, mut line) in &mut lines {
         let told = match part {
             Part::Grid => grid.clone(),
-            Part::Wait => standing(&table, texts).into(),
+            Part::Wait => match table.standing() {
+                Standing::In(_) if copied.is_told(time.elapsed()) => texts.lobby.copied.into(),
+                _ => standing(&table, texts).into(),
+            },
             Part::Screens => match (table.standing(), view) {
                 (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.stations.len()),
                 _ => String::new(),

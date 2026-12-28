@@ -203,6 +203,9 @@ pub(crate) struct Around {
     pub(crate) now: Duration,
 }
 
+/// The tile that shows the code of the room.
+const IN_ROOM: Tile = Tile::Online(Entrance::Create);
+
 /// What the mouse can be on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Goal {
@@ -221,6 +224,8 @@ pub(crate) enum Goal {
     Leave,
     /// Of the grid of letters.
     Letter(usize),
+    /// The code of the room.
+    Code,
     Back,
 }
 
@@ -239,6 +244,10 @@ pub(crate) enum Act {
     Settings,
     Garage,
     Write(char),
+    /// What the clipboard holds, before it is read.
+    Paste,
+    /// The whole code at once.
+    Enter(RoomCode),
     Erase,
     Point(Goal),
     Click(Goal),
@@ -259,6 +268,7 @@ pub(crate) enum Order {
     Take(Pick),
     Create,
     Enter(RoomCode),
+    CopyCode,
     LeaveRoom,
     Quit,
 }
@@ -505,6 +515,11 @@ impl Front {
             Act::Point(Goal::Tile(other)) if other != tile => {
                 self.go(Self::Tiles(other), Touch::Move)
             }
+            Act::Point(Goal::Code) => self.on_tiles(tile, Act::Point(Goal::Tile(IN_ROOM)), around),
+            Act::Click(Goal::Code) if matches!(around.room, Room::Host | Room::Guest) => {
+                *self = Self::Tiles(IN_ROOM);
+                Reply::ask(Order::CopyCode, Touch::Press)
+            }
             Act::Click(Goal::Tile(tile)) => {
                 *self = Self::Tiles(tile);
                 self.press(tile, around)
@@ -691,12 +706,13 @@ impl Front {
                 };
                 draft.letters.push(digit);
                 match draft.letters.parse() {
-                    Ok(code) => {
-                        *self = Self::Tiles(Tile::Play);
-                        Reply::ask(Order::Enter(code), Touch::Press)
-                    }
+                    Ok(code) => self.on_code(Act::Enter(code)),
                     Err(_) => Reply::heard(Touch::Press),
                 }
+            }
+            Act::Enter(code) => {
+                *self = Self::Tiles(Tile::Play);
+                Reply::ask(Order::Enter(code), Touch::Press)
             }
             Act::Erase => Reply::heard(match draft.letters.pop() {
                 Some(_) => Touch::Back,
@@ -993,6 +1009,18 @@ mod tests {
     }
 
     #[test]
+    fn the_code_of_a_room_is_copied_without_leaving_it() {
+        let click = [Act::Click(Goal::Code)];
+        for room in [Room::Host, Room::Guest] {
+            assert_eq!(after(PLAY, &click, room), (CREATE, Some(Order::CopyCode)));
+        }
+        assert_eq!(after(PLAY, &click, Room::Home), (PLAY, None));
+        let point = [Act::Point(Goal::Code)];
+        assert_eq!(after(PLAY, &point, Room::Host), (CREATE, None));
+        assert_eq!(after(CREATE, &point, Room::Host), (CREATE, None));
+    }
+
+    #[test]
     fn a_code_enters_with_its_last_letter() {
         let write = |text: &str| text.chars().map(Act::Write).collect::<Vec<_>>();
         let start = Front::Code(Draft::default());
@@ -1005,6 +1033,11 @@ mod tests {
         let (front, order) = after(front, &write("v"), Room::Home);
         assert_eq!(front, PLAY);
         assert_eq!(order, "K7QD-M2XV".parse().ok().map(Order::Enter));
+
+        let half_typed = after(start.clone(), &write("k7q"), Room::Home).0;
+        let code = "K7QD-M2XV".parse().unwrap();
+        let entered = after(half_typed, &[Act::Enter(code)], Room::Home);
+        assert_eq!(entered, (PLAY, Some(Order::Enter(code))));
 
         // The grid, letter by letter, then one too many erased.
         let acts = [

@@ -124,6 +124,17 @@ impl Devices<'_, '_> {
         self.keys.pressed(KeyCode::F3)
     }
 
+    /// Ctrl and V, or Cmd and V on a Mac.
+    pub(crate) fn is_paste(&self, key: &KeyboardInput) -> bool {
+        let command = if cfg!(target_os = "macos") {
+            [KeyCode::SuperLeft, KeyCode::SuperRight]
+        } else {
+            [KeyCode::ControlLeft, KeyCode::ControlRight]
+        };
+        let is_v = matches!(&key.logical_key, Key::Character(v) if v.eq_ignore_ascii_case("v"));
+        is_v && key.state.is_pressed() && !key.repeat && self.keys.any_pressed(command)
+    }
+
     /// A gamepad that is unplugged asks for nothing.
     pub fn read(&self, device: Device, acceleration: Acceleration) -> Option<DriveInput> {
         let (steer, accelerate, brake, drift) = match device {

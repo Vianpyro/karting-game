@@ -19,10 +19,11 @@ mod tiles;
 
 use std::time::Duration;
 
+use bevy::clipboard::Clipboard;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowCloseRequested};
-use protocol::invitation::RoomRequest;
+use protocol::invitation::{RoomCode, RoomRequest};
 use protocol::pairing;
 use sound::Touch;
 
@@ -64,6 +65,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Format>()
         .init_resource::<Settings>()
         .init_resource::<Cards>()
+        .init_resource::<Copied>()
         .add_message::<Touched>()
         .add_message::<CursorMoved>()
         .add_message::<WindowCloseRequested>()
@@ -123,6 +125,19 @@ pub(crate) struct Build;
 /// The menu answered to a player.
 #[derive(Clone, Copy, Debug, Message)]
 pub(crate) struct Touched(pub(crate) Touch);
+
+/// When the code of the room was put in the clipboard.
+#[derive(Default, Resource)]
+struct Copied(Option<Duration>);
+
+impl Copied {
+    /// Long enough to be read.
+    const TOLD: Duration = Duration::from_secs(2);
+
+    fn is_told(&self, now: Duration) -> bool {
+        self.0.is_some_and(|at| now.saturating_sub(at) < Self::TOLD)
+    }
+}
 
 /// The shape of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
@@ -188,6 +203,9 @@ struct Station<'w, 's> {
     cards: Res<'w, Cards>,
     window: Query<'w, 's, Entity, With<PrimaryWindow>>,
     closing: MessageWriter<'w, WindowCloseRequested>,
+    clipboard: Option<ResMut<'w, Clipboard>>,
+    copied: ResMut<'w, Copied>,
+    time: Res<'w, Time<Real>>,
 }
 
 impl Station<'_, '_> {
@@ -196,6 +214,16 @@ impl Station<'_, '_> {
     }
 
     fn answer(&mut self, act: Act, shown: &mut Front, hands: &Hands, now: Duration) {
+        let act = match (act, &*shown) {
+            (Act::Paste, Front::Code(_)) => match self.pasted_code() {
+                Some(code) => Act::Enter(code),
+                None => {
+                    self.touched.write(Touched(Touch::Refused));
+                    return;
+                }
+            },
+            (act, _) => act,
+        };
         let around = Around {
             room: self.room(),
             offered: offered(&self.offer),
@@ -217,6 +245,22 @@ impl Station<'_, '_> {
         {
             error!("the server cannot be used: {e}");
         }
+    }
+
+    fn copy_code(&mut self) {
+        let (Standing::In(code), Some(clipboard)) = (self.table.standing(), &mut self.clipboard)
+        else {
+            return;
+        };
+        match clipboard.set_text(code.to_string()) {
+            Ok(()) => self.copied.0 = Some(self.time.elapsed()),
+            Err(e) => error!("the code cannot be copied: {e}"),
+        }
+    }
+
+    fn pasted_code(&mut self) -> Option<RoomCode> {
+        let text = self.clipboard.as_mut()?.fetch_text().poll_result()?;
+        text.ok()?.parse().ok()
     }
 
     fn take(&mut self, chooser: usize, pick: Pick) {
@@ -273,6 +317,7 @@ impl Station<'_, '_> {
                 self.table.choose(&self.offer.cup().id);
             }
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
+            Order::CopyCode => self.copy_code(),
             Order::LeaveRoom => self.table.go_home(),
             // The same way out as the button of the window.
             Order::Quit => {
