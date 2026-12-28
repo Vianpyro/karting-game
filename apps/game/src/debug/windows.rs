@@ -10,7 +10,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::egui::{self, Color32, Id, RichText, Ui};
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{
-    EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPostUpdateSet, EguiPreUpdateSet,
+    EguiContext, EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPostUpdateSet, EguiPreUpdateSet,
     EguiPrimaryContextPass, PrimaryEguiContext,
 };
 
@@ -47,6 +47,12 @@ pub(super) fn plugin(app: &mut App) {
         .configure_sets(PreUpdate, ReadKeys.before(EguiPreUpdateSet::ProcessInput))
         .configure_sets(PostUpdate, FirstLayout.before(EguiPostUpdateSet::EndPass))
         .add_systems(PreUpdate, open_search.in_set(ReadKeys))
+        .add_systems(
+            PostUpdate,
+            free_keys
+                .after(EguiPostUpdateSet::EndPass)
+                .before(EguiPostUpdateSet::ProcessOutput),
+        )
         .add_systems(Update, (keep_screen, pick))
         .add_systems(
             EguiPrimaryContextPass,
@@ -102,6 +108,22 @@ fn keep_screen(
         }
         (false, Some(screen)) => commands.entity(screen).despawn(),
         _ => {}
+    }
+}
+
+fn free_keys(mut contexts: Query<&mut EguiContext>) {
+    for mut context in &mut contexts {
+        leave_keys(context.get_mut());
+    }
+}
+
+/// Tab goes from one button to the next, and the one it reaches would keep every key from the menu
+/// and from the race. Only a text that is written needs them.
+fn leave_keys(context: &egui::Context) {
+    if !context.text_edit_focused()
+        && let Some(button) = context.memory(egui::Memory::focused)
+    {
+        context.memory_mut(|memory| memory.surrender_focus(button));
     }
 }
 
@@ -917,6 +939,43 @@ mod tests {
             .add_plugins(plugin);
         let camera = app.world_mut().spawn(Camera2d).id();
         assert_eq!(app.world().get::<Msaa>(camera), Some(&Msaa::Off));
+    }
+
+    #[test]
+    fn only_a_text_keeps_the_keys() {
+        let context = egui::Context::default();
+        let mut text = String::new();
+        let mut pass = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let _ = ui.button("button");
+                ui.text_edit_singleline(&mut text);
+            });
+            output.textures_delta.clear();
+        };
+        let tab = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        pass(vec![]);
+        pass(tab());
+        assert!(context.egui_wants_keyboard_input() && !context.text_edit_focused());
+        pass(tab());
+        assert!(context.text_edit_focused());
+        leave_keys(&context);
+        assert!(context.egui_wants_keyboard_input());
+        pass(tab());
+        assert!(!context.text_edit_focused());
+        leave_keys(&context);
+        assert!(!context.egui_wants_keyboard_input());
     }
 
     #[test]
