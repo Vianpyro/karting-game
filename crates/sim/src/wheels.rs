@@ -888,6 +888,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn springs_harden_only_at_the_end_of_their_travel() {
+        let tuning = Tuning::default();
+        let hardens = |pressed: f32| {
+            let more = spring(tuning.sag + pressed + 0.01, 0.0, &tuning)
+                - spring(tuning.sag + pressed, 0.0, &tuning);
+            more / 0.01 / stiffness(&tuning)
+        };
+        for (pressed, expected) in [
+            (-0.05, 1.0),
+            (TRAVEL - 0.02, 1.0),
+            (TRAVEL + 0.01, 1.0 + HARDENING),
+        ] {
+            assert!((hardens(pressed) - expected).abs() < 1e-2, "{pressed}");
+        }
+    }
+
+    #[test]
     fn springs_without_bounce_come_to_rest_from_one_side() {
         let lowest = |damping| {
             let values = crate::Values {
