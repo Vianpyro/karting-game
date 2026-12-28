@@ -476,6 +476,7 @@ pub(crate) mod tests {
         for _ in 0..TURNS {
             draw(app);
         }
+        app.insert_resource(Read::default());
         app.world_mut().spawn(Readback::texture(shown)).observe(
             |read: On<ReadbackComplete>, mut first: ResMut<Read>| {
                 if first.0.is_empty() {
