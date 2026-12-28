@@ -2,28 +2,24 @@
 //! vehicles are good at.
 
 use bevy::camera::RenderTarget;
-use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
-use protocol::pairing::PhoneKey;
 use sim::{Driver, Entrant, Grid, GridSize, Quality, Race, Vehicle};
-use sound::Touch;
 use track::{GRID_PLACES, Track};
 
 use super::demo::Demo;
 use super::front::{Goal, Pick, Rack, Way, line};
-use super::hands::{Target, way};
+use super::hands::Target;
 use super::preview::Stills;
 use super::steps::{cards, share};
-use super::{Format, Front, Touched, people};
+use super::{Format, Front, people};
 use crate::Screen;
 use crate::cardboard::{self, Kit, Workbench};
 use crate::devices::Device;
 use crate::direct::Direct;
 use crate::dress::dress;
 use crate::paint::INK;
-use crate::phones::Phones;
-use crate::players::{Control, LocalPlayers};
+use crate::players::{Controller, LocalPlayers};
 use crate::scenery::turntable::{Framing, Turntable};
 use crate::settings::{Previews, Settings};
 use crate::table::Table;
@@ -43,7 +39,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Shelf>()
         .add_systems(
             Update,
-            (lean, stock, film, seat)
+            (stock, film, seat)
                 .chain()
                 .after(super::act)
                 .after(super::Build)
@@ -258,49 +254,6 @@ fn pegs(kit: &Kit, words: &mut ChildSpawnerCommands, label: &str, points: u8, si
                 }
             });
     });
-}
-
-/// A phone has no arrows, so its player leans it as in a turn.
-fn lean(
-    front: Res<Front>,
-    phones: Option<Res<Phones>>,
-    format: Res<Format>,
-    table: Res<Table>,
-    mut players: ResMut<LocalPlayers>,
-    mut leaning: Local<HashMap<PhoneKey, Way>>,
-    mut touched: MessageWriter<Touched>,
-) {
-    let (Some(phones), Front::Garage(rack)) = (phones, &*front) else {
-        leaning.clear();
-        return;
-    };
-    let keys: Vec<_> = players
-        .iter()
-        .filter_map(|player| match player.control {
-            Control::Phone(key) => Some(key),
-            Control::Holding { .. } => None,
-        })
-        .collect();
-    for key in keys {
-        let steer = phones.0.take(key).map_or(0.0, |input| input.steer.get());
-        let before = leaning.get(&key).copied();
-        let now = way(Vec2::new(steer, 0.0), before);
-        if now == before {
-            continue;
-        }
-        match now {
-            Some(way) => leaning.insert(key, way),
-            None => leaning.remove(&key),
-        };
-        if let Some(way) = now
-            && let Some(player) = players.phone(key)
-            && let Some((_, now)) = players.entrants(table.places()).get(player)
-            && let Some(next) = beside(rack.pick_of(*now), way, *format)
-        {
-            players.take(player, next);
-            touched.write(Touched(Touch::Move));
-        }
-    }
 }
 
 /// One for each card of the shelf. What nobody took is shown on a place that is left, with the
@@ -540,20 +493,24 @@ fn seat(
     }
 }
 
-/// Who a device chooses for. One that nobody holds chooses for the first player.
-pub(super) fn chooser(players: &LocalPlayers, device: Device) -> usize {
+/// Who this chooses for. What nobody holds chooses for the first player.
+pub(super) fn chooser(players: &LocalPlayers, by: Controller) -> usize {
     let holds = |device| players.iter().position(|player| player.holds(device));
-    let other = match device {
-        Device::Keyboard(half) => Some(Device::Keyboard(half.other())),
-        Device::Gamepad(_) => None,
+    let player = match by {
+        Controller::Device(Device::Keyboard(half)) => {
+            holds(Device::Keyboard(half)).or_else(|| holds(Device::Keyboard(half.other())))
+        }
+        Controller::Device(pad) => holds(pad),
+        Controller::Phone(key) => players.phone(key),
     };
-    holds(device).or_else(|| holds(other?)).unwrap_or(0)
+    player.unwrap_or(0)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use Vehicle::{Clockwork, Racer, Soapbox, Tractor};
+    use protocol::pairing::PhoneKey;
     use sim::Wish;
 
     use super::super::preview::tests::{SIZE, menu_of};
@@ -591,14 +548,19 @@ mod tests {
     #[test]
     fn each_device_chooses_for_its_player() {
         let pads = [1, 2].map(|n| Device::Gamepad(Entity::from_raw_u32(n).unwrap()));
+        let phones = [1, 2].map(|n| PhoneKey::new([n; 16]));
         let mut players = LocalPlayers::default();
+        let who = |players: &_, device| chooser(players, Controller::Device(device));
         players.toggle(pads[0]);
         players.toggle(RIGHT);
-        assert_eq!([pads[0], RIGHT].map(|d| chooser(&players, d)), [0, 1]);
-        assert_eq!(chooser(&players, LEFT), 1, "nobody else has the keyboard");
-        assert_eq!(chooser(&players, pads[1]), 0);
+        assert_eq!([pads[0], RIGHT].map(|d| who(&players, d)), [0, 1]);
+        assert_eq!(who(&players, LEFT), 1, "nobody else has the keyboard");
+        assert_eq!(who(&players, pads[1]), 0);
         players.toggle(LEFT);
-        assert_eq!([RIGHT, LEFT].map(|d| chooser(&players, d)), [1, 2]);
+        assert_eq!([RIGHT, LEFT].map(|d| who(&players, d)), [1, 2]);
+        players.follow_phones(&phones[..1]);
+        let choosers = phones.map(|key| chooser(&players, Controller::Phone(key)));
+        assert_eq!(choosers, [3, 0]);
     }
 
     #[test]

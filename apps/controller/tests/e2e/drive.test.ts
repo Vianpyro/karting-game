@@ -6,9 +6,15 @@ async function join(page: Page, invitation: string): Promise<void> {
   await expect(page.getByRole("status").first()).toHaveText("Connected. You are player 1.");
 }
 
+async function startRace(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.locator("#remote")).toBeHidden();
+}
+
 test("a finger steers while another drifts", async ({ page, station }) => {
   await join(page, station.invitation);
-  await page.getByRole("button", { name: "Play" }).click();
+  await startRace(page);
   await expect(page.locator("#number")).toHaveText("1");
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Accelerate Up");
 
@@ -31,7 +37,7 @@ test("a finger steers while another drifts", async ({ page, station }) => {
 test("the standings are asked for while a button is held", async ({ page, station }) => {
   await join(page, station.invitation);
   await page.getByText("By hand").click();
-  await page.getByRole("button", { name: "Play" }).click();
+  await startRace(page);
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
   const ranks = await page.getByText("Ranks").boundingBox();
   if (!ranks) throw new Error("the button of the standings shows");
@@ -45,7 +51,7 @@ test("the standings are asked for while a button is held", async ({ page, statio
 test("the standings replace the controls after the finish", async ({ page, station }) => {
   await page.setViewportSize({ width: 340, height: 667 });
   await join(page, station.invitation);
-  await page.getByRole("button", { name: "Play" }).click();
+  await startRace(page);
   await expect(page.locator("#rank")).toHaveText("2nd");
   await expect(page.locator("#standings")).toBeHidden();
   const brake = await page.getByText("Brake").boundingBox();
@@ -58,19 +64,40 @@ test("the standings replace the controls after the finish", async ({ page, stati
   await expect.poll(() => station.inputs.at(-1), "nothing stays held").toBe("0.00 Accelerate Up");
 });
 
-test("a race is started from the open menu", async ({ page, station }) => {
+test("the menu is reached from the phone until a race starts", async ({ page, station }) => {
+  await page.setViewportSize({ width: 340, height: 667 });
   await join(page, station.invitation);
   await page.getByRole("button", { name: "Play" }).click();
-  const start = page.getByRole("button", { name: "Start" });
-  await start.click();
-  await expect.poll(() => station.inputs).toContain("start");
-  await expect(start).toBeHidden();
+  await expect(page.getByText("Brake")).toBeHidden();
+  const asked = ["Up", "Left", "Right", "Down", "OK", "Back", "Next page"];
+  for (const name of asked) await page.getByRole("button", { name, exact: true }).click();
+  const told = ["Up", "Left", "Right", "Down", "Press", "Back", "Page"];
+  await expect.poll(() => station.inputs.filter((line) => told.includes(line))).toEqual(told);
+
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect.poll(() => station.inputs).toContain("Start");
+  await expect(page.getByRole("button", { name: "OK" })).toBeHidden();
+  await expect(page.getByText("Brake")).toBeVisible();
+});
+
+test("an arrow that stays down moves until it is let go", async ({ page, station }) => {
+  await join(page, station.invitation);
+  await page.getByRole("button", { name: "Play" }).click();
+  const downs = () => station.inputs.filter((line) => line === "Down").length;
+  const down = page.getByRole("button", { name: "Down" });
+  await down.dispatchEvent("pointerdown");
+  await expect.poll(downs).toBeGreaterThan(3);
+  await down.dispatchEvent("pointerup");
+  await page.waitForTimeout(300);
+  const count = downs();
+  await page.waitForTimeout(500);
+  expect(downs()).toBe(count);
 });
 
 test("a kart whose player accelerates by hand waits for them", async ({ page, station }) => {
   await join(page, station.invitation);
   await page.getByText("By hand").click();
-  await page.getByRole("button", { name: "Play" }).click();
+  await startRace(page);
   await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Coast Up");
 });
 
@@ -79,7 +106,7 @@ test.describe("a phone that cannot reach the screen", () => {
 
   test("drives through the server", async ({ page, station }) => {
     await join(page, station.invitation);
-    await page.getByRole("button", { name: "Play" }).click();
+    await startRace(page);
     await expect.poll(() => station.inputs.at(-1)).toBe("0.00 Accelerate Up");
   });
 

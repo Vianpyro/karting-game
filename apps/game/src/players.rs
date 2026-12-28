@@ -29,6 +29,25 @@ pub enum Control {
     Phone(PhoneKey),
 }
 
+/// What someone acts with, who may have no player yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Controller {
+    Device(Device),
+    Phone(PhoneKey),
+}
+
+impl From<Controller> for Control {
+    fn from(controller: Controller) -> Self {
+        match controller {
+            Controller::Device(device) => Self::Holding {
+                device,
+                acceleration: Acceleration::default(),
+            },
+            Controller::Phone(key) => Self::Phone(key),
+        }
+    }
+}
+
 impl LocalPlayer {
     pub(crate) fn holds(&self, device: Device) -> bool {
         matches!(self.control, Control::Holding { device: held, .. } if held == device)
@@ -58,10 +77,14 @@ impl LocalPlayers {
         if let Some(place) = self.0.iter().position(|p| p.holds(device)) {
             self.0.remove(place);
         } else {
-            self.join(Control::Holding {
-                device,
-                acceleration: Acceleration::default(),
-            });
+            self.join(Controller::Device(device).into());
+        }
+    }
+
+    /// Whoever acts plays when nobody else does.
+    pub(crate) fn need_one(&mut self, controller: Controller) {
+        if self.is_empty() {
+            self.join(controller.into());
         }
     }
 
@@ -71,7 +94,7 @@ impl LocalPlayers {
             .retain(|p| !matches!(&p.control, Control::Phone(key) if !connected.contains(key)));
         for key in connected {
             if self.phone(*key).is_none() {
-                self.join(Control::Phone(*key));
+                self.join(Controller::Phone(*key).into());
             }
         }
     }

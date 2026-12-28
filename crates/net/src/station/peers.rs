@@ -384,8 +384,8 @@ impl Peer {
                 _ => {}
             },
             Event::ChannelData(message) if Some(message.id) == self.menu_channel => {
-                if let Ok(Ask::Start) = serde_json::from_slice(&message.data) {
-                    shared.ask_start();
+                if let Ok(ask) = serde_json::from_slice::<Ask>(&message.data) {
+                    shared.ask(key, ask);
                 }
             }
             Event::ChannelData(message) => {
@@ -420,7 +420,7 @@ impl Peer {
     }
 
     fn show_menu(&mut self, shared: &Shared) -> Result<(), PeerError> {
-        let menu = shared.lock().start.menu();
+        let menu = shared.lock().menu;
         if self.menu == Some(menu) {
             return Ok(());
         }

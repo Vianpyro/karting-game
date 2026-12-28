@@ -11,7 +11,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 use net::testing::{FakePhone, open_station, start_server};
 use protocol::invitation::RoomRequest;
-use protocol::pairing::{Menu, PhoneKey};
+use protocol::pairing::{Ask, Menu, PhoneKey};
 use sim::{Driver, Vehicle};
 
 use super::front::{Goal, Pick, Way};
@@ -650,13 +650,24 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
     let mut table = app.world_mut().resource_mut::<Table>();
     table.go(&server, RoomRequest::Join { code }).unwrap();
     play(&mut app, &mut phone, "the room opens", has_settled).await;
-    assert_eq!(phone.menus.last(), Some(&Menu::Closed), "a guest");
+    assert_eq!(phone.menus.last(), Some(&Menu::Guest));
 
     app.world_mut().resource_mut::<Table>().go_home();
     app.update();
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Open));
-    phone.start();
+    for ask in [Ask::Down, Ask::Press, Ask::Right] {
+        phone.ask(ask);
+    }
+    let takes = |app: &App| {
+        app.world().resource::<LocalPlayers>().wishes()[0]
+            .vehicle
+            .is_some()
+    };
+    play(&mut app, &mut phone, "the phone takes a kart", takes).await;
+    let front = app.world().resource::<Front>();
+    assert_eq!(*front, Front::Garage(Rack::Vehicles));
+    phone.ask(Ask::Start);
     let races = |app: &App| *app.world().resource::<State<Screen>>().get() == Screen::Race;
     play(&mut app, &mut phone, "the race starts", races).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Closed), "in a race");

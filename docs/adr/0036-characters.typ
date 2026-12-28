@@ -25,7 +25,7 @@ A vehicle has 1 to 5 points in speed, acceleration, handling and off the road, a
 
 `Grid` holds the entrant of every kart, which is a vehicle and a driver, in the room, the race and the recordings. The simulation carries the driver without reading it, because two lists could stop matching. A station tells the server the wish of each of its players in place of their number. What a player has not chosen follows from their place in the room, so friends who choose nothing differ even from two stations. Two players may take the same driver, and bots take those that are left. The version of the messages goes up with every new vehicle or driver, and a test holds both together.
 
-Players choose at the same time, each with what they drive with, on two shelves. The first one has the vehicles, with pegs in a board that count their points, and the second one the drivers, seen in the kart of the first player. A phone is leaned as in a turn. The game prepares every vehicle and every driver in the colours of every place, so that a choice shows at once.
+Players choose at the same time, each with what they drive with, on two shelves. The first one has the vehicles, with pegs in a board that count their points, and the second one the drivers, seen in the kart of the first player. A phone is a remote for the whole menu, so its player has arrows too. The game prepares every vehicle and every driver in the colours of every place, so that a choice shows at once.
 
 Adding a vehicle takes a shape in `models/karts.py`, a line in `vehicles!`, its shape in `toys.rs` and its name in both languages. The compiler asks for the last two. A driver takes a hat in `models/drivers.py`, a name in `drivers!`, its hat and its wood in `toys.rs` and its name in both languages.
 

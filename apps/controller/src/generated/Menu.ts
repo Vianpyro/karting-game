@@ -4,4 +4,4 @@
  * What the menu of a screen lets its phones do, sent to them on a channel of its own. An older page
  * does not open it, and an older game ignores it.
  */
-export type Menu = "closed" | "open";
+export type Menu = "closed" | "guest" | "open";

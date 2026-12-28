@@ -33,7 +33,7 @@ use crate::direct::Direct;
 use crate::menu::{self, Page};
 use crate::paint::GameFont;
 use crate::phones::Phones;
-use crate::players::LocalPlayers;
+use crate::players::{Controller, LocalPlayers};
 use crate::race::Follow;
 use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
@@ -99,11 +99,10 @@ pub fn plugin(app: &mut App) {
 }
 
 fn tell_phones(phones: Res<Phones>, screen: Res<State<Screen>>, place: Place) {
-    let may_start = *screen.get() == Screen::Lobby && place.room() != Room::Guest;
-    phones.0.show(if may_start {
-        pairing::Menu::Open
-    } else {
-        pairing::Menu::Closed
+    phones.0.show(match (screen.get(), place.room()) {
+        (Screen::Lobby, Room::Guest) => pairing::Menu::Guest,
+        (Screen::Lobby, _) => pairing::Menu::Open,
+        _ => pairing::Menu::Closed,
     });
 }
 
@@ -193,7 +192,7 @@ impl Station<'_, '_> {
             self.touched.write(Touched(touch));
         }
         if let Some(order) = reply.order {
-            self.obey(order, hands.device());
+            self.obey(order, hands.controller());
         }
     }
 
@@ -205,7 +204,7 @@ impl Station<'_, '_> {
         }
     }
 
-    fn obey(&mut self, order: Order, device: Device) {
+    fn obey(&mut self, order: Order, by: Controller) {
         match order {
             Order::Start => {
                 if self.room() == Room::Refused {
@@ -215,9 +214,7 @@ impl Station<'_, '_> {
                 if self.table.is_home() && self.settings.last != choice {
                     self.settings.last = choice;
                 }
-                if self.players.is_empty() {
-                    self.players.toggle(device);
-                }
+                self.players.need_one(by);
                 self.table.bring(self.players.wishes());
                 self.table.start();
             }
@@ -227,7 +224,7 @@ impl Station<'_, '_> {
                     error!("the track cannot be used: {e}");
                 }
                 if then == Then::Race {
-                    self.obey(Order::Start, device);
+                    self.obey(Order::Start, by);
                 }
             }
             Order::Karts(more) => {
@@ -235,13 +232,9 @@ impl Station<'_, '_> {
                 self.table.refresh();
             }
             Order::Turn(row, by) => self.settings.turn(row, by, self.cards.all()),
-            Order::EnterGarage => {
-                if self.players.is_empty() {
-                    self.players.toggle(device);
-                }
-            }
+            Order::EnterGarage => self.players.need_one(by),
             Order::Browse(rack, way) => {
-                let chooser = garage::chooser(&self.players, device);
+                let chooser = garage::chooser(&self.players, by);
                 let entrants = self.players.entrants(self.table.places());
                 let now = entrants.get(chooser).map(|(_, now)| rack.pick_of(*now));
                 if let Some(next) = now.and_then(|now| garage::beside(now, way, *self.format)) {
@@ -249,7 +242,7 @@ impl Station<'_, '_> {
                 }
             }
             Order::Take(pick) => {
-                let chooser = garage::chooser(&self.players, device);
+                let chooser = garage::chooser(&self.players, by);
                 self.players.take(chooser, pick);
             }
             Order::Create => self.go(RoomRequest::Create),
@@ -326,11 +319,12 @@ fn act(
     if let Some(act) = hands.again(&shown, now) {
         station.answer(act, &mut shown, &hands, now);
     }
-    if phones.is_some_and(|phones| phones.0.take_start()) {
-        station.answer(Act::Start, &mut shown, &hands, now);
+    for (phone, ask) in phones.map_or_else(Vec::new, |phones| phones.0.take_asks()) {
+        let act = hands.ask(phone, ask, &shown);
+        station.answer(act, &mut shown, &hands, now);
     }
     if let Some(order) = shown.wait(now) {
-        station.obey(order, hands.device());
+        station.obey(order, hands.controller());
         shown = Front::default();
     }
     // The tile that says why, and that goes back home.
@@ -391,7 +385,7 @@ impl View {
                 Card::Cup(_) => Self::Cups(card.leaf()),
             },
             (Front::Garage(rack), _) => Self::Garage(*rack),
-            (Front::Code(_), Hand::Gamepad(_)) => Self::Grid,
+            (Front::Code(_), Hand::Gamepad(_) | Hand::Phone(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
         }
@@ -423,7 +417,7 @@ fn lift(
         let is_chosen = leans.0.iter().any(|goal| front.is_on(*goal));
         let pace = match hands.hand {
             Hand::Mouse => Pace::Eased,
-            Hand::Keyboard | Hand::Gamepad(_) => Pace::AtOnce,
+            Hand::Keyboard | Hand::Gamepad(_) | Hand::Phone(_) => Pace::AtOnce,
         };
         place.set_if_neq(lift.follow(is_chosen, pace, time.delta_secs()));
         order.set_if_neq(ZIndex(is_chosen.into()));

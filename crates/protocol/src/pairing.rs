@@ -220,8 +220,10 @@ pub enum Seat {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum Menu {
-    /// A race is on, or another screen starts it.
+    /// A race is on.
     Closed,
+    /// Another screen starts the race. Phones reach everything else.
+    Guest,
     /// Any phone of the screen may start the race.
     Open,
 }
@@ -232,6 +234,24 @@ pub enum Menu {
 #[serde(rename_all = "camelCase")]
 pub enum Ask {
     Start,
+    Left,
+    Right,
+    Up,
+    Down,
+    Press,
+    Back,
+    /// The next page of what is seen.
+    Page,
+}
+
+impl Menu {
+    pub fn allows(self, ask: Ask) -> bool {
+        match self {
+            Self::Closed => false,
+            Self::Guest => ask != Ask::Start,
+            Self::Open => true,
+        }
+    }
 }
 
 /// The race on the screen of a station, sent to its phones on a channel of their own. An older page
