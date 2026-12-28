@@ -19,11 +19,14 @@ use crate::chart::{Chart, Map};
 use crate::dress::{BULB, Coat, Dress, HEADLIGHT, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
-use crate::on_screen::OnScreen;
+use crate::on_screen::{OnScreen, Seen};
 use crate::paint::PLAYERS;
 use crate::settings::{Look, Settings};
 use crate::sunlight::{Casts, Shadows, Toy};
 use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
+use showroom::Showpiece;
+
+pub(crate) mod showroom;
 
 const KERB: f32 = 0.5;
 /// How wide the lines painted on the road are.
@@ -115,6 +118,7 @@ pub(crate) struct Plan {
     pads: Vec<Transform>,
     /// One for each place of the grid.
     karts: Vec<Mesh>,
+    showpiece: Showpiece,
     places: Places,
     chart: Chart,
     map: Image,
@@ -159,7 +163,11 @@ impl Plan {
             chart,
             map: chart.draw(track),
             distance: dress.distance,
-            casts: Casts::new(look, dress.light, [casters, kart(PLAYERS[0], 0, look)]),
+            casts: Casts::new(
+                look,
+                dress.light,
+                [casters, kart(PLAYERS[0], 0, look, Nose::Closed)],
+            ),
             ground,
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(Cuboid::new(2.4, 0.06, 2.8).into(), dress.boost),
@@ -167,8 +175,9 @@ impl Plan {
             karts: PLAYERS
                 .iter()
                 .enumerate()
-                .map(|(number, paint)| kart(*paint, number, look))
+                .map(|(number, paint)| kart(*paint, number, look, Nose::Closed))
                 .collect(),
+            showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
         }
     }
@@ -257,6 +266,8 @@ impl Plan {
                 });
         }
         commands.insert_resource(sparks);
+        let glow = materials.add(showroom::glow());
+        self.showpiece.raise(commands, set, &toy, glow, keep);
         (set, shapes)
     }
 }
@@ -288,16 +299,22 @@ impl Shapes {
     }
 }
 
+fn shown_if(yes: bool) -> Visibility {
+    if yes {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    }
+}
+
 /// Every place of the grid has a kart, and those that do not race are hidden.
 pub(crate) fn seat_karts(on_screen: OnScreen, mut models: Query<(&Model, &mut Visibility)>) {
     let Some(seen) = on_screen.seen() else { return };
     let karts = seen.race().grid().get();
+    // Another one, whose nose opens, is in the place of the first kart.
+    let first = usize::from(matches!(seen, Seen::Showroom(_)));
     for (model, mut shown) in &mut models {
-        shown.set_if_neq(if model.0 < karts {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        shown.set_if_neq(shown_if((first..karts).contains(&model.0)));
     }
 }
 
@@ -321,15 +338,8 @@ pub(crate) fn move_karts(
             *at = Transform::from_translation(body.position)
                 .looking_to(body.facing().reject_from(up), up);
         }
-        let shown = |yes| {
-            if yes {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            }
-        };
         for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {
-            flame.set_if_neq(shown(kart.is_boosted(race.tick())));
+            flame.set_if_neq(shown_if(kart.is_boosted(race.tick())));
         }
         for (_, mut spark, mut paint) in sparks
             .iter_mut()
@@ -370,11 +380,42 @@ pub(crate) fn move_shadows(
     shadows.place(karts, reach(&settings, &dimmer), &mut buffers);
 }
 
+const RUBBER: Color = Color::srgb(0.15, 0.14, 0.17);
+const BRASS: Color = Color::srgb(0.95, 0.71, 0.2);
+const GLOW: Color = Color::srgb(1.0, 0.86, 0.5);
+
+#[derive(Clone, Copy)]
+enum Nose {
+    Closed,
+    /// Without its bonnet, and with light at the bottom.
+    Open,
+}
+
+impl Nose {
+    fn parts(self, paint: Color) -> Vec<Mesh> {
+        let part =
+            |size: Vec3, coat, at| coated(Cuboid::from_size(size).into(), coat).translated_by(at);
+        let lacquer = (paint, Matter::Lacquer);
+        match self {
+            Self::Closed => vec![part(vec3(0.7, 0.2, 0.5), lacquer, vec3(0.0, 0.32, -1.1))],
+            Self::Open => vec![
+                part(vec3(0.7, 0.06, 0.5), lacquer, vec3(0.0, 0.25, -1.1)),
+                part(
+                    vec3(0.6, 0.02, 0.42),
+                    (GLOW, Matter::Bulb),
+                    vec3(0.0, 0.29, -1.09),
+                ),
+                part(vec3(0.05, 0.17, 0.5), lacquer, vec3(-0.325, 0.285, -1.1)),
+                part(vec3(0.05, 0.17, 0.5), lacquer, vec3(0.325, 0.285, -1.1)),
+                part(vec3(0.7, 0.17, 0.05), lacquer, vec3(0.0, 0.285, -1.325)),
+            ],
+        }
+    }
+}
+
 /// Seen from its origin on the ground, facing -z.
-fn kart(paint: Color, number: usize, look: Look) -> Mesh {
-    const RUBBER: Color = Color::srgb(0.15, 0.14, 0.17);
+fn kart(paint: Color, number: usize, look: Look, nose: Nose) -> Mesh {
     const SKIN: Color = Color::srgb(0.93, 0.75, 0.56);
-    const BRASS: Color = Color::srgb(0.95, 0.71, 0.2);
     let part = |shape: Mesh, coat, x, y, z| coated(shape, coat).translated_by(Vec3::new(x, y, z));
     let lacquer = (paint, Matter::Lacquer);
     let wheel = Mesh::from(Cylinder::new(0.3, 0.26)).rotated_by(Quat::from_rotation_z(PI / 2.0));
@@ -396,10 +437,9 @@ fn kart(paint: Color, number: usize, look: Look) -> Mesh {
         let glass = Mesh::from(glass).rotated_by(Quat::from_rotation_x(PI / 2.0));
         part(glass, lamp, x, 0.36, -1.36)
     });
-    let mut whole = join(
+    let whole = join(
         [
             part(Cuboid::new(1.0, 0.28, 1.9).into(), lacquer, 0.0, 0.34, 0.0),
-            part(Cuboid::new(0.7, 0.2, 0.5).into(), lacquer, 0.0, 0.32, -1.1),
             part(
                 Cuboid::new(0.7, 0.6, 0.18).into(),
                 (RUBBER, Matter::Plastic),
@@ -417,16 +457,24 @@ fn kart(paint: Color, number: usize, look: Look) -> Mesh {
             ),
         ]
         .into_iter()
+        .chain(nose.parts(paint))
         .chain(wheels)
         .chain(lamps),
     );
-    // Darker near the ground. The number tells the shader where to read the rest.
-    let lights: Vec<_> = crate::sunlight::positions(&whole)
+    carried(whole, number, 0.0)
+}
+
+/// Lights a shape as a part of a kart, with its origin at this height. It is darker near the ground.
+fn carried(shape: Mesh, number: usize, height: f32) -> Mesh {
+    // The number tells the shader where to read the rest.
+    let lights: Vec<_> = crate::sunlight::positions(&shape)
         .iter()
-        .map(|[_, y, _]| [0.55 + 0.45 * (y / 0.7).min(1.0), -1.0 - number as f32])
+        .map(|[_, y, _]| {
+            let up = ((height + y) / 0.7).min(1.0);
+            [0.55 + 0.45 * up, -1.0 - number as f32]
+        })
         .collect();
-    whole.insert_attribute(Mesh::ATTRIBUTE_UV_1, lights);
-    whole
+    shape.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lights)
 }
 
 /// A block, cut in patches small enough for the light worked out at their corners.
@@ -801,7 +849,7 @@ mod tests {
 
     #[test]
     fn a_whole_kart_fits_in_its_shadow_map() {
-        let kart = kart(PLAYERS[0], 0, Look::Night);
+        let kart = kart(PLAYERS[0], 0, Look::Night, Nose::Closed);
         let furthest = positions(&kart)
             .iter()
             .map(|at| Vec3::from_array(*at).length())

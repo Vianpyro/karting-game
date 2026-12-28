@@ -253,7 +253,7 @@ pub(crate) fn unveil(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -666,7 +666,7 @@ mod tests {
         compare(&rehearsing, &menu);
     }
 
-    fn pipelines(app: &App) -> Vec<String> {
+    pub(crate) fn pipelines(app: &App) -> Vec<String> {
         let cache = app.sub_app(RenderApp).world().resource::<PipelineCache>();
         let label = |pipeline: &CachedPipeline| format!("{:?}", pipeline.descriptor);
         cache.pipelines().map(label).collect()

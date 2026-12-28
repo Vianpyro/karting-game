@@ -8,7 +8,7 @@ use super::front::{Goal, Room};
 use super::hands::Target;
 use super::preview::Shows;
 use super::{Entrance, Format, Place, Tile, code, offered, shown};
-use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
+use crate::cardboard::{self, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
 use crate::settings::Settings;
@@ -138,7 +138,7 @@ pub(super) fn spawn(
             });
             let parts = (Target(SETTINGS), Leans(vec![SETTINGS]));
             kit.card(column, padded(1.0), parts, |card| {
-                kit.hole(card, share(1.0), Drawing::Corner, (), |_| {});
+                kit.hole(card, share(1.0), None, Shows(Tile::Settings), |_| {});
                 titled(card, texts.settings, small_title(format), None);
                 kit.mark(card, &[SETTINGS], Marked::Card);
             });

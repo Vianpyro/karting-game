@@ -22,6 +22,7 @@ use crate::direct::Direct;
 use crate::engine::Pictures;
 use crate::pace::Attention;
 use crate::race::Follow;
+use crate::scenery::showroom::Visitor;
 use crate::set::Stage;
 use crate::settings::{Focus, Previews, Settings};
 use crate::views::{Arrange, Chase, lens};
@@ -66,15 +67,32 @@ struct Picture;
 #[derive(Component)]
 struct Paper;
 
-/// Films the race of the tile that plays.
-#[derive(Component)]
-struct Onlooker {
-    shot: Shot,
+/// What is seen through a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Subject {
+    Race,
+    Engine,
+}
+
+impl Subject {
+    fn of(tile: Tile) -> Self {
+        match tile {
+            Tile::Play | Tile::Online(_) => Self::Race,
+            Tile::Settings => Self::Engine,
+        }
+    }
+}
+
+/// Films what the tile that plays shows.
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Onlooker {
+    Race(Shot),
+    Engine,
 }
 
 /// Poses for the picture of a tile.
 #[derive(Component)]
-struct Photographer;
+struct Photographer(Subject);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
 pub(crate) enum Preview {
@@ -105,16 +123,23 @@ impl Preview {
     /// How much of the picture of a tile is still seen over its race, from 1 to 0.
     fn cover(self, over: Tile, now: Duration) -> f32 {
         match self {
-            Self::Playing { tile, since } if tile == over => {
-                let done = now.saturating_sub(since).div_duration_f32(FADE).min(1.0);
+            Self::Playing { tile, .. } if tile == over => {
+                let done = self.age(now).div_duration_f32(FADE).min(1.0);
                 1.0 - done * done * (3.0 - 2.0 * done)
             }
             _ => 1.0,
         }
     }
 
-    pub(crate) fn is_playing(self) -> bool {
-        self.tile().is_some()
+    pub(crate) fn subject(self) -> Option<Subject> {
+        self.tile().map(Subject::of)
+    }
+
+    pub(crate) fn age(self, now: Duration) -> Duration {
+        match self {
+            Self::Playing { since, .. } => now.saturating_sub(since),
+            Self::Still => Duration::ZERO,
+        }
     }
 }
 
@@ -132,6 +157,8 @@ pub(crate) enum Stills {
     Posing {
         scene: Scene,
         pictures: Vec<(Tile, Handle<Faded>)>,
+        /// The subjects take turns, as one kart is not the same for both.
+        subject: Subject,
         complete: u32,
     },
     Taken {
@@ -148,8 +175,11 @@ impl Stills {
         }
     }
 
-    pub(crate) fn are_posing(&self) -> bool {
-        matches!(self, Self::Posing { .. })
+    pub(crate) fn subject(&self) -> Option<Subject> {
+        match self {
+            Self::Posing { subject, .. } => Some(*subject),
+            Self::Missing | Self::Taken { .. } => None,
+        }
     }
 
     pub(crate) fn are_taken(&self) -> bool {
@@ -167,7 +197,7 @@ impl Stills {
 
 fn close(mut preview: ResMut<Preview>, mut stills: ResMut<Stills>) {
     *preview = Preview::Still;
-    if stills.are_posing() {
+    if stills.subject().is_some() {
         *stills = Stills::Missing;
     }
 }
@@ -184,7 +214,7 @@ fn play(
     mut demo: ResMut<Demo>,
     mut seeds: ResMut<Seeds>,
 ) {
-    if preview.is_playing()
+    if preview.subject() == Some(Subject::Race)
         && attention.focus() == Focus::Here
         && let Some(running) = demo.running_mut()
     {
@@ -194,21 +224,38 @@ fn play(
 
 /// Each tile shows another kart of the same race. The first one shows how its race begins, so that
 /// nothing jumps when it does.
-fn posing(running: &Running, tile: Tile) -> Option<Chase> {
+fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Settings => 0,
+        Tile::Play => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
+        Tile::Settings => return Some(Eye::Engine),
     };
     let grid = GridSize::FULL;
     let kart = grid.kart((shot.kart.index() + ahead) % grid.get())?;
     let body = body_of(running, kart)?;
-    Some(if ahead == 0 {
+    Some(Eye::Race(if ahead == 0 {
         Chase::from(shot.view, kart, &body)
     } else {
         Chase::behind(kart, &body)
-    })
+    }))
+}
+
+/// What moves a camera.
+#[derive(Debug, PartialEq)]
+enum Eye {
+    Race(Chase),
+    Engine,
+}
+
+impl Eye {
+    fn hold(self, camera: &mut EntityCommands) {
+        match self {
+            Self::Race(chase) => camera.insert(chase),
+            Self::Engine => camera.insert(Visitor),
+        };
+    }
 }
 
 fn body_of(running: &Running, kart: KartId) -> Option<Body> {
@@ -222,7 +269,7 @@ fn pose(
     (stage, demo, pictures): (Res<Stage>, Res<Demo>, Option<Res<Pictures>>),
     window: Single<&Window, With<PrimaryWindow>>,
     holes: Query<(&Shows, &ComputedNode)>,
-    cameras: Query<Entity, With<Photographer>>,
+    mut cameras: Query<(Entity, &Photographer, &mut Camera)>,
     mut stills: ResMut<Stills>,
     (mut images, mut faded): (ResMut<Assets<Image>>, ResMut<Assets<Faded>>),
 ) {
@@ -233,7 +280,7 @@ fn pose(
     if stills.scene().is_some() && stills.scene() != scene {
         cameras
             .iter()
-            .for_each(|camera| commands.entity(camera).despawn());
+            .for_each(|(camera, ..)| commands.entity(camera).despawn());
         *stills = Stills::Missing;
     }
     let are_complete = pictures.is_none_or(|pictures| pictures.are_complete());
@@ -245,23 +292,24 @@ fn pose(
             let mut taken = Vec::new();
             for (Shows(tile), node) in &holes {
                 let size = node.size().as_uvec2();
-                let chase = posing(running, *tile).filter(|_| size.min_element() > 0);
-                let Some(chase) = chase else { continue };
+                let eye = posing(running, *tile).filter(|_| size.min_element() > 0);
+                let Some(eye) = eye else { continue };
                 // The format of most windows. Another one only takes longer.
                 let format = TextureFormat::Bgra8UnormSrgb;
                 let picture = images.add(Image::new_target_texture(size.x, size.y, format, None));
-                commands.spawn((
+                let subject = Subject::of(*tile);
+                eye.hold(&mut commands.spawn((
                     DespawnOnExit(Screen::Lobby),
-                    Photographer,
+                    Photographer(subject),
                     Direct,
                     lens(),
-                    chase,
                     RenderTarget::from(picture.clone()),
                     Camera {
                         order: -2,
+                        is_active: subject == Subject::Race,
                         ..default()
                     },
-                ));
+                )));
                 taken.push((
                     *tile,
                     faded.add(Faded {
@@ -276,12 +324,14 @@ fn pose(
             Stills::Posing {
                 scene,
                 pictures: taken,
+                subject: Subject::Race,
                 complete: 0,
             }
         }
         Stills::Posing {
             scene,
             pictures,
+            subject,
             complete,
         } => {
             let complete = if are_complete { complete + 1 } else { 0 };
@@ -289,12 +339,23 @@ fn pose(
                 Stills::Posing {
                     scene,
                     pictures,
+                    subject,
                     complete,
+                }
+            } else if subject == Subject::Race {
+                for (_, photographer, mut camera) in &mut cameras {
+                    camera.is_active = photographer.0 == Subject::Engine;
+                }
+                Stills::Posing {
+                    scene,
+                    pictures,
+                    subject: Subject::Engine,
+                    complete: 0,
                 }
             } else {
                 cameras
                     .iter()
-                    .for_each(|camera| commands.entity(camera).despawn());
+                    .for_each(|(camera, ..)| commands.entity(camera).despawn());
                 Stills::Taken { scene, pictures }
             }
         }
@@ -320,7 +381,7 @@ fn choose(
     let is_ready = stills.are_taken() && demo.running().is_some();
     let next = preview.next(chosen, is_ready, time.elapsed());
     if next.tile() != preview.tile()
-        && next.is_playing()
+        && next.subject() == Some(Subject::Race)
         && let Some(running) = demo.running_mut()
     {
         running.cut();
@@ -354,7 +415,7 @@ fn film(
     (preview, demo): (Res<Preview>, Res<Demo>),
     window: Single<&Window, With<PrimaryWindow>>,
     holes: Query<(Entity, &Shows, &ComputedNode, &UiGlobalTransform)>,
-    mut camera: Query<(Entity, &mut Onlooker, &mut Chase, &mut Camera)>,
+    mut camera: Query<(Entity, &mut Onlooker, &mut Camera)>,
     mut opening: ResMut<Opening>,
 ) {
     let found = preview.tile().and_then(|tile| {
@@ -374,32 +435,39 @@ fn film(
         physical_size: place.size(),
         ..default()
     };
-    let shot = running.shot();
-    let Some(body) = body_of(running, shot.kart) else {
-        return;
+    let (wanted, eye) = match preview.subject() {
+        Some(Subject::Race) => {
+            let shot = running.shot();
+            let Some(body) = body_of(running, shot.kart) else {
+                return;
+            };
+            let chase = Chase::from(shot.view, shot.kart, &body);
+            (Onlooker::Race(shot), Eye::Race(chase))
+        }
+        Some(Subject::Engine) => (Onlooker::Engine, Eye::Engine),
+        None => return,
     };
-    if let Ok((_, mut onlooker, mut chase, mut camera)) = camera.single_mut() {
-        if onlooker.shot != shot {
-            onlooker.shot = shot;
-            *chase = Chase::from(shot.view, shot.kart, &body);
+    if let Ok((id, mut onlooker, mut camera)) = camera.single_mut() {
+        if *onlooker != wanted {
+            *onlooker = wanted;
+            eye.hold(commands.entity(id).remove::<(Chase, Visitor)>());
         }
         if camera.physical_viewport_rect() != Some(place) {
             camera.viewport = Some(viewport);
         }
         return;
     }
-    commands.spawn((
+    eye.hold(&mut commands.spawn((
         DespawnOnExit(Screen::Lobby),
-        Onlooker { shot },
+        wanted,
         Direct,
         lens(),
-        Chase::from(shot.view, shot.kart, &body),
         Camera {
             order: -1,
             viewport: Some(viewport),
             ..default()
         },
-    ));
+    )));
 }
 
 /// Puts a picture in each new hole, below a curtain if it is not taken yet, and a paper on each
@@ -520,7 +588,7 @@ fn cut(
         let open = opening
             .0
             .filter(|(hole, _)| parents.iter_ancestors(*hole).any(|above| above == sheet.0));
-        visibility.set_if_neq(shown(open.is_some() || stills.are_posing()));
+        visibility.set_if_neq(shown(open.is_some() || stills.subject().is_some()));
         let (color, dark) = match kind {
             Sheet::Ground => (palette.ground, Color::NONE),
             Sheet::Card => (palette.card, palette.shadow),
@@ -578,6 +646,8 @@ mod tests {
     use crate::choice::tests::offer_of;
     use crate::direct::tests::{develop, snap, studio_of};
     use crate::matter::Grains;
+    use crate::scenery::showroom::poses;
+    use crate::set::tests::pipelines;
     use crate::settings::Theme;
     use crate::sunlight::tests::smooth;
     use crate::texts::Language;
@@ -723,13 +793,14 @@ mod tests {
             (*kart, body)
         };
         let (kart, body) = ahead(0);
-        let first = Some(Chase::from(shot.view, kart, body));
+        let first = Some(Eye::Race(Chase::from(shot.view, kart, body)));
         assert_eq!(posing(running, Tile::Play), first);
         for (entrance, by) in [(Entrance::Create, 3), (Entrance::Join, 6)] {
             let (kart, body) = ahead(by);
-            let seen = Some(Chase::behind(kart, body));
+            let seen = Some(Eye::Race(Chase::behind(kart, body)));
             assert_eq!(posing(running, Tile::Online(entrance)), seen);
         }
+        assert_eq!(posing(running, Tile::Settings), Some(Eye::Engine));
     }
 
     /// Of the cameras of a kind, which draw before the interface when it is negative.
@@ -739,26 +810,38 @@ mod tests {
         cameras.iter(world).map(|camera| camera.order).collect()
     }
 
+    /// What the cameras that are on take a picture of.
+    fn posers(app: &mut App) -> Vec<Subject> {
+        let world = app.world_mut();
+        let mut cameras = world.query::<(&Camera, &Photographer)>();
+        let on = cameras.iter(world).filter(|(camera, _)| camera.is_active);
+        on.map(|(_, photographer)| photographer.0).collect()
+    }
+
     #[test]
     fn pictures_are_kept_once_nothing_is_missing() {
         let mut app = begun(Theme::Light, |_| {});
-        update_until(&mut app, Stills::are_posing);
+        update_until(&mut app, |stills| stills.subject().is_some());
         app.update();
         assert!(
-            !app.world().resource::<Preview>().is_playing(),
+            app.world().resource::<Preview>().tile().is_none(),
             "it does not wait for its picture"
         );
-        assert_eq!(orders::<Photographer>(&mut app), [-2; 3]);
-        assert_eq!(pictures(&mut app), [Visibility::Hidden; 3]);
+        assert_eq!(orders::<Photographer>(&mut app), [-2; 4]);
+        assert_eq!(posers(&mut app), [Subject::Race; 3]);
+        assert_eq!(pictures(&mut app), [Visibility::Hidden; 4]);
         let world = app.world_mut();
         let mut papers = world.query_filtered::<&Visibility, With<Paper>>();
         assert!(papers.iter(world).all(|shown| *shown != Visibility::Hidden));
-        assert!(update_until(&mut app, Stills::are_taken) >= POSES - 1);
+        let is_next = |stills: &Stills| stills.subject() == Some(Subject::Engine);
+        assert!(update_until(&mut app, is_next) >= POSES - 1);
+        assert_eq!(posers(&mut app), [Subject::Engine]);
+        assert!(update_until(&mut app, Stills::are_taken) >= POSES);
         app.update();
         assert_eq!(orders::<Photographer>(&mut app), [0; 0]);
 
         let mut app = begun(Theme::Light, |_| {});
-        update_until(&mut app, Stills::are_posing);
+        update_until(&mut app, |stills| stills.subject().is_some());
         go(&mut app, Screen::Race);
         assert!(matches!(app.world().resource::<Stills>(), Stills::Missing));
     }
@@ -772,12 +855,70 @@ mod tests {
         let mut cameras = world.query::<(&Camera, &Onlooker)>();
         let (camera, onlooker) = cameras.single(world).unwrap();
         assert_eq!(camera.physical_viewport_rect(), Some(place));
-        assert_eq!(onlooker.shot, shot);
+        assert!(*onlooker == Onlooker::Race(shot));
         let mut holes = world.query::<(&Shows, &BackgroundColor)>();
         let open = holes
             .iter(world)
             .filter(|(_, color)| color.0 == Color::NONE);
         assert_eq!(open.map(|(shows, _)| shows.0).collect::<Vec<_>>(), [tile]);
+    }
+
+    #[test]
+    fn a_hole_opens_only_in_the_sheets_below_it() {
+        let mut app = menu_of(Theme::Light, |_| {});
+        let start = Instant::now();
+        while orders::<Onlooker>(&mut app).is_empty() {
+            assert!(start.elapsed() < LIMIT, "no race plays");
+            app.update();
+        }
+        check_filmed(&mut app, Tile::Play);
+
+        let unit = SIZE.y as f32 / 100.0;
+        let world = app.world_mut();
+        let mut rounded = world.query_filtered::<&ComputedNode, With<Picture>>();
+        for picture in rounded.iter(world) {
+            let corners = <[[f32; 4]; 2]>::from(picture.border_radius);
+            assert!(
+                corners
+                    .as_flattened()
+                    .iter()
+                    .all(|round| (round - 0.8 * unit).abs() < 1e-3),
+                "{corners:?}"
+            );
+        }
+
+        let mut holes = world.query::<(Entity, &Shows)>();
+        let (hole, _) = holes
+            .iter(world)
+            .find(|(_, shows)| shows.0 == Tile::Play)
+            .unwrap();
+        let mut parents = world.query::<&ChildOf>();
+        let below: Vec<_> = parents.query(world).iter_ancestors(hole).collect();
+        let mut papers = world.query::<(&ChildOf, &Visibility, &MaterialNode<Cutout>)>();
+        let cutouts = world.resource::<Assets<Cutout>>();
+        for (sheet, shown, cutout) in papers.iter(world) {
+            let is_cut = *shown != Visibility::Hidden;
+            assert_eq!(is_cut, below.contains(&sheet.0));
+            let Some(shadow) = world.get::<BoxShadow>(sheet.0) else {
+                continue;
+            };
+            let (Val::VMin(down), Val::VMin(blur)) = (shadow[0].y_offset, shadow[0].blur_radius)
+            else {
+                panic!("{shadow:?}");
+            };
+            let fall = vec2(down, blur) * unit;
+            let cut = cutouts.get(cutout).unwrap().cut;
+            let sheet = world.get::<ComputedNode>(sheet.0).unwrap();
+            let radii = vec2(sheet.border_radius.top_left.x, 0.8 * unit);
+            assert!(
+                cut.radii.abs_diff_eq(radii, 1e-3),
+                "its corners change when it is cut"
+            );
+            assert!(
+                cut.fall.abs_diff_eq(fall, 1e-3),
+                "the shadow of a card moves when it is cut"
+            );
+        }
     }
 
     #[test]
@@ -862,7 +1003,7 @@ mod tests {
         let share = changed(&whole, &still, |_| true);
         assert!(share < 7e-3, "the paper is not the card: {share}");
         pass(&mut app, Duration::from_secs(1));
-        assert!(app.world().resource::<Preview>().is_playing());
+        assert!(app.world().resource::<Preview>().tile().is_some());
         let first = snap(&mut app);
         pass(&mut app, Duration::from_secs(1));
         let second = snap(&mut app);
@@ -898,6 +1039,49 @@ mod tests {
         check_one_hole_opens(Theme::Dark);
     }
 
+    fn check_an_engine_comes_out(theme: Theme) {
+        let mut app = menu_of(theme, |_| {});
+        let still = snap(&mut app);
+        let settings = hole(&mut app, Tile::Settings);
+        let inside = |at| settings.contains(at);
+        choose_tile(&mut app, Tile::Settings);
+        app.update();
+        let closed = snap(&mut app);
+        let known = pipelines(&app).len();
+        pass(&mut app, Duration::from_millis(100));
+        let begun = snap(&mut app);
+        assert!(changed(&closed, &begun, inside) > 0.01, "it waits");
+        pass(&mut app, Duration::from_secs(1));
+        let open = snap(&mut app);
+        assert!(changed(&closed, &open, inside) > 0.3);
+        let posed = poses(app.world_mut());
+        pass(&mut app, Duration::from_secs(1));
+        let later = snap(&mut app);
+        assert_ne!(poses(app.world_mut()), posed, "its parts stand still");
+        // The virtual graphics card of the macOS runners draws no kart, as in set.rs.
+        if !cfg!(target_os = "macos") {
+            let share = changed(&open, &later, inside);
+            assert!(share > 0.03, "it stands still: {share}");
+        }
+        assert_eq!(changed(&open, &later, |at| !inside(at)), 0.0);
+        assert_eq!(pipelines(&app)[known..], [""; 0]);
+
+        choose_tile(&mut app, Tile::Play);
+        app.update();
+        let gone = snap(&mut app);
+        assert_eq!(changed(&still, &gone, inside), 0.0, "it stays open");
+    }
+
+    #[test]
+    fn an_engine_comes_out_behind_the_settings_by_day() {
+        check_an_engine_comes_out(Theme::Light);
+    }
+
+    #[test]
+    fn an_engine_comes_out_behind_the_settings_by_night() {
+        check_an_engine_comes_out(Theme::Dark);
+    }
+
     fn ticks(app: &App) -> u32 {
         let race = app.world().resource::<Demo>().running().unwrap().race();
         race.tick().count()
@@ -919,7 +1103,7 @@ mod tests {
         focus(&mut app, false);
         pass(&mut app, Duration::from_secs(1));
         assert_eq!(ticks(&app), played);
-        assert!(app.world().resource::<Preview>().is_playing());
+        assert!(app.world().resource::<Preview>().tile().is_some());
         focus(&mut app, true);
         pass(&mut app, Duration::from_secs(1));
         assert!(ticks(&app) > played);
@@ -944,7 +1128,7 @@ mod tests {
         let before = develop(&mut app).pixels;
         pass(&mut app, Duration::from_secs(2));
         assert_eq!(changed(&before, &snap(&mut app), |_| true), 0.0);
-        assert_eq!(pictures(&mut app), [Visibility::Inherited; 3]);
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 4]);
     }
 
     #[test]
@@ -971,11 +1155,11 @@ mod tests {
         };
         resize(&mut app, 1360, 760);
         assert!(!app.world().resource::<Stills>().are_taken());
-        assert_eq!(pictures(&mut app), [Visibility::Inherited; 3]);
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 4]);
         assert_eq!(curtains(&mut app), 0);
         // Another layout has new tiles.
         resize(&mut app, 1024, 768);
-        assert_eq!(curtains(&mut app), 3);
+        assert_eq!(curtains(&mut app), 4);
     }
 
     /// Where a part of a curtain is, from the corner of its hole, in shares of its size.
@@ -1076,7 +1260,7 @@ mod tests {
     #[test]
     fn each_curtain_covers_its_hole() {
         use crate::paint::{INK, PAPER};
-        use curtain::{FOLDS, FRINGE, HANDLE, SLATS};
+        use curtain::{FOLDS, FRINGE, HANDLE, SLATS, TOOLBOX};
         let mut app = begun(Theme::Light, |_| {});
         app.update();
         app.update();
@@ -1110,6 +1294,21 @@ mod tests {
             }
         }));
         check_parts(&mut app, Tile::Online(Entrance::Join), &flag);
+
+        let unit = SIZE.y as f32 / 100.0 / hole_height(&mut app, Tile::Settings);
+        let mut toolbox = Vec::new();
+        for (half, edge) in [((0.0, 0.505), 0.505 - 0.5 * unit), ((0.495, 1.0), 0.495)] {
+            let row = |from: f32, to: f32| Rect::new(0.0, from, 1.0, to);
+            toolbox.extend(pieces(row(half.0, half.1), UVec2::ONE, |_| TOOLBOX));
+            toolbox.extend(pieces(row(edge, edge + 0.5 * unit), UVec2::ONE, |_| HANDLE));
+            let middle = vec2(0.5, 0.5 * (half.0 + half.1));
+            toolbox.push(Part {
+                place: Rect::from_center_size(middle, vec2(0.34, 1.6 * unit)),
+                color: HANDLE,
+                round: [true; 4],
+            });
+        }
+        check_parts(&mut app, Tile::Settings, &toolbox);
     }
 
     fn hole_height(app: &mut App, tile: Tile) -> f32 {
@@ -1122,11 +1321,12 @@ mod tests {
     #[test]
     fn curtains_open_on_the_pictures_once() {
         let mut app = curtained(Theme::Light, |_| {});
-        assert_eq!(curtains(&mut app), 3);
+        assert_eq!(curtains(&mut app), 4);
         let tiles = [
             Tile::Play,
             Tile::Online(Entrance::Create),
             Tile::Online(Entrance::Join),
+            Tile::Settings,
         ];
         let place = tiles.map(|tile| hole(&mut app, tile));
         let closed = snap(&mut app);
