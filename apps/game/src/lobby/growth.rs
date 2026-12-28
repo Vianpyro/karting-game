@@ -227,7 +227,7 @@ mod tests {
 
     use super::*;
     use crate::direct::tests::snap;
-    use crate::lobby::preview::tests::{SIZE, changed, menu_of, pass};
+    use crate::lobby::preview::tests::{SIZE, STRAY, changed, menu_of, pass};
     use crate::set::tests::{join, pipelines};
     use crate::settings::Theme;
 
@@ -369,6 +369,6 @@ mod tests {
         );
         let before = snap(&mut app);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
-        assert_eq!(changed(&before, &snap(&mut app), |_| true), 0.0);
+        assert!(changed(&before, &snap(&mut app), |_| true) <= STRAY);
     }
 }

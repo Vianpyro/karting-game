@@ -731,6 +731,11 @@ pub(in crate::lobby) mod tests {
         around(node, at, SIZE)
     }
 
+    /// The graphics card of the macOS runners draws no kart, and leaves stray pixels.
+    const IS_VIRTUAL: bool = cfg!(target_os = "macos");
+    /// The part of two equal pictures that may differ.
+    pub(in crate::lobby) const STRAY: f32 = if IS_VIRTUAL { 1e-3 } else { 0.0 };
+
     /// The share of these pixels that differ by more than a shade.
     pub(in crate::lobby) fn changed(
         before: &[u8],
@@ -1046,19 +1051,16 @@ pub(in crate::lobby) mod tests {
         pass(&mut app, Duration::from_secs(1));
         let later = snap(&mut app);
         assert_ne!(poses(app.world_mut()), posed, "its parts stand still");
-        // The virtual graphics card of the macOS runners draws no kart, and leaves stray pixels.
-        let is_virtual = cfg!(target_os = "macos");
         let share = changed(&open, &later, inside);
-        assert!(is_virtual || share > 0.03, "it stands still: {share}");
-        let stray = if is_virtual { 1e-3 } else { 0.0 };
+        assert!(IS_VIRTUAL || share > 0.03, "it stands still: {share}");
         let outside = changed(&open, &later, |at| !inside(at));
-        assert!(outside <= stray, "the menu changed as well: {outside}");
+        assert!(outside <= STRAY, "the menu changed as well: {outside}");
         assert_eq!(pipelines(&app)[known..], [""; 0]);
 
         choose_tile(&mut app, Tile::Play);
         app.update();
         let gone = snap(&mut app);
-        assert!(changed(&still, &gone, inside) <= stray, "it stays open");
+        assert!(changed(&still, &gone, inside) <= STRAY, "it stays open");
     }
 
     #[test]
