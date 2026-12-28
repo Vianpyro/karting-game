@@ -1,7 +1,7 @@
 //! What a station and the server send each other 60 times per second while racing. A lost datagram
 //! is made up for by the next one.
 
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use serde::{Deserialize, Serialize};
 use sim::{Snapshot, Tick};
 use thiserror::Error;
@@ -15,6 +15,7 @@ pub const MAX_LEAD: usize = 30;
 const STEER_STEPS: f32 = i16::MAX as f32;
 const DRIFT_BIT: u8 = 0b100;
 const ITEM_BITS: u8 = 0b1_1000;
+const MANUAL_BIT: u8 = 0b10_0000;
 /// Takes the place of the pedal, where no input has this value.
 const NOBODY: u8 = 0b11;
 
@@ -53,7 +54,11 @@ impl From<Option<DriveInput>> for WireInput {
             Some(Throw::Forward) => 0b0_1000,
             Some(Throw::Backward) => 0b1_0000,
         };
-        Self([low, high, pedal + drift + item])
+        let acceleration = match input.acceleration {
+            Acceleration::Automatic => 0,
+            Acceleration::Manual => MANUAL_BIT,
+        };
+        Self([low, high, pedal + acceleration + drift + item])
     }
 }
 
@@ -68,6 +73,11 @@ impl From<WireInput> for Option<DriveInput> {
                 1 => Pedal::Accelerate,
                 2 => Pedal::Brake,
                 _ => Pedal::Coast,
+            },
+            acceleration: if controls & MANUAL_BIT == 0 {
+                Acceleration::Automatic
+            } else {
+                Acceleration::Manual
             },
             drift: if controls & DRIFT_BIT == 0 {
                 Button::Up

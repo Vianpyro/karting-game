@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use input::{Button, Pedal, Steer, Throw};
+use input::{Acceleration, Button, Pedal, Steer, Throw};
 use protocol::pairing::{
     Ask, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, Token,
 };
@@ -372,6 +372,7 @@ impl FakePhone {
             sequence: Sequence(sequence),
             steer: Steer::new(1.0),
             pedal: Pedal::Accelerate,
+            acceleration: Acceleration::Automatic,
             drift: Button::Down,
             item_uses,
             throw: Throw::Backward,

@@ -1,7 +1,7 @@
 //! From what a bot sees to what it does with its hands.
 
 use input::{Button, DriveInput, Pedal, Steer};
-use sim::{Motion, Side, Tuning};
+use sim::{Motion, Side, Tuning, Turning};
 
 /// A bot starts to drift in a turn that takes this share of what its wheels can do.
 const DRIFT_FROM: f32 = 0.75;
@@ -35,27 +35,33 @@ pub(crate) fn steer_and_push(
     sight: Sight,
     motion: Motion,
     is_boosted: bool,
+    turning: Turning,
     tuning: &Tuning,
 ) -> DriveInput {
-    let drift = drift(sight, motion, tuning);
+    let drift = drift(sight, motion, turning);
     let steer = match (drift, motion) {
         (Some(side), Motion::Drifting { .. }) => {
-            (sight.turn - sign(side) * tuning.drift_turn) / tuning.drift_range.max(f32::EPSILON)
+            side.towards(turning.steers_drift(side.towards(sight.turn)))
         }
-        (Some(side), _) => sign(side),
-        (None, _) => sight.turn / tuning.turn,
+        (Some(side), _) => side.towards(1.0),
+        (None, _) => {
+            let upright = sight.turn.clamp(-turning.upright, turning.upright);
+            upright / turning.rolling
+        }
     };
     // Slower, a kart that runs wide comes back to its line with less room.
     let grip = match drift {
         Some(_) => 1.0,
-        None => (tuning.turn / sight.turn.abs()).min(1.0),
+        None => (turning.rolling.min(turning.upright) / sight.turn.abs()).min(1.0),
     };
-    let allowed = sight.fastest.min(sight.speed * grip);
+    // Below this speed, the wheels turn no further.
+    let slowed = (sight.speed * grip).max(tuning.full_lock_speed);
+    let allowed = sight.fastest.min(slowed);
     DriveInput {
         steer: Steer::new(steer),
         pedal: pedal(sight.speed, allowed, is_boosted),
         drift: button(drift.is_some()),
-        item: None,
+        ..DriveInput::default()
     }
 }
 
@@ -71,12 +77,12 @@ fn pedal(speed: f32, allowed: f32, is_boosted: bool) -> Pedal {
 }
 
 /// The side to drift to.
-fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, tuning: &Tuning) -> Option<Side> {
+fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, turning: Turning) -> Option<Side> {
     // Shares of what the wheels can do, towards the side of the drift.
     let shares = |side: Side| {
         (
-            sign(side) / tuning.turn * bend,
-            sign(side) / tuning.turn * turn,
+            side.towards(bend) / turning.rolling,
+            side.towards(turn) / turning.rolling,
         )
     };
     if let Motion::Drifting { side, .. } = motion {
@@ -86,13 +92,6 @@ fn drift(Sight { turn, bend, .. }: Sight, motion: Motion, tuning: &Tuning) -> Op
     let side = if bend < 0.0 { Side::Left } else { Side::Right };
     let (bend, turn) = shares(side);
     (bend > DRIFT_FROM || bend > DRIFT_UNTIL && turn > 1.0).then_some(side)
-}
-
-fn sign(side: Side) -> f32 {
-    match side {
-        Side::Left => -1.0,
-        Side::Right => 1.0,
-    }
 }
 
 fn button(pressed: bool) -> Button {
@@ -123,14 +122,14 @@ mod tests {
 
     /// Wheels turn by 2 radians per second, and a drift by 1.5 to 2.5.
     fn act(sight: Sight, motion: Motion) -> DriveInput {
-        let values = Values {
-            turn: 2.0,
-            drift_turn: 2.0,
-            drift_range: 0.5,
-            start_window: 0.4,
-            ..Values::default()
+        let turning = Turning {
+            rolling: 2.0,
+            upright: 4.0,
+            drift: 2.0,
+            tighter: 0.5,
+            wider: 0.5,
         };
-        steer_and_push(sight, motion, false, &Tuning::new(values).unwrap())
+        steer_and_push(sight, motion, false, turning, &Tuning::default())
     }
 
     fn has_drift(sight: Sight, motion: Motion) -> bool {
@@ -164,15 +163,30 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_would_tip_the_kart_is_held_back() {
+        let turning = Turning {
+            rolling: 2.0,
+            upright: 1.0,
+            drift: 2.0,
+            tighter: 0.5,
+            wider: 0.5,
+        };
+        let sight = Sight { turn: 1.8, ..ROAD };
+        let tuning = Tuning::default();
+        let input = steer_and_push(sight, Motion::Rolling, false, turning, &tuning);
+        assert_eq!((input.steer.get(), input.pedal), (0.5, Pedal::Brake));
+    }
+
+    #[test]
     fn a_drift_is_steered_around_its_own_turn() {
         for side in [Side::Left, Side::Right] {
             let steer = |turn: f32| {
                 let sight = Sight {
-                    turn: turn * sign(side),
-                    bend: 1.8 * sign(side),
+                    turn: side.towards(turn),
+                    bend: side.towards(1.8),
                     ..ROAD
                 };
-                act(sight, drifting(side)).steer.get() * sign(side)
+                side.towards(act(sight, drifting(side)).steer.get())
             };
             assert_eq!([2.0, 2.25, 1.75, 0.1].map(steer), [0.0, 0.5, -0.5, -1.0]);
         }
@@ -182,11 +196,11 @@ mod tests {
     fn a_drift_starts_in_a_sharp_turn_or_when_running_wide() {
         for side in [Side::Left, Side::Right] {
             let starts = |bend: f32, turn: f32| {
-                let (bend, turn) = (bend * sign(side), turn * sign(side));
+                let (bend, turn) = (side.towards(bend), side.towards(turn));
                 let sight = Sight { turn, bend, ..ROAD };
                 let input = act(sight, Motion::Rolling);
                 let is_down = input.drift == Button::Down;
-                assert!(!is_down || input.steer.get() == sign(side));
+                assert!(!is_down || input.steer.get() == side.towards(1.0));
                 is_down
             };
             assert!(starts(1.6, 0.0) && !starts(1.4, 0.0));
@@ -199,7 +213,7 @@ mod tests {
     fn a_drift_lasts_as_long_as_the_road_turns_to_its_side() {
         for side in [Side::Left, Side::Right] {
             let holds = |bend: f32, turn: f32| {
-                let (bend, turn) = (bend * sign(side), turn * sign(side));
+                let (bend, turn) = (side.towards(bend), side.towards(turn));
                 has_drift(Sight { turn, bend, ..ROAD }, drifting(side))
             };
             assert!(holds(1.0, 0.1) && !holds(0.8, 0.1));

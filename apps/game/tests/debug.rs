@@ -77,7 +77,7 @@ impl Station {
         let world = self.app.world_mut();
         let mut players = world.resource_mut::<LocalPlayers>();
         for half in [Half::Left, Half::Right] {
-            players.toggle(Device::Keyboard(half));
+            players.toggle(Device::Keyboard(half), sim::Wish::default());
         }
         self.go_to(Screen::Race);
         self.key(KeyCode::KeyW, "w", ButtonState::Pressed);
@@ -644,7 +644,7 @@ mod workshop {
         let reports = station.app.world().resource::<Folders>().reports();
         let folder = fs::read_dir(reports).unwrap().next().unwrap().unwrap();
         let text = fs::read_to_string(folder.path().join("reglages.toml")).unwrap();
-        assert!(text.contains("grip = 4.0 # 9.0\n"));
+        assert!(text.contains("grip = 4.0 # 20.0\n"));
         assert_eq!(text.matches('#').count(), 1);
         assert_eq!(text.lines().count(), sim::KNOBS.len());
 

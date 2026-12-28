@@ -18,7 +18,7 @@ pub(crate) fn of_events(events: &[Event]) -> Each {
             }
             Event::Kart(kart, event) => {
                 worth[kart.index()] += match event {
-                    KartEvent::Fell => FALL,
+                    KartEvent::Fell | KartEvent::PutBack => FALL,
                     KartEvent::Boosted(_) => BOOST,
                     KartEvent::DriftStarted(_) => DRIFT,
                     KartEvent::LeftGround => JUMP,

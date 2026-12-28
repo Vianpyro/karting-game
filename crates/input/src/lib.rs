@@ -36,6 +36,14 @@ pub enum Button {
     Down,
 }
 
+/// Who holds the accelerator. By hand, a drift may tip the kart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Acceleration {
+    #[default]
+    Automatic,
+    Manual,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Throw {
     Forward,
@@ -47,6 +55,7 @@ pub enum Throw {
 pub struct DriveInput {
     pub steer: Steer,
     pub pedal: Pedal,
+    pub acceleration: Acceleration,
     pub drift: Button,
     pub item: Option<Throw>,
 }

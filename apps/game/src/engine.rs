@@ -27,7 +27,7 @@ pub fn plugins() -> PluginGroupBuilder {
     let mut tasks = TaskPoolOptions::default();
     // With one thread, Bevy goes through its objects at once instead of handing them out by few.
     tasks.compute.max_threads = 1;
-    DefaultPlugins
+    let plugins = DefaultPlugins
         .build()
         .set(TaskPoolPlugin {
             task_pool_options: tasks,
@@ -43,7 +43,28 @@ pub fn plugins() -> PluginGroupBuilder {
         .add(ChangedImages)
         .add(PlacedByProcessor)
         .add(WatchedPictures)
-        .add(OneByOne)
+        .add(OneByOne);
+    #[cfg(feature = "workshop")]
+    let plugins = plugins.add(ChosenOverlay);
+    plugins
+}
+
+/// Leaves it to the workshop to say what the cameras show. Bevy tells every camera in each frame,
+/// and panics when one goes away meanwhile.
+#[cfg(feature = "workshop")]
+struct ChosenOverlay;
+
+#[cfg(feature = "workshop")]
+impl Plugin for ChosenOverlay {
+    fn build(&self, app: &mut App) {
+        use bevy::dev_tools::render_debug::update_overlay;
+        use bevy::ecs::schedule::ScheduleCleanupPolicy;
+
+        let policy = ScheduleCleanupPolicy::RemoveSystemsOnly;
+        if let Err(error) = app.remove_systems_in_set(Update, update_overlay, policy) {
+            error!("the overlay of Bevy stays: {error}");
+        }
+    }
 }
 
 /// Waits for the pipelines being compiled, once the app is gone. The driver crashes when the process

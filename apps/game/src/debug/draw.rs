@@ -6,7 +6,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::color::Color;
 use bevy::prelude::*;
 use input::DriveInput;
-use sim::{Body, Event, KART_RADIUS, KartId, Race, TICKS_PER_SECOND};
+use sim::{Body, Event, Ground, KART_RADIUS, KartId, Race, TICKS_PER_SECOND, WHEELS};
 use track::VERGE;
 
 use super::control::Inspected;
@@ -67,6 +67,7 @@ pub(super) fn plugin(app: &mut App) {
             (
                 velocity.run_if(while_racing(Tool::Velocity)),
                 forces.run_if(while_racing(Tool::Forces)),
+                balance.run_if(while_racing(Tool::Balance)),
                 contacts.run_if(while_racing(Tool::Contacts)),
                 ticks.run_if(while_racing(Tool::Ticks)),
                 trail.run_if(while_racing(Tool::Trail)),
@@ -78,7 +79,7 @@ pub(super) fn plugin(app: &mut App) {
             .iter()
             .filter(|t| matches!(t.describe().kind, Kind::Drawing(_)))
             .count()
-            == 15,
+            == 16,
         "each drawing has its system above"
     );
 }
@@ -158,10 +159,11 @@ impl Scene<'_> {
 fn colliders(scene: Scene, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Colliders);
-    for (_, body) in scene.bodies() {
-        lines
-            .sphere(body.position, KART_RADIUS, color)
-            .resolution(24);
+    for (id, body) in scene.bodies() {
+        for ball in scene.race().chassis_of(id).balls() {
+            let at = body.position + body.orientation * ball.at;
+            lines.sphere(at, ball.radius, color).resolution(24);
+        }
     }
 }
 
@@ -311,19 +313,44 @@ fn velocity(scene: Scene, mut lines: Lines) {
 fn forces(scene: Scene, inputs: Res<Inputs>, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Forces);
-    for (id, body) in scene.bodies() {
+    for (id, _) in scene.bodies() {
         let input = input_of(&scene.driving, &inputs, id);
         let Some(forces) = scene.race().forces(id, input) else {
             continue;
         };
-        let from = body.position + Vec3::Y * 0.6;
-        for (along, strength, color) in [
-            (forces.forward, forces.push, color),
-            (forces.right, forces.grip, color.lighter(0.2)),
-            (forces.up, forces.gravity, color.with_alpha(0.5)),
-        ] {
-            lines.arrow(from, from + along * strength * FORCE, color);
+        for wheel in forces.wheels.iter().flatten() {
+            let color = match wheel.ground {
+                Ground::Road => color,
+                Ground::Verge => color.lighter(0.2),
+            };
+            let held = wheel.force.project_onto(forces.right)
+                + forces.forward * wheel.force.dot(forces.forward);
+            lines.arrow(wheel.at, wheel.at + held * WHEELS as f32 * FORCE, color);
+            let up = Vec3::Y * wheel.load * WHEELS as f32 * FORCE;
+            lines.arrow(wheel.at, wheel.at + up, color.with_alpha(0.5));
         }
+    }
+}
+
+fn balance(scene: Scene, mut lines: Lines) {
+    let _cost = scene.cost.measure();
+    let color = scene.color(Tool::Balance);
+    for (id, body) in scene.bodies() {
+        let chassis = scene.race().chassis_of(id);
+        let on_kart = |at: Vec3| body.position + body.orientation * at;
+        let centre = on_kart(chassis.centre_of_gravity);
+        lines.sphere(centre, 0.12, color).resolution(16);
+        lines.line(
+            centre,
+            centre - Vec3::Y * chassis.centre_of_gravity.y,
+            color,
+        );
+        let [front_left, front_right, rear_left, rear_right] =
+            chassis.wheels.map(|wheel| on_kart(wheel.at));
+        lines.linestrip(
+            [front_left, front_right, rear_right, rear_left, front_left],
+            color.with_alpha(0.6),
+        );
     }
 }
 
@@ -368,7 +395,7 @@ fn ticks(scene: Scene, mut lines: Lines) {
     for ((_, from), (_, to)) in before.zip(scene.race().karts()) {
         for (body, color) in [(from.body(), color.with_alpha(0.4)), (to.body(), color)] {
             let at = Transform::from_translation(body.position + Vec3::Y * 0.4)
-                .looking_to(body.facing(), Vec3::Y)
+                .with_rotation(body.orientation)
                 .with_scale(Vec3::new(1.4, 0.8, 2.2));
             lines.cube(at, color);
         }

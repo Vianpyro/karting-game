@@ -3,10 +3,9 @@
 mod pace;
 
 use std::collections::VecDeque;
-use std::f32::consts::TAU;
 use std::ops::Range;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use input::DriveInput;
 use protocol::race::{Inputs, MAX_LEAD, RaceId, State, WireInput};
 use sim::{Body, Event, Kart, KartId, Race, SnapshotError, Tick};
@@ -42,7 +41,7 @@ pub struct Prediction {
 #[derive(Clone, Copy, Debug, Default)]
 struct Error {
     position: Vec3,
-    heading: f32,
+    turn: Quat,
 }
 
 #[derive(Debug, PartialEq)]
@@ -128,14 +127,14 @@ impl Prediction {
         self.shown.swap(0, 1);
         for error in &mut self.errors {
             error.position *= FADE;
-            error.heading *= FADE;
+            error.turn = Quat::IDENTITY.slerp(error.turn, FADE);
         }
         let karts = self.race.karts().zip(&self.errors);
         self.shown[1].clear();
         self.shown[1].extend(karts.map(|((_, kart), error)| {
             let mut body = *kart.body();
             body.position += error.position;
-            body.heading += error.heading;
+            body.orientation = (error.turn * body.orientation).normalize();
             body
         }));
         Progress::Ran(events)
@@ -213,10 +212,9 @@ impl Error {
         if position.length() > LARGEST_ERROR {
             return Self::default();
         }
-        let turn = shown.heading - real.heading;
         Self {
             position,
-            heading: turn - TAU * (turn / TAU).round(),
+            turn: shown.orientation * real.orientation.inverse(),
         }
     }
 }
@@ -238,6 +236,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: input::Button::Up,
         item: None,
+        acceleration: input::Acceleration::Automatic,
     };
 
     fn race() -> Race {
@@ -395,21 +394,29 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_is_corrected_by_the_shorter_way() {
-        let (_, kart) = race().karts().next().map(|(id, k)| (id, *k)).unwrap();
-        let turned = |heading| {
-            let mut body = *kart.body();
-            body.heading = heading;
+    fn an_orientation_is_corrected_by_the_shorter_way() {
+        let body = |turn: Quat| {
+            let mut body = *race().karts().next().unwrap().1.body();
+            body.orientation = turn * body.orientation;
             body
         };
-        for (real, shown, expected) in [(0.1, 0.4, 0.3), (0.1, TAU, -0.1), (3.0, -3.0, TAU - 6.0)] {
-            let error = Error::between(&turned(real), &turned(shown));
-            assert!((error.heading - expected).abs() < 1e-4, "{}", error.heading);
+        let real = body(Quat::from_rotation_y(0.1));
+        for shown in [
+            Quat::from_rotation_y(0.4),
+            Quat::from_rotation_y(-3.0),
+            Quat::from_rotation_x(0.5),
+            -Quat::from_rotation_z(1.0),
+        ] {
+            let away = real.orientation.angle_between(body(shown).orientation);
+            let error = Error::between(&real, &body(shown));
+            let left = Quat::IDENTITY.slerp(error.turn, FADE);
+            assert!((left.angle_between(Quat::IDENTITY) - FADE * away).abs() < 1e-3);
         }
         let mut prediction = prediction(3);
-        prediction.errors[0].heading = 1.0;
+        prediction.errors[0].turn = Quat::from_rotation_z(1.0);
         prediction.drive(&[Some(GO)]);
         let (_, kart, body) = prediction.between(1.0).next().unwrap();
-        assert!((body.heading - kart.body().heading - 0.8).abs() < 1e-5);
+        let away = body.orientation.angle_between(kart.body().orientation);
+        assert!((away - 0.8).abs() < 1e-3, "{away}");
     }
 }

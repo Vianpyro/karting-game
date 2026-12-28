@@ -6,10 +6,6 @@ use bevy::prelude::*;
 
 use super::toys::Toy;
 
-/// Between the wheels in front and those behind.
-const BASE: f32 = 1.5;
-/// How far the wheels in front turn, in radians.
-const LOCK: f32 = 0.45;
 /// In turns for each metre.
 const KEY: f32 = 0.06;
 /// Further than any kart goes in a frame. The kart was put somewhere else.
@@ -56,41 +52,50 @@ pub(crate) enum Rolling {
     Key,
 }
 
-/// How far a kart has rolled, and where its front wheels point. Read from where it is drawn, so
-/// that a replay and a race on the network need nothing more.
+/// How far a wheel moves below and above its place on the kart.
+const TRAVEL: f32 = 0.12;
+
+/// How far a kart has rolled, where its front wheels point and the ground under them.
 #[derive(Clone, Component, Debug, Default)]
 pub(crate) struct Rolls {
     before: Option<Transform>,
     /// In metres.
     distance: f32,
-    /// In radians, to the left.
+    /// In radians, to the right.
     steer: f32,
+    /// A point of the road, and what is up from there.
+    road: Option<(Vec3, Vec3)>,
 }
 
 impl Rolls {
-    fn follow(&mut self, now: &Transform, lasted: f32) {
-        /// In seconds.
-        const SETTLES: f32 = 0.08;
+    pub(super) fn stand(&mut self, steer: f32, road: Vec3, up: Vec3) {
+        self.steer = steer;
+        self.road = Some((road, up));
+    }
+
+    fn follow(&mut self, now: &Transform) {
         let Some(before) = self.before.replace(*now) else {
             return;
         };
         let moved = now.translation - before.translation;
-        let ahead = moved.dot(*now.forward());
-        if moved.length() > JUMP || ahead.abs() < 1e-4 {
-            return;
+        if moved.length() <= JUMP {
+            self.distance += moved.dot(*now.forward());
         }
-        self.distance += ahead;
-        let turned = (now.rotation * before.rotation.inverse()).to_scaled_axis();
-        let wanted = (BASE * turned.dot(*now.up()) / ahead)
-            .atan()
-            .clamp(-LOCK, LOCK);
-        self.steer += (wanted - self.steer) * (1.0 - (-lasted / SETTLES).exp());
+    }
+
+    /// How much higher than usual a wheel is on its kart, to stay on the road.
+    fn lift(&self, kart: &Transform, wheel: Vec3) -> f32 {
+        let Some((road, up)) = self.road else {
+            return 0.0;
+        };
+        let under = kart.transform_point(wheel.with_y(0.0));
+        ((road - under).dot(up)).clamp(-TRAVEL, TRAVEL)
     }
 
     fn turn(&self, part: Rolling) -> Quat {
         let rolled = |radius: f32| Quat::from_rotation_x(-(self.distance / radius) % TAU);
         match part {
-            Rolling::Front { radius } => Quat::from_rotation_y(self.steer) * rolled(radius),
+            Rolling::Front { radius } => Quat::from_rotation_y(-self.steer) * rolled(radius),
             Rolling::Rear { radius } => rolled(radius),
             Rolling::Key => Quat::from_rotation_z(-(TAU * KEY * self.distance) % TAU),
         }
@@ -98,16 +103,18 @@ impl Rolls {
 }
 
 pub(crate) fn roll(
-    time: Res<Time>,
     mut karts: Query<(&Transform, &mut Rolls, &Children), Without<Rolling>>,
     mut parts: Query<(&Rolling, &mut Transform)>,
 ) {
     for (at, mut rolls, children) in &mut karts {
-        rolls.follow(at, time.delta_secs());
+        rolls.follow(at);
         for child in children {
             if let Ok((part, mut transform)) = parts.get_mut(*child) {
                 let rotation = rolls.turn(*part);
-                let turned = transform.with_rotation(rotation);
+                let mut turned = transform.with_rotation(rotation);
+                if let Rolling::Front { radius } | Rolling::Rear { radius } = part {
+                    turned.translation.y = radius + rolls.lift(at, turned.translation);
+                }
                 transform.set_if_neq(turned);
             }
         }
@@ -118,44 +125,40 @@ pub(crate) fn roll(
 mod tests {
     use std::f32::consts::PI;
 
-    use sim::Entrant;
+    use sim::{Entrant, Vehicle};
 
     use super::*;
+    use crate::scenery::toys::kart_of;
     use crate::settings::Look;
-
-    const FRAME: f32 = 1.0 / 60.0;
-
-    /// Goes around a circle for a second, to the left when `radius` is positive.
-    fn around(radius: f32, speed: f32) -> Rolls {
-        let mut rolls = Rolls::default();
-        for n in 0..=60 {
-            let turned = Quat::from_rotation_y(speed * FRAME * n as f32 / radius);
-            let at = Transform::from_translation(turned * Vec3::X * radius).with_rotation(turned);
-            rolls.follow(&at, FRAME);
-        }
-        rolls
-    }
 
     #[test]
     fn a_wheel_rolls_forward_without_sliding() {
         let mut rolls = Rolls::default();
-        rolls.follow(&Transform::default(), FRAME);
-        rolls.follow(&Transform::from_xyz(0.0, 0.0, -0.4 * PI / 2.0), FRAME);
+        rolls.follow(&Transform::default());
+        rolls.follow(&Transform::from_xyz(0.0, 0.0, -0.4 * PI / 2.0));
         let top = rolls.turn(Rolling::Rear { radius: 0.4 }) * Vec3::Y;
         assert!(top.distance(Vec3::NEG_Z) < 1e-3, "{top}");
     }
 
     #[test]
-    fn the_front_wheels_point_into_the_turn() {
-        for radius in [12.0, -12.0] {
-            let rolls = around(radius, 15.0);
-            assert!((rolls.distance - 15.0).abs() < 0.1, "{rolls:?}");
-            assert!(
-                (rolls.steer - (BASE / radius).atan()).abs() < 0.01,
-                "{rolls:?}"
-            );
-        }
-        assert!(around(0.8, 4.0).steer <= LOCK);
+    fn the_front_wheels_point_where_the_driver_turns_them() {
+        let mut rolls = Rolls::default();
+        rolls.stand(0.2, Vec3::ZERO, Vec3::Y);
+        let ahead = |part| rolls.turn(part) * Vec3::NEG_Z;
+        assert!(ahead(Rolling::Front { radius: 0.4 }).x > 0.15);
+        assert_eq!(ahead(Rolling::Rear { radius: 0.4 }), Vec3::NEG_Z);
+    }
+
+    #[test]
+    fn wheels_stay_on_the_road_when_the_kart_leans() {
+        let mut rolls = Rolls::default();
+        let wheel = Vec3::new(0.8, 0.4, -0.7);
+        assert_eq!(rolls.lift(&Transform::IDENTITY, wheel), 0.0);
+        rolls.stand(0.0, Vec3::ZERO, Vec3::Y);
+        let leaning = Transform::from_rotation(Quat::from_rotation_z(-0.06));
+        assert!((rolls.lift(&leaning, wheel) - 0.8 * 0.06).abs() < 1e-3);
+        let flying = Transform::from_xyz(0.0, 2.0, 0.0);
+        assert_eq!(rolls.lift(&flying, wheel), -TRAVEL);
     }
 
     #[test]
@@ -169,10 +172,22 @@ mod tests {
     }
 
     #[test]
+    fn the_wheels_that_are_drawn_are_those_that_drive() {
+        for vehicle in Vehicle::ALL {
+            let drawn = kart_of(*vehicle).wheels.iter().map(|wheel| wheel.at);
+            for (drawn, driven) in drawn.zip(&vehicle.chassis().wheels) {
+                let axle = driven.at.with_y(driven.radius);
+                assert!(drawn.distance(axle) < 1e-3, "{vehicle:?} {drawn} {axle}");
+            }
+        }
+    }
+
+    #[test]
     fn a_kart_put_somewhere_else_keeps_its_wheels() {
-        let mut rolls = around(12.0, 15.0);
-        let (distance, steer) = (rolls.distance, rolls.steer);
-        rolls.follow(&Transform::from_xyz(50.0, 0.0, 0.0), FRAME);
-        assert_eq!((rolls.distance, rolls.steer), (distance, steer));
+        let mut rolls = Rolls::default();
+        rolls.follow(&Transform::default());
+        rolls.follow(&Transform::from_xyz(0.0, 0.0, -1.0));
+        rolls.follow(&Transform::from_xyz(50.0, 0.0, 0.0));
+        assert_eq!(rolls.distance, 1.0);
     }
 }

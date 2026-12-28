@@ -160,7 +160,7 @@ fn unit(unit: Unit) -> &'static str {
         Unit::Seconds => " s",
         Unit::Speed => " m/s",
         Unit::Acceleration => " m/s²",
-        Unit::TurnRate => " rad/s",
+        Unit::Angle => " rad",
         Unit::PerSecond => " /s",
         Unit::Share => "",
     }

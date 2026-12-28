@@ -68,6 +68,7 @@ pub fn tell(event: &Event) -> String {
         KartEvent::LeftGround => "décolle".into(),
         KartEvent::Landed => "atterrit".into(),
         KartEvent::Fell => "tombe".into(),
+        KartEvent::PutBack => "ne peut plus rouler, revient sur la route".into(),
         KartEvent::Returned => "repart".into(),
         KartEvent::Lap(laps) => format!("passe la ligne, {laps} tour(s) fait(s)"),
         KartEvent::Finished => "arrive".into(),

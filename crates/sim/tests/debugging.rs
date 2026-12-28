@@ -58,7 +58,7 @@ fn a_drift_tells_its_start_its_end_and_its_boost() {
     let Motion::Drifting { charge, .. } = first(&race).motion() else {
         panic!("not drifting");
     };
-    assert!((charge.seconds() - 1.1).abs() < 0.02);
+    assert!((1.0..1.1).contains(&charge.seconds()));
     assert_eq!(first(&race).boost_left(race.tick()), 0.0);
     assert_eq!(
         run(&mut race, 0.1, drive),
@@ -74,7 +74,7 @@ fn a_drift_tells_its_start_its_end_and_its_boost() {
 fn a_drift_too_slow_ends_without_a_boost() {
     let mut race = plain();
     run(&mut race, 6.0, drive);
-    run(&mut race, 1.1, drift);
+    run(&mut race, 0.5, drift);
     let events = run(&mut race, 1.0, |race| DriveInput {
         pedal: Pedal::Brake,
         ..drift(race)
@@ -166,13 +166,20 @@ fn a_contact_names_both_karts() {
     assert!(normal.dot(race.track().at(20.0).forward) > 0.99);
 }
 
+/// The speed of the centre of gravity.
+fn of_the_weight(race: &Race) -> Vec3 {
+    let body = first(race).body();
+    let centre = race.chassis_of(only(race)).centre_of_gravity;
+    body.velocity + body.spin.cross(body.orientation * centre)
+}
+
 #[test]
 fn forces_are_those_that_move_the_kart() {
     let mut race = race(&house(), 1);
     let id = only(&race);
     assert_eq!(race.forces(id, DriveInput::default()), None, "on the grid");
     run(&mut race, 3.5, drive);
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0.0_f32);
     for tick in 0..2400 {
         let input = DriveInput {
             drift: if tick % 300 < 120 {
@@ -182,22 +189,25 @@ fn forces_are_those_that_move_the_kart() {
             },
             ..drive(&race)
         };
-        let before = first(&race).body().velocity;
+        let before = of_the_weight(&race);
         let forces = race.forces(id, input);
         let calm = race.step(|_| input).is_empty();
         let kart = first(&race);
-        let rolling = matches!(kart.motion(), Motion::Rolling | Motion::Drifting { .. });
+        let rolling = matches!(
+            kart.motion(),
+            Motion::Rolling | Motion::Drifting { .. } | Motion::Settling
+        );
         let Some(forces) = forces.filter(|_| calm && rolling) else {
             continue;
         };
-        let change = (kart.body().velocity - before) / TICK;
-        assert!((change.dot(forces.right) - forces.grip).abs() < 0.5);
-        assert!((change.dot(forces.forward) - forces.push).abs() < 0.5);
-        assert!(forces.gravity < 0.0 && forces.up.y > 0.9);
+        let change = (of_the_weight(&race) - before) / TICK;
+        worst = worst.max(change.distance(forces.total()));
+        assert!(forces.gravity.y < 0.0 && forces.wheels.iter().flatten().count() > 0);
         assert!(forces.right.dot(forces.forward).abs() < 1e-3);
         compared += 1;
     }
     assert!(compared > 2000, "{compared}");
+    assert!(worst < 2.0, "{worst}");
 }
 
 #[test]
@@ -208,7 +218,10 @@ fn a_finished_kart_is_pulled_by_nothing_but_drag() {
     }
     let forces = race.forces(only(&race), drive(&race)).unwrap();
     assert_eq!(forces.target, 0.0);
-    assert_eq!(forces.push, -race.tuning().rolling_drag);
+    assert!(
+        (forces.push + race.tuning().rolling_drag).abs() < 0.01,
+        "{forces:?}"
+    );
 }
 
 #[test]

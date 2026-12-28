@@ -272,7 +272,7 @@ fn players_race_with_what_they_chose() {
             driven(Racer, Wizard).at(0),
             kart(Tractor).at(1),
             nothing.at(2),
-            nothing.at(3)
+            sim::Entrant::of_place(3)
         ]
     );
 

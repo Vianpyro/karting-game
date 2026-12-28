@@ -191,7 +191,7 @@ fn main() {
         let stand_in = app.world_mut().spawn(pad).id();
         app.world_mut()
             .resource_mut::<LocalPlayers>()
-            .toggle(Device::Gamepad(stand_in));
+            .toggle(Device::Gamepad(stand_in), sim::Wish::default());
     }
     app.world_mut()
         .resource_mut::<NextState<Screen>>()

@@ -10,7 +10,7 @@
   stroke: 0.5pt,
   [*ADR*], [*Decision*], [*Status*],
   [#adr("0001", body: "0001")], [Native host in Rust and Bevy], [Accepted, validated],
-  [#adr("0002", body: "0002")], [Pure simulation at a fixed step], [Proposed],
+  [#adr("0002", body: "0002")], [Pure simulation at a fixed step], [Proposed, amended by #adr("0037", body: "0037")],
   [#adr("0003", body: "0003")], [Phones as browser controllers over WebRTC], [Proposed, to validate],
   [#adr("0004", body: "0004")], [HTTPS on the local network with an owned domain], [Superseded by #adr("0013", body: "0013")],
   [#adr("0005", body: "0005")], [Tracks are data, sampled in one place], [Proposed],
@@ -44,7 +44,8 @@
   [#adr("0033", body: "0033")], [A picture is drawn as soon as its input is read], [Accepted, to validate],
   [#adr("0034", body: "0034")], [Dots show where sounds land], [Accepted, to validate],
   [#adr("0035", body: "0035")], [Karts and drivers are put together in the game], [Accepted, to validate],
-  [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate],
+  [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate, amended by #adr("0037", body: "0037")],
+  [#adr("0037", body: "0037")], [A kart is moved by its four wheels], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -83,3 +84,4 @@
 #include "0034-seen-sounds.typ"
 #include "0035-karts-and-drivers.typ"
 #include "0036-characters.typ"
+#include "0037-wheels.typ"

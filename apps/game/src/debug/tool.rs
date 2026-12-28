@@ -102,7 +102,7 @@ tools! {
         "Boosts, dérapages, contacts, chutes, tours et arrivées.";
 
     Colliders = "collisions", Some('c'), Space, Drawing([255, 90, 90]), Exact, "Volumes de collision",
-        "Les sphères utilisées par la simulation. Les modèles 3D ne comptent pas.";
+        "Les sphères utilisées par la simulation, deux pour le corps et une par roue. Les modèles 3D ne comptent pas.";
     Edges = "bords", Some('b'), Space, Drawing([255, 220, 60]), Exact, "Bords de la route",
         "Bord de la route, puis bord de l'accotement. Au-delà, le kart tombe.";
     CentreLine = "axe", Some('a'), Space, Drawing([120, 200, 255]), Exact, "Ligne centrale",
@@ -124,6 +124,8 @@ tools! {
         "Vecteur vitesse et direction du kart. 1 m tracé pour 5 m/s.";
     Forces = "forces", Some('f'), Physics, Drawing([255, 150, 60]), Exact, "Forces",
         "Moteur ou frein, adhérence et gravité du prochain tick. 1 m tracé pour 10 m/s².";
+    Balance = "equilibre", None, Physics, Drawing([255, 80, 220]), Exact, "Centre de gravité",
+        "Centre de gravité, son aplomb et le rectangle des roues. Hors du rectangle, le kart bascule.";
     Contacts = "contacts", Some('o'), Physics, Drawing([255, 40, 40]), Exact, "Contacts",
         "Chocs entre karts de la dernière seconde, avec leur normale.";
     Ticks = "ticks", Some('i'), Physics, Drawing([200, 200, 200]), Exact, "Ticks et interpolation",
@@ -230,6 +232,7 @@ impl Profile {
                 Tool::Telemetry,
                 Tool::Velocity,
                 Tool::Forces,
+                Tool::Balance,
                 Tool::Trail,
                 #[cfg(feature = "workshop")]
                 Tool::Time,

@@ -17,6 +17,7 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
             race.tick().seconds_since(at)
         ),
         Motion::Rolling => "roule".into(),
+        Motion::Settling => "sort d'un dérapage".into(),
         Motion::Drifting { side, charge } => format!(
             "dérape à {} depuis {:.2} s, {}",
             match side {
@@ -32,6 +33,12 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
         ),
         Motion::Airborne { left } => {
             format!("en l'air, a quitté la route à {:.1} m", left.distance)
+        }
+        Motion::Stranded { since } => {
+            format!(
+                "sans roue motrice depuis {:.2} s",
+                race.tick().seconds_since(since)
+            )
         }
         Motion::Respawning { until } => {
             format!("revient dans {:.2} s", until.seconds_since(race.tick()))
@@ -52,7 +59,7 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
     let mut add = |value, text| facts.push(Fact { value, text });
     let [x, y, z] = body.position.to_array();
     add(Value::Position, format!("{x:.2}  {y:.2}  {z:.2} m"));
-    let facing = body.heading.to_degrees().rem_euclid(360.0);
+    let facing = body.heading().to_degrees().rem_euclid(360.0);
     add(Value::Heading, format!("{facing:.1}°"));
     add(Value::Speed, format!("{:.2} m/s", body.speed()));
     let [x, y, z] = body.velocity.to_array();
@@ -93,8 +100,10 @@ pub fn of(driving: &Driving, id: KartId, input: Option<DriveInput>) -> Vec<Fact>
             add(
                 Value::Forces,
                 format!(
-                    "moteur {:+.1}, adhérence {:+.1}, gravité {:+.1} m/s²",
-                    forces.push, forces.grip, forces.gravity
+                    "moteur {:+.1}, adhérence {:+.1} m/s², {} roues au sol",
+                    forces.push,
+                    forces.grip(),
+                    forces.wheels.iter().flatten().count()
                 ),
             );
             add(Value::Target, format!("{:.1} m/s", forces.target));

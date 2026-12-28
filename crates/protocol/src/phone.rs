@@ -1,14 +1,15 @@
 //! The driving packet a phone sends to its station 60 times per second.
 
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use thiserror::Error;
 
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 pub const PACKET_LEN: usize = 8;
 
 const STEER_STEPS: i16 = i16::MAX;
 const DRIFT_BIT: u8 = 0b100;
 const STANDINGS_BIT: u8 = 0b1000;
+const MANUAL_BIT: u8 = 0b1_0000;
 
 /// Each packet is complete, so that a lost one is made up for by the next.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +17,7 @@ pub struct DrivePacket {
     pub sequence: Sequence,
     pub steer: Steer,
     pub pedal: Pedal,
+    pub acceleration: Acceleration,
     pub drift: Button,
     /// Counts the uses of an item and wraps around. A single press could be lost with its packet.
     pub item_uses: u8,
@@ -64,6 +66,10 @@ impl DrivePacket {
             Button::Down => bit,
         };
         let buttons = bit(self.drift, DRIFT_BIT) + bit(self.standings, STANDINGS_BIT);
+        let acceleration = match self.acceleration {
+            Acceleration::Automatic => 0,
+            Acceleration::Manual => MANUAL_BIT,
+        };
         let throw = match self.throw {
             Throw::Forward => 0,
             Throw::Backward => 1,
@@ -74,7 +80,7 @@ impl DrivePacket {
             seq_high,
             steer_low,
             steer_high,
-            pedal + buttons,
+            pedal + acceleration + buttons,
             self.item_uses,
             throw,
         ]
@@ -97,11 +103,12 @@ impl DrivePacket {
         if version != VERSION {
             return Err(PacketError::Version(version));
         }
+        let known = DRIFT_BIT + STANDINGS_BIT + MANUAL_BIT;
         let steer = i16::from_le_bytes([steer_low, steer_high]);
         if steer < -STEER_STEPS {
             return Err(PacketError::Steer);
         }
-        let pedal = match controls & !DRIFT_BIT & !STANDINGS_BIT {
+        let pedal = match controls & !known {
             0 => Pedal::Coast,
             1 => Pedal::Accelerate,
             2 => Pedal::Brake,
@@ -118,6 +125,11 @@ impl DrivePacket {
             sequence: Sequence(u16::from_le_bytes([seq_low, seq_high])),
             steer: Steer::new(f32::from(steer) / f32::from(STEER_STEPS)),
             pedal,
+            acceleration: if controls & MANUAL_BIT == 0 {
+                Acceleration::Automatic
+            } else {
+                Acceleration::Manual
+            },
             drift: button(DRIFT_BIT),
             item_uses,
             throw: match throw {
@@ -182,6 +194,7 @@ impl PhoneInput {
                 DriveInput {
                     steer: newest.steer,
                     pedal: newest.pedal,
+                    acceleration: newest.acceleration,
                     drift: newest.drift,
                     item,
                 }

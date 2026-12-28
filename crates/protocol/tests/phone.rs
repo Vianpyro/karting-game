@@ -1,4 +1,4 @@
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::phone::{DrivePacket, PACKET_LEN, PacketError, PhoneInput, Sequence, VERSION};
 use serde::Deserialize;
@@ -8,6 +8,7 @@ fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
         sequence: Sequence(sequence),
         steer: Steer::new(-0.5),
         pedal: Pedal::Accelerate,
+        acceleration: Acceleration::Automatic,
         drift: Button::Down,
         item_uses,
         throw: Throw::Backward,
@@ -21,6 +22,7 @@ struct Vector {
     sequence: u16,
     steer: f32,
     pedal: String,
+    acceleration: String,
     drift: String,
     item_uses: u8,
     #[serde(rename = "throw")]
@@ -50,6 +52,11 @@ fn bytes_are_stable() {
                 "brake" => Pedal::Brake,
                 other => panic!("{other}"),
             },
+            acceleration: match vector.acceleration.as_str() {
+                "automatic" => Acceleration::Automatic,
+                "manual" => Acceleration::Manual,
+                other => panic!("{other}"),
+            },
             drift: button(&vector.drift),
             item_uses: vector.item_uses,
             throw: match vector.direction.as_str() {
@@ -73,9 +80,10 @@ fn refuses_malformed_packets() {
     };
     assert_eq!(DrivePacket::decode(&good[..7]), Err(PacketError::Length(7)));
     assert_eq!(DrivePacket::decode(&[1; 9]), Err(PacketError::Length(9)));
-    assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(2)));
+    assert_eq!(with(0, VERSION + 1), Err(PacketError::Version(3)));
+    assert_eq!(with(0, VERSION - 1), Err(PacketError::Version(1)));
     assert_eq!(with(5, 3), Err(PacketError::Controls(3)));
-    assert_eq!(with(5, 0b10000), Err(PacketError::Controls(16)));
+    assert_eq!(with(5, 0b10_0000), Err(PacketError::Controls(32)));
     assert_eq!(with(7, 2), Err(PacketError::Throw(2)));
 
     let full_left = DrivePacket {
@@ -87,6 +95,28 @@ fn refuses_malformed_packets() {
     let mut beyond_left = good;
     beyond_left[3..5].copy_from_slice(&i16::MIN.to_le_bytes());
     assert_eq!(DrivePacket::decode(&beyond_left), Err(PacketError::Steer));
+}
+
+#[test]
+fn every_button_is_read_alone_and_with_the_others() {
+    let buttons = [Button::Up, Button::Down];
+    for drift in buttons {
+        for standings in buttons {
+            for acceleration in [Acceleration::Automatic, Acceleration::Manual] {
+                for pedal in [Pedal::Coast, Pedal::Accelerate, Pedal::Brake] {
+                    let packet = DrivePacket {
+                        steer: Steer::STRAIGHT,
+                        pedal,
+                        acceleration,
+                        drift,
+                        standings,
+                        ..packet(1, 0)
+                    };
+                    assert_eq!(DrivePacket::decode(&packet.encode()), Ok(packet));
+                }
+            }
+        }
+    }
 }
 
 #[test]

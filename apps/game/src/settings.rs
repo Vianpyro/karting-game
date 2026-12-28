@@ -13,6 +13,7 @@ use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
+use sim::Wish;
 use sound::Layer;
 
 pub use card::Card;
@@ -135,6 +136,9 @@ pub struct Settings {
     /// What was raced last. One that this version does not know counts as none.
     #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
     pub(crate) last: Option<Choice>,
+    /// The vehicle and the driver of the first player who holds a device here.
+    #[serde(deserialize_with = "known")]
+    pub(crate) mine: Wish,
     /// None follows the system, like the theme.
     language: Option<Language>,
     theme: Option<Theme>,
@@ -155,16 +159,20 @@ pub struct Settings {
     pub levels: Levels,
 }
 
-fn known<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Choice>, D::Error> {
+fn known<'de, D, T>(from: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Last {
-        Known(Choice),
+    enum Kept<T> {
+        Known(T),
         Unknown(IgnoredAny),
     }
-    Ok(match Last::deserialize(from)? {
-        Last::Known(choice) => Some(choice),
-        Last::Unknown(_) => None,
+    Ok(match Kept::deserialize(from)? {
+        Kept::Known(kept) => kept,
+        Kept::Unknown(_) => T::default(),
     })
 }
 
@@ -401,6 +409,27 @@ mod tests {
         std::fs::write(&file.0, later).unwrap();
         let unknown = Settings {
             last: None,
+            ..settings
+        };
+        assert_eq!(Settings::read(&file.0), unknown);
+    }
+
+    #[test]
+    fn the_kart_of_the_first_player_is_kept_unless_this_version_does_not_know_it() {
+        let file = Temporary::new("mine");
+        let settings = Settings {
+            mine: Wish {
+                vehicle: Some(sim::Vehicle::Tractor),
+                driver: Some(sim::Driver::Wizard),
+            },
+            ..Settings::in_language(Language::French)
+        };
+        settings.write(&file.0).unwrap();
+        assert_eq!(Settings::read(&file.0), settings);
+        let text = std::fs::read_to_string(&file.0).unwrap();
+        std::fs::write(&file.0, text.replace("Tractor", "Hovercraft")).unwrap();
+        let unknown = Settings {
+            mine: Wish::default(),
             ..settings
         };
         assert_eq!(Settings::read(&file.0), unknown);

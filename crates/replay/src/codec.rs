@@ -1,7 +1,7 @@
 //! The file of a recording, little endian. It may come from anyone, so nothing is allocated from
 //! the sizes it announces, only from the bytes it holds.
 
-use input::{Button, DriveInput, Pedal, Steer, Throw};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
 use sim::{
     Driver, Entrant, Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values,
     Vehicle,
@@ -12,7 +12,7 @@ use track::{Track, TrackError};
 use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
-const FORMAT: u16 = 2;
+const FORMAT: u16 = 3;
 const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 
@@ -129,7 +129,7 @@ fn put_tuning(out: &mut Vec<u8>, tuning: &Tuning) {
     }
 }
 
-/// Two bits for the pedal, one for drift, two for the item.
+/// Two bits for the pedal, one for drift, two for the item, one for the acceleration.
 fn flags(input: &DriveInput) -> u8 {
     let pedal = match input.pedal {
         Pedal::Coast => 0,
@@ -145,7 +145,11 @@ fn flags(input: &DriveInput) -> u8 {
         Some(Throw::Forward) => 1 << 3,
         Some(Throw::Backward) => 2 << 3,
     };
-    pedal + drift + item
+    let acceleration = match input.acceleration {
+        Acceleration::Automatic => 0,
+        Acceleration::Manual => 1 << 5,
+    };
+    pedal + drift + item + acceleration
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -215,12 +219,17 @@ impl<'a> Reader<'a> {
                 2 => Pedal::Brake,
                 _ => return Err(DecodeError::Invalid("pedal")),
             },
+            acceleration: if flags & 1 << 5 == 0 {
+                Acceleration::Automatic
+            } else {
+                Acceleration::Manual
+            },
             drift: if flags & 0b100 == 0 {
                 Button::Up
             } else {
                 Button::Down
             },
-            item: match flags >> 3 {
+            item: match (flags & !(1 << 5)) >> 3 {
                 0 => None,
                 1 => Some(Throw::Forward),
                 2 => Some(Throw::Backward),

@@ -19,8 +19,8 @@ const MARGIN: f32 = 1.3;
 const CAUTION: f32 = 14.0;
 /// And from this far even if it is not slower.
 const NEAR: f32 = 4.0;
-/// Room kept beside another kart.
-const ROOM: f32 = 2.0 * KART_RADIUS + 0.6;
+/// Between the middles of two karts side by side. The widest measure 1.92 m over their wheels.
+const ROOM: f32 = 2.7;
 
 /// The road as the driver of a kart sees it.
 pub(crate) struct Road<'a> {
@@ -77,7 +77,8 @@ impl<'a> Road<'a> {
 
     fn fastest(&self) -> f32 {
         let tuning = self.race.tuning_of(self.id);
-        let grip = tuning.drift_turn + tuning.drift_range / 2.0;
+        let turning = self.race.turning(self.id, self.speed);
+        let grip = turning.drift + turning.tighter / 2.0;
         let mut from = self.here.forward;
         let mut sharpest = f32::EPSILON;
         for turn in 1..=TURNS {
@@ -85,7 +86,11 @@ impl<'a> Road<'a> {
             sharpest = sharpest.max(angle(from, to).abs() / TURN);
             from = to;
         }
-        (grip / sharpest).min(tuning.top_speed * self.style.pace)
+        // What tips the kart grows with the square of its speed.
+        let upright = (turning.upright * self.speed / sharpest).sqrt();
+        (grip / sharpest)
+            .min(upright)
+            .min(tuning.top_speed * self.style.pace)
     }
 
     fn ahead(&self, metres: f32) -> Sample {
@@ -249,8 +254,8 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
     #[test]
     fn a_turn_allows_the_speed_at_which_a_drift_follows_it() {
         let slippery = Tuning::new(sim::Values {
-            drift_turn: 0.3,
-            drift_range: 0.2,
+            drift_angle: 0.015,
+            drift_range: 0.01,
             ..Default::default()
         });
         let mut race = ring(1, "");
@@ -272,7 +277,8 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         };
         let grid = GridSize::new(1).unwrap();
         let mut race = Race::new(track.clone(), grid, Tuning::new(values).unwrap());
-        let grip = race.tuning().drift_turn + race.tuning().drift_range / 2.0;
+        let turning = race.turning(race.grid().kart(0).unwrap(), 20.0);
+        let grip = turning.drift + turning.tighter / 2.0;
         let turn = |at: f32| angle(track.at(at).forward, track.at(at + 8.0).forward).abs() / 8.0;
         for i in 0..100 {
             let at = i as f32 * track.length() / 100.0;
@@ -281,10 +287,9 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
                 .map(|i| turn(at + 8.0 * i as f32))
                 .fold(0.0, f32::max);
             let fastest = road(&race, 0, 0.0, 20.0).fastest();
-            assert!(
-                is_near(fastest, (grip / sharpest).min(0.9 * 60.0)),
-                "at {at} m"
-            );
+            let upright = (turning.upright * 20.0 / sharpest).sqrt();
+            let expected = (grip / sharpest).min(upright).min(0.9 * 60.0);
+            assert!(is_near(fastest, expected), "at {at} m");
         }
     }
 
@@ -300,7 +305,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             steer: Steer::new(0.5),
             pedal: Pedal::Accelerate,
             drift,
-            item: None,
+            ..DriveInput::default()
         };
         (0..40).for_each(|_| drop(race.step(|_| asked(Button::Down))));
         let turn = |race: &Race| road(race, 0, 0.0, 20.0).turn_to_line();
@@ -332,15 +337,21 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let lane =
             |lane, mine, others: &[(f32, f32)]| free_lane(lane, mine, 4.0, others.iter().copied());
         assert_eq!(lane(1.0, 0.0, &[]), 1.0);
-        assert_eq!(lane(1.0, 0.0, &[(5.0, -1.3), (5.0, 3.3)]), 1.0);
-        assert!(is_near(lane(1.0, 0.0, &[(5.0, 1.0)]), -1.2));
-        assert!(is_near(lane(1.0, 1.1, &[(5.0, 1.0)]), 3.2));
+        assert_eq!(lane(1.0, 0.0, &[(5.0, 0.9 - ROOM), (5.0, 1.1 + ROOM)]), 1.0);
+        assert!(is_near(lane(1.0, 0.0, &[(5.0, 1.0)]), 1.0 - ROOM));
+        assert!(is_near(lane(1.0, 1.1, &[(5.0, 1.0)]), 1.0 + ROOM));
         assert!(
-            is_near(lane(1.0, 2.0, &[(5.0, 2.0)]), -0.2),
+            is_near(lane(1.0, 2.0, &[(5.0, 2.0)]), 2.0 - ROOM),
             "no room outside"
         );
-        assert!(is_near(lane(-1.0, -2.0, &[(5.0, -2.0)]), 0.2), "nor inside");
-        assert!(is_near(lane(0.0, 0.5, &[(9.0, 1.0), (5.0, -1.0)]), 1.2));
+        assert!(
+            is_near(lane(-1.0, -2.0, &[(5.0, -2.0)]), ROOM - 2.0),
+            "nor inside"
+        );
+        assert!(is_near(
+            lane(0.0, 0.5, &[(9.0, 1.0), (5.0, -1.0)]),
+            ROOM - 1.0
+        ));
         assert_eq!(free_lane(0.0, 0.0, 1.0, [(5.0, 0.0)].into_iter()), 0.0);
     }
 
@@ -354,7 +365,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             road(&race, 0, 0.0, speed).beside_others(0.5, 4.0)
         };
         assert_eq!(lane(50.0, 20.0), 0.5);
-        assert!(is_near(lane(10.0, 20.0), -2.2));
+        assert!(is_near(lane(10.0, 20.0), -ROOM));
         assert_eq!(lane(10.0, 0.0), 0.5, "as fast");
         assert_eq!(lane(-10.0, 20.0), 0.5);
 

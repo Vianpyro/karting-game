@@ -73,7 +73,7 @@ mod tests {
             side: Side::Left,
             charge: Charge::held(charge),
         };
-        let possible: [(u32, Change); 7] = [
+        let possible: [(u32, Change); 10] = [
             (1 << 31, &|_| {}),
             (9, &|k| {
                 k.motion = Motion::OnGrid {
@@ -83,7 +83,10 @@ mod tests {
             (9, &|k| k.motion = drift(9)),
             (9, &|k| k.motion = Motion::Airborne { left: 4.0.into() }),
             (9, &|k| k.motion = Motion::Respawning { until: Tick(2409) }),
+            (9, &|k| k.motion = Motion::Stranded { since: Tick(9) }),
+            (9, &|k| k.protected_until = Tick(2409)),
             (9, &|k| k.motion = Motion::Rolling),
+            (9, &|k| k.motion = Motion::Settling),
             (9, &|k| k.finished = Some(Tick(9))),
         ];
         for (index, (tick, change)) in possible.into_iter().enumerate() {
@@ -93,7 +96,9 @@ mod tests {
             distance: 4.0,
             way: Way::Fork(200),
         };
-        let impossible: [Change; 12] = [
+        let impossible: [Change; 16] = [
+            &|k| k.motion = Motion::Stranded { since: Tick(10) },
+            &|k| k.protected_until = Tick(2410),
             &|k| k.motion = Motion::Airborne { left: nowhere },
             &|k| {
                 k.motion = Motion::OnGrid {
@@ -106,8 +111,10 @@ mod tests {
             &|k| k.finished = Some(Tick(10)),
             &|k| k.body.position = Vec3::splat(nan),
             &|k| k.body.velocity = Vec3::splat(f32::INFINITY),
-            &|k| k.body.heading = nan,
-            &|k| k.body.turn = nan,
+            &|k| k.body.orientation.x = nan,
+            &|k| k.body.orientation *= 1.01,
+            &|k| k.body.spin = Vec3::splat(nan),
+            &|k| k.body.steer = nan,
             &|k| k.set_progress(0, nan),
             &|k| k.set_progress(10_001, 0.0),
         ];

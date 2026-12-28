@@ -7,7 +7,7 @@ use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 use director::Mount;
-use sim::{Body, KartId};
+use sim::{Body, KartId, Motion};
 
 use crate::Screen;
 use crate::direct::{self, Direct};
@@ -64,6 +64,7 @@ pub fn plugin(app: &mut App) {
                 (
                     scenery::seat_karts,
                     scenery::move_karts,
+                    scenery::paint_karts,
                     scenery::wheels::roll,
                     scenery::move_shadows,
                 )
@@ -111,7 +112,7 @@ impl Chase {
         Self {
             kart,
             from: view,
-            heading: course(body),
+            heading: body.heading(),
             rush: 0.0,
         }
     }
@@ -203,11 +204,18 @@ pub(crate) fn lay_out(mut views: Query<(&View, &mut Camera)>) {
 }
 
 /// A drifting kart faces the inside of the turn, while the player looks where it goes.
-fn course(body: &Body) -> f32 {
-    if body.speed() > MOVING {
-        body.velocity.x.atan2(-body.velocity.z)
+/// None for one that tumbles on the spot, whose nose would make the camera turn around.
+fn course(motion: Motion, body: &Body) -> Option<f32> {
+    let (tumbles, speed) = match motion {
+        Motion::Airborne { .. } | Motion::Stranded { .. } => {
+            (true, body.velocity.with_y(0.0).length())
+        }
+        _ => (false, body.speed()),
+    };
+    if speed > MOVING {
+        Some(body.velocity.x.atan2(-body.velocity.z))
     } else {
-        body.heading
+        (!tumbles).then(|| body.heading())
     }
 }
 
@@ -225,7 +233,8 @@ fn follow(
         let Some((_, kart, body)) = found.into_iter().find(|(id, ..)| *id == view.kart) else {
             continue;
         };
-        let away = (course(&body) - view.heading + std::f32::consts::PI)
+        let away = (course(kart.motion(), &body).unwrap_or(view.heading) - view.heading
+            + std::f32::consts::PI)
             .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
         view.heading += away * settle(SWING);

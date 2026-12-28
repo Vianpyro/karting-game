@@ -84,7 +84,7 @@ fn crowd(app: &mut App) {
         .into_iter()
         .chain(pads.into_iter().map(Device::Gamepad))
     {
-        players.toggle(device);
+        players.toggle(device, sim::Wish::default());
         players.change_acceleration(device);
     }
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);

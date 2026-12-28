@@ -185,15 +185,11 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     room.receive(ids[0], Start).unwrap();
     assert_eq!(race(&room, ids[1]).grid.size(), grid(5));
 
-    let braking = DriveInput {
-        pedal: Pedal::Brake,
-        ..DriveInput::default()
-    };
     for tick in 0..6 * 120 {
         room.drive(
             ids[0],
             &Inputs {
-                rows: vec![vec![Some(braking).into()]],
+                rows: vec![vec![Some(DriveInput::default()).into()]],
                 ..inputs(tick, 1, 1)
             },
         );
@@ -204,8 +200,14 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     let mut seen = Race::new(track, grid(5), Tuning::default());
     seen.restore(&state.snapshot).unwrap();
     let speeds: Vec<_> = seen.karts().map(|(_, k)| k.body().speed()).collect();
-    assert!(speeds[0] < 0.0, "a player is obeyed");
-    assert!(speeds[1..].iter().all(|speed| *speed > 15.0), "{speeds:?}");
+    // Those that start behind the player push it a little before they go round.
+    let moving = speeds.iter().filter(|speed| **speed > 5.0).count();
+    assert!(speeds[1] > 15.0 && moving >= 4, "{speeds:?}");
+    let distances: Vec<_> = seen.karts().map(|(_, k)| k.progress().distance).collect();
+    assert!(
+        distances[0] < distances[1] / 2.0,
+        "a player is obeyed: {distances:?}"
+    );
 }
 
 #[test]

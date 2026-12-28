@@ -292,7 +292,7 @@ fn describe(driving: &Driving, id: KartId, kart: &Racer, place: Place, whose: Wh
             Some(Boost::Small) => Hum::Charged,
             Some(Boost::Large) => Hum::FullyCharged,
         },
-        Motion::Airborne { .. } => Hum::Airborne,
+        Motion::Airborne { .. } | Motion::Stranded { .. } => Hum::Airborne,
         _ => Hum::Rolling,
     };
     let track = race.track();
@@ -359,6 +359,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: input::Button::Up,
         item: None,
+        acceleration: input::Acceleration::Automatic,
     };
 
     fn effects(cues: Option<Vec<Cue>>) -> Vec<Effect> {
@@ -507,17 +508,8 @@ mod tests {
         let boosted = |race: &mut Race| {
             let mut ticks = 0;
             while race.kart(first()).unwrap().boost_left(race.tick()) < 0.5 {
-                let steer = Steer::new(if race.clock() < 6.0 { 0.0 } else { 0.4 });
-                let drift = if ticks % 200 > 20 {
-                    input::Button::Down
-                } else {
-                    input::Button::Up
-                };
-                race.step(|_| DriveInput {
-                    steer,
-                    drift,
-                    ..AWAY
-                });
+                let input = bots::complete(race, &[None]);
+                race.step(|_| input[0]);
                 ticks += 1;
                 assert!(ticks < 4000, "no boost was earned");
             }

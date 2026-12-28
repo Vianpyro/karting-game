@@ -1,19 +1,22 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use glam::Vec3;
-use input::DriveInput;
+use input::{Acceleration, DriveInput};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
+use crate::chassis::Chassis;
+use crate::contact::collide;
 use crate::entrant::Grid;
 use crate::event::{Event, KartEvent};
 use crate::fingerprint::{Digest, Fingerprint};
-use crate::kart::{Forces, Kart, Moment};
+use crate::kart::{Kart, Moment};
 use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
-use crate::tuning::{COUNTDOWN, KART_RADIUS, Tuning};
+use crate::tuning::{COUNTDOWN, Tuning};
+use crate::vehicle::Vehicle;
+use crate::wheels::{Forces, Turning};
 
 pub const LAPS: i32 = 3;
 
@@ -64,7 +67,7 @@ impl GridSize {
 
 /// Its place on the grid at the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct KartId(usize);
+pub struct KartId(pub(crate) usize);
 
 impl KartId {
     pub fn index(self) -> usize {
@@ -81,7 +84,7 @@ pub struct Race {
     /// What each kart drives with.
     suited: Vec<Tuning>,
     tick: Tick,
-    karts: Vec<Kart>,
+    pub(crate) karts: Vec<Kart>,
 }
 
 impl Race {
@@ -120,6 +123,7 @@ impl Race {
             let moment = Moment {
                 track: &self.track,
                 tuning,
+                chassis: vehicle_in(&self.grid, id).chassis(),
                 start: START,
                 now: self.tick,
             };
@@ -131,7 +135,9 @@ impl Race {
                 events.push(Event::Kart(id, event));
             });
         }
-        collide(&mut self.karts, self.tuning.bounce, &mut events);
+        let vehicle = |id| vehicle_in(&self.grid, id);
+        let bounce = self.tuning.bounce;
+        collide(&mut self.karts, vehicle, bounce, self.tick, &mut events);
         self.tick.0 += 1;
         for (index, kart) in self.karts.iter_mut().enumerate() {
             if kart.finished.is_none() && kart.progress().laps >= LAPS {
@@ -155,6 +161,7 @@ impl Race {
             Moment {
                 track: &self.track,
                 tuning: self.tuning_of(id),
+                chassis: self.chassis_of(id),
                 start: START,
                 now: self.tick,
             },
@@ -205,6 +212,20 @@ impl Race {
     /// The one that a kart drives with.
     pub fn tuning_of(&self, id: KartId) -> &Tuning {
         self.suited.get(id.0).unwrap_or(&self.tuning)
+    }
+
+    pub fn chassis_of(&self, id: KartId) -> &'static Chassis {
+        vehicle_in(&self.grid, id).chassis()
+    }
+
+    /// How fast a kart can turn at this speed.
+    pub fn turning(&self, id: KartId, speed: f32) -> Turning {
+        Turning::of(
+            speed,
+            Acceleration::Automatic,
+            self.chassis_of(id),
+            self.tuning_of(id),
+        )
     }
 
     pub fn grid(&self) -> GridSize {
@@ -269,6 +290,11 @@ impl Race {
     }
 }
 
+fn vehicle_in(grid: &Grid, id: KartId) -> Vehicle {
+    let entrant = grid.entrants().get(id.0);
+    entrant.map_or(Vehicle::USUAL, |one| one.vehicle)
+}
+
 fn suited(grid: &Grid, tuning: &Tuning) -> Vec<Tuning> {
     let characters = grid.entrants().iter().map(|one| one.vehicle.character());
     characters
@@ -276,55 +302,9 @@ fn suited(grid: &Grid, tuning: &Tuning) -> Vec<Tuning> {
         .collect()
 }
 
-/// Karts are balls of equal weight.
-fn collide(karts: &mut [Kart], bounce: f32, events: &mut Vec<Event>) {
-    for second in 1..karts.len() {
-        let (before, rest) = karts.split_at_mut(second);
-        let b = &mut rest[0];
-        for (first, a) in before.iter_mut().enumerate().filter(|(_, a)| a.is_solid()) {
-            let between = b.body.position - a.body.position;
-            let overlap = 2.0 * KART_RADIUS - between.length();
-            if overlap <= 0.0 || !b.is_solid() {
-                continue;
-            }
-            let normal = between.normalize_or(Vec3::X);
-            a.body.position -= normal * overlap / 2.0;
-            b.body.position += normal * overlap / 2.0;
-            let closing = (a.body.velocity - b.body.velocity).dot(normal).max(0.0);
-            let push = normal * closing * (1.0 + bounce) / 2.0;
-            a.body.velocity -= push;
-            b.body.velocity += push;
-            events.push(Event::Contact {
-                karts: [KartId(first), KartId(second)],
-                normal,
-                speed: closing,
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kart::Motion;
-
-    /// Two karts whose centres are `between` apart, closing at 10 m/s.
-    fn contact(between: Vec3) -> [Kart; 2] {
-        contact_in(between, [Motion::Rolling; 2])
-    }
-
-    fn contact_in(between: Vec3, motions: [Motion; 2]) -> [Kart; 2] {
-        let source = include_str!("../../../tracks/house.toml");
-        let track = Track::parse(source).unwrap();
-        let mut karts = [Kart::on_grid(&track.grid()[0], &track); 2];
-        karts[1].body.position += between;
-        karts[0].body.velocity = Vec3::X * 7.0;
-        karts[1].body.velocity = Vec3::X * -3.0;
-        karts[0].motion = motions[0];
-        karts[1].motion = motions[1];
-        collide(&mut karts, 0.5, &mut Vec::new());
-        karts
-    }
 
     #[test]
     fn a_grid_travels_as_its_number_of_karts() {
@@ -333,44 +313,6 @@ mod tests {
         }
         for karts in [0, 11] {
             assert_eq!(GridSize::try_from(karts), Err(GridSizeError));
-        }
-    }
-
-    #[test]
-    fn a_contact_separates_and_bounces() {
-        let [a, b] = contact(Vec3::X);
-        assert!((b.body.position - a.body.position).distance(Vec3::X * 1.6) < 1e-4);
-        assert!(a.body.velocity.distance(Vec3::X * -0.5) < 1e-4);
-        assert!(b.body.velocity.distance(Vec3::X * 4.5) < 1e-4);
-        let middle = (a.body.position + b.body.position) / 2.0;
-        let start = contact(Vec3::X * 5.0)[0].body.position;
-        assert!(middle.distance(start + Vec3::X * 0.5) < 1e-4);
-    }
-
-    #[test]
-    fn karts_side_by_side_or_moving_apart_keep_their_speed() {
-        for between in [Vec3::X * 1.7, Vec3::NEG_X, Vec3::Z * 1.7] {
-            let [a, b] = contact(between);
-            assert_eq!(a.body.velocity, Vec3::X * 7.0);
-            assert_eq!(b.body.velocity, Vec3::X * -3.0);
-        }
-    }
-
-    #[test]
-    fn karts_at_the_same_point_are_separated() {
-        let [a, b] = contact(Vec3::ZERO);
-        assert!(b.body.position.x - a.body.position.x > 1.59);
-    }
-
-    #[test]
-    fn a_returning_kart_cannot_be_hit() {
-        let away = Motion::Respawning {
-            until: Tick::default(),
-        };
-        for motions in [[away, Motion::Rolling], [Motion::Rolling, away]] {
-            let [a, b] = contact_in(Vec3::X, motions);
-            assert_eq!(b.body.position - a.body.position, Vec3::X);
-            assert_eq!(a.body.velocity, Vec3::X * 7.0);
         }
     }
 }

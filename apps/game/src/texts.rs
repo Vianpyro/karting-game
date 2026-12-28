@@ -7,7 +7,7 @@ use sim::{Driver, LAPS, Quality, Vehicle};
 use sound::Layer;
 use track::Name;
 
-use crate::devices::{Device, Half};
+use crate::devices::{Acceleration, Device, Half};
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
@@ -121,7 +121,7 @@ pub struct LobbyTexts {
     pub phone: &'static str,
     pub relayed_phone: &'static str,
     pub elsewhere: &'static str,
-    pub manual: &'static str,
+    pub acceleration: fn(Acceleration) -> &'static str,
     pub without_place: &'static str,
     pub cap: fn(Cap) -> &'static str,
     pub hint: fn(Hint) -> &'static str,
@@ -146,6 +146,10 @@ pub enum Cap {
     More,
     Rb,
     Rt,
+    /// Change how a player accelerates, on each half of the keyboard and on a gamepad.
+    E,
+    RightCtrl,
+    Y,
 }
 
 /// What a key does, in the line at the bottom of the menu.
@@ -301,6 +305,7 @@ static ENGLISH: Texts = Texts {
             Quality::Acceleration => "Acceleration",
             Quality::Handling => "Handling",
             Quality::OffRoad => "Off the road",
+            Quality::Weight => "Weight",
         },
         leave_game: "Leave the game?",
         change: "Change",
@@ -325,7 +330,10 @@ static ENGLISH: Texts = Texts {
         phone: "Phone",
         relayed_phone: "Phone, by the server",
         elsewhere: "Other screen",
-        manual: "manual",
+        acceleration: |acceleration| match acceleration {
+            Acceleration::Automatic => "auto gas",
+            Acceleration::Manual => "manual gas",
+        },
         without_place: "no place yet",
         cap: |cap| match cap {
             Cap::Enter => "Enter",
@@ -343,6 +351,9 @@ static ENGLISH: Texts = Texts {
             Cap::More => "•••",
             Cap::Rb => "RB",
             Cap::Rt => "RT",
+            Cap::E => "E",
+            Cap::RightCtrl => "Right Ctrl",
+            Cap::Y => "Y",
         },
         hint: |hint| match hint {
             Hint::Play => "Starts a race on this screen",
@@ -553,6 +564,7 @@ static FRENCH: Texts = Texts {
             Quality::Acceleration => "Accélération",
             Quality::Handling => "Maniabilité",
             Quality::OffRoad => "Hors piste",
+            Quality::Weight => "Poids",
         },
         leave_game: "Quitter le jeu ?",
         change: "Changer",
@@ -577,7 +589,10 @@ static FRENCH: Texts = Texts {
         phone: "Téléphone",
         relayed_phone: "Téléphone, serveur",
         elsewhere: "Autre écran",
-        manual: "manuel",
+        acceleration: |acceleration| match acceleration {
+            Acceleration::Automatic => "gaz auto",
+            Acceleration::Manual => "gaz manuel",
+        },
         without_place: "sans place",
         cap: |cap| match cap {
             Cap::Enter => "Entrée",
@@ -595,6 +610,9 @@ static FRENCH: Texts = Texts {
             Cap::More => "•••",
             Cap::Rb => "RB",
             Cap::Rt => "RT",
+            Cap::E => "E",
+            Cap::RightCtrl => "Ctrl droite",
+            Cap::Y => "Y",
         },
         hint: |hint| match hint {
             Hint::Play => "Lance une course sur cet écran",

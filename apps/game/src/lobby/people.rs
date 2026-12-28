@@ -13,7 +13,7 @@ use crate::players::{Control, LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::settings::Settings;
 use crate::table::Table;
-use crate::texts::{Cap, Texts};
+use crate::texts::{Cap, LobbyTexts, Texts};
 
 /// Where phones are invited, and what it shows now.
 #[derive(Component, Default)]
@@ -125,7 +125,9 @@ struct Person {
     place: Option<usize>,
     name: &'static str,
     /// What drives, or what else has to be known.
-    detail: String,
+    detail: &'static str,
+    /// How they accelerate, after the key that changes it. A phone has it on its page.
+    acceleration: Option<(Cap, Acceleration)>,
 }
 
 impl Person {
@@ -133,7 +135,8 @@ impl Person {
         Self {
             place: Some(place),
             name: texts.lobby.elsewhere,
-            detail: String::new(),
+            detail: "",
+            acceleration: None,
         }
     }
 
@@ -145,7 +148,7 @@ impl Person {
         settings: &Settings,
     ) -> Self {
         let texts = &settings.texts().lobby;
-        let (name, mut details) = match &player.control {
+        let (name, detail, acceleration) = match &player.control {
             Control::Holding {
                 device,
                 acceleration,
@@ -153,16 +156,12 @@ impl Person {
                 let keys = match device {
                     Device::Keyboard(half) => {
                         let letters = hands.letters(settings.language());
-                        vec![half.printed(letters, texts)]
+                        half.printed(letters, texts)
                     }
-                    Device::Gamepad(_) => Vec::new(),
+                    Device::Gamepad(_) => "",
                 };
-                let manual = match acceleration {
-                    Acceleration::Automatic => None,
-                    Acceleration::Manual => Some(texts.manual),
-                };
-                let details: Vec<_> = keys.into_iter().chain(manual).collect();
-                ((texts.device)(*device), details)
+                let acceleration = Some((device.option(), *acceleration));
+                ((texts.device)(*device), keys, acceleration)
             }
             Control::Phone(key) => {
                 let road = phones.and_then(|phones| phones.0.road(*key));
@@ -170,16 +169,14 @@ impl Person {
                     Some(Road::Relayed) => texts.relayed_phone,
                     Some(Road::Direct) | None => texts.phone,
                 };
-                (name, Vec::new())
+                (name, "", None)
             }
         };
-        if place.is_none() {
-            details = vec![texts.without_place];
-        }
         Self {
             place,
             name,
-            detail: details.join(", "),
+            detail: place.map_or(texts.without_place, |_| detail),
+            acceleration: place.and(acceleration),
         }
     }
 }
@@ -251,12 +248,18 @@ pub(super) fn list(
         .despawn_children()
         .with_children(|list| {
             for person in &listed.0 {
-                self::person(&kit, list, person);
+                self::person(&kit, list, person, texts, is_crowded);
             }
         });
 }
 
-fn person(kit: &Kit, list: &mut ChildSpawnerCommands, person: &Person) {
+fn person(
+    kit: &Kit,
+    list: &mut ChildSpawnerCommands,
+    person: &Person,
+    texts: &LobbyTexts,
+    is_crowded: bool,
+) {
     let row = Node {
         align_items: AlignItems::Center,
         column_gap: vmin(1.1),
@@ -270,22 +273,46 @@ fn person(kit: &Kit, list: &mut ChildSpawnerCommands, person: &Person) {
         column_gap: vmin(0.8),
         ..default()
     };
+    let option = Node {
+        align_items: AlignItems::Center,
+        column_gap: vmin(0.6),
+        ..default()
+    };
     list.spawn(row).with_children(|row| {
-        badge(kit, row, person.place);
+        badge(kit, row, person.place, BADGE);
         row.spawn(words).with_children(|words| {
             words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
-            words.spawn((kit.text(person.detail.clone(), 2.6), TextLayout::no_wrap()));
+            words.spawn((kit.text(person.detail, 2.6), TextLayout::no_wrap()));
+            let Some((cap, acceleration)) = person.acceleration else {
+                return;
+            };
+            let says = (texts.acceleration)(acceleration);
+            match acceleration {
+                _ if !is_crowded => {
+                    words.spawn(option).with_children(|option| {
+                        kit.key(option, (texts.cap)(cap), 2.2);
+                        option.spawn((kit.text(says, 2.2), TextLayout::no_wrap()));
+                    });
+                }
+                Acceleration::Manual => {
+                    words.spawn((kit.text(says, 2.2), TextLayout::no_wrap()));
+                }
+                Acceleration::Automatic => {}
+            }
         });
     });
 }
 
+/// How wide a badge is in the list.
+pub(super) const BADGE: f32 = 4.0;
+
 /// The number of a player, in the colour of their kart.
-pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usize>) {
+pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usize>, size: f32) {
     // A head can take the place of the number without moving the list.
     let badge = Node {
-        width: vmin(4),
-        height: vmin(4),
-        border: UiRect::all(vmin(0.4)),
+        width: vmin(size),
+        height: vmin(size),
+        border: UiRect::all(vmin(0.1 * size)),
         border_radius: BorderRadius::MAX,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
@@ -300,5 +327,5 @@ pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usi
         BackgroundColor(color.unwrap_or(paper)),
         BorderColor::all(paper),
     ))
-    .with_child(kit.ink(number, 2.6, INK));
+    .with_child(kit.ink(number, 0.65 * size, INK));
 }

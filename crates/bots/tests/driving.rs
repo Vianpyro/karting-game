@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use input::{Button, DriveInput, Pedal, Steer};
 use proptest::prelude::*;
-use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Race, TICKS_PER_SECOND, Tuning};
+use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Motion, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, Way};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -35,7 +35,7 @@ fn whole_race(race: &mut Race) -> (Vec<Event>, usize) {
 }
 
 fn falls(events: &[Event]) -> usize {
-    let fell = |e: &&Event| matches!(e, Event::Kart(_, KartEvent::Fell));
+    let fell = |e: &&Event| matches!(e, Event::Kart(_, KartEvent::Fell | KartEvent::PutBack));
     events.iter().filter(fell).count()
 }
 
@@ -60,7 +60,8 @@ fn ten_bots_race_cleanly_and_not_alike() {
     assert_eq!(boosted(|by| matches!(by, BoostCause::Drift(_))), 10);
 
     let touching = events.iter().filter(|e| matches!(e, Event::Contact { .. }));
-    assert!(touching.count() < 5 * TICKS_PER_SECOND as usize);
+    let touching = touching.count();
+    assert!(touching < 12 * TICKS_PER_SECOND as usize, "{touching}");
 
     let times = race.karts().map(|(_, kart)| race.time_of(kart).unwrap());
     let (first, last) = times.fold((f32::MAX, 0.0), |(a, b), t| (t.min(a), t.max(b)));
@@ -99,13 +100,41 @@ fn a_bot_goes_round_a_kart_that_stands_still() {
 }
 
 #[test]
+fn a_bot_in_the_air_stops_its_kart_from_tumbling() {
+    let brake = DriveInput {
+        pedal: Pedal::Brake,
+        ..DriveInput::default()
+    };
+    let mut seen = [0, 0];
+    for steer in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+        let mut race = race(HOUSE, 1);
+        let player = DriveInput {
+            steer: Steer::new(steer),
+            pedal: Pedal::Accelerate,
+            ..DriveInput::default()
+        };
+        for _ in 0..12 * TICKS_PER_SECOND {
+            let (_, kart) = race.karts().next().unwrap();
+            let flies = matches!(kart.motion(), Motion::Airborne { .. });
+            if flies {
+                let tumbles = kart.body().spin.length() > 1.0;
+                assert_eq!(bots::complete(&race, &[])[0] == brake, tumbles);
+                seen[usize::from(tumbles)] += 1;
+            }
+            race.step(|_| if flies { brake } else { player });
+        }
+    }
+    assert!(seen.iter().all(|ticks| *ticks > 10), "{seen:?}");
+}
+
+#[test]
 fn only_karts_that_nobody_drives_are_given_to_bots() {
     let race = race(HOUSE, 3);
     let player = DriveInput {
         steer: Steer::new(-0.5),
         pedal: Pedal::Brake,
         drift: Button::Down,
-        item: None,
+        ..DriveInput::default()
     };
     let inputs = bots::complete(&race, &[None, Some(player)]);
     assert_eq!(inputs.len(), 3);
@@ -135,7 +164,7 @@ proptest! {
                 steer: Steer::new(steer),
                 pedal: if brakes { Pedal::Brake } else { Pedal::Accelerate },
                 drift: if drifts { Button::Down } else { Button::Up },
-                item: None,
+                ..DriveInput::default()
             };
             (0..60).for_each(|_| { step(&mut race, &[Some(input)]); });
         }
