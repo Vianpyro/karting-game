@@ -2,7 +2,7 @@
 
 == ADR-0043: Jumps, walls that stop karts, and stages <adr-0043>
 
-*Status:* accepted on 2026-12-29, to validate. Completes #adr("0040").
+*Status:* accepted on 2026-12-29. The stairs were validated the same day, the walls of the house are still to validate. Completes #adr("0040").
 
 === Context
 
@@ -41,7 +41,7 @@ A lap whose last piece does not end where the first one starts is a stage. Its s
 - The walls of the house now stop karts. Its lap times with bots do not change.
 - The version of the rooms and the format of the recordings go up, since the same inputs lead elsewhere.
 - A lap that was left open by mistake is no longer an error. It is a stage, and is refused only when it is shorter than 140 m or touches itself.
-- "The stairs" is a stage with three jumps. It stays a draft until the owner has driven it.
+- "The stairs" is a stage with three jumps, open to players since the owner drove it.
 
 #validation("V-0043")[
   The owner drives the stairs in both modes of acceleration and the walls of the house, and finds that they feel right. Bots miss less than one jump in a hundred. No kart is caught or rolled over by a wall, at any angle and speed.

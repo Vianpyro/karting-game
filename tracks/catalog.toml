@@ -19,7 +19,6 @@ tracks = [
 [[cups]]
 id = "stairs"
 name = { en = "The stairs", fr = "L'escalier" }
-draft = true
 tracks = [
   { id = "stairs", name = { en = "The stairs", fr = "L'escalier" } },
 ]

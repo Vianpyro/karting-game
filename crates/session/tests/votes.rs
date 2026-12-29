@@ -160,7 +160,7 @@ fn the_players_drawn_have_to_be_there_at_the_start() {
 #[test]
 fn each_vote_has_the_same_odds_and_each_cup_has_without_a_vote() {
     let mut wins = [0; 3];
-    let mut free = [0; 2];
+    let mut free = vec![0; cups().len()];
     for seed in 0..400 {
         let courses = &common::COURSES;
         let mut session = Session::new(courses, session::Lots::new(seed));
@@ -182,10 +182,9 @@ fn each_vote_has_the_same_odds_and_each_cup_has_without_a_vote() {
         wins.iter().all(|wins| (100..170).contains(wins)),
         "{wins:?}"
     );
-    assert!(
-        free.iter().all(|wins| (160..240).contains(wins)),
-        "{free:?}"
-    );
+    let fair = 400 / cups().len();
+    let around = fair * 4 / 5..fair * 6 / 5;
+    assert!(free.iter().all(|wins| around.contains(wins)), "{free:?}");
 }
 
 #[test]
