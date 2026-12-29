@@ -62,6 +62,8 @@ The races follow the theme. In the light one, the toys are made of wood, felt an
 
 Each player can hold a button to see the standings in their view, Tab or right Ctrl on a keyboard, Y on a gamepad. Someone who has the keyboard alone can use either key. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
 
+Three seconds after their finish, a player watches those who still race through automatic cameras, players before bots. Once everyone on a screen has finished, one picture fills it, with the standings at the end. The drift button then tells that a player is ready for the next race, which starts when all of them are (ADR-0042).
+
 The speed of each kart is on a wooden flip clock behind its driver, in kilometres per hour, so that everyone reads their own and those of the karts ahead. F10 shows in each view what its driver presses, for a stream or to learn from another player.
 
 F1 opens every setting, on a page for the game and one for the sound. The menus are drawn 60 times per second and a race as often as the screen can show, and the player can choose other rates or none. While another window has the keyboard, the game draws 10 times per second and is silent, unless the player asks otherwise. The race and the network go on. The sound leaves by the card that the system chooses, or by the one chosen there.

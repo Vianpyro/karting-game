@@ -287,14 +287,19 @@ fn spawn(
 }
 
 fn reveal(
+    driving: Res<Driving>,
     looking: Looking,
     picture: Option<Res<Picture>>,
     views: Query<&View>,
     mut panels: Query<(&Held, &mut Node)>,
 ) {
+    let mut karts = driving.race().karts();
+    let is_over = karts.all(|(_, kart)| kart.finished().is_some());
     for (held, mut node) in &mut panels {
         let view = views.get(held.0);
         let button = match picture.as_deref() {
+            // Nothing is left to watch but the results.
+            Some(Picture::Whole) if is_over => Button::Down,
             Some(Picture::Whole) => looking.anyone(),
             _ => view.map_or(Button::Up, |view| looking.standings(view.rank)),
         };

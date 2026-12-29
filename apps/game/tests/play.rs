@@ -619,16 +619,16 @@ fn phones_play_while_connected_and_at_most_ten() {
     };
     let now: Vec<_> = players.iter().map(|player| player.control).collect();
     assert_eq!(now, [holding, Control::Phone(BRUNO)]);
-    assert_eq!(players.seat(ANNE, 0..10, Screen::Lobby), Seat::Waiting);
+    assert_eq!(players.seat(ANNE, 0..10, |_| true), Seat::Waiting);
     assert!(matches!(
-        players.seat(BRUNO, 0..10, Screen::Lobby),
+        players.seat(BRUNO, 0..10, |_| true),
         Seat::Playing { number: 2, .. }
     ));
 
     let crowd: Vec<_> = (1..=12).map(|i| PhoneKey::new([i; 16])).collect();
     players.follow_phones(&crowd);
     assert_eq!(players.iter().count(), 10);
-    assert_eq!(players.seat(crowd[11], 0..10, Screen::Lobby), Seat::Waiting);
+    assert_eq!(players.seat(crowd[11], 0..10, |_| true), Seat::Waiting);
 }
 
 /// The phones run in real time, and the game as fast as it can.

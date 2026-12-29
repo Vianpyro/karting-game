@@ -2,11 +2,13 @@
 
 use bevy::prelude::*;
 use director::Broadcast;
+use input::Button;
 use sim::{KartId, Race};
 use sound::Space;
 
 use crate::Screen;
-use crate::race::{Advance, Driving, Show};
+use crate::players::LocalPlayers;
+use crate::race::{Advance, Driving, Inputs, ReadInputs, Show};
 use crate::table::{self, Table};
 use crate::views::{Arrange, Chase, Sight, View};
 
@@ -22,7 +24,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Race), close)
         .add_systems(
             FixedUpdate,
-            film.after(Advance)
+            (
+                say_ready.after(ReadInputs).before(Advance),
+                film.after(Advance),
+            )
                 .run_if(resource_exists::<Driving>.and_then(resource_exists::<Coverage>)),
         )
         .add_systems(
@@ -90,6 +95,23 @@ fn film(driving: Res<Driving>, mut coverage: ResMut<Coverage>) {
     }
 }
 
+/// The drift button, as in the lobby. It does nothing else for a kart that has finished.
+fn say_ready(
+    inputs: Res<Inputs>,
+    views: Query<&View>,
+    mut players: ResMut<LocalPlayers>,
+    mut held: Local<Vec<Button>>,
+) {
+    let now = inputs.0.iter().map(|input| input.unwrap_or_default().drift);
+    let before = std::mem::replace(&mut *held, now.collect());
+    for view in views.iter().filter(|view| view.sight != Sight::Own) {
+        let [was, is] = [&before, &*held].map(|held| held.get(view.rank).copied());
+        if (was, is) == (Some(Button::Up), Some(Button::Down)) {
+            players.change_mind(view.rank);
+        }
+    }
+}
+
 fn turn(
     driving: Res<Driving>,
     coverage: Res<Coverage>,
@@ -126,12 +148,14 @@ fn turn(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
-    use sim::Player;
+    use input::DriveInput;
+    use sim::{Player, Readiness, Wish};
 
     use super::*;
     use crate::choice::Steps;
     use crate::choice::tests::offer_of;
-    use crate::race::{self, Inputs};
+    use crate::devices::{Device, Half};
+    use crate::race;
 
     /// A race of this station against bots, which also drive for its players.
     fn station(players: usize, karts: isize) -> World {
@@ -208,5 +232,48 @@ mod tests {
         world.run_system_once(close).unwrap();
         assert_eq!(*world.resource::<Picture>(), Picture::Split);
         assert!(!world.contains_resource::<Coverage>());
+    }
+
+    #[test]
+    fn whoever_has_seen_their_result_says_that_they_are_ready_and_another_race_comes() {
+        let mut world = station(1, 2);
+        let mut players = LocalPlayers::default();
+        players.join(Device::Keyboard(Half::Left), Wish::default());
+        world.insert_resource(players);
+        let first = world.resource::<Driving>().id();
+        let press = |world: &mut World, drift| {
+            let asked = bots::complete(world.resource::<Driving>().race(), &[])[0];
+            world.resource_mut::<Inputs>().0 = vec![Some(DriveInput { drift, ..asked })];
+            world.run_system_cached(say_ready).unwrap();
+            let players = world.resource::<LocalPlayers>().players();
+            world.resource_mut::<Table>().bring(players);
+            world.run_system_once(race::advance).unwrap();
+            world.run_system_once(film).unwrap();
+            world.run_system_once(turn).unwrap();
+            world.resource_mut::<Table>().refresh();
+            world.resource::<LocalPlayers>().players()[0].readiness
+        };
+        while *world.resource::<Picture>() == Picture::Split {
+            let drift = match world.resource::<Driving>().tick() % 60 {
+                0..30 => Button::Down,
+                _ => Button::Up,
+            };
+            assert_eq!(press(&mut world, drift), Readiness::Preparing);
+        }
+        press(&mut world, Button::Up);
+        for expected in [Readiness::Ready, Readiness::Preparing, Readiness::Ready] {
+            assert_eq!(press(&mut world, Button::Down), expected);
+            assert_eq!(press(&mut world, Button::Down), expected, "it is held");
+            assert_eq!(press(&mut world, Button::Up), expected);
+        }
+        let mut waited = 0;
+        while world.resource::<Table>().race().map(|race| race.id) == first {
+            press(&mut world, Button::Up);
+            waited += 1;
+            assert!(waited < 60 * 120, "no race comes");
+        }
+        let shown = world.resource::<Driving>().tick();
+        press(&mut world, Button::Up);
+        assert_eq!(world.resource::<Driving>().tick(), shown, "it waits");
     }
 }

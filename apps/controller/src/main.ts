@@ -116,8 +116,15 @@ function showRemote(menu: Menu): void {
 
 /** An older game never tells it, and would not hear the answer. */
 function showReadiness(seat: Seat): void {
-  if (!ready) return;
   const readiness = seat.type === "playing" ? seat.readiness : undefined;
+  // After the finish, the button of the drift says it.
+  drive.toggleAttribute("data-asked", readiness !== undefined);
+  for (const button of buttons) {
+    if (button.dataset.button !== "drift") continue;
+    button.textContent = readiness === undefined ? texts.drift : texts[readiness];
+    button.toggleAttribute("data-ready", readiness === "ready");
+  }
+  if (!ready) return;
   ready.hidden = readiness === undefined;
   if (readiness === undefined) return;
   ready.textContent = texts[readiness];

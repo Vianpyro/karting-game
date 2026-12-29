@@ -1,10 +1,15 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use sim::{LAPS, Race};
+use sim::{LAPS, Race, Readiness};
 
 use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
+use crate::players::LocalPlayers;
 use crate::race::{Driving, Show, lap_of};
 use crate::settings::Settings;
+use crate::spectate::Picture;
+use crate::table::Table;
+use crate::texts::Texts;
 use crate::views::{self, Sight, View};
 
 /// "GO" stays this long after the start.
@@ -27,6 +32,8 @@ enum Label {
     Rank,
     Lap,
     Centre,
+    /// What comes after the race, for whoever has finished it.
+    Next,
 }
 
 /// The view a label belongs to.
@@ -98,14 +105,62 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                 ),
                 (corner(Val::Auto, px(20)), children![text(Label::Lap, 3.6)]),
                 text(Label::Centre, 12.0),
+                (
+                    Node {
+                        position_type: PositionType::Absolute,
+                        bottom: percent(12),
+                        ..default()
+                    },
+                    children![text(Label::Next, 3.0)],
+                ),
             ],
         ));
+    }
+}
+
+/// Who is ready for the next race.
+#[derive(SystemParam)]
+struct Next<'w> {
+    table: Option<Res<'w, Table>>,
+    players: Option<Res<'w, LocalPlayers>>,
+    picture: Option<Res<'w, Picture>>,
+}
+
+impl Next<'_> {
+    /// For the player of this view, or for all of them in front of a single picture.
+    fn line(&self, rank: usize, texts: &Texts) -> String {
+        let (Some(table), Some(players)) = (&self.table, &self.players) else {
+            return String::new();
+        };
+        let Some(room) = table.view() else {
+            return String::new();
+        };
+        if let Some(seconds) = room.countdown {
+            return (texts.lobby.countdown)(seconds);
+        }
+        let everyone: Vec<_> = room.stations.iter().flatten().collect();
+        let count = everyone
+            .iter()
+            .filter(|one| ***one == Readiness::Ready)
+            .count();
+        let is_whole = self.picture.as_deref() == Some(&Picture::Whole);
+        let mut here = players.iter().enumerate();
+        let waits = here.any(|(player, one)| {
+            (is_whole || player == rank) && one.readiness == Readiness::Preparing
+        });
+        let own = if waits {
+            Readiness::Preparing
+        } else {
+            Readiness::Ready
+        };
+        (texts.next)(own, count, everyone.len())
     }
 }
 
 fn write(
     driving: Res<Driving>,
     settings: Res<Settings>,
+    next: Next,
     views: Query<&View>,
     mut labels: Query<(&Label, &On, &mut Text)>,
     mut chips: Query<(&On, &mut BackgroundColor), With<Chip>>,
@@ -134,6 +189,10 @@ fn write(
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
+            Label::Next => match view.sight {
+                Sight::Own => String::new(),
+                Sight::Film(_) => next.line(view.rank, texts),
+            },
             Label::Centre => match time {
                 _ if view.sight != Sight::Own => String::new(),
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
