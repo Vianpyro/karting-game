@@ -28,7 +28,8 @@ struct Sun {
     lamps: vec4<f32>,
     beams: vec4<f32>,
     /// From the model of each kart to metres seen from the sun. The last row holds how open the
-    /// place of the kart is, how much light its lamps give and how much it glows.
+    /// place of the kart is, how much light its lamps give, how much it glows and how much of it a
+    /// sieve leaves.
     karts: array<mat4x4<f32>, GRID_PLACES>,
     /// For the headlights of each kart: how far a point is to the side of their beam, above its
     /// middle and ahead of them, then where they are.

@@ -54,6 +54,7 @@
   [#adr("0044", body: "0044")], [Manual acceleration has no speed limit], [Accepted, to validate],
   [#adr("0045", body: "0045")], [The players choose the race together], [Accepted, to validate],
   [#adr("0046", body: "0046")], [The menu shows what each player drives], [Accepted, to validate],
+  [#adr("0047", body: "0047")], [Players see their races again], [Accepted, to validate],
   [#adr("0048", body: "0048")], [A card shows its tracks in 3D while it is chosen], [Accepted, to validate],
 )
 
@@ -102,4 +103,5 @@
 #include "0044-open-speed.typ"
 #include "0045-votes.typ"
 #include "0046-garage-tile.typ"
+#include "0047-tapes.typ"
 #include "0048-track-previews.typ"

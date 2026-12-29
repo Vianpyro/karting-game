@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+glam.workspace = true
 input.workspace = true
 sim.workspace = true
 thiserror.workspace = true

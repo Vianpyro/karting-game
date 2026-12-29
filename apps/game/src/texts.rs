@@ -76,6 +76,8 @@ pub struct Texts {
     pub brake: &'static str,
     pub accelerate: &'static str,
     pub lost: &'static str,
+    /// The keys of a race that is seen again.
+    pub film: &'static str,
     /// After a race: whether this player is ready for the next one, how many are, out of how many.
     pub next: fn(Readiness, usize, usize) -> String,
     pub volume: fn(u8) -> String,
@@ -128,6 +130,14 @@ pub struct LobbyTexts {
     /// The shelves of the garage.
     pub karts: &'static str,
     pub drivers: &'static str,
+    /// The button of the races that are over, and their screen.
+    pub races: &'static str,
+    pub no_races: &'static str,
+    /// On the button that keeps a race for good, before and after.
+    pub keep: &'static str,
+    pub kept: &'static str,
+    /// How many seconds ago.
+    pub ago: fn(u64) -> String,
     pub vehicle: fn(Vehicle) -> &'static str,
     pub driver: fn(Driver) -> &'static str,
     pub quality: fn(Quality) -> &'static str,
@@ -191,6 +201,9 @@ pub enum Hint {
     Garage,
     Karts,
     Drivers,
+    Races,
+    Watch,
+    KeepRace,
     Create,
     Join,
     NoServer,
@@ -265,6 +278,7 @@ static ENGLISH: Texts = Texts {
     brake: "Brake",
     accelerate: "Gas",
     lost: "Connection lost…",
+    film: "Left and right: 5 s     Drift: camera     Esc or Select: back",
     next: |own, ready, players| match own {
         Readiness::Preparing => format!("Drift: ready for the next race ({ready}/{players})"),
         Readiness::Ready => format!("Ready! ({ready}/{players})"),
@@ -331,6 +345,17 @@ static ENGLISH: Texts = Texts {
         type_code: "Type the eight characters. The game enters with the last one.",
         karts: "Karts",
         drivers: "Drivers",
+        races: "My races",
+        no_races: "The last 20 races finished here will wait for you on this page.",
+        keep: "Keep",
+        kept: "Kept",
+        ago: |seconds| match seconds {
+            0..60 => "just now".into(),
+            60..3_600 => format!("{} min ago", seconds / 60),
+            3_600..86_400 => format!("{} h ago", seconds / 3_600),
+            86_400..172_800 => "1 day ago".into(),
+            _ => format!("{} days ago", seconds / 86_400),
+        },
         vehicle: |vehicle| match vehicle {
             Vehicle::Clockwork => "Wind-up",
             Vehicle::Soapbox => "Soapbox",
@@ -417,6 +442,9 @@ static ENGLISH: Texts = Texts {
             Hint::Garage => "Changes your kart and your driver",
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
+            Hint::Races => "My races",
+            Hint::Watch => "Watch",
+            Hint::KeepRace => "Keep or not",
             Hint::Create => "Opens a room for your friends, each at home",
             Hint::Join => "Enters the room of a friend with its code",
             Hint::NoServer => "The server cannot be reached",
@@ -554,6 +582,7 @@ static FRENCH: Texts = Texts {
     brake: "Frein",
     accelerate: "Gaz",
     lost: "Connexion perdue…",
+    film: "Gauche et droite : 5 s     Dérapage : caméra     Échap ou Select : retour",
     next: |own, ready, players| match own {
         Readiness::Preparing => format!("Dérapage : prêt pour la suivante ({ready}/{players})"),
         Readiness::Ready => format!("Prêt ! ({ready}/{players})"),
@@ -620,6 +649,17 @@ static FRENCH: Texts = Texts {
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
         karts: "Karts",
         drivers: "Pilotes",
+        races: "Mes courses",
+        no_races: "Les 20 dernières courses finies ici t’attendront sur cette page.",
+        keep: "Garder",
+        kept: "Gardée",
+        ago: |seconds| match seconds {
+            0..60 => "à l’instant".into(),
+            60..3_600 => format!("il y a {} min", seconds / 60),
+            3_600..86_400 => format!("il y a {} h", seconds / 3_600),
+            86_400..172_800 => "il y a 1 jour".into(),
+            _ => format!("il y a {} jours", seconds / 86_400),
+        },
         vehicle: |vehicle| match vehicle {
             Vehicle::Clockwork => "Mécanique",
             Vehicle::Soapbox => "Caisse à savon",
@@ -706,6 +746,9 @@ static FRENCH: Texts = Texts {
             Hint::Garage => "Change de kart et de pilote",
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",
+            Hint::Races => "Mes courses",
+            Hint::Watch => "Regarder",
+            Hint::KeepRace => "Garder ou non",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",
             Hint::Join => "Entre dans le salon d'un ami avec son code",
             Hint::NoServer => "Le serveur est injoignable",

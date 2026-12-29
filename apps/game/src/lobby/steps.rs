@@ -13,9 +13,9 @@ use crate::cardboard::{Across, Drawing, Kit, Marked};
 use crate::choice::Offer;
 use crate::texts::{Language, LobbyTexts};
 
-struct Look {
+pub(super) struct Look {
     /// Of the name of a card.
-    title: f32,
+    pub(super) title: f32,
     /// Those of a longer name are on two lines.
     letters: usize,
     /// Maps side by side.
@@ -23,7 +23,7 @@ struct Look {
 }
 
 impl Look {
-    fn of(cards: usize, format: Format) -> Self {
+    pub(super) fn of(cards: usize, format: Format) -> Self {
         let (title, letters, across) = match (format, cards) {
             (Format::Wide, ..=2) => (4.3, 24, 2),
             (Format::Wide, 3 | 4) => (3.8, 24, 4),

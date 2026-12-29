@@ -1,6 +1,7 @@
 //! The menu: tiles that start a race, go online or open the settings. The players and the QR code
 //! stay beside whatever takes the place of the tiles.
 
+mod album;
 mod code;
 mod curtain;
 pub(crate) mod demo;
@@ -19,6 +20,7 @@ mod screens;
 mod steps;
 mod tiles;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::clipboard::Clipboard;
@@ -40,6 +42,7 @@ use crate::paint::GameFont;
 use crate::phones::Phones;
 use crate::players::{Controller, LocalPlayers};
 use crate::race::Follow;
+use crate::races::{Album, Projector, Races, Souvenir};
 use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
@@ -69,18 +72,18 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Settings>()
         .init_resource::<Cards>()
         .init_resource::<Copied>()
+        .init_resource::<Album>()
+        .init_resource::<Projector>()
         .init_resource::<Dressing>()
         .add_message::<Touched>()
         .add_message::<CursorMoved>()
         .add_message::<WindowCloseRequested>()
-        .add_systems(OnEnter(Screen::Lobby), open)
-        .add_systems(OnExit(Screen::Lobby), |mut front: ResMut<Front>| {
-            *front = Front::default();
-        })
+        .add_systems(OnEnter(Screen::Lobby), (open, album::open))
+        .add_systems(OnExit(Screen::Lobby), album::close)
         .add_systems(
             Update,
             (
-                (join, act)
+                (join, act, album::roll)
                     .chain()
                     .run_if(in_state(Screen::Lobby))
                     .before(Follow),
@@ -96,7 +99,7 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
-                    (code::tell, leave::tell, releases::tell),
+                    (code::tell, leave::tell, releases::tell, album::tell),
                     people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
                 )
@@ -251,6 +254,9 @@ struct Station<'w, 's> {
     dressing: ResMut<'w, Dressing>,
     versions: Res<'w, Versions>,
     time: Res<'w, Time<Real>>,
+    races: Option<Res<'w, Races>>,
+    album: ResMut<'w, Album>,
+    projector: ResMut<'w, Projector>,
 }
 
 impl Station<'_, '_> {
@@ -272,6 +278,7 @@ impl Station<'_, '_> {
         let around = Around {
             room: self.room(),
             offered: offered(&self.offer),
+            races: self.album.0.len(),
             votes: votes(&self.table, &self.players),
             columns: self.format.columns(),
             has_update: self.versions.update().is_some(),
@@ -308,6 +315,23 @@ impl Station<'_, '_> {
     fn pasted_code(&mut self) -> Option<RoomCode> {
         let text = self.clipboard.as_mut()?.fetch_text().poll_result()?;
         text.ok()?.parse().ok()
+    }
+
+    /// Does something with a race of the disk, unless the disk refuses.
+    fn with_race<T>(
+        &mut self,
+        at: usize,
+        what: impl FnOnce(&Races, &mut Souvenir) -> std::io::Result<T>,
+    ) -> Option<T> {
+        let (races, race) = (self.races.as_ref()?, self.album.0.get_mut(at)?);
+        match what(races, race) {
+            Ok(done) => Some(done),
+            Err(e) => {
+                error!("a race of the player cannot be used: {e}");
+                self.touched.write(Touched(Touch::Refused));
+                None
+            }
+        }
     }
 
     fn take(&mut self, chooser: usize, pick: Pick) {
@@ -376,6 +400,13 @@ impl Station<'_, '_> {
                 let chooser = garage::chooser(&self.players, by);
                 self.take(chooser, pick);
             }
+            Order::Watch(at) => {
+                let tape = self.with_race(at, |races, race| races.read(race));
+                self.projector.0 = tape.map(Arc::new);
+            }
+            Order::Keep(at) => {
+                self.with_race(at, |races, race| races.put(race, race.stay.other()));
+            }
             Order::Create => {
                 self.go(RoomRequest::Create);
                 self.table.govern(self.settings.governance);
@@ -406,6 +437,7 @@ struct Place<'w> {
     players: Res<'w, LocalPlayers>,
     server: Option<Res<'w, Server>>,
     offer: Res<'w, Offer>,
+    album: Res<'w, Album>,
 }
 
 impl Place<'_> {
@@ -504,11 +536,13 @@ enum View {
     /// Some of the cups.
     Cups(usize),
     Garage(Rack),
+    /// Some of the races that are over.
+    Races(usize),
 }
 
 impl View {
     /// The first one to build comes last.
-    fn all(offered: Offered) -> Vec<Self> {
+    fn all(offered: Offered, races: usize) -> Vec<Self> {
         let leaves = offered.cups.div_ceil(LEAF);
         let steps = offered.seen().flat_map(|step| match step {
             Card::Mode(_) => vec![Self::Modes],
@@ -524,7 +558,8 @@ impl View {
             Self::Page(Page::Game),
             Self::Tiles,
         ];
-        steps.chain(others).collect()
+        let races = (0..races.div_ceil(LEAF).max(1)).rev().map(Self::Races);
+        steps.chain(races).chain(others).collect()
     }
 
     fn of(front: &Front, hand: Hand) -> Self {
@@ -536,6 +571,7 @@ impl View {
                 Card::Cup(_) => Self::Cups(card.leaf()),
             },
             (Front::Garage(rack), _) => Self::Garage(*rack),
+            (Front::Races(at), _) => Self::Races(at / LEAF),
             (Front::Code(_), Hand::Gamepad(_) | Hand::Phone(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
@@ -610,6 +646,7 @@ fn write(
     mut commands: Commands,
     bench: Workbench,
     offer: Res<Offer>,
+    album: Res<Album>,
     format: Res<Format>,
     written: Query<(Entity, &Written)>,
 ) {
@@ -659,7 +696,7 @@ fn write(
             TextLayout::no_wrap(),
             title,
         ));
-        menu.spawn((Zone(View::all(offered(&offer))), zone));
+        menu.spawn((Zone(View::all(offered(&offer), album.0.len())), zone));
         releases::spawn(menu);
         people::spawn(&kit, menu, texts);
         help::spawn(menu);
@@ -671,7 +708,7 @@ fn write(
 fn furnish(
     mut commands: Commands,
     bench: Workbench,
-    offer: Res<Offer>,
+    (offer, album): (Res<Offer>, Res<Album>),
     front: Res<Front>,
     hands: Res<Hands>,
     format: Res<Format>,
@@ -701,6 +738,9 @@ fn furnish(
             View::Typing => code::typing(&kit, place, *format, texts),
             View::Grid => code::grid(&kit, place, *format, texts),
             View::Garage(rack) => garage::spawn(&kit, place, *format, rack, &texts.lobby),
+            View::Races(leaf) => {
+                album::spawn(&kit, place, *format, (&album, leaf), &offer, language)
+            }
             View::Leaving => leave::spawn(&kit, place, *format, texts),
             View::Modes => steps::modes(&kit, place, *format, &texts.lobby),
             View::Cups(leaf) => steps::cups(&kit, place, *format, &offer, leaf, language),

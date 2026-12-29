@@ -13,7 +13,7 @@ use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
 const FORMAT: u16 = 5;
-const MAX_SOURCE: usize = 65_536;
+pub(crate) const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 
 #[derive(Debug, Error, PartialEq)]
@@ -121,7 +121,7 @@ impl Recording {
     }
 }
 
-fn put_length(out: &mut Vec<u8>, length: usize) {
+pub(crate) fn put_length(out: &mut Vec<u8>, length: usize) {
     out.extend((length as u32).to_le_bytes());
 }
 
@@ -132,7 +132,7 @@ fn put_tuning(out: &mut Vec<u8>, tuning: &Tuning) {
 }
 
 /// Two bits for the pedal, one for drift, two for the item, one for the acceleration.
-fn flags(input: &DriveInput) -> u8 {
+pub(crate) fn flags(input: &DriveInput) -> u8 {
     let pedal = match input.pedal {
         Pedal::Coast => 0,
         Pedal::Accelerate => 1,
@@ -154,10 +154,10 @@ fn flags(input: &DriveInput) -> u8 {
     pedal + drift + item + acceleration
 }
 
-struct Reader<'a>(&'a [u8]);
+pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn slice(&mut self, length: usize) -> Result<&'a [u8], DecodeError> {
+    pub(crate) fn slice(&mut self, length: usize) -> Result<&'a [u8], DecodeError> {
         let (taken, rest) = self
             .0
             .split_at_checked(length)
@@ -166,22 +166,22 @@ impl<'a> Reader<'a> {
         Ok(taken)
     }
 
-    fn take<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
         let (taken, rest) = self.0.split_first_chunk().ok_or(DecodeError::Truncated)?;
         self.0 = rest;
         Ok(*taken)
     }
 
-    fn byte(&mut self) -> Result<u8, DecodeError> {
+    pub(crate) fn byte(&mut self) -> Result<u8, DecodeError> {
         let [byte] = self.take()?;
         Ok(byte)
     }
 
-    fn float(&mut self) -> Result<f32, DecodeError> {
+    pub(crate) fn float(&mut self) -> Result<f32, DecodeError> {
         Ok(f32::from_le_bytes(self.take()?))
     }
 
-    fn length(&mut self, most: usize, what: &'static str) -> Result<usize, DecodeError> {
+    pub(crate) fn length(&mut self, most: usize, what: &'static str) -> Result<usize, DecodeError> {
         let length = u32::from_le_bytes(self.take()?) as usize;
         if length > most {
             return Err(DecodeError::Invalid(what));
@@ -197,7 +197,7 @@ impl<'a> Reader<'a> {
         Ok(Tuning::new(values)?)
     }
 
-    fn entrant(&mut self) -> Result<Entrant, DecodeError> {
+    pub(crate) fn entrant(&mut self) -> Result<Entrant, DecodeError> {
         let vehicle = Vehicle::ALL.get(usize::from(self.byte()?));
         let driver = Driver::ALL.get(usize::from(self.byte()?));
         Ok(Entrant {
@@ -212,6 +212,11 @@ impl<'a> Reader<'a> {
         if steer.get().to_bits() != angle.to_bits() {
             return Err(DecodeError::Invalid("steering"));
         }
+        self.pressed(steer)
+    }
+
+    /// What is asked besides the steering, from its [`flags`].
+    pub(crate) fn pressed(&mut self, steer: Steer) -> Result<DriveInput, DecodeError> {
         let flags = self.byte()?;
         Ok(DriveInput {
             steer,
@@ -255,7 +260,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn kart(&mut self, grid: GridSize) -> Result<KartId, DecodeError> {
+    pub(crate) fn kart(&mut self, grid: GridSize) -> Result<KartId, DecodeError> {
         let index = self.byte()?.into();
         grid.karts().nth(index).ok_or(DecodeError::Invalid("kart"))
     }

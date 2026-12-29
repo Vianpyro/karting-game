@@ -30,16 +30,27 @@ const BEAM_SPREAD: f32 = 0.5;
 /// How much light a kart that glows adds to its colours.
 const GLOW: f32 = 0.35;
 
-/// Leaves out every other pixel of what others pass through.
+/// From the middle of a kart to a camera that does not see it any more, and to one that sees it
+/// whole. As in sunlight.rs.
+const UNSEEN: f32 = 0.9;
+const WHOLE: f32 = 3.5;
+
+/// Leaves out some pixels of a kart that others pass through, and more and more of one that comes
+/// close to the camera, evenly spread by the matrix of Bayer.
 @if(SIEVE)
-fn sift(at: vec4<f32>) {
+fn sift(at: vec4<f32>, lamps: f32) {
+    let kart = sun.karts[u32(-lamps - 0.5)][3];
+    let eye = (sun.from_world * vec4(view.world_position, 1.0)).xyz;
+    let cover = kart.w * smoothstep(UNSEEN, WHOLE, distance(eye, kart.xyz));
     let pixel = vec2<u32>(at.xy);
-    if (pixel.x + pixel.y) % 2u == 0u {
+    let mixed = pixel.x ^ pixel.y;
+    let rank = ((mixed & 1u) << 3u) | ((pixel.y & 1u) << 2u) | (mixed & 2u) | ((pixel.y & 2u) >> 1u);
+    if cover * 16.0 < f32(rank) + 0.5 {
         discard;
     }
 }
 @if(!SIEVE)
-fn sift(at: vec4<f32>) {}
+fn sift(at: vec4<f32>, lamps: f32) {}
 
 /// How much a part of a kart glows. The rest of the world has no number.
 fn glow(lamps: f32) -> f32 {
@@ -194,7 +205,7 @@ fn fragment() {}
 @if(FLAT)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    sift(in.position);
+    sift(in.position, in.uv_b.y);
     let color = in.color.rgb;
     if u32(round(in.color.a)) == BULB {
         return vec4(color, 1.0);
@@ -211,7 +222,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
 @if(!FLAT && !DEPTH)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    sift(in.position);
+    sift(in.position, in.uv_b.y);
     // Without the rounding, NVIDIA cards read the layer from the sum before it is cut.
     let matter = u32(round(in.color.a));
     let grain = textureSample(grains, repeated, in.uv, matter);

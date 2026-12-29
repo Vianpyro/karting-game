@@ -88,6 +88,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Play, _) if place.votes() => Hint::Vote,
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Member) => Hint::PlayTogether,
+                (Tile::Races, _) => Hint::Races,
                 (Tile::Garage, _) => Hint::Garage,
                 (Tile::Update, _) => Hint::Download,
                 (Tile::Settings, _) => Hint::Settings,
@@ -96,7 +97,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Member | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            let change = *tile == Tile::Play && place.can_change();
+            let change = matches!(tile, Tile::Play | Tile::Races) && place.can_change();
             let change = change.then_some((other, Hint::ChangeRace));
             let mut hints = vec![(press, does)];
             hints.extend(change);
@@ -124,6 +125,12 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             (back, Hint::Back),
         ],
         Front::Choosing { .. } => vec![(press, Hint::Choose), (back, Hint::Back)],
+        Front::Races(_) if place.album.0.is_empty() => vec![(back, Hint::Back)],
+        Front::Races(_) => vec![
+            (press, Hint::Watch),
+            (other, Hint::KeepRace),
+            (back, Hint::Back),
+        ],
         Front::Code(_) => match hand {
             Hand::Gamepad(_) | Hand::Phone(_) => {
                 vec![(press, Hint::Add), (other, Hint::Erase), (back, Hint::Back)]

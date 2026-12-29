@@ -14,12 +14,12 @@ pub(crate) fn read(path: &Path) -> io::Result<Option<String>> {
 }
 
 /// A crash while writing leaves the previous file.
-pub(crate) fn write(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let new = path.with_extension("toml.nouveau");
-    fs::write(&new, text)?;
+    let new = path.with_extension("nouveau");
+    fs::write(&new, content)?;
     fs::rename(new, path)
 }
 

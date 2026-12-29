@@ -180,6 +180,14 @@ impl Devices<'_, '_> {
         })
     }
 
+    /// What every device asks, whoever holds it.
+    pub(crate) fn read_all(&self) -> impl Iterator<Item = DriveInput> {
+        let halves = [Half::Left, Half::Right].map(Device::Keyboard);
+        let pads = self.pads.iter().map(|(pad, _)| Device::Gamepad(pad));
+        let all = halves.into_iter().chain(pads);
+        all.filter_map(|device| self.read(device, Acceleration::Manual))
+    }
+
     /// Devices whose drift button has just been pressed.
     pub fn joining(&self) -> Vec<Device> {
         self.pressing(
