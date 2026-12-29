@@ -14,15 +14,15 @@ use crate::texts::{Language, LobbyTexts};
 /// Maps a cup shows at least, the empty ones included. A full cup has this many.
 const MAPS: usize = 4;
 
-struct Look {
+pub(super) struct Look {
     /// Of the name of a card.
-    title: f32,
+    pub(super) title: f32,
     /// Whether the name stands beside the maps, instead of above.
     beside: FlexDirection,
 }
 
 impl Look {
-    fn of(cards: usize, format: Format) -> Self {
+    pub(super) fn of(cards: usize, format: Format) -> Self {
         let (title, beside) = match (format, cards) {
             (Format::Wide, ..=2) => (5.4, FlexDirection::Column),
             (Format::Wide, 3 | 4) => (3.8, FlexDirection::Row),

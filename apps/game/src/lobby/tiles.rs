@@ -20,6 +20,7 @@ use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const GARAGE: Goal = Goal::Tile(Tile::Garage);
+const RACES: Goal = Goal::Tile(Tile::Races);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
 const SETTINGS: Goal = Goal::Tile(Tile::Settings);
@@ -60,7 +61,7 @@ pub(super) fn spawn(
     language: Language,
 ) {
     let (direction, play) = match format {
-        Format::Tall => (FlexDirection::Column, 0.42),
+        Format::Tall => (FlexDirection::Column, 0.66),
         Format::Square => (FlexDirection::Row, 1.12),
         Format::Wide => (FlexDirection::Row, 1.7),
     };
@@ -73,7 +74,7 @@ pub(super) fn spawn(
         ..default()
     };
     let online = match format {
-        Format::Tall => 2.1,
+        Format::Tall => 4.6,
         Format::Square | Format::Wide => 1.25,
     };
     let gap = vmin(3.4);
@@ -108,7 +109,7 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY, GARAGE])),
+            (Target(PLAY), Leans(vec![PLAY, GARAGE, RACES])),
             |card| {
                 self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
@@ -162,7 +163,7 @@ fn title_size(format: Format) -> f32 {
     match format {
         Format::Wide => 7.6,
         Format::Square => 4.4,
-        Format::Tall => 5.0,
+        Format::Tall => 4.4,
     }
 }
 
@@ -235,7 +236,7 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             };
             // The hole is too low for it beside the title.
             if format != Format::Tall {
-                karts(kit, hole, corner, texts);
+                doors(kit, hole, corner, texts);
             }
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
@@ -251,6 +252,14 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         margin: UiRect::top(vmin(1.6)),
         ..default()
     };
+    if format == Format::Tall {
+        let above = Node {
+            margin: UiRect::top(vmin(1.6)),
+            justify_content: JustifyContent::FlexEnd,
+            ..default()
+        };
+        doors(kit, card, above, texts);
+    }
     card.spawn(foot).with_children(|foot| {
         let grows = Node {
             flex_grow: 1.0,
@@ -263,19 +272,25 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             Format::Tall | Format::Wide => 3.4,
         };
         foot.spawn((Part::Grid, kit.text("", size), grows));
-        if format == Format::Tall {
-            karts(kit, foot, Node::default(), texts);
-        }
         for (label, more) in [("−", -1), ("+", 1)] {
             kit.button(foot, label, Goal::Karts(more), Part::Resize);
         }
     });
 }
 
-fn karts(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
-    parent.spawn(node).with_children(|place| {
-        kit.button(place, texts.karts, GARAGE, ());
-        kit.mark(place, &[GARAGE], Marked::Hole);
+/// The buttons that open the garage and the races that are over.
+fn doors(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
+    let row = Node {
+        column_gap: vmin(1.6),
+        ..node
+    };
+    parent.spawn(row).with_children(|row| {
+        for (label, goal) in [(texts.karts, GARAGE), (texts.races, RACES)] {
+            row.spawn(Node::default()).with_children(|place| {
+                kit.button(place, label, goal, ());
+                kit.mark(place, &[goal], Marked::Hole);
+            });
+        }
     });
 }
 

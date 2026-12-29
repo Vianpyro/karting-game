@@ -30,6 +30,8 @@ pub enum Front {
     },
     /// Players choose from a shelf, all at the same time.
     Garage(Rack),
+    /// The races that are over, on one of them.
+    Races(usize),
     /// The code of a room is being typed.
     Code(Draft),
     Leaving {
@@ -44,6 +46,8 @@ pub enum Tile {
     Play,
     /// The button on the first tile, which opens the garage.
     Garage,
+    /// The one beside it, which shows the races that are over.
+    Races,
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
     Settings,
@@ -202,6 +206,8 @@ pub(crate) struct Offered {
 pub(crate) struct Around {
     pub(crate) room: Room,
     pub(crate) offered: Offered,
+    /// How many are over and can be seen again.
+    pub(crate) races: usize,
     /// Whether a press on a race votes for it, instead of starting it.
     pub(crate) votes: bool,
     pub(crate) columns: Columns,
@@ -221,7 +227,10 @@ pub(crate) enum Goal {
     /// Goes through the steps.
     Change,
     Card(Card),
-    /// Other cards of the same step.
+    Race(usize),
+    /// The button of this race.
+    Keep(usize),
+    /// Other cards of the same step, or other races.
     Leaf(Way),
     Rack(Rack),
     Pick(Pick),
@@ -276,6 +285,10 @@ pub(crate) enum Order {
     /// The player of this device takes what is beside theirs on this shelf, or this one.
     Browse(Rack, Way),
     Take(Pick),
+    /// Shows a race again, by its place.
+    Watch(usize),
+    /// Keeps a race for good, or not any more.
+    Keep(usize),
     Create,
     Enter(RoomCode),
     CopyCode,
@@ -331,11 +344,12 @@ impl Tile {
         }
         match (around.columns, self, way) {
             (_, Self::Play, Down) | (Columns::One, Self::Online(_), Up) => Some(Self::Garage),
-            (_, Self::Garage, Up) | (Columns::Two, Self::Online(_) | Self::Settings, Left) => {
-                Some(Self::Play)
-            }
-            (Columns::Two, Self::Play | Self::Garage, Right)
-            | (Columns::One, Self::Garage, Down) => Some(Self::Online(Create)),
+            (_, Self::Garage, Right) => Some(Self::Races),
+            (_, Self::Races, Left) => Some(Self::Garage),
+            (_, Self::Garage | Self::Races, Up)
+            | (Columns::Two, Self::Online(_) | Self::Settings, Left) => Some(Self::Play),
+            (Columns::Two, Self::Play | Self::Races, Right)
+            | (Columns::One, Self::Garage | Self::Races, Down) => Some(Self::Online(Create)),
             (Columns::Two, Self::Online(_), Up) if around.has_update => Some(Self::Update),
             (Columns::One, Self::Update, Down) | (Columns::Two, Self::Update, Left) => {
                 Some(Self::Play)
@@ -369,27 +383,36 @@ impl Card {
     }
 
     fn beside(self, way: Way, around: Around) -> Option<Self> {
-        let count = around.offered.count(self);
-        let at = self.at();
-        let first = self.leaf() * LEAF;
-        let line = line(LEAF.min(count - first), around.columns);
-        let next = match way {
-            Way::Left => at.checked_sub(1),
-            Way::Right => Some(at + 1),
-            Way::Up => at.checked_sub(line).filter(|at| *at >= first),
-            Way::Down => Some(at + line).filter(|at| *at < first + LEAF),
-        };
-        next.filter(|at| *at < count).map(|at| self.with(at))
+        let next = beside(self.at(), around.offered.count(self), way, around.columns);
+        next.map(|at| self.with(at))
     }
 
     fn turned(self, way: Way, around: Around) -> Option<Self> {
-        let leaf = match way {
-            Way::Left | Way::Up => self.leaf().checked_sub(1)?,
-            Way::Right | Way::Down => self.leaf() + 1,
-        };
-        let at = leaf * LEAF;
-        (at < around.offered.count(self)).then(|| self.with(at))
+        let next = turned(self.at(), around.offered.count(self), way);
+        next.map(|at| self.with(at))
     }
+}
+
+/// The place of the card beside this one, among as many.
+fn beside(at: usize, count: usize, way: Way, columns: Columns) -> Option<usize> {
+    let first = at / LEAF * LEAF;
+    let line = line(LEAF.min(count.checked_sub(first)?), columns);
+    let next = match way {
+        Way::Left => at.checked_sub(1),
+        Way::Right => Some(at + 1),
+        Way::Up => at.checked_sub(line).filter(|at| *at >= first),
+        Way::Down => Some(at + line).filter(|at| *at < first + LEAF),
+    };
+    next.filter(|at| *at < count)
+}
+
+/// The place of the first card of the next leaf, or of the one before.
+fn turned(at: usize, count: usize, way: Way) -> Option<usize> {
+    let leaf = match way {
+        Way::Left | Way::Up => (at / LEAF).checked_sub(1)?,
+        Way::Right | Way::Down => at / LEAF + 1,
+    };
+    Some(leaf * LEAF).filter(|at| *at < count)
 }
 
 /// The cards of a leaf, and whether others are on its left and on its right if there are any.
@@ -473,6 +496,10 @@ impl Front {
                 let rack = *rack;
                 self.on_garage(rack, act)
             }
+            Self::Races(at) => {
+                let at = *at;
+                self.on_races(at, act, around)
+            }
             Self::Code(_) => self.on_code(act),
             Self::Leaving { from, answer } => {
                 let (from, answer) = (*from, *answer);
@@ -505,6 +532,7 @@ impl Front {
             (Self::Settings(on), Goal::Page(page)) => Page::of(*on) == page,
             (Self::Garage(on), Goal::Rack(rack)) => *on == rack,
             (Self::Choosing { card: on, .. }, Goal::Card(card)) => *on == card,
+            (Self::Races(on), Goal::Race(at)) => *on == at,
             (Self::Code(draft), Goal::Letter(at)) => draft.at == at,
             (Self::Leaving { answer, .. }, Goal::Stay) => *answer == Answer::Stay,
             (Self::Leaving { answer, .. }, Goal::Leave) => *answer != Answer::Stay,
@@ -531,7 +559,7 @@ impl Front {
     }
 
     fn on_tiles(&mut self, tile: Tile, act: Act, around: Around) -> Reply {
-        let is_on_the_race = matches!(tile, Tile::Play | Tile::Garage);
+        let is_on_the_race = matches!(tile, Tile::Play | Tile::Garage | Tile::Races);
         match act {
             Act::Move(way) => match tile.beside(way, around) {
                 Some(tile) => self.go(Self::Tiles(tile), Touch::Move),
@@ -586,6 +614,7 @@ impl Front {
                 *self = Self::Garage(Rack::Vehicles);
                 Reply::ask(Order::EnterGarage, Touch::Press)
             }
+            (Tile::Races, _) => self.go(Self::Races(0), Touch::Press),
             (Tile::Settings, _) => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             (Tile::Update, _) => Reply::ask(Order::Download, Touch::Press),
             (Tile::Online(_), Room::Stranded) => Reply::heard(Touch::Refused),
@@ -670,6 +699,37 @@ impl Front {
             Act::Press | Act::Garage => self.go(Self::Tiles(Tile::Play), Touch::Press),
             Act::Back | Act::Click(Goal::Back) => self.go(Self::Tiles(Tile::Garage), Touch::Back),
             _ => Reply::NOTHING,
+        }
+    }
+
+    fn on_races(&mut self, at: usize, act: Act, around: Around) -> Reply {
+        let exists = at < around.races;
+        let next = match act {
+            Act::Move(way) => beside(at, around.races, way, around.columns),
+            Act::Click(Goal::Leaf(way)) => turned(at, around.races, way),
+            Act::Point(Goal::Race(other) | Goal::Keep(other)) => {
+                Some(other).filter(|other| *other != at)
+            }
+            Act::Press if exists => return Reply::ask(Order::Watch(at), Touch::Start),
+            Act::Page | Act::Erase if exists => {
+                return Reply::ask(Order::Keep(at), Touch::Press);
+            }
+            Act::Click(Goal::Race(at)) => {
+                *self = Self::Races(at);
+                return Reply::ask(Order::Watch(at), Touch::Start);
+            }
+            Act::Click(Goal::Keep(at)) => {
+                *self = Self::Races(at);
+                return Reply::ask(Order::Keep(at), Touch::Press);
+            }
+            Act::Back | Act::Click(Goal::Back) => {
+                return self.go(Self::Tiles(Tile::Races), Touch::Back);
+            }
+            _ => None,
+        };
+        match next {
+            Some(at) => self.go(Self::Races(at), Touch::Move),
+            None => Reply::NOTHING,
         }
     }
 
@@ -797,6 +857,7 @@ mod tests {
     const JOIN: Front = Front::Tiles(Tile::Online(Entrance::Join));
     const PLAY: Front = Front::Tiles(Tile::Play);
     const GARAGE: Front = Front::Tiles(Tile::Garage);
+    const RACES: Front = Front::Tiles(Tile::Races);
     const SETTINGS: Front = Front::Tiles(Tile::Settings);
 
     /// What players have today.
@@ -811,6 +872,7 @@ mod tests {
         Around {
             room,
             offered: ONE,
+            races: 0,
             votes: false,
             columns: Columns::Two,
             has_update: false,
@@ -886,7 +948,10 @@ mod tests {
             (SETTINGS, Left, PLAY),
             (PLAY, Down, GARAGE),
             (GARAGE, Up, PLAY),
-            (GARAGE, Right, CREATE),
+            (GARAGE, Right, RACES),
+            (RACES, Left, GARAGE),
+            (RACES, Right, CREATE),
+            (RACES, Up, PLAY),
             (GARAGE, Down, GARAGE),
             (SETTINGS, Right, SETTINGS),
         ];
@@ -894,7 +959,10 @@ mod tests {
             (PLAY, Down, GARAGE),
             (GARAGE, Down, CREATE),
             (GARAGE, Up, PLAY),
-            (GARAGE, Right, GARAGE),
+            (GARAGE, Right, RACES),
+            (RACES, Left, GARAGE),
+            (RACES, Down, CREATE),
+            (RACES, Right, RACES),
             (CREATE, Right, JOIN),
             (JOIN, Left, CREATE),
             (CREATE, Up, GARAGE),
@@ -1065,6 +1133,49 @@ mod tests {
             let reply = front.act(act, around(Room::Stranded));
             assert_eq!((front, reply), (PLAY, Reply::heard(Touch::Refused)));
         }
+    }
+
+    #[test]
+    fn races_are_watched_and_kept_from_their_page() {
+        use Way::{Down, Left, Right, Up};
+        let races = Front::Races;
+        let act = |mut front: Front, act, count| {
+            let around = Around {
+                races: count,
+                ..around(Room::Home)
+            };
+            let order = front.act(act, around).order;
+            (front, order)
+        };
+        assert_eq!(act(RACES, Act::Press, 0), (races(0), None));
+        for one in [Act::Press, Act::Page, Act::Move(Right), Act::Move(Up)] {
+            assert_eq!(act(races(0), one, 0), (races(0), None), "{one:?}");
+        }
+        for (from, way, to) in [
+            (0, Right, 1),
+            (0, Down, 3),
+            (4, Up, 1),
+            (5, Right, 6),
+            (6, Left, 5),
+            (6, Down, 6),
+            (7, Right, 7),
+        ] {
+            assert_eq!(act(races(from), Act::Move(way), 8).0, races(to));
+        }
+        let turn = |at, way| act(races(at), Act::Click(Goal::Leaf(way)), 8).0;
+        assert_eq!([turn(4, Right), turn(7, Left)], [races(6), races(0)]);
+        for (one, order) in [
+            (Act::Press, Order::Watch(2)),
+            (Act::Page, Order::Keep(2)),
+            (Act::Erase, Order::Keep(2)),
+        ] {
+            assert_eq!(act(races(2), one, 8), (races(2), Some(order)));
+        }
+        let click = |goal| act(races(2), Act::Click(goal), 8);
+        assert_eq!(click(Goal::Race(4)), (races(4), Some(Order::Watch(4))));
+        assert_eq!(click(Goal::Keep(4)), (races(4), Some(Order::Keep(4))));
+        assert_eq!(act(races(2), Act::Point(Goal::Keep(4)), 8).0, races(4));
+        assert_eq!(act(races(2), Act::Back, 8), (RACES, None));
     }
 
     #[test]

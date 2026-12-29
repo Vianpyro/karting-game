@@ -393,6 +393,7 @@ mod tests {
                 cups: 1,
                 cup: 0,
             },
+            races: 0,
             votes: false,
             columns: Columns::Two,
             has_update: false,

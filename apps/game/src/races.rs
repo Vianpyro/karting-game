@@ -1,6 +1,9 @@
 //! The races of the players of this computer, kept to be seen again.
 
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
@@ -17,6 +20,8 @@ use crate::race::{Driving, End};
 /// How many races stay by themselves. An older one leaves its place, unless a player keeps it.
 const RECENT: usize = 20;
 const EXTENSION: &str = "tape";
+/// More than the longest label.
+const HEAD: u64 = 4096;
 
 /// Where they are. Without it, a race is forgotten when it is left.
 #[derive(Clone, Debug, Resource)]
@@ -37,6 +42,13 @@ impl Stay {
             Self::Kept => "kept",
         }
     }
+
+    pub(crate) fn other(self) -> Self {
+        match self {
+            Self::Recent => Self::Kept,
+            Self::Kept => Self::Recent,
+        }
+    }
 }
 
 /// A race on the disk.
@@ -46,6 +58,14 @@ pub struct Souvenir {
     pub stay: Stay,
     name: String,
 }
+
+/// The races of the disk, as they were when the menu opened.
+#[derive(Debug, Default, Resource)]
+pub struct Album(pub(crate) Vec<Souvenir>);
+
+/// A race that is about to be seen again.
+#[derive(Default, Resource)]
+pub struct Projector(pub(crate) Option<Arc<Tape>>);
 
 impl Races {
     /// None when the system does not say where the player's files go.
@@ -62,8 +82,10 @@ impl Races {
                 Vec::new()
             });
             names.into_iter().filter_map(move |name| {
-                let bytes = fs::read(self.file(stay, &name));
-                let label = bytes.map(|bytes| Label::decode(&bytes));
+                let mut head = Vec::new();
+                let file = File::open(self.file(stay, &name));
+                let read = file.and_then(|file| file.take(HEAD).read_to_end(&mut head));
+                let label = read.map(|_| Label::decode(&head));
                 match label {
                     Ok(Ok(label)) => Some(Souvenir { label, stay, name }),
                     Ok(Err(e)) => {
@@ -88,7 +110,8 @@ impl Races {
         Ok(tape)
     }
 
-    /// Keeps a race, or lets it go with the recent ones.
+    /// Keeps a race, or lets it go with the recent ones. Even the oldest stays until another race
+    /// comes, so that a player can change their mind.
     pub fn put(&self, race: &mut Souvenir, stay: Stay) -> io::Result<()> {
         let to = self.file(stay, &race.name);
         if let Some(folder) = to.parent() {
@@ -96,7 +119,7 @@ impl Races {
         }
         fs::rename(self.file(race.stay, &race.name), to)?;
         race.stay = stay;
-        self.forget_the_oldest()
+        Ok(())
     }
 
     fn add(&self, tape: &Tape, label: &Label) -> io::Result<()> {
@@ -175,8 +198,9 @@ fn add(races: Res<Races>, driving: Res<Driving>, offer: Option<Res<Offer>>) {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use bevy::ecs::system::RunSystemOnce;
+    use replay::Standing;
     use sim::{GridSize, Tuning};
 
     use super::*;
@@ -184,7 +208,7 @@ mod tests {
     use crate::choice::tests::offer_of;
     use crate::race::tests::finished;
 
-    struct Folder(PathBuf);
+    pub(crate) struct Folder(PathBuf);
 
     impl Folder {
         fn new(name: &str) -> (Self, Races) {
@@ -199,11 +223,37 @@ mod tests {
         }
     }
 
+    /// As many races, with the longest texts.
+    pub(crate) fn album(races: u64) -> Album {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let one = |n: u64| Souvenir {
+            label: Label {
+                raced_at: now.as_secs() - 3_000 - 500 * 86_400 * (n % 2),
+                track: ["t0", "Montagnes russes"][n as usize % 2].into(),
+                standings: vec![Standing {
+                    place: 10,
+                    time: Some(754.32),
+                }],
+            },
+            stay: [Stay::Recent, Stay::Kept][n as usize % 2],
+            name: n.to_string(),
+        };
+        Album((0..races).map(one).collect())
+    }
+
     fn tape() -> Tape {
         let house = include_str!("../../../tracks/house.toml");
         let grid = GridSize::new(2).unwrap();
         let setup = replay::Setup::new(house, grid, Tuning::default()).unwrap();
         Tape::new(&setup, 0..1)
+    }
+
+    /// A folder with one race.
+    pub(crate) fn stocked(name: &str) -> (Folder, Races) {
+        let (folder, races) = Folder::new(name);
+        let tape = tape();
+        races.add(&tape, &tape.label("house".into(), 1)).unwrap();
+        (folder, races)
     }
 
     fn times(races: &Races) -> Vec<(u64, Stay)> {
@@ -234,7 +284,10 @@ mod tests {
         assert!(races.0.join("recent/notes.txt").exists());
 
         races.put(&mut first, Stay::Recent).unwrap();
-        assert_eq!(times(&races).len(), 20, "it is the oldest again");
+        assert_eq!(times(&races).len(), 21, "until another race comes");
+        add(24);
+        let now = times(&races);
+        assert_eq!((now.len(), now[19].0), (20, 5));
     }
 
     #[test]

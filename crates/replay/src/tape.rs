@@ -5,6 +5,7 @@ mod codec;
 use std::ops::Range;
 use std::sync::Arc;
 
+use input::DriveInput;
 use sim::{
     Body, Charge, Event, Grid, Kart, Motion, Race, Snapshot, TICKS_PER_SECOND, Tick, Tuning,
 };
@@ -46,11 +47,19 @@ pub struct Tape {
     /// The karts of the players here.
     players: Range<usize>,
     /// In order, at least one.
-    states: Vec<Snapshot>,
+    states: Vec<Still>,
     /// The state of the last tick, unless it is kept.
-    passing: Option<Snapshot>,
+    passing: Option<Still>,
     /// With the tick after which they are known, in order.
     events: Vec<(Tick, Event)>,
+}
+
+/// The race at a tick.
+#[derive(Clone, Debug)]
+struct Still {
+    state: Snapshot,
+    /// What the karts were asked to get there, in their order.
+    asked: Vec<DriveInput>,
 }
 
 impl Tape {
@@ -60,19 +69,22 @@ impl Tape {
             track: setup.track.clone(),
             grid: setup.grid.clone(),
             players,
-            states: vec![setup.race().snapshot()],
+            states: vec![Still {
+                state: setup.race().snapshot(),
+                asked: vec![DriveInput::default(); setup.grid().get()],
+            }],
             passing: None,
             events: Vec::new(),
         }
     }
 
     /// Keeps what a tick led to. The server may have moved the race back.
-    pub fn watch(&mut self, race: &Race, events: &[Event]) {
+    pub fn watch(&mut self, race: &Race, asked: &[DriveInput], events: &[Event]) {
         let now = race.tick();
         if now > LAST {
             return;
         }
-        let before = self.passing.take().filter(|state| state.tick < now);
+        let before = self.passing.take().filter(|still| still.state.tick < now);
         while self.states.len() > 1 && self.last() >= now {
             self.states.pop();
         }
@@ -83,10 +95,14 @@ impl Tape {
         if !events.is_empty() {
             self.states.extend(before);
         }
+        let still = Still {
+            state: race.snapshot(),
+            asked: asked.to_vec(),
+        };
         if !events.is_empty() || now.since(self.last()) >= STRIDE {
-            self.states.push(race.snapshot());
+            self.states.push(still);
         } else {
-            self.passing = Some(race.snapshot());
+            self.passing = Some(still);
         }
     }
 
@@ -100,13 +116,15 @@ impl Tape {
 
     /// Of the last state.
     pub fn last(&self) -> Tick {
-        self.states.last().map_or(Tick::default(), |last| last.tick)
+        self.states
+            .last()
+            .map_or(Tick::default(), |last| last.state.tick)
     }
 
     pub fn label(&self, track: String, raced_at: u64) -> Label {
         let mut race = self.race();
         if let Some(last) = self.states.last() {
-            show(&mut race, last);
+            show(&mut race, &last.state);
         }
         let ranking = race.ranking();
         let karts = race
@@ -127,10 +145,16 @@ impl Tape {
         Race::new(self.track.clone(), self.grid.clone(), Tuning::default())
     }
 
+    /// The place of the first state after a tick.
+    fn after(&self, tick: Tick) -> usize {
+        self.states
+            .partition_point(|still| still.state.tick <= tick)
+    }
+
     fn at(&self, tick: Tick) -> Snapshot {
-        let after = self.states.partition_point(|state| state.tick <= tick);
-        let from = &self.states[after.saturating_sub(1)];
-        let Some(to) = self.states.get(after) else {
+        let after = self.after(tick);
+        let from = &self.states[after.saturating_sub(1)].state;
+        let Some(Still { state: to, .. }) = self.states.get(after) else {
             return from.clone();
         };
         let past = tick.since(from.tick).max(0) as u32;
@@ -173,16 +197,12 @@ fn show(race: &mut Race, state: &Snapshot) {
 pub struct Playback {
     tape: Arc<Tape>,
     race: Race,
-    /// One tick earlier.
-    previous: Race,
 }
 
 impl Playback {
     pub fn new(tape: Arc<Tape>) -> Self {
-        let race = tape.race();
         let mut playback = Self {
-            previous: race.clone(),
-            race,
+            race: tape.race(),
             tape,
         };
         playback.seek(Tick::default());
@@ -197,8 +217,10 @@ impl Playback {
         &self.race
     }
 
-    pub fn previous(&self) -> &Race {
-        &self.previous
+    /// What the karts are asked, in their order.
+    pub fn asked(&self) -> &[DriveInput] {
+        let after = self.tape.after(self.race.tick());
+        &self.tape.states[after.saturating_sub(1)].asked
     }
 
     pub fn is_over(&self) -> bool {
@@ -207,7 +229,6 @@ impl Playback {
 
     /// Shows the next tick and tells what happened during it, or stays at the end.
     pub fn step(&mut self) -> Vec<Event> {
-        self.previous.clone_from(&self.race);
         if self.is_over() {
             return Vec::new();
         }
@@ -221,9 +242,8 @@ impl Playback {
 
     /// Goes to a tick, or to the closest one.
     pub fn seek(&mut self, tick: Tick) {
-        let first = self.tape.states[0].tick;
+        let first = self.tape.states[0].state.tick;
         let tick = tick.max(first).min(self.tape.last());
         show(&mut self.race, &self.tape.at(tick));
-        self.previous.clone_from(&self.race);
     }
 }

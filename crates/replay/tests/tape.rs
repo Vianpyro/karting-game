@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, LazyLock};
 
+use input::DriveInput;
 use proptest::prelude::*;
 use replay::{DecodeError, Label, Playback, Setup, Standing, Tape};
 use sim::{Driver, Entrant, Event, Grid, GridSize, KartEvent, Motion, Race, Tick, Tuning, Vehicle};
@@ -23,7 +24,7 @@ fn blank(race: &Race, players: usize) -> Tape {
 }
 
 /// Every kart steers late and hard, so that they drift, touch and fall.
-fn step(race: &mut Race) -> Vec<Event> {
+fn step(race: &mut Race) -> (Vec<DriveInput>, Vec<Event>) {
     let tick = race.tick().count() as usize;
     let mut inputs = bots(race);
     for (kart, input) in inputs.iter_mut().enumerate() {
@@ -32,17 +33,18 @@ fn step(race: &mut Race) -> Vec<Event> {
             input.steer = input::Steer::new(if kart % 2 == 0 { 1.0 } else { -1.0 });
         }
     }
-    race.step(|kart| inputs[kart.index()])
+    let events = race.step(|kart| inputs[kart.index()]);
+    (inputs, events)
 }
 
 /// Full speed along the road.
-fn bots(race: &Race) -> Vec<input::DriveInput> {
+fn bots(race: &Race) -> Vec<DriveInput> {
     let steer = |kart: &sim::Kart| {
         let ahead = race.track().at(kart.progress().distance + 12.0);
         let to = (ahead.position - kart.body().position).normalize();
         to.dot(race.track().at(kart.progress().distance).right) * 2.0
     };
-    let input = |kart| input::DriveInput {
+    let input = |kart| DriveInput {
         steer: input::Steer::new(steer(kart)),
         pedal: input::Pedal::Accelerate,
         ..Default::default()
@@ -54,6 +56,7 @@ fn bots(race: &Race) -> Vec<input::DriveInput> {
 struct Raced {
     tape: Tape,
     races: Vec<Race>,
+    asked: Vec<Vec<DriveInput>>,
     events: Vec<Vec<Event>>,
 }
 
@@ -61,15 +64,18 @@ static RACED: LazyLock<Raced> = LazyLock::new(|| {
     let mut race = start(6);
     let mut tape = blank(&race, 2);
     let (mut races, mut events) = (vec![race.clone()], vec![Vec::new()]);
+    let mut asked = vec![vec![DriveInput::default(); 6]];
     for _ in 0..60 * 120 {
-        let now = step(&mut race);
-        tape.watch(&race, &now);
+        let (inputs, now) = step(&mut race);
+        tape.watch(&race, &inputs, &now);
         races.push(race.clone());
+        asked.push(inputs);
         events.push(now);
     }
     Raced {
         tape,
         races,
+        asked,
         events,
     }
 });
@@ -89,6 +95,15 @@ fn a_tape_looks_like_its_race() {
             let events = playback.step();
             let tick = playback.race().tick().count() as usize;
             assert_eq!(events.len(), raced.events[tick].len());
+            assert_eq!(playback.asked().len(), 6);
+            let is_known = |ago: usize| {
+                let mut pairs = raced.asked[tick - ago].iter().zip(playback.asked());
+                pairs.all(|(raced, seen)| {
+                    let turned = raced.steer.get() - seen.steer.get();
+                    turned.abs() < 1e-3 && (raced.pedal, raced.drift) == (seen.pedal, seen.drift)
+                })
+            };
+            assert!((0..6.min(tick + 1)).any(is_known), "at tick {tick}");
             for ((_, seen), (_, raced)) in playback.race().karts().zip(raced.races[tick].karts()) {
                 let is_waiting =
                     |kart: &sim::Kart| matches!(kart.motion(), Motion::Respawning { .. });
@@ -130,7 +145,7 @@ fn a_label_tells_the_place_and_the_time_of_each_player() {
     }
     let mut race = race;
     race.restore(&last).unwrap();
-    tape.watch(&race, &[]);
+    tape.watch(&race, &[DriveInput::default(); 3], &[]);
     let label = tape.label("house".into(), 7);
     let second = race.time_of(race.karts().nth(1).unwrap().1);
     assert!(second.is_some());
@@ -154,8 +169,8 @@ fn what_the_server_takes_back_is_forgotten() {
     let early = race.snapshot();
     let run = |race: &mut Race, tape: &mut Tape, ticks: usize| {
         for _ in 0..ticks {
-            let events = step(race);
-            tape.watch(race, &events);
+            let (inputs, events) = step(race);
+            tape.watch(race, &inputs, &events);
         }
     };
     run(&mut race, &mut tape, 600);
@@ -173,13 +188,11 @@ fn a_playback_goes_to_any_tick_and_stays_at_the_end() {
     playback.seek(Tick::new(1000));
     (0..3).for_each(|_| _ = playback.step());
     assert_eq!(playback.race().fingerprint(), there);
-    assert_eq!(playback.previous().tick(), Tick::new(1002));
     playback.seek(Tick::new(u32::MAX));
     assert!(playback.is_over());
     let last = playback.race().tick();
     assert!(playback.step().is_empty());
     assert_eq!(playback.race().tick(), last);
-    assert_eq!(playback.previous().tick(), last);
 }
 
 /// Everyone in every vehicle, for three seconds after the start.
@@ -193,8 +206,8 @@ fn first() -> (Tape, Label) {
     let mut race = start(10).with(grid);
     let mut tape = blank(&race, 2);
     for _ in 0..6 * 120 {
-        let events = step(&mut race);
-        tape.watch(&race, &events);
+        let (inputs, events) = step(&mut race);
+        tape.watch(&race, &inputs, &events);
     }
     let label = tape.label("house".into(), 1_798_500_000);
     (tape, label)

@@ -132,7 +132,7 @@ fn put_tuning(out: &mut Vec<u8>, tuning: &Tuning) {
 }
 
 /// Two bits for the pedal, one for drift, two for the item, one for the acceleration.
-fn flags(input: &DriveInput) -> u8 {
+pub(crate) fn flags(input: &DriveInput) -> u8 {
     let pedal = match input.pedal {
         Pedal::Coast => 0,
         Pedal::Accelerate => 1,
@@ -212,6 +212,11 @@ impl<'a> Reader<'a> {
         if steer.get().to_bits() != angle.to_bits() {
             return Err(DecodeError::Invalid("steering"));
         }
+        self.pressed(steer)
+    }
+
+    /// What is asked besides the steering, from its [`flags`].
+    pub(crate) fn pressed(&mut self, steer: Steer) -> Result<DriveInput, DecodeError> {
         let flags = self.byte()?;
         Ok(DriveInput {
             steer,

@@ -58,6 +58,9 @@ pub enum Course {
 
 impl Doing {
     fn at(table: &Table, driving: &Driving) -> Option<Self> {
+        if driving.playback().is_some() {
+            return None;
+        }
         let players = players(table.view()?);
         let course = Course::of(driving.race(), &driving.views())?;
         Some(if table.is_home() {

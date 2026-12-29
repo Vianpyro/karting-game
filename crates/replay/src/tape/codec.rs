@@ -5,14 +5,15 @@
 use std::sync::Arc;
 
 use glam::{Quat, Vec3};
+use input::{DriveInput, Steer};
 use sim::{
     Body, Boost, BoostCause, Charge, Event, Grid, GridSize, Kart, KartEvent, KartId, Motion,
     Progress, Side, Snapshot, Tick,
 };
 use track::{Track, Way};
 
-use super::{LAST, Label, Standing, Tape};
-use crate::codec::{DecodeError, MAX_SOURCE, Reader, put_length};
+use super::{LAST, Label, Standing, Still, Tape};
+use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
 
 const MAGIC: [u8; 4] = *b"TAPE";
 const FORMAT: u16 = 1;
@@ -48,10 +49,12 @@ impl Tape {
         }
         put_length(&mut out, self.states.len());
         put_length(&mut out, self.events.len());
-        for state in &self.states {
+        for Still { state, asked } in &self.states {
             put_tick(&mut out, state.tick);
-            for kart in &state.karts {
+            for (kart, input) in state.karts.iter().zip(asked) {
                 put_kart(&mut out, kart, state.tick);
+                put_short(&mut out, input.steer.get(), TURN);
+                out.push(flags(input));
             }
         }
         for (tick, event) in &self.events {
@@ -91,17 +94,22 @@ impl Tape {
         let mut race = tape.race();
         for _ in 0..states {
             let tick = reader.tick()?;
-            if tape.states.last().is_some_and(|last| last.tick >= tick) {
+            if tape
+                .states
+                .last()
+                .is_some_and(|last| last.state.tick >= tick)
+            {
                 return Err(DecodeError::Invalid("order of states"));
             }
-            let karts: Result<_, _> = (0..size.get()).map(|_| reader.kart_at(tick)).collect();
-            let state = Snapshot {
-                tick,
-                karts: karts?,
-            };
+            let (mut karts, mut asked) = (Vec::new(), Vec::new());
+            for _ in 0..size.get() {
+                karts.push(reader.kart_at(tick)?);
+                asked.push(reader.asked()?);
+            }
+            let state = Snapshot { tick, karts };
             race.restore(&state)
                 .map_err(|_| DecodeError::Invalid("state"))?;
-            tape.states.push(state);
+            tape.states.push(Still { state, asked });
         }
         if tape.states.is_empty() {
             return Err(DecodeError::Invalid("number of states"));
@@ -335,6 +343,11 @@ impl<'a> Reader<'a> {
             protected_until: left()?,
             finished: self.some_tick()?,
         })
+    }
+
+    fn asked(&mut self) -> Result<DriveInput, DecodeError> {
+        let steer = Steer::new(self.short(TURN)?);
+        self.pressed(steer)
     }
 
     fn boost(&mut self) -> Result<Boost, DecodeError> {

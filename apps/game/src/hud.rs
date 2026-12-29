@@ -6,6 +6,7 @@ use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Show, lap_of};
+use crate::screening::Reel;
 use crate::settings::Settings;
 use crate::spectate::Picture;
 use crate::table::Table;
@@ -124,11 +125,15 @@ struct Next<'w> {
     table: Option<Res<'w, Table>>,
     players: Option<Res<'w, LocalPlayers>>,
     picture: Option<Res<'w, Picture>>,
+    reel: Option<Res<'w, Reel>>,
 }
 
 impl Next<'_> {
     /// For the player of this view, or for all of them in front of a single picture.
     fn line(&self, rank: usize, texts: &Texts) -> String {
+        if let Some(reel) = &self.reel {
+            return reel.help(texts).into();
+        }
         let (Some(table), Some(players)) = (&self.table, &self.players) else {
             return String::new();
         };
@@ -189,10 +194,8 @@ fn write(
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
-            Label::Next => match view.sight {
-                Sight::Own => String::new(),
-                Sight::Film(_) => next.line(view.rank, texts),
-            },
+            Label::Next if view.sight == Sight::Own && next.reel.is_none() => String::new(),
+            Label::Next => next.line(view.rank, texts),
             Label::Centre => match time {
                 _ if view.sight != Sight::Own => String::new(),
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),

@@ -12,6 +12,13 @@ use crate::race::{Advance, Driving, Inputs, ReadInputs, Show};
 use crate::table::{self, Table};
 use crate::views::{Arrange, Chase, Sight, View};
 
+/// Where a race that is seen again is seen from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Eye {
+    Broadcast,
+    Behind(KartId),
+}
+
 /// Seconds for which a player reads their result first.
 const RESULT: f32 = 3.0;
 
@@ -47,21 +54,47 @@ pub(crate) enum Picture {
 }
 
 #[derive(Resource)]
-struct Coverage {
+pub(crate) struct Coverage {
     /// The karts that somebody drives, here or on another station.
     players: Vec<KartId>,
     space: Space,
     /// From the moment somebody here finishes.
     broadcast: Option<Broadcast>,
+    eye: Eye,
+}
+
+impl Coverage {
+    /// From the automatic cameras to the kart of each player, then back.
+    pub(crate) fn change_eye(&mut self) {
+        let next = match self.eye {
+            Eye::Broadcast => self.players.first(),
+            Eye::Behind(kart) => {
+                let mut players = self.players.iter();
+                players.by_ref().find(|other| **other == kart);
+                players.next()
+            }
+        };
+        self.eye = next.map_or(Eye::Broadcast, |kart| Eye::Behind(*kart));
+    }
+
+    /// The race goes on from somewhere else.
+    pub(crate) fn start_again(&mut self) {
+        self.broadcast = None;
+    }
 }
 
 fn open(mut commands: Commands, driving: Res<Driving>, table: Res<Table>) {
     let race = driving.race();
-    let players = table.view().map_or(0, table::players);
+    let players = match driving.playback() {
+        Some(playback) => playback.tape().players(),
+        None => 0..table.view().map_or(0, table::players),
+    };
+    let karts = race.grid().karts();
     commands.insert_resource(Coverage {
-        players: race.grid().karts().take(players).collect(),
+        players: karts.skip(players.start).take(players.len()).collect(),
         space: Space::new(shapes::solids(race.track())),
         broadcast: None,
+        eye: Eye::Broadcast,
     });
 }
 
@@ -86,8 +119,10 @@ fn film(driving: Res<Driving>, mut coverage: ResMut<Coverage>) {
         players,
         space,
         broadcast,
+        eye,
     } = &mut *coverage;
-    if here.any(|kart| rest(race, kart).is_some()) {
+    let is_film = driving.playback().is_some() && *eye == Eye::Broadcast;
+    if is_film || here.any(|kart| rest(race, kart).is_some()) {
         let broadcast = broadcast.get_or_insert_with(|| Broadcast::new(race));
         broadcast.follow(race, players, |from, to| space.is_clear(from, to));
     } else {
@@ -97,6 +132,7 @@ fn film(driving: Res<Driving>, mut coverage: ResMut<Coverage>) {
 
 /// The drift button, as in the lobby. It does nothing else for a kart that has finished.
 fn say_ready(
+    driving: Res<Driving>,
     inputs: Res<Inputs>,
     views: Query<&View>,
     mut players: ResMut<LocalPlayers>,
@@ -104,6 +140,9 @@ fn say_ready(
 ) {
     let now = inputs.0.iter().map(|input| input.unwrap_or_default().drift);
     let before = std::mem::replace(&mut *held, now.collect());
+    if driving.playback().is_some() {
+        return;
+    }
     for view in views.iter().filter(|view| view.sight != Sight::Own) {
         let [was, is] = [&before, &*held].map(|held| held.get(view.rank).copied());
         if (was, is) == (Some(Button::Up), Some(Button::Down)) {
@@ -123,10 +162,12 @@ fn turn(
     let shot = broadcast.and_then(|broadcast| broadcast.shot());
     let mut shared = Picture::Whole;
     for (mut view, mut chase) in &mut views {
-        let has_read = rest(race, view.kart).is_some_and(|rest| rest >= RESULT);
-        let (sight, from) = match shot.filter(|_| has_read) {
-            Some(shot) => (Sight::Film(shot.kart), shot.view),
-            None => (Sight::Own, Chase::BEHIND),
+        let has_read = driving.playback().is_some()
+            || rest(race, view.kart).is_some_and(|rest| rest >= RESULT);
+        let (sight, from) = match (coverage.eye, shot.filter(|_| has_read)) {
+            (Eye::Behind(kart), _) if kart != view.kart => (Sight::Film(kart), Chase::BEHIND),
+            (Eye::Broadcast, Some(shot)) => (Sight::Film(shot.kart), shot.view),
+            _ => (Sight::Own, Chase::BEHIND),
         };
         if sight == Sight::Own {
             shared = Picture::Split;
