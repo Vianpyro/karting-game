@@ -220,7 +220,8 @@ mod tests {
                         films += 1;
                         assert!(rest.unwrap() >= RESULT);
                         let is_late = super::rest(race, filmed).is_some_and(|rest| rest > 5.0);
-                        assert!(!is_late || is_shared, "a player still races");
+                        let is_over = race.karts().all(|(_, kart)| kart.finished().is_some());
+                        assert!(!is_late || is_over, "somebody still races");
                     }
                 }
             }

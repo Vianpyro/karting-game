@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use input::{Button, DriveInput, Pedal, Steer};
+use input::{Acceleration, Button, DriveInput, Pedal, Steer};
 use proptest::prelude::*;
 use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Motion, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, Way};
@@ -64,9 +64,36 @@ fn ten_bots_race_cleanly_and_not_alike() {
     let touching = touching.count();
     assert!(touching < 12 * TICKS_PER_SECOND as usize, "{touching}");
 
-    let times = race.karts().map(|(_, kart)| race.time_of(kart).unwrap());
-    let (first, last) = times.fold((f32::MAX, 0.0), |(a, b), t| (t.min(a), t.max(b)));
-    assert!((4.0..20.0).contains(&(last - first)), "{first} {last}");
+    // Every other bot accelerates by hand.
+    let times = |bold: usize| {
+        let karts = race.karts().filter(|(id, _)| id.index() % 2 == bold);
+        let times = karts.map(|(_, kart)| race.time_of(kart).unwrap());
+        times.fold((f32::MAX, 0.0), |(a, b), t| (t.min(a), t.max(b)))
+    };
+    let (steady, bold) = (times(0), times(1));
+    for (first, last) in [steady, bold] {
+        assert!((3.0..20.0).contains(&(last - first)), "{first} {last}");
+    }
+    assert!(bold.0 < steady.0 - 5.0, "{bold:?} {steady:?}");
+}
+
+#[test]
+fn a_bot_that_accelerates_by_hand_holds_back_in_a_drift() {
+    let mut race = race(HOUSE, 2);
+    let mut seen = [0, 0];
+    while race.clock() < 30.0 {
+        let inputs = bots::complete(&race, &[]);
+        assert_eq!(inputs[0].acceleration, Acceleration::Automatic);
+        let (_, bold) = race.karts().nth(1).unwrap();
+        let drifts = matches!(bold.motion(), Motion::Drifting { .. });
+        if matches!(bold.motion(), Motion::Rolling) || drifts {
+            let by_hand = inputs[1].acceleration == Acceleration::Manual;
+            assert_eq!(by_hand, !drifts, "{:?}", bold.motion());
+            seen[usize::from(drifts)] += 1;
+        }
+        race.step(|kart| inputs[kart.index()]);
+    }
+    assert!(seen.iter().all(|ticks| *ticks > 100), "{seen:?}");
 }
 
 #[test]

@@ -155,6 +155,7 @@ impl Tuning {
         let top_speed = self.top_speed * speed;
         let values = Values {
             top_speed,
+            open_speed: self.open_speed * speed,
             boost_speed: self.boost_speed * speed,
             // Changed by hand, the ground may slow a kart less than its engine does.
             verge_speed: (self.verge_speed * off_road).min(top_speed),
@@ -185,7 +186,10 @@ mod tests {
     fn a_point_changes_what_its_quality_says_and_nothing_else() {
         let usual = Tuning::default();
         for (quality, expected) in [
-            (Quality::Speed, &["top_speed", "boost_speed"][..]),
+            (
+                Quality::Speed,
+                &["top_speed", "open_speed", "boost_speed"][..],
+            ),
             (Quality::Acceleration, &["engine", "settle"]),
             (
                 Quality::Handling,

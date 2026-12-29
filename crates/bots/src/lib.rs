@@ -5,7 +5,7 @@ mod reflex;
 mod road;
 mod style;
 
-use input::{DriveInput, Pedal};
+use input::{Acceleration, DriveInput, Pedal};
 use sim::{Kart, KartId, Motion, Race};
 
 use road::Road;
@@ -52,5 +52,13 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     let sight = Road::seen_from(race, id, kart, style).sight();
     let turning = race.turning(id, sight.speed);
     let is_boosted = kart.is_boosted(race.tick());
-    reflex::steer_and_push(sight, kart.motion(), is_boosted, turning, tuning)
+    let acceleration = match kart.motion() {
+        // Which holds the kart upright.
+        Motion::Drifting { .. } => Acceleration::Automatic,
+        _ => style.acceleration,
+    };
+    DriveInput {
+        acceleration,
+        ..reflex::steer_and_push(sight, kart.motion(), is_boosted, turning, tuning)
+    }
 }

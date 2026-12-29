@@ -384,7 +384,7 @@ pub(crate) fn weigh(
         gravity,
         wheels: [None; WHEELS],
         push: 0.0,
-        target: engine(demand, Ground::Road, tuning).0,
+        target: aim(demand, Ground::Road, speed, climb, tuning).speed,
         twist: Vec3::ZERO,
     };
     let mut moment = Vec3::ZERO;
@@ -455,8 +455,8 @@ pub(crate) fn weigh(
             side,
         } = *slip;
 
-        let (target, strongest) = engine(demand, ground, tuning);
-        let wanted = (target - speed) * tuning.settle - climb;
+        let aim = aim(demand, ground, speed, climb, tuning);
+        let (wanted, strongest) = (aim.wanted(speed, climb), aim.strongest);
         let (push, towards, eaten) =
             match pushed(mount, chassis, demand, speed, wanted, strongest, tuning) {
                 Push::Engine(push) => (push, ahead, push.abs()),
@@ -498,14 +498,67 @@ pub(crate) fn weigh(
     forces
 }
 
-/// The speed that the driver asks for on this ground, and how strongly.
-fn engine(demand: Demand, ground: Ground, tuning: &Tuning) -> (f32, f32) {
-    match (demand.input.pedal, ground) {
-        (Pedal::Brake, _) => (-tuning.reverse_speed, tuning.brake),
-        _ if demand.is_boosted => (tuning.boost_speed, tuning.boost_engine),
-        (Pedal::Accelerate, Ground::Road) => (tuning.top_speed, tuning.engine),
-        (Pedal::Accelerate, Ground::Verge) => (tuning.verge_speed, tuning.engine),
-        (Pedal::Coast, _) => (0.0, tuning.rolling_drag),
+/// What the engine or the brakes try to do.
+struct Aim {
+    /// The speed they settle on.
+    speed: f32,
+    settle: f32,
+    strongest: f32,
+    /// Whether they make up for slopes, to hold the same speed on them.
+    holds: bool,
+}
+
+impl Aim {
+    fn wanted(&self, speed: f32, climb: f32) -> f32 {
+        (self.speed - speed) * self.settle - if self.holds { climb } else { 0.0 }
+    }
+
+    /// The one that takes the kart further from this speed.
+    fn or(self, other: Self, speed: f32, climb: f32) -> Self {
+        if other.wanted(speed, climb) > self.wanted(speed, climb) {
+            other
+        } else {
+            self
+        }
+    }
+}
+
+/// What the driver asks for on this ground.
+fn aim(demand: Demand, ground: Ground, speed: f32, climb: f32, tuning: &Tuning) -> Aim {
+    let hold = |speed, strongest| Aim {
+        speed,
+        settle: tuning.settle,
+        strongest,
+        holds: true,
+    };
+    let (held, open) = match (demand.input.pedal, ground) {
+        (Pedal::Brake, _) => return hold(-tuning.reverse_speed, tuning.brake),
+        _ if demand.is_boosted => {
+            let held = hold(tuning.boost_speed, tuning.boost_engine);
+            // As much as from the speed that is held, or a fast kart would gain nothing.
+            let gained = speed + tuning.boost_speed - tuning.top_speed;
+            let open = Aim {
+                speed: gained,
+                ..held
+            };
+            (held, open)
+        }
+        (Pedal::Accelerate, Ground::Road) => {
+            let held = hold(tuning.top_speed, tuning.engine);
+            let open = Aim {
+                speed: tuning.open_speed,
+                settle: tuning.open_settle,
+                holds: false,
+                ..held
+            };
+            (held, open)
+        }
+        (Pedal::Accelerate, Ground::Verge) => return hold(tuning.verge_speed, tuning.engine),
+        (Pedal::Coast, _) => return hold(0.0, tuning.rolling_drag),
+    };
+    match demand.input.acceleration {
+        Acceleration::Automatic => held,
+        Acceleration::Manual => held.or(open, speed, climb),
     }
 }
 
