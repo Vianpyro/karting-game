@@ -1,6 +1,6 @@
 //! The track file: roads made of pieces laid one after the other on a grid. Each piece starts where
 //! the previous one ends, and its height, banking and width ease into those of its neighbours. A lap
-//! that does not come back to its start is a stage.
+//! that does not come back to its start is a stage. Objects and paint come last.
 
 use std::f32::consts::FRAC_PI_2;
 use std::ops::{Range, RangeInclusive};
@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::VERGE;
 use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
+use crate::decor::{Objects, Stroke, check_counts};
 use crate::road::{Curve, Station};
 use crate::track::{Route, Track, TrackError, Way, check_forks};
 
@@ -38,6 +39,10 @@ struct Definition {
     lap: Lap,
     #[serde(default)]
     forks: Vec<Fork>,
+    #[serde(default)]
+    objects: Vec<Objects>,
+    #[serde(default)]
+    strokes: Vec<Stroke>,
 }
 
 /// Comes back to its start, or is raced once.
@@ -376,6 +381,7 @@ impl Track {
             return Err(TrackError::PieceCount(count));
         }
         check_forks(forks.len())?;
+        check_counts(&definition.objects, &definition.strokes)?;
         let pieces = &definition.lap.pieces;
         let edges = edges(definition.lap.from, pieces)?;
         let (route, ends) = if edges[0] == edges[pieces.len()] {
@@ -403,6 +409,7 @@ impl Track {
                 .map_err(wrong)?;
         }
         track.build(built.tunnels, built.walls, built.gaps)?;
+        track.decorate(definition.objects, definition.strokes)?;
         Ok(track)
     }
 }

@@ -1,13 +1,13 @@
 //! What the scenery is made of, once for the eye, the ear and the cameras.
 
-use glam::{Mat3, Quat, Vec3, Vec3Swizzles};
+use glam::{Mat3, Quat, Vec3};
 use sound::Solid;
 use track::{HEADROOM, Sample, TUNNEL_SIDE, Track, VERGE};
 
-/// The height of the floor of the house.
-pub const FLOOR: f32 = -7.0;
-/// How thick a road is.
-pub const SLAB: f32 = 0.6;
+mod objects;
+
+pub use objects::{Form, Part, Stuff, Turned, parts};
+pub use track::{FLOOR, SLAB};
 
 /// Samples of a road that one solid covers. They are half a metre apart.
 const PIECE: usize = 8;
@@ -19,8 +19,6 @@ const SEAM: f32 = 0.005;
 /// What a solid stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// With its number, from the start line on.
-    Toy(usize),
     Tunnel,
     Wall,
 }
@@ -30,48 +28,9 @@ pub struct Block {
     pub kind: Kind,
 }
 
-/// Large toys on the floor, which give the eye something to measure speed against.
-fn toys(track: &Track) -> impl Iterator<Item = Block> {
-    const GAP: f32 = 24.0;
-    (0..(track.length() / GAP) as usize).filter_map(|i| {
-        let road = track.at(i as f32 * GAP);
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let half = 2.0 + (i * 7 % 5) as f32 * 0.6;
-        let height = 9.0 + (i * 5 % 7) as f32 * 1.6;
-        let at = road.across(side * (road.half_width + VERGE + 4.0 + half));
-        let room = track
-            .samples()
-            .iter()
-            .chain(track.forks().flatten())
-            .all(|s| s.position.xz().distance(at.xz()) > s.half_width + VERGE + half * 1.5);
-        room.then(|| Block {
-            solid: Solid {
-                centre: Vec3::new(at.x, FLOOR + height / 2.0, at.z),
-                half: Vec3::new(half, height / 2.0, half),
-                turn: Quat::from_rotation_y(i as f32),
-            },
-            kind: Kind::Toy(i),
-        })
-    })
-}
-
-/// Everything that stands beside the road or over it.
+/// Everything built beside the road or over it.
 pub fn blocks(track: &Track) -> impl Iterator<Item = Block> {
-    let built: Vec<_> = tunnels(track).chain(walls(track)).collect();
-    let toys: Vec<_> = toys(track)
-        .filter(|toy| {
-            !built
-                .iter()
-                .any(|block| are_close(&toy.solid, &block.solid))
-        })
-        .collect();
-    toys.into_iter().chain(built)
-}
-
-/// Whether the circles around two solids meet, seen from above.
-fn are_close(a: &Solid, b: &Solid) -> bool {
-    let reach = |solid: &Solid| solid.half.xz().length();
-    a.centre.xz().distance(b.centre.xz()) < reach(a) + reach(b)
+    tunnels(track).chain(walls(track))
 }
 
 fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
@@ -159,7 +118,12 @@ pub fn solids(track: &Track) -> Vec<Solid> {
         turn: Quat::IDENTITY,
     };
     let blocks = blocks(track).map(|block| block.solid);
-    blocks.chain(roads).chain([floor]).collect()
+    let objects = track.objects().iter().flat_map(parts);
+    let objects: Vec<_> = objects
+        .flat_map(|part| part.solids().collect::<Vec<_>>())
+        .collect();
+    let all = blocks.chain(objects).chain(roads);
+    all.chain([floor]).collect()
 }
 
 /// Short enough to be drawn straight. Each one ends where the next one starts.
@@ -195,6 +159,8 @@ fn pieces(road: &[Sample]) -> impl Iterator<Item = Solid> {
 
 #[cfg(test)]
 mod tests {
+    use glam::Vec3Swizzles;
+
     use super::*;
     use sound::{Acoustics, KARTS, Listener, Space, Whereabouts};
     use track::{Spot, Way};
@@ -284,19 +250,17 @@ mod tests {
     }
 
     #[test]
-    fn the_toys_stand_on_the_floor_beside_the_road() {
-        let [_, track] = built_and_bare();
-        let toys: Vec<_> = toys(&track).collect();
-        assert!(toys.len() > 5);
+    fn a_sound_meets_the_floor_and_the_objects_on_it() {
+        let source = "[[objects]]\nkind = \"reel\"\npaint = \"red\"\nat = [[300, 40, 0, 12]]";
+        let bare = HOUSE.split("\n[[objects]]").next().unwrap();
+        let track = Track::parse(&format!("{bare}\n{source}")).unwrap();
         let space = Space::new(solids(&track));
-        let floor = space.hit(Vec3::new(900.0, 3.0, 900.0), Vec3::NEG_Y, 50.0);
-        assert_eq!(floor.unwrap().away, 3.0 - FLOOR);
-        for Block { solid, .. } in toys {
-            assert!((solid.centre.y - solid.half.y - FLOOR).abs() < 1e-4);
-            let above = solid.centre + Vec3::Y * 50.0;
-            let top = space.hit(above, Vec3::NEG_Y, 100.0).unwrap();
-            assert!((top.away - 50.0 + solid.half.y).abs() < 1e-3);
-        }
+        let fall = |x: f32, z: f32| {
+            let hit = space.hit(Vec3::new(x, 50.0, z), Vec3::NEG_Y, 100.0);
+            50.0 - hit.unwrap().away
+        };
+        assert_eq!(fall(900.0, 900.0), FLOOR);
+        assert!((fall(300.0, 40.0) - FLOOR - 12.0).abs() < 1e-3);
     }
 
     #[test]
@@ -412,13 +376,5 @@ mod tests {
         });
         assert!(built[0] > 2.0 * built[1], "{built:?}");
         assert!(built[0] > bare[0] + 0.05, "{built:?} {bare:?}");
-    }
-
-    #[test]
-    fn no_toy_touches_what_is_built() {
-        let [track, _] = built_and_bare();
-        let built = tunnels(&track).chain(walls(&track)).count();
-        let kept = blocks(&track).count() - built;
-        assert!((1..toys(&track).count()).contains(&kept), "{kept}");
     }
 }

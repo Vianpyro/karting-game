@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use crate::barrier::Barrier;
 use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
+use crate::decor::{Object, Stroke};
 use crate::fork::Fork;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, HEADROOM, TUNNEL_SIDE, VERGE};
@@ -126,6 +127,16 @@ pub enum TrackError {
     Tunnel(f32),
     #[error("the wall at {0} m is off the lap, stands on a road or has a wrong size")]
     Wall(f32),
+    #[error("a track has at most 800 objects, not {0}")]
+    ObjectCount(usize),
+    #[error("a track has at most 200 strokes of paint, not {0}")]
+    StrokeCount(usize),
+    #[error("a track has at most 10 km of paint")]
+    TooMuchPaint,
+    #[error("the object at {0}, {1} touches a road or a wall, or has a wrong turn or size")]
+    Object(f32, f32),
+    #[error("stroke {0} is off its road or has a wrong width")]
+    Stroke(usize),
 }
 
 /// The road at one point of the lap.
@@ -249,6 +260,8 @@ pub struct Track {
     walls: Vec<Wall>,
     barriers: Vec<Barrier>,
     gaps: Vec<Gap>,
+    pub(crate) objects: Vec<Object>,
+    pub(crate) strokes: Vec<Stroke>,
 }
 
 impl Track {
@@ -288,6 +301,8 @@ impl Track {
             walls: Vec::new(),
             barriers: Vec::new(),
             gaps: Vec::new(),
+            objects: Vec::new(),
+            strokes: Vec::new(),
         };
         // No piece is too tight, and only circuits are made of points.
         if route == Route::Circuit
@@ -665,7 +680,17 @@ impl Track {
         })
     }
 
-    fn fork(&self, way: Way) -> Option<&Fork> {
+    /// The road this far from its own start, unless karts have to jump there.
+    pub fn paved(&self, way: Way, metres: f32) -> Option<Sample> {
+        let road = match self.fork(way) {
+            Some(fork) => fork.along(metres)?,
+            None => self.at(metres),
+        };
+        let distance = self.worth(way, metres);
+        self.has_ground(Spot { distance, way }).then_some(road)
+    }
+
+    pub(crate) fn fork(&self, way: Way) -> Option<&Fork> {
         match way {
             Way::Lap => None,
             Way::Fork(index) => self.forks.get(usize::from(index)),

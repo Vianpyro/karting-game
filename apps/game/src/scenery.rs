@@ -11,7 +11,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use sim::{Boost, Driver, Entrant, Motion, Race, Vehicle};
-use sound::Space;
+use sound::{Solid, Space};
 use track::{GRID_PLACES, Spot, Strip, Track, VERGE, Way};
 
 use crate::ambience::{Ambience, Lamp, Surroundings};
@@ -30,6 +30,7 @@ use speed::{Clock, Faces, Leaves};
 use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
+mod decor;
 pub(crate) mod showroom;
 pub(crate) mod speed;
 mod toys;
@@ -216,7 +217,7 @@ const PAD: Cuboid = Cuboid {
     half_size: Vec3::new(1.2, 0.12, 1.4),
 };
 /// How much of it is above the road.
-const PAD_TOP: f32 = 0.03;
+const PAD_TOP: f32 = 0.045;
 
 fn lie(pad: &track::Sample) -> Transform {
     let middle = pad.position + pad.up() * (PAD_TOP - PAD.half_size.y);
@@ -263,9 +264,10 @@ impl Plan {
         let mut casters = join(
             blocks(track)
                 .map(|block| solid(&block, &dress))
+                .chain(decor::objects(track, &dress))
                 .chain([road(track, &dress)]),
         );
-        let mut ground = floor(track, &dress);
+        let mut ground = join([floor(track, &dress), decor::paint(track, &dress)]);
         if look != Look::Flat {
             around.soak(&mut casters).await;
             around.soak(&mut ground).await;
@@ -634,14 +636,16 @@ fn carried(shape: Mesh, number: usize, height: f32) -> Mesh {
     shape.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lights)
 }
 
-/// A block, cut in patches small enough for the light worked out at their corners.
 fn solid(block: &Block, dress: &Dress) -> Mesh {
-    let solid = &block.solid;
     let coat = match block.kind {
-        Kind::Toy(n) => dress.toys[n % dress.toys.len()],
         Kind::Tunnel => dress.tunnel,
         Kind::Wall => dress.wall,
     };
+    cuboid(&block.solid, coat)
+}
+
+/// Cut in patches small enough for the light worked out at their corners.
+fn cuboid(solid: &Solid, coat: Coat) -> Mesh {
     let mut quads = Quads::default();
     for axis in 0..3 {
         for side in [-1.0, 1.0] {
