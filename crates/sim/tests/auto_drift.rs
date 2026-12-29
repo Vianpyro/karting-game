@@ -157,3 +157,22 @@ fn a_drift_of_the_kart_never_tips_it() {
         assert_eq!(drifter(&race), Some(Drifter::Kart));
     }
 }
+
+#[test]
+fn the_wheels_behind_slide_more_in_a_drift_of_the_kart_with_less_grip() {
+    let slide = |auto_drift_grip| {
+        let mut race = rolling();
+        let values = Values {
+            auto_drift_grip,
+            ..**race.tuning()
+        };
+        race.retune(Tuning::new(values).unwrap());
+        run(&mut race, 1.0, steered(1.0));
+        assert_eq!(drifter(&race), Some(Drifter::Kart));
+        let body = first(&race).body();
+        let forward = body.orientation * glam::Vec3::NEG_Z;
+        body.velocity.angle_between(forward).to_degrees()
+    };
+    let slides = [12.0, 3.5].map(slide);
+    assert!(slides[1] > slides[0] + 5.0, "{slides:?}");
+}
