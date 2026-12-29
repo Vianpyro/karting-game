@@ -317,7 +317,12 @@ mod tests {
         let orders = (0..4).flat_map(|a| (0..3).flat_map(move |b| (0..2).map(move |c| [a, b, c])));
         let orders = orders.map(|draws| {
             let mut draws = draws.into_iter();
-            let grid = Grid::from(size).shuffled(|_| draws.next().unwrap());
+            let mut asked = Vec::new();
+            let grid = Grid::from(size).shuffled(|count| {
+                asked.push(count);
+                draws.next().unwrap()
+            });
+            assert_eq!(asked, [4, 3, 2]);
             assert_eq!(grid.entrants(), Grid::from(size).entrants());
             grid.places().to_vec()
         });

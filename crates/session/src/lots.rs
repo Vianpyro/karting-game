@@ -15,3 +15,23 @@ impl Lots {
         ((mixed ^ (mixed >> 31)) % count.max(1) as u64) as usize
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_numbers_are_those_of_splitmix64() {
+        let mut lots = Lots::new(0);
+        let drawn = [(); 3].map(|()| lots.below(usize::MAX));
+        assert_eq!(
+            drawn,
+            [
+                0xe220_a839_7b1d_cdaf,
+                0x6e78_9e6a_a1b9_65f4,
+                0x06c4_5d18_8009_454f
+            ]
+        );
+        assert_eq!(lots.below(0), 0);
+    }
+}

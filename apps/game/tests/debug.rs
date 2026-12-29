@@ -661,13 +661,13 @@ mod workshop {
     fn bots_drive_on_once_a_race_is_changed() {
         let mut station = at(900, "bots");
         station.ask("regler grip 8");
-        let distance = |station: &Station| {
-            let (_, bot) = station.driving().race().karts().last().unwrap();
-            bot.progress().distance
+        let distance = |station: &Station| -> f32 {
+            let bots = station.driving().race().karts().skip(2);
+            bots.map(|(_, bot)| bot.progress().distance).sum()
         };
         let before = distance(&station);
         station.frames(40);
-        assert!(distance(&station) > before + 5.0);
+        assert!(distance(&station) > before + 8.0 * 5.0);
     }
 
     #[test]
