@@ -56,7 +56,7 @@ pub enum Boost {
 
 /// How long a drift has been held, in ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Charge(u32);
+pub struct Charge(pub u32);
 
 impl Charge {
     /// What releasing the drift now would give.
@@ -131,13 +131,13 @@ impl Progress {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kart {
-    pub(crate) body: Body,
-    pub(crate) motion: Motion,
-    progress: Progress,
-    boost_until: Tick,
+    pub body: Body,
+    pub motion: Motion,
+    pub progress: Progress,
+    pub boost_until: Tick,
     /// Nothing tips the kart before.
-    pub(crate) protected_until: Tick,
-    pub(crate) finished: Option<Tick>,
+    pub protected_until: Tick,
+    pub finished: Option<Tick>,
 }
 
 impl Kart {

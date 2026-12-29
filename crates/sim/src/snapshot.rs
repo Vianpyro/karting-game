@@ -12,8 +12,8 @@ const LAST_TICK: Tick = Tick(1 << 31);
 /// The whole state of a race at one tick, without its track and its tuning.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
-    pub(crate) tick: Tick,
-    pub(crate) karts: Vec<Kart>,
+    pub tick: Tick,
+    pub karts: Vec<Kart>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]

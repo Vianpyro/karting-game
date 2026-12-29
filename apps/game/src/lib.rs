@@ -29,6 +29,7 @@ pub mod players;
 pub mod presence;
 mod qr_code;
 pub mod race;
+pub mod races;
 mod scenery;
 pub mod seen_sounds;
 mod set;

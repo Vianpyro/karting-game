@@ -64,7 +64,7 @@ impl Folders {
 
     pub fn write_preferences(&self, preferences: &Preferences) -> io::Result<()> {
         let text = preferences.to_text().map_err(io::Error::other)?;
-        files::write(&self.preferences, &text)
+        files::write(&self.preferences, text.as_bytes())
     }
 
     /// Writes all the files of a report in a new folder, or nothing.

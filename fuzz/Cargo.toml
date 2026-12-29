@@ -60,3 +60,10 @@ path = "fuzz_targets/relay.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tape"
+path = "fuzz_targets/tape.rs"
+test = false
+doc = false
+bench = false
