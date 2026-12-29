@@ -116,7 +116,11 @@ mod tests {
         assert_eq!(asked.load(Ordering::Relaxed), 1);
         let until = releases.known.lock().await.until.unwrap();
         let left = until - Instant::now();
-        assert!(left > LIFE - PATIENCE && left <= LIFE, "{left:?}");
+        let half_an_hour = Duration::from_mins(30);
+        assert!(
+            left > half_an_hour - PATIENCE && left <= half_an_hour,
+            "{left:?}"
+        );
 
         forget(&releases).await;
         assert_eq!(releases.latest().await, Some(Version::new(0, 10, 0)));

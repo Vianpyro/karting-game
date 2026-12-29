@@ -8,7 +8,7 @@ use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
 use session::{COUNTDOWN, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
 use sim::Readiness::{Preparing, Ready};
-use sim::{GridSize, Player, Readiness, Wish};
+use sim::{GridSize, Player, Readiness, TICKS_PER_SECOND, Wish};
 use track::{GRID_PLACES, Track};
 
 #[test]
@@ -192,7 +192,7 @@ fn a_race_starts_a_while_after_everyone_is_ready() {
     assert_eq!(session.countdown(), None);
 
     session.bring(second, say(&[Ready]));
-    wait(&mut session, COUNTDOWN);
+    wait(&mut session, 3 * TICKS_PER_SECOND);
     assert_eq!(session.countdown(), Some(1));
     session.bring(first, say(&[Ready, Preparing]));
     wait(&mut session, 1);

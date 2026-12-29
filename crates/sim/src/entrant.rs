@@ -181,6 +181,12 @@ mod tests {
     }
 
     #[test]
+    fn readiness_is_said_and_taken_back() {
+        assert_eq!(Readiness::Preparing.other(), Readiness::Ready);
+        assert_eq!(Readiness::Ready.other(), Readiness::Preparing);
+    }
+
+    #[test]
     fn players_come_before_the_bots() {
         let size = GridSize::new(6).unwrap();
         let player = Entrant {
