@@ -10,7 +10,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{MAX_DATAGRAM, decode, encode};
 use protocol::room::{StageView, StationMessage};
 use session::StationId;
-use sim::{GridSize, Kart, Race, Tuning, Vehicle, Wish};
+use sim::{GridSize, Kart, Player, Race, Tuning, Vehicle, Wish};
 use track::{Catalog, Drafts, Track};
 
 /// Steps of the test clock per second, several for each tick.
@@ -136,9 +136,12 @@ impl World {
                 let id = room.enter(StationKey::new([i as u8; 16])).unwrap();
                 // Alike, they would all drive side by side.
                 let vehicle = |n| Vehicle::ALL[(i + usize::from(n)) % Vehicle::ALL.len()];
-                let crew = (0..*count).map(|n| Wish {
-                    vehicle: Some(vehicle(n)),
-                    ..Wish::default()
+                let crew = (0..*count).map(|n| Player {
+                    wish: Wish {
+                        vehicle: Some(vehicle(n)),
+                        ..Wish::default()
+                    },
+                    ..Player::default()
                 });
                 let crew = crew.collect();
                 room.receive(id, StationMessage::Players(crew)).unwrap();

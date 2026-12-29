@@ -648,7 +648,7 @@ mod tests {
         host.0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 1]);
+            .bring(vec![sim::Player::default(); 1]);
         let first = invitation(&mut host, 1).await;
 
         *friend.0.world_mut().resource_mut() = Front::Code(Draft::default());
@@ -659,7 +659,7 @@ mod tests {
             .0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 2]);
+            .bring(vec![sim::Player::default(); 2]);
         let same = invitation(&mut friend, 3).await;
         assert_eq!(same.code, first.code);
         assert_ne!(same.party, first.party, "each computer has its own secret");
@@ -673,7 +673,7 @@ mod tests {
             .0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 9]);
+            .bring(vec![sim::Player::default(); 9]);
         for _ in 0..500 {
             friend.0.update();
             let table = friend.0.world().resource::<Table>();
@@ -706,7 +706,7 @@ mod tests {
         assert_eq!(next(|_| {}), []);
         let racing = next(|world| {
             let mut table = world.resource_mut::<Table>();
-            table.bring(vec![sim::Wish::default(); 2]);
+            table.bring(vec![sim::Player::default(); 2]);
             table.start();
             table.refresh();
             let driving = Driving::live(table.race().unwrap(), false).unwrap();

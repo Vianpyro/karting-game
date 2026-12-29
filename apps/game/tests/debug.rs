@@ -77,7 +77,7 @@ impl Station {
         let world = self.app.world_mut();
         let mut players = world.resource_mut::<LocalPlayers>();
         for half in [Half::Left, Half::Right] {
-            players.toggle(Device::Keyboard(half), sim::Wish::default());
+            players.join(Device::Keyboard(half), sim::Wish::default());
         }
         self.go_to(Screen::Race);
         self.key(KeyCode::KeyW, "w", ButtonState::Pressed);

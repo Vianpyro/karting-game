@@ -392,14 +392,16 @@ pub(super) fn tell(
             _ => continue,
         }));
     }
-    let title = match room {
-        Room::Stranded | Room::Home | Room::Refused => texts.play,
-        Room::Host => texts.start,
-        Room::Guest => texts.waiting,
+    let countdown = place.table.view().and_then(|view| view.countdown);
+    let title = match (countdown, room) {
+        (Some(seconds), _) => (texts.countdown)(seconds),
+        (None, Room::Stranded | Room::Home | Room::Refused) => texts.play.into(),
+        (None, Room::Host) => texts.start.into(),
+        (None, Room::Guest) => texts.ready.into(),
     };
     for (_, mut sticker) in titles.iter_mut().filter(|(part, _)| **part == Part::Title) {
         if sticker.0 != title {
-            sticker.0 = title.into();
+            sticker.0.clone_from(&title);
         }
     }
 }
@@ -454,8 +456,7 @@ fn standing(table: &Table, texts: &Texts) -> &'static str {
                 stage: StageView::Race(_),
                 ..
             }) => Wait::ForTheNextRace,
-            _ if table.is_host() => Wait::ForThisScreen,
-            _ => Wait::ForTheFirstScreen,
+            _ => Wait::ForEveryone,
         }),
         Standing::Refused(reason) => (texts.refused)(reason),
     }

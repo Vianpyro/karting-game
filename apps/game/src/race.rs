@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use input::DriveInput;
 use prediction::{Prediction, Progress};
 use protocol::race::RaceId;
-use protocol::room::RaceView;
+use protocol::room::{RaceView, StageView};
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Recording, Setup};
@@ -63,6 +63,10 @@ pub fn plugin(app: &mut App) {
                 advance.in_set(Advance).run_if(resource_exists::<Table>),
             )
                 .run_if(resource_exists::<Driving>),
+        )
+        .add_systems(
+            FixedUpdate,
+            (|mut table: ResMut<Table>| table.wait()).run_if(resource_exists::<Table>),
         )
         .configure_sets(FixedUpdate, Advance.after(ReadInputs))
         .add_systems(
@@ -318,7 +322,7 @@ fn begin(
     mut next: ResMut<NextState<Screen>>,
 ) {
     if table.race().is_none() {
-        table.bring(players.wishes());
+        table.bring(players.players());
         table.start();
         table.refresh();
     }
@@ -421,14 +425,23 @@ fn leave_or_restart(
 /// the race can be drawn.
 fn follow(
     mut table: ResMut<Table>,
-    players: Res<LocalPlayers>,
+    mut players: ResMut<LocalPlayers>,
+    mut known: Local<Option<RaceId>>,
     driving: Option<Res<Driving>>,
     stage: Option<Res<Stage>>,
     screen: Res<State<Screen>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
-    table.bring(players.wishes());
+    table.bring(players.players());
     table.refresh();
+    let on = table.view().and_then(|view| match &view.stage {
+        StageView::Race(race) => Some(race.id),
+        StageView::Lobby => None,
+    });
+    if on.is_some() && on != *known {
+        players.prepare();
+    }
+    *known = on;
     if !matches!(*next, NextState::Unchanged) {
         return;
     }

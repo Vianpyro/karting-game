@@ -87,7 +87,9 @@ pub struct LobbyTexts {
     pub play: &'static str,
     /// On the same tile, in a room.
     pub start: &'static str,
-    pub waiting: &'static str,
+    /// On this tile for a guest, and beside each player who said it.
+    pub ready: &'static str,
+    pub countdown: fn(u8) -> String,
     pub warming_up: &'static str,
     pub online: &'static str,
     pub create: &'static str,
@@ -123,6 +125,8 @@ pub struct LobbyTexts {
     pub leave: &'static str,
     /// Before the keys that join.
     pub scan: &'static str,
+    /// Under them.
+    pub again: &'static str,
     /// When there are too many players for the whole line.
     pub scan_only: &'static str,
     pub no_phones: &'static str,
@@ -169,7 +173,7 @@ pub enum Cap {
 pub enum Hint {
     Play,
     PlayTogether,
-    HostStarts,
+    Ready,
     ChangeRace,
     Karts,
     Drivers,
@@ -218,8 +222,7 @@ pub struct MenuTexts {
 /// Why the race of a room has not started.
 #[derive(Clone, Copy)]
 pub enum Wait {
-    ForThisScreen,
-    ForTheFirstScreen,
+    ForEveryone,
     ForTheNextRace,
 }
 
@@ -267,7 +270,8 @@ static ENGLISH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Play here",
         start: "Start the race",
-        waiting: "Waiting",
+        ready: "Ready",
+        countdown: |seconds| format!("Starts in {seconds}"),
         warming_up: "Warming up the engines",
         online: "Online",
         create: "Create",
@@ -277,8 +281,7 @@ static ENGLISH: Texts = Texts {
         room: "Room",
         entering: "Entering the room…",
         wait: |wait| match wait {
-            Wait::ForThisScreen => "You start the race",
-            Wait::ForTheFirstScreen => "The first screen starts the race",
+            Wait::ForEveryone => "The race starts once everyone is ready",
             Wait::ForTheNextRace => "A race is being run. You play in the next one",
         },
         refused: |reason| match reason {
@@ -335,6 +338,7 @@ static ENGLISH: Texts = Texts {
         stay: "Stay",
         leave: "Leave",
         scan: "Scan with a phone, or press",
+        again: "Again: ready. Held: leave",
         scan_only: "Scan to play",
         no_phones: "Phones: the server cannot be reached",
         device: |device| match device {
@@ -375,7 +379,7 @@ static ENGLISH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Starts a race on this screen",
             Hint::PlayTogether => "Starts the race for the whole room",
-            Hint::HostStarts => "The first screen starts the race",
+            Hint::Ready => "Tells that you are ready, or takes it back",
             Hint::ChangeRace => "Change",
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
@@ -532,7 +536,8 @@ static FRENCH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Jouer ici",
         start: "Lancer la course",
-        waiting: "En attente",
+        ready: "Prêt",
+        countdown: |seconds| format!("Départ dans {seconds}"),
         warming_up: "Les moteurs chauffent",
         online: "En ligne",
         create: "Créer",
@@ -542,8 +547,7 @@ static FRENCH: Texts = Texts {
         room: "Salon",
         entering: "Connexion au salon…",
         wait: |wait| match wait {
-            Wait::ForThisScreen => "Vous lancez la course",
-            Wait::ForTheFirstScreen => "Le premier écran lance la course",
+            Wait::ForEveryone => "La course part quand tout le monde est prêt",
             Wait::ForTheNextRace => "Une course est en cours. Vous jouerez la prochaine",
         },
         refused: |reason| match reason {
@@ -600,6 +604,7 @@ static FRENCH: Texts = Texts {
         stay: "Rester",
         leave: "Quitter",
         scan: "Scannez avec un téléphone, ou appuyez sur",
+        again: "Encore : prêt. Maintenu : quitter",
         scan_only: "Scannez pour jouer",
         no_phones: "Téléphones : serveur injoignable",
         device: |device| match device {
@@ -640,7 +645,7 @@ static FRENCH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Lance une course sur cet écran",
             Hint::PlayTogether => "Lance la course pour tout le salon",
-            Hint::HostStarts => "Le premier écran lance la course",
+            Hint::Ready => "Vous êtes prêt, ou plus tout à fait",
             Hint::ChangeRace => "Changer",
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",

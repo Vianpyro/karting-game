@@ -19,6 +19,7 @@ const ENGLISH = {
   page: "Next page",
   play: "Play",
   playing: (number: number) => `Connected. You are player ${number}.`,
+  preparing: "Ready?",
   rank: (rank: number) => {
     const endings: Partial<Record<Intl.LDMLPluralRule, string>> = {
       one: "st",
@@ -27,6 +28,7 @@ const ENGLISH = {
     };
     return `${rank}${endings[ORDINALS.select(rank)] ?? "th"}`;
   },
+  ready: "Ready!",
   retry: "Try again",
   right: "Right",
   scan: "Scan the code on the screen of the game.",
@@ -71,7 +73,9 @@ const FRENCH: Texts = {
   page: "Page suivante",
   play: "Jouer",
   playing: (number) => `Connecté. Vous êtes le joueur ${number}.`,
+  preparing: "Prêt ?",
   rank: (rank) => (rank === 1 ? "1er" : `${rank}e`),
+  ready: "Prêt !",
   retry: "Réessayer",
   right: "Droite",
   scan: "Scannez le code affiché sur l’écran du jeu.",

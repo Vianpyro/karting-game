@@ -11,4 +11,8 @@ number: number,
 /**
  * Red, green and blue of the kart.
  */
-color: [number, number, number], } | { "type": "waiting" };
+color: [number, number, number], 
+/**
+ * None when it is not the time to say it. An older game does not have it.
+ */
+readiness?: "preparing" | "ready", } | { "type": "waiting" };

@@ -24,9 +24,9 @@ use game::{Screen, lobby, race};
 use input::{Button, Pedal};
 use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_server};
 use protocol::invitation::{EntryRefusal, RoomCode};
-use protocol::pairing::{PhoneKey, Seat, Token};
+use protocol::pairing::{Ask, PhoneKey, Seat, Token};
 use protocol::room::StageView;
-use sim::{Vehicle, Wish};
+use sim::{Readiness, Vehicle, Wish};
 
 const TICK: Duration = Duration::from_nanos(8_333_333);
 
@@ -261,16 +261,51 @@ const LEFT: Device = Device::Keyboard(Half::Left);
 const RIGHT: Device = Device::Keyboard(Half::Right);
 
 #[test]
-fn the_drift_button_joins_then_leaves() {
+fn the_drift_button_joins_tells_who_is_ready_and_leaves_when_held() {
     let mut station = Station::new();
-    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
-    assert_eq!(station.devices(), [LEFT, RIGHT]);
+    station
+        .press(KeyCode::Space)
+        .wait(1.5)
+        .release(KeyCode::Space);
+    station.tap(KeyCode::ShiftRight);
+    assert_eq!(station.devices(), [LEFT, RIGHT], "holding it joins too");
+    let ready = |station: &Station| {
+        let players = station.0.world().resource::<LocalPlayers>().players();
+        let ready = players.iter().map(|p| p.readiness == Readiness::Ready);
+        ready.collect::<Vec<_>>()
+    };
     station.tap(KeyCode::Space);
+    assert_eq!(ready(&station), [true, false]);
+    assert!(station.shows("Prêt"));
+    station.tap(KeyCode::Space);
+    assert_eq!(ready(&station), [false, false]);
+    assert!(!station.shows("Prêt"));
+    station.press(KeyCode::Space).wait(0.8);
+    assert_eq!(station.devices(), [LEFT, RIGHT]);
+    station.wait(0.3).release(KeyCode::Space);
     assert_eq!(station.devices(), [RIGHT]);
 
     let pad = station.gamepad();
     station.hold(pad, GamepadButton::RightTrigger);
     assert_eq!(station.devices(), [RIGHT, Device::Gamepad(pad)]);
+}
+
+#[test]
+fn a_race_starts_by_itself_once_everyone_is_ready() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.tap(KeyCode::Space).wait(4.0);
+    assert_eq!(station.screen(), Screen::Lobby);
+    station.tap(KeyCode::ShiftRight).wait(1.5);
+    assert!(station.shows("Départ dans 2"));
+    station.tap(KeyCode::Space).wait(4.0);
+    assert_eq!(station.screen(), Screen::Lobby, "one took it back");
+    station.tap(KeyCode::Space).wait(3.5);
+    assert_eq!(station.screen(), Screen::Race);
+    assert_eq!(station.devices(), [LEFT, RIGHT]);
+
+    station.tap(KeyCode::Escape).wait(4.0);
+    assert_eq!(station.screen(), Screen::Lobby, "they say it again");
 }
 
 #[test]
@@ -316,7 +351,7 @@ fn a_station_holds_at_most_ten_players() {
     assert!(players.is_empty());
     for index in 0..12 {
         let pad = Entity::from_raw_u32(index).unwrap_or(Entity::PLACEHOLDER);
-        players.toggle(Device::Gamepad(pad), Wish::default());
+        players.join(Device::Gamepad(pad), Wish::default());
     }
     assert_eq!(players.iter().count(), 10);
 }
@@ -339,7 +374,10 @@ fn only_the_first_player_of_a_computer_finds_their_kart_again() {
         vehicle: Some(vehicle),
         ..Wish::default()
     };
-    let wishes = |station: &Station| station.0.world().resource::<LocalPlayers>().wishes();
+    let wishes = |station: &Station| {
+        let players = station.0.world().resource::<LocalPlayers>().players();
+        players.iter().map(|player| player.wish).collect::<Vec<_>>()
+    };
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     assert_eq!(wishes(&station), [Wish::default(); 2]);
     station.tap(KeyCode::ArrowDown).tap(KeyCode::Enter);
@@ -350,7 +388,10 @@ fn only_the_first_player_of_a_computer_finds_their_kart_again() {
     assert_ne!(chosen[1], chosen[0]);
 
     station.tap(KeyCode::Escape);
-    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.press(KeyCode::Space).press(KeyCode::ShiftRight);
+    station.wait(1.1);
+    station.release(KeyCode::Space).release(KeyCode::ShiftRight);
+    station.wait(0.1);
     assert_eq!(wishes(&station), []);
     station.tap(KeyCode::ShiftRight).tap(KeyCode::Space);
     assert_eq!(wishes(&station), [chosen[0], Wish::default()]);
@@ -553,7 +594,7 @@ const BRUNO: PhoneKey = PhoneKey::new([2; 16]);
 #[test]
 fn phones_play_while_connected_and_at_most_ten() {
     let mut players = LocalPlayers::default();
-    players.toggle(LEFT, Wish::default());
+    players.join(LEFT, Wish::default());
     players.follow_phones(&[ANNE, BRUNO]);
     players.follow_phones(&[BRUNO]);
     let holding = Control::Holding {
@@ -562,16 +603,16 @@ fn phones_play_while_connected_and_at_most_ten() {
     };
     let now: Vec<_> = players.iter().map(|player| player.control).collect();
     assert_eq!(now, [holding, Control::Phone(BRUNO)]);
-    assert_eq!(players.seat(ANNE, 0..10), Seat::Waiting);
+    assert_eq!(players.seat(ANNE, 0..10, Screen::Lobby), Seat::Waiting);
     assert!(matches!(
-        players.seat(BRUNO, 0..10),
+        players.seat(BRUNO, 0..10, Screen::Lobby),
         Seat::Playing { number: 2, .. }
     ));
 
     let crowd: Vec<_> = (1..=12).map(|i| PhoneKey::new([i; 16])).collect();
     players.follow_phones(&crowd);
     assert_eq!(players.iter().count(), 10);
-    assert_eq!(players.seat(crowd[11], 0..10), Seat::Waiting);
+    assert_eq!(players.seat(crowd[11], 0..10, Screen::Lobby), Seat::Waiting);
 }
 
 /// The phones run in real time, and the game as fast as it can.
@@ -606,6 +647,17 @@ async fn a_phone_drives_its_kart() {
     phone.open().await;
     phone.run(MOMENT).await;
     station.wait(0.1);
+    let readiness = |phone: &FakePhone| match phone.seats.last() {
+        Some(Seat::Playing { readiness, .. }) => *readiness,
+        _ => None,
+    };
+    phone.run(MOMENT).await;
+    assert_eq!(readiness(&phone), Some(Readiness::Preparing));
+    phone.ask(Ask::Ready);
+    phone.run(MOMENT).await;
+    station.wait(0.1);
+    phone.run(MOMENT).await;
+    assert_eq!(readiness(&phone), Some(Readiness::Ready));
     station.tap(KeyCode::Space).tap(KeyCode::Enter);
     assert_eq!(station.screen(), Screen::Race);
     phone.send(1, 0);
@@ -618,6 +670,7 @@ async fn a_phone_drives_its_kart() {
         phone.seats.last(),
         Some(Seat::Playing { number: 1, .. })
     ));
+    assert_eq!(readiness(&phone), None, "in a race");
 }
 
 #[tokio::test]
@@ -712,8 +765,9 @@ async fn open_room(station: &mut Station) -> RoomCode {
     code.unwrap()
 }
 
-fn stations(station: &Station) -> &[u8] {
-    station.table().view().map_or(&[], |view| &view.stations)
+fn stations(station: &Station) -> Vec<usize> {
+    let view = station.table().view();
+    view.map_or(vec![], |view| view.crews().collect())
 }
 
 #[tokio::test]
@@ -725,7 +779,13 @@ async fn only_the_first_screen_of_a_room_plays_by_starting() {
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s).len() == 2);
     Station::play_until(&mut both, "both in the room", together).await;
     both[1].tap(KeyCode::Enter);
-    assert_eq!(both[1].devices(), []);
+    assert_eq!(both[1].devices(), [LEFT], "ready at once");
+    let ready = |s: &[&mut Station]| {
+        let view = s[0].table().view().unwrap();
+        view.stations == [vec![], vec![Readiness::Ready]]
+    };
+    Station::play_until(&mut both, "the second one to be ready", ready).await;
+    assert_eq!(both[0].screen(), Screen::Lobby);
     both[0].tap(KeyCode::Enter);
     let racing = |s: &[&mut Station]| s[0].screen() == Screen::Race;
     Station::play_until(&mut both, "the race", racing).await;
@@ -746,8 +806,9 @@ async fn a_split_screen_and_another_computer_race_together() {
     Station::play_until(&mut both, "both in the room", together).await;
     assert!(both[0].table().is_host() && !both[1].table().is_host());
     assert_eq!(both[1].table().places(), 2..10);
-    assert!(both[0].shows("Vous lancez la course") && both[0].shows("2 écrans"));
-    assert!(both[1].shows("Le premier écran lance la course"));
+    let rule = "La course part quand tout le monde est prêt";
+    assert!(both[0].shows(rule) && both[0].shows("2 écrans"));
+    assert!(both[1].shows(rule) && both[1].shows("Prêt"));
     assert_eq!(both[0].count("Autre écran"), 1);
     assert_eq!(both[1].count("Autre écran"), 2);
     assert_eq!(both[1].count("Clavier gauche"), 1);

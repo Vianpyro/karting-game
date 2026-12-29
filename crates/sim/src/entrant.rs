@@ -63,6 +63,31 @@ impl Wish {
     }
 }
 
+/// What a player says before each race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Readiness {
+    #[default]
+    Preparing,
+    Ready,
+}
+
+impl Readiness {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Preparing => Self::Ready,
+            Self::Ready => Self::Preparing,
+        }
+    }
+}
+
+/// Someone who plays on a station, before a race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Player {
+    pub wish: Wish,
+    pub readiness: Readiness,
+}
+
 /// The entrant of each kart of a race.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Entrant>", into = "Vec<Entrant>")]

@@ -84,7 +84,7 @@ fn crowd(app: &mut App) {
         .into_iter()
         .chain(pads.into_iter().map(Device::Gamepad))
     {
-        players.toggle(device, sim::Wish::default());
+        players.join(device, sim::Wish::default());
         players.change_acceleration(device);
     }
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
@@ -663,7 +663,8 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
         phone.ask(ask);
     }
     let takes = |app: &App| {
-        app.world().resource::<LocalPlayers>().wishes()[0]
+        app.world().resource::<LocalPlayers>().players()[0]
+            .wish
             .vehicle
             .is_some()
     };

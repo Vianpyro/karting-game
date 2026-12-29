@@ -1,5 +1,6 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 
+use sim::Readiness;
 use std::time::{Duration, Instant};
 
 use input::{Button, DriveInput, Pedal, Throw};
@@ -95,6 +96,7 @@ async fn a_phone_is_shown_each_change_of_its_seat() {
     let playing = Seat::Playing {
         number: 3,
         color: [200, 100, 50],
+        readiness: Some(Readiness::Ready),
     };
     phones.seat(KEY, playing);
     phones.seat(KEY, playing);

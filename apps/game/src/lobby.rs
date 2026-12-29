@@ -41,7 +41,7 @@ use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
-use front::{Act, Around, Columns, LEAF, Offered, Order, Room, can_change};
+use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room, can_change};
 pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
 pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
@@ -91,7 +91,7 @@ pub fn plugin(app: &mut App) {
                     .in_set(Build),
                 (
                     (raise, lift, mark, help::tell).chain(),
-                    (tiles::tell, tiles::shape, tiles::tell_room),
+                    (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
                     (code::tell, leave::tell),
                     people::list,
                     people::invite.run_if(resource_exists::<Phones>),
@@ -172,17 +172,49 @@ fn measure(window: Query<&Window, With<PrimaryWindow>>, mut format: ResMut<Forma
     }
 }
 
+/// Whoever chooses a kart hears that the race is about to start.
+fn count_aloud(
+    table: Res<Table>,
+    mut before: Local<Option<u8>>,
+    mut touched: MessageWriter<Touched>,
+) {
+    let now = table.view().and_then(|view| view.countdown);
+    if now != *before && now.is_some() {
+        touched.write(Touched(Touch::Move));
+    }
+    *before = now;
+}
+
 fn join(
     devices: Devices,
     front: Res<Front>,
     settings: Res<Settings>,
+    time: Res<Time<Real>>,
     mut players: ResMut<LocalPlayers>,
+    mut touched: MessageWriter<Touched>,
+    mut held: Local<Vec<(Device, Duration)>>,
 ) {
+    let now = time.elapsed();
+    held.retain(|(device, since)| {
+        let is_leaving = now.saturating_sub(*since) >= HOLD;
+        if is_leaving {
+            players.leave(*device);
+            touched.write(Touched(Touch::Back));
+        }
+        devices.is_held(*device) && !is_leaving
+    });
     // The keyboard then writes a code.
     let is_free =
         |device: &Device| !matches!((device, &*front), (Device::Keyboard(_), Front::Code(_)));
     for device in devices.joining().into_iter().filter(is_free) {
-        players.toggle(device, settings.mine);
+        match players.holding(device) {
+            Some(player) => {
+                players.change_mind(player);
+                held.push((device, now));
+            }
+            None => players.join(device, settings.mine),
+        }
+        touched.write(Touched(Touch::Press));
     }
     for device in devices.changing_option().into_iter().filter(is_free) {
         players.change_acceleration(device);
@@ -284,7 +316,7 @@ impl Station<'_, '_> {
                     self.settings.last = choice;
                 }
                 self.players.need_one(by, self.settings.mine);
-                self.table.bring(self.players.wishes());
+                self.table.bring(self.players.players());
                 self.table.start();
             }
             Order::Choose(cup, then) => {
@@ -299,6 +331,12 @@ impl Station<'_, '_> {
                 self.table.refresh();
             }
             Order::Turn(row, by) => self.settings.turn(row, by, self.cards.all()),
+            Order::Ready => {
+                self.players.need_one(by, self.settings.mine);
+                if let Some(player) = garage::player_of(&self.players, by) {
+                    self.players.change_mind(player);
+                }
+            }
             Order::EnterGarage => self.players.need_one(by, self.settings.mine),
             Order::Browse(rack, way) => {
                 let chooser = garage::chooser(&self.players, by);

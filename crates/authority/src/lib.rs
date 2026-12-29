@@ -9,7 +9,7 @@ use protocol::race::{Inputs, RaceId, State};
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
 pub use session::StationId;
 use session::{NextPlayers, Racing, Refusal, Session, Stage};
-use sim::GridSize;
+use sim::{GridSize, TICKS_PER_SECOND};
 use track::CupId;
 
 pub use course::{Course, Courses};
@@ -132,7 +132,7 @@ impl Room {
 
     pub fn receive(&mut self, from: StationId, message: StationMessage) -> Result<(), Refusal> {
         match message {
-            StationMessage::Players(wishes) => self.session.bring(from, wishes),
+            StationMessage::Players(players) => self.session.bring(from, players),
             StationMessage::Grid(size) => self.session.resize(from, size)?,
             StationMessage::Cup(cup) => {
                 let course = self.courses.find(&cup).ok_or(Refusal::UnknownCup)?;
@@ -141,13 +141,7 @@ impl Room {
             }
             StationMessage::Start => {
                 self.session.start(from, NextPlayers::Rotate)?;
-                self.course = self.next.clone();
-                self.race.0 = self.race.0.wrapping_add(1);
-                self.applied.clear();
-                for guest in &mut self.guests {
-                    guest.line = Line::default();
-                }
-                self.forget_gone();
+                self.open_race();
             }
             StationMessage::BackToLobby => {
                 self.session.back_to_lobby(from)?;
@@ -155,6 +149,30 @@ impl Room {
             }
         }
         Ok(())
+    }
+
+    fn open_race(&mut self) {
+        self.course = self.next.clone();
+        self.race.0 = self.race.0.wrapping_add(1);
+        self.applied.clear();
+        for guest in &mut self.guests {
+            guest.line = Line::default();
+        }
+        self.forget_gone();
+    }
+
+    /// Goes back to the lobby whatever the host says.
+    pub fn close_race(&mut self) {
+        if !self.is_in_lobby() {
+            self.session.close_race();
+            self.forget_gone();
+        }
+    }
+
+    /// The seconds left before the next race, once everyone is ready for it.
+    pub fn countdown(&self) -> Option<u8> {
+        let ticks = self.session.countdown()?;
+        Some(ticks.div_ceil(TICKS_PER_SECOND) as u8)
     }
 
     /// Inputs for another race, for other karts or from too far ahead are ignored.
@@ -171,8 +189,17 @@ impl Room {
         }
     }
 
-    /// Advances the race, if there is one.
+    /// Advances the race, if there is one, and what comes before the next one.
     pub fn tick(&mut self) {
+        self.advance();
+        let is_near = self.session.countdown().is_some();
+        self.session.count_down();
+        if is_near && self.is_racing() {
+            self.open_race();
+        }
+    }
+
+    fn advance(&mut self) {
         let Some(racing) = self.session.racing_mut() else {
             return;
         };
@@ -210,11 +237,15 @@ impl Room {
         let line_up: Vec<_> = self.session.line_up().collect();
         let place = |wanted| line_up.iter().position(|(s, _)| *s == wanted);
         Some(RoomView {
-            stations: line_up.iter().map(|(_, k)| k.len() as u8).collect(),
+            stations: line_up
+                .iter()
+                .map(|(station, places)| self.session.readiness(*station, places))
+                .collect(),
             you: place(station)? as u8,
             host: place(self.session.host()?)? as u8,
             grid: self.session.grid(),
             cup: self.next.cup.clone(),
+            countdown: self.countdown(),
             stage: match self.session.stage() {
                 Stage::Lobby => StageView::Lobby,
                 Stage::Race(racing) => StageView::Race(self.race_view(racing, station)),

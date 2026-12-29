@@ -86,7 +86,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             let does = match (tile, room) {
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Host) => Hint::PlayTogether,
-                (Tile::Play, Room::Guest) => Hint::HostStarts,
+                (Tile::Play, Room::Guest) => Hint::Ready,
                 (Tile::Garage, _) => Hint::Karts,
                 (Tile::Settings, _) => Hint::Settings,
                 (Tile::Online(_), Room::Stranded) => Hint::NoServer,

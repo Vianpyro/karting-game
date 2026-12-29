@@ -8,7 +8,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
 use protocol::room::{RaceView, StageView, StationMessage::*};
 use session::{Refusal, StationId};
-use sim::{GridSize, Race, Tick, Tuning, Wish};
+use sim::{GridSize, Player, Race, Readiness, Tick, Tuning};
 use track::{Catalog, CupId, Drafts, Track};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -32,8 +32,8 @@ fn key(index: u8) -> StationKey {
     StationKey::new([index; 16])
 }
 
-fn crew(players: u8) -> Vec<Wish> {
-    vec![Wish::default(); players.into()]
+fn crew(players: u8) -> Vec<Player> {
+    vec![Player::default(); players.into()]
 }
 
 fn room(players: &[u8]) -> (Room, Vec<StationId>) {
@@ -85,7 +85,7 @@ fn applied(room: &mut Room, station: StationId) -> Vec<Option<DriveInput>> {
 fn the_lobby_shows_each_station_its_place() {
     let (room, ids) = room(&[2, 9, 1]);
     let view = room.view(ids[1]).unwrap();
-    assert_eq!(view.stations, [2, 8, 0], "ten players at most");
+    assert!(view.crews().eq([2, 8, 0]), "ten players at most");
     assert_eq!((view.you, view.host), (1, 0));
     assert_eq!(view.stage, StageView::Lobby);
     assert!(room.state(ids[0]).is_none());
@@ -96,7 +96,7 @@ fn a_station_comes_back_to_its_karts() {
     let (mut room, ids) = room(&[1, 2]);
     room.receive(ids[0], Start).unwrap();
     room.lose(ids[1]);
-    assert_eq!(room.view(ids[0]).unwrap().stations, [1]);
+    assert!(room.view(ids[0]).unwrap().crews().eq([1]));
     let late = room.enter(key(9)).unwrap();
     assert_eq!(race(&room, late).karts, 0);
     assert!(room.state(late).is_some(), "it can watch");
@@ -255,6 +255,39 @@ fn a_race_is_on_until_its_last_player_finishes() {
     assert!(room.is_racing());
     room.receive(ids[0], BackToLobby).unwrap();
     assert!(!room.is_racing());
+}
+
+#[test]
+fn a_race_that_nobody_started_is_a_race_like_any_other() {
+    let ready = Player {
+        readiness: Readiness::Ready,
+        ..Player::default()
+    };
+    let (mut room, ids) = room(&[1, 1]);
+    let (cup, source) = second();
+    room.receive(ids[0], Cup(cup)).unwrap();
+    room.receive(ids[1], Players(vec![ready])).unwrap();
+    room.tick();
+    let view = room.view(ids[0]).unwrap();
+    assert_eq!(view.countdown, None);
+    assert_eq!(view.stations, [[Readiness::Preparing], [Readiness::Ready]]);
+
+    room.receive(ids[0], Players(vec![ready])).unwrap();
+    let mut told = Vec::new();
+    while room.is_in_lobby() {
+        room.tick();
+        told.extend(room.countdown());
+    }
+    assert_eq!(told.len(), 3 * 120);
+    told.dedup();
+    assert_eq!(told, [3, 2, 1]);
+    let race = race(&room, ids[1]);
+    assert_eq!((race.id, race.first, race.track), (RaceId(1), 1, source));
+    assert_eq!(room.state(ids[0]).unwrap().snapshot.tick(), Tick::new(0));
+    assert_eq!(applied(&mut room, ids[0]).len(), 2);
+
+    room.close_race();
+    assert!(room.is_in_lobby());
 }
 
 #[test]

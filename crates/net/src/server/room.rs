@@ -76,7 +76,15 @@ pub(super) async fn run(
                 }
             }
             _ = clock.tick(), if !guests.is_empty() => {
+                let before = room.countdown();
                 room.tick();
+                if room.countdown() != before {
+                    // The next race is for the newest server, where the lobby goes at once.
+                    if departure.is_near() {
+                        room.close_race();
+                    }
+                    tell(&room, &mut guests);
+                }
                 even = !even;
                 if even {
                     send_states(&room, &guests);

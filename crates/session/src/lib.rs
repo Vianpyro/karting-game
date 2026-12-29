@@ -7,7 +7,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sim::{
-    Entrant, Event, Grid, GridSize, KartEvent, KartId, Race, TICKS_PER_SECOND, Tick, Tuning, Wish,
+    Entrant, Event, Grid, GridSize, KartEvent, KartId, Player, Race, Readiness, TICKS_PER_SECOND,
+    Tick, Tuning,
 };
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
@@ -23,6 +24,9 @@ pub const MAX_STATIONS: usize = GRID_PLACES;
 
 /// The race is over this long after its first finish.
 const LAST_CHANCE: i64 = 45 * TICKS_PER_SECOND as i64;
+
+/// In ticks, from the moment everyone is ready to the start.
+pub const COUNTDOWN: u32 = 3 * TICKS_PER_SECOND;
 
 /// A station of a room. It is not given again to another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,8 +61,7 @@ enum Presence {
 #[derive(Clone, Debug)]
 struct Member {
     station: StationId,
-    /// One per player.
-    wanted: Vec<Wish>,
+    players: Vec<Player>,
     presence: Presence,
 }
 
@@ -78,6 +81,8 @@ pub struct Session {
     /// How many karts race at least. Bots drive those that no player has.
     grid: GridSize,
     stage: Stage,
+    /// The ticks left before the next race, once everyone is ready.
+    countdown: Option<u32>,
     /// None until the room takes viewers.
     audience: Option<Audience>,
 }
@@ -135,6 +140,7 @@ impl Session {
             next: 0,
             grid: GridSize::FULL,
             stage: Stage::Lobby,
+            countdown: None,
             audience: None,
         }
     }
@@ -149,7 +155,7 @@ impl Session {
             let station = session.next_id();
             session.members.push(Member {
                 station,
-                wanted: Vec::new(),
+                players: Vec::new(),
                 presence: Presence::Away,
             });
             station
@@ -177,9 +183,10 @@ impl Session {
         let station = self.next_id();
         self.members.push(Member {
             station,
-            wanted: Vec::new(),
+            players: Vec::new(),
             presence: Presence::Here,
         });
+        self.countdown = None;
         Ok(station)
     }
 
@@ -251,6 +258,7 @@ impl Session {
         if audience.is_some_and(|a| a.mark(station, Presence::Here)) {
             return true;
         }
+        self.countdown = None;
         let member = self.member_mut(station);
         member.map(|m| m.presence = Presence::Here).is_some()
     }
@@ -261,11 +269,11 @@ impl Session {
             || self.audience.as_ref().is_some_and(|a| a.has(station))
     }
 
-    /// What the players of a friend chose, from the next race on. A viewer is always alone.
-    pub fn bring(&mut self, station: StationId, mut players: Vec<Wish>) {
+    /// Who plays on the station of a friend, from the next race on. A viewer is always alone.
+    pub fn bring(&mut self, station: StationId, mut players: Vec<Player>) {
         if let Some(member) = self.member_mut(station) {
             players.truncate(GRID_PLACES);
-            member.wanted = players;
+            member.players = players;
         }
     }
 
@@ -294,7 +302,54 @@ impl Session {
     /// Starts a race with everyone who is there, or another one once it is over.
     pub fn start(&mut self, by: StationId, next: NextPlayers) -> Result<(), Refusal> {
         self.check_host(by)?;
-        if self.racing_mut().is_some_and(|racing| !racing.is_over()) {
+        self.depart(next)
+    }
+
+    /// Advances by one tick what comes before a race, which starts once everyone has been ready for
+    /// long enough. An arrival or a change of mind begins it again.
+    pub fn count_down(&mut self) {
+        self.countdown = match self.countdown {
+            _ if self.is_racing_now() || !self.is_everyone_ready() => None,
+            None => Some(COUNTDOWN),
+            Some(left) if left > 1 => Some(left - 1),
+            Some(_) => {
+                let _ = self.depart(NextPlayers::Rotate);
+                None
+            }
+        };
+    }
+
+    /// The ticks left before the next race, once everyone is ready.
+    pub fn countdown(&self) -> Option<u32> {
+        self.countdown
+    }
+
+    /// What those who have these places say. A viewer holds nobody up.
+    pub fn readiness(&self, station: StationId, places: &Range<usize>) -> Vec<Readiness> {
+        match self.members.iter().find(|m| m.station == station) {
+            Some(member) => {
+                let placed = member.players.iter().take(places.len());
+                placed.map(|player| player.readiness).collect()
+            }
+            None => vec![Readiness::Ready; places.len()],
+        }
+    }
+
+    fn is_everyone_ready(&self) -> bool {
+        let mut friends = self
+            .here()
+            .flat_map(|m| &m.players)
+            .take(GRID_PLACES)
+            .peekable();
+        friends.peek().is_some() && friends.all(|player| player.readiness == Readiness::Ready)
+    }
+
+    fn is_racing_now(&self) -> bool {
+        matches!(&self.stage, Stage::Race(racing) if !racing.is_over())
+    }
+
+    fn depart(&mut self, next: NextPlayers) -> Result<(), Refusal> {
+        if self.is_racing_now() {
             return Err(Refusal::Racing);
         }
         self.forget_away();
@@ -316,15 +371,24 @@ impl Session {
                 .collect(),
             first_finish: None,
         }));
+        self.countdown = None;
+        for player in self.members.iter_mut().flat_map(|m| &mut m.players) {
+            player.readiness = Readiness::Preparing;
+        }
         Ok(())
     }
 
     pub fn back_to_lobby(&mut self, by: StationId) -> Result<(), Refusal> {
         self.check_host(by)?;
+        self.close_race();
+        Ok(())
+    }
+
+    /// Goes back to the lobby whatever the host says.
+    pub fn close_race(&mut self) {
         self.count_race();
         self.stage = Stage::Lobby;
         self.forget_away();
-        Ok(())
     }
 
     /// The owner of the queue, or else the friend who has been here longest. A viewer never
@@ -337,14 +401,14 @@ impl Session {
     /// The numbers of those who have a place now. Whoever came first keeps their place when there
     /// are too many, and friends come before viewers.
     pub fn line_up(&self) -> impl Iterator<Item = (StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.wanted.len()));
+        let friends = self.here().map(|m| (m.station, m.players.len()));
         let viewers = self.audience.iter().flat_map(Audience::seated);
         number(friends.chain(viewers.map(|s| (s, 1))))
     }
 
     /// The numbers of the next race. `start` gives exactly these.
     pub fn next_line_up(&self, next: NextPlayers) -> Vec<(StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.wanted.len()));
+        let friends = self.here().map(|m| (m.station, m.players.len()));
         let viewers = self.rotation(next).map_or(Vec::new(), |r| r.seated);
         let viewers = viewers.into_iter().map(|s| (s, 1));
         number(friends.chain(viewers)).collect()
@@ -358,15 +422,15 @@ impl Session {
     fn entrants(&self, line_up: &[(StationId, Range<usize>)]) -> Vec<Entrant> {
         let of = |(station, karts): &(StationId, Range<usize>)| {
             let member = self.members.iter().find(|m| m.station == *station);
-            let wanted = member.map_or(&[][..], |m| &m.wanted);
+            let players = member.map_or(&[][..], |m| &m.players);
             let places = karts.clone().enumerate();
-            places.map(|(n, place)| wanted.get(n).copied().unwrap_or_default().at(place))
+            places.map(|(n, place)| players.get(n).copied().unwrap_or_default().wish.at(place))
         };
         line_up.iter().flat_map(of).collect()
     }
 
     fn rotation(&self, next: NextPlayers) -> Option<Rotation> {
-        let friends = self.here().map(|m| m.wanted.len()).sum();
+        let friends = self.here().map(|m| m.players.len()).sum();
         let audience = self.audience.as_ref()?;
         Some(audience.next(friends, next, |s| self.is_racing(s)))
     }

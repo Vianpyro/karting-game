@@ -237,6 +237,7 @@ pub(crate) enum Act {
     /// The key of [`Act::Back`] is let go, or the window loses it.
     LetGo,
     Start,
+    Ready,
     Karts(isize),
     Page,
     Create,
@@ -257,6 +258,8 @@ pub(crate) enum Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Order {
     Start,
+    /// Whoever asks is ready, or takes it back.
+    Ready,
     /// A cup, by its place.
     Choose(usize, Then),
     Karts(isize),
@@ -433,8 +436,10 @@ fn is_same_step(a: Card, b: Card) -> bool {
 
 impl Front {
     pub(crate) fn act(&mut self, act: Act, around: Around) -> Reply {
-        if act == Act::Start {
-            return self.start(around);
+        match act {
+            Act::Start => return self.start(around),
+            Act::Ready => return Reply::ask(Order::Ready, Touch::Press),
+            _ => {}
         }
         match self {
             Self::Tiles(tile) => {
@@ -493,10 +498,11 @@ impl Front {
     }
 
     fn start(&mut self, around: Around) -> Reply {
-        if around.room == Room::Guest {
-            return Reply::heard(Touch::Refused);
-        }
         *self = Self::Tiles(Tile::Play);
+        // Another station starts the race, unless everyone is ready.
+        if around.room == Room::Guest {
+            return Reply::ask(Order::Ready, Touch::Press);
+        }
         Reply::ask(Order::Start, Touch::Start)
     }
 
@@ -948,7 +954,7 @@ mod tests {
         for room in [Home, Host, Stranded] {
             assert_eq!(press(PLAY, room), (PLAY, Some(Order::Start)));
         }
-        assert_eq!(press(PLAY, Guest), (PLAY, None));
+        assert_eq!(press(PLAY, Guest), (PLAY, Some(Order::Ready)));
         assert_eq!(press(CREATE, Home), (PLAY, Some(Order::Create)));
         assert_eq!(press(JOIN, Home), (Front::Code(Draft::default()), None));
         for front in [CREATE, JOIN] {

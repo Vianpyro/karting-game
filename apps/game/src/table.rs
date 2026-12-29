@@ -13,7 +13,7 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
-use sim::{GridSize, Wish};
+use sim::{GridSize, Player};
 use track::{CupId, GRID_PLACES};
 
 use crate::choice::Offer;
@@ -144,16 +144,14 @@ impl Table {
         let Some(view) = &self.view else {
             return 0..GRID_PLACES;
         };
-        let count = |stations: &[u8]| stations.iter().copied().map(usize::from).sum();
         let you = usize::from(view.you);
-        let first: usize = count(view.stations.get(..you).unwrap_or_default());
-        let others =
-            count(&view.stations) - count(view.stations.get(you..=you).unwrap_or_default());
+        let first: usize = view.crews().take(you).sum();
+        let others = players(view) - view.crews().nth(you).unwrap_or(0);
         first..first + GRID_PLACES.saturating_sub(others)
     }
 
-    /// What each player of this station chose, from the next race on.
-    pub fn bring(&mut self, players: Vec<Wish>) {
+    /// Who plays on this station, from the next race on.
+    pub fn bring(&mut self, players: Vec<Player>) {
         match &self.away {
             Some(online) => online.bring(players),
             None => self.home.tell(StationMessage::Players(players)),
@@ -209,6 +207,13 @@ impl Table {
         }
     }
 
+    /// Runs one tick of what comes before a race. The server does it for its rooms.
+    pub(crate) fn wait(&mut self) {
+        if self.away.is_none() && self.home.room.is_in_lobby() {
+            self.home.room.tick();
+        }
+    }
+
     /// Runs one tick of a race, with what the local players ask.
     pub(crate) fn run(
         &mut self,
@@ -244,7 +249,7 @@ impl Table {
 
 /// Those of every station of the room.
 pub(crate) fn players(view: &RoomView) -> usize {
-    view.stations.iter().copied().map(usize::from).sum()
+    view.crews().sum()
 }
 
 impl Home {
@@ -295,11 +300,14 @@ mod tests {
         assert_eq!((table.cup(), table.track()), (&ids[2], sources[2].as_str()));
         assert_eq!(table.view().unwrap().grid.get(), GRID_PLACES - 4);
 
-        let wish = Wish {
+        let wish = sim::Wish {
             vehicle: Some(sim::Vehicle::Tractor),
-            ..Wish::default()
+            ..sim::Wish::default()
         };
-        table.bring(vec![wish]);
+        table.bring(vec![Player {
+            wish,
+            ..Player::default()
+        }]);
         table.start();
         table.choose(&ids[0]);
         assert_eq!(table.race().unwrap().grid.entrants()[0], wish.at(0));

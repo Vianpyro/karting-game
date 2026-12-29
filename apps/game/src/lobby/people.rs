@@ -3,11 +3,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use net::station::{Invitation, Road};
+use sim::Readiness;
 
 use super::hands::Hands;
 use crate::cardboard::{Kit, Workbench};
 use crate::devices::{Acceleration, Device};
-use crate::paint::{INK, PLAYERS};
+use crate::paint::{INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
@@ -22,6 +23,8 @@ pub(super) struct Panel(Option<Invitation>);
 /// Above the keys that join.
 #[derive(Component)]
 pub(super) struct How;
+
+const READY: Color = Color::srgb(0.13, 0.5, 0.27);
 
 /// More would not fit under the whole line.
 const FEW: usize = 6;
@@ -70,6 +73,12 @@ pub(super) fn spawn(kit: &Kit, menu: &mut ChildSpawnerCommands, texts: &Texts) {
                     kit.key(caps, (texts.lobby.cap)(cap), 2.6);
                 }
             });
+            let again = Node {
+                justify_content: JustifyContent::Center,
+                ..default()
+            };
+            how.spawn((How, again))
+                .with_child(kit.text(texts.lobby.again, 2.2));
         });
         rail.spawn((
             Listed::default(),
@@ -123,6 +132,7 @@ pub(super) struct Listed(Vec<Person>);
 struct Person {
     /// None until a place is free.
     place: Option<usize>,
+    readiness: Readiness,
     name: &'static str,
     /// What drives, or what else has to be known.
     detail: &'static str,
@@ -131,11 +141,15 @@ struct Person {
 }
 
 impl Person {
-    fn elsewhere(place: usize, texts: &Texts) -> Self {
+    fn elsewhere(place: usize, readiness: Readiness, texts: &Texts) -> Self {
         Self {
             place: Some(place),
+            readiness,
             name: texts.lobby.elsewhere,
-            detail: "",
+            detail: match readiness {
+                Readiness::Preparing => "",
+                Readiness::Ready => texts.lobby.ready,
+            },
             acceleration: None,
         }
     }
@@ -174,8 +188,13 @@ impl Person {
         };
         Self {
             place,
+            readiness: player.readiness,
             name,
-            detail: place.map_or(texts.without_place, |_| detail),
+            detail: match (place, player.readiness) {
+                (None, _) => texts.without_place,
+                (Some(_), Readiness::Ready) => texts.ready,
+                (Some(_), Readiness::Preparing) => detail,
+            },
             acceleration: place.and(acceleration),
         }
     }
@@ -200,14 +219,17 @@ impl People<'_> {
         let Some(view) = self.table.view() else {
             return local;
         };
-        let elsewhere = |place| Person::elsewhere(place, settings.texts());
-        let after = view.stations.iter().skip(usize::from(view.you) + 1);
-        let after: usize = after.copied().map(usize::from).sum();
+        let elsewhere =
+            |(place, said): (usize, &Readiness)| Person::elsewhere(place, *said, settings.texts());
+        let you = usize::from(view.you);
+        let before = view.stations.iter().take(you).flatten();
+        let after = view.stations.iter().skip(you + 1).flatten();
         let next = first + local.iter().filter(|person| person.place.is_some()).count();
-        let before = (0..first).map(elsewhere);
-        before
+        (0..)
+            .zip(before)
+            .map(elsewhere)
             .chain(local)
-            .chain((next..next + after).map(elsewhere))
+            .chain((next..).zip(after).map(elsewhere))
             .collect()
     }
 }
@@ -279,7 +301,10 @@ fn person(
         ..default()
     };
     list.spawn(row).with_children(|row| {
-        badge(kit, row, person.place, BADGE);
+        let mut badge = badge(kit, row, person.place, BADGE);
+        if person.readiness == Readiness::Ready {
+            badge.with_children(|badge| tick(badge, 0.62 * BADGE));
+        }
         row.spawn(words).with_children(|words| {
             words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
             words.spawn((kit.text(person.detail, 2.6), TextLayout::no_wrap()));
@@ -307,7 +332,12 @@ fn person(
 pub(super) const BADGE: f32 = 4.0;
 
 /// The number of a player, in the colour of their kart.
-pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usize>, size: f32) {
+pub(super) fn badge<'a>(
+    kit: &Kit,
+    row: &'a mut ChildSpawnerCommands,
+    place: Option<usize>,
+    size: f32,
+) -> EntityCommands<'a> {
     // A head can take the place of the number without moving the list.
     let badge = Node {
         width: vmin(size),
@@ -322,10 +352,42 @@ pub(super) fn badge(kit: &Kit, row: &mut ChildSpawnerCommands, place: Option<usi
     let paper = kit.palette().paper;
     let color = place.and_then(|place| PLAYERS.get(place).copied());
     let number = place.map_or("–".into(), |place| (place + 1).to_string());
-    row.spawn((
+    let mut badge = row.spawn((
         badge,
         BackgroundColor(color.unwrap_or(paper)),
         BorderColor::all(paper),
-    ))
-    .with_child(kit.ink(number, 0.65 * size, INK));
+    ));
+    badge.with_child(kit.ink(number, 0.65 * size, INK));
+    badge
+}
+
+fn tick(badge: &mut ChildSpawnerCommands, size: f32) {
+    let disc = Node {
+        position_type: PositionType::Absolute,
+        right: vmin(-0.45 * size),
+        bottom: vmin(-0.35 * size),
+        width: vmin(size),
+        height: vmin(size),
+        border_radius: BorderRadius::MAX,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    // Two sides of a small rectangle that is turned.
+    let mark = Node {
+        width: vmin(0.34 * size),
+        height: vmin(0.62 * size),
+        margin: UiRect::bottom(vmin(0.14 * size)),
+        border: UiRect {
+            right: vmin(0.15 * size),
+            bottom: vmin(0.15 * size),
+            ..default()
+        },
+        ..default()
+    };
+    badge.spawn((disc, BackgroundColor(READY))).with_child((
+        mark,
+        BorderColor::all(PAPER),
+        UiTransform::from_rotation(Rot2::degrees(45.0)),
+    ));
 }

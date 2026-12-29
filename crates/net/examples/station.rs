@@ -10,6 +10,7 @@ use std::time::Duration;
 use input::{Button, Pedal};
 use net::station::{Invitation, Phones, Reach, StationError};
 use protocol::pairing::{Ask, Line, Menu, Seat, Standings};
+use sim::Readiness;
 
 fn main() -> Result<(), StationError> {
     let server = std::env::args().nth(1).unwrap_or_default();
@@ -20,6 +21,7 @@ fn main() -> Result<(), StationError> {
     let phones = Phones::open_on(&server, reach)?;
     let (mut invitation, mut input) = (Invitation::Unavailable, None);
     let mut time = None;
+    let mut readiness = Readiness::default();
     phones.show(Menu::Open);
     loop {
         let now = phones.invitation();
@@ -31,15 +33,20 @@ fn main() -> Result<(), StationError> {
         }
         for (_, ask) in phones.take_asks() {
             println!("{ask:?}");
-            if ask == Ask::Start {
-                phones.show(Menu::Closed);
-                input = None;
+            match ask {
+                Ask::Start => {
+                    phones.show(Menu::Closed);
+                    input = None;
+                }
+                Ask::Ready => readiness = readiness.other(),
+                _ => {}
             }
         }
         if let Some(phone) = phones.connected().first() {
             let seat = Seat::Playing {
                 number: 1,
                 color: [255, 184, 26],
+                readiness: Some(readiness),
             };
             phones.seat(*phone, seat);
             let now = (phones.take(*phone), phones.standings(*phone));
