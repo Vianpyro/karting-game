@@ -9,9 +9,11 @@ use sim::{Driver, Entrant, Event, Grid, GridSize, KartEvent, Motion, Race, Tick,
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
-/// The first format, from version 0.28 on. It must be read for ever, even once tracks are described
-/// another way.
-const FIRST: &[u8] = include_bytes!("tapes/1.tape");
+/// Each format. They must be read for ever, even once tracks are described another way.
+const FORMATS: [&[u8]; 2] = [
+    include_bytes!("tapes/1.tape"),
+    include_bytes!("tapes/2.tape"),
+];
 
 fn start(karts: usize) -> Race {
     let track = Arc::new(Track::parse(HOUSE).unwrap());
@@ -229,6 +231,7 @@ fn a_file_keeps_every_event_and_every_motion() {
         KartEvent::Returned,
         KartEvent::Lap(2),
         KartEvent::Finished,
+        KartEvent::Struck(3.5),
     ];
     let contact = Event::Contact {
         karts: [one, other],
@@ -351,7 +354,7 @@ fn a_playback_goes_to_any_tick_and_stays_at_the_end() {
 }
 
 /// Everyone in every vehicle, for three seconds after the start.
-fn first() -> (Tape, Label) {
+fn everyone() -> (Tape, Label) {
     let entrants = Driver::ALL.iter().zip(Vehicle::ALL.iter().cycle());
     let entrants = entrants.map(|(driver, vehicle)| Entrant {
         driver: *driver,
@@ -360,8 +363,12 @@ fn first() -> (Tape, Label) {
     let grid = Grid::try_from(entrants.collect::<Vec<_>>()).unwrap();
     let mut race = start(10).with(grid);
     let mut tape = blank(&race, 2);
-    for _ in 0..6 * 120 {
-        let (inputs, events) = step(&mut race);
+    let struck = Event::Kart(race.karts().next().unwrap().0, KartEvent::Struck(3.5));
+    for tick in 0..6 * 120 {
+        let (inputs, mut events) = step(&mut race);
+        if tick == 700 {
+            events.push(struck);
+        }
         tape.watch(&race, &inputs, &events);
     }
     let label = tape.label("house".into(), 1_798_500_000);
@@ -372,13 +379,20 @@ fn first() -> (Tape, Label) {
 #[test]
 #[ignore = "writes the file that the next test reads"]
 fn write_the_file_of_this_format() {
-    let (tape, label) = first();
-    std::fs::write("tests/tapes/1.tape", tape.encode(&label)).unwrap();
+    let (tape, label) = everyone();
+    std::fs::write("tests/tapes/2.tape", tape.encode(&label)).unwrap();
 }
 
 #[test]
-fn the_first_format_is_still_read() {
-    let (tape, label) = Tape::decode(FIRST).unwrap();
+fn every_format_is_still_read() {
+    for (file, has_walls) in FORMATS.into_iter().zip([false, true]) {
+        assert_eq!(is_read(file), has_walls);
+    }
+}
+
+/// Whether karts hit walls in the file.
+fn is_read(file: &[u8]) -> bool {
+    let (tape, label) = Tape::decode(file).unwrap();
     assert_eq!(
         (label.raced_at, label.track.as_str()),
         (1_798_500_000, "house")
@@ -406,9 +420,9 @@ fn the_first_format_is_still_read() {
     assert_eq!(names, expected);
     let length = race.track().length();
     let from: Vec<_> = race.karts().map(|(_, kart)| kart.body().position).collect();
-    let mut happened = 0;
+    let mut happened = Vec::new();
     while !playback.is_over() {
-        happened += playback.step().len();
+        happened.extend(playback.step());
     }
     let gone = playback
         .race()
@@ -418,7 +432,9 @@ fn the_first_format_is_still_read() {
     let gone: Vec<_> = gone.collect();
     assert!(length > 400.0, "{length}");
     assert!(gone.iter().all(|gone| *gone > 5.0), "{gone:?}");
-    assert!(happened > 0);
+    assert!(!happened.is_empty());
+    let struck = |event: &Event| matches!(event, Event::Kart(_, KartEvent::Struck(3.5)));
+    happened.iter().any(struck)
 }
 
 /// Two karts at the start, which is quick to read.
@@ -462,9 +478,11 @@ proptest! {
 fn another_file_is_refused() {
     let refused = |bytes: &[u8]| Tape::decode(bytes).err();
     assert_eq!(refused(b"KART\x05\x00"), Some(DecodeError::NotARecording));
-    let mut later = FIRST.to_vec();
-    later[4] = 2;
-    assert_eq!(refused(&later), Some(DecodeError::Format(2)));
-    let longer = [FIRST, &[0]].concat();
+    for format in [0, 3] {
+        let mut unknown = FORMATS[0].to_vec();
+        unknown[4] = format;
+        assert_eq!(refused(&unknown), Some(DecodeError::Format(format.into())));
+    }
+    let longer = [FORMATS[0], &[0]].concat();
     assert_eq!(refused(&longer), Some(DecodeError::Trailing));
 }
