@@ -90,7 +90,7 @@ fn a_tape_looks_like_its_race() {
     let bytes = raced.tape.encode(&label());
     for tape in [raced.tape.clone(), Tape::decode(&bytes).unwrap().0] {
         let mut playback = Playback::new(Arc::new(tape));
-        let mut furthest = 0.0_f32;
+        let (mut furthest, mut turned) = (0.0_f32, 0.0_f32);
         while !playback.is_over() {
             let events = playback.step();
             let tick = playback.race().tick().count() as usize;
@@ -110,10 +110,17 @@ fn a_tape_looks_like_its_race() {
                 assert_eq!(is_waiting(seen), is_waiting(raced));
                 let away = seen.body().position.distance(raced.body().position);
                 furthest = furthest.max(away);
+                turned = turned.max((seen.body().steer - raced.body().steer).abs());
+                if let (Motion::Drifting { charge: a, .. }, Motion::Drifting { charge: b, .. }) =
+                    (seen.motion(), raced.motion())
+                {
+                    assert!(a.0.abs_diff(b.0) <= 6, "at tick {tick}");
+                }
                 assert!(seen.body().orientation.dot(raced.body().orientation).abs() > 0.99);
             }
         }
         assert!(furthest < 0.12, "{furthest}");
+        assert!(turned < 0.02, "{turned}");
         let fell = |event: &Event| matches!(event, Event::Kart(_, KartEvent::Fell));
         assert!(raced.events.iter().flatten().any(fell));
     }
@@ -178,6 +185,154 @@ fn what_the_server_takes_back_is_forgotten() {
     race.restore(&early).unwrap();
     run(&mut race, &mut tape, 600);
     assert!(tape.encode(&label()) == once);
+}
+
+#[test]
+fn a_tick_that_comes_again_replaces_the_first_one() {
+    let mut race = start(2);
+    let mut tape = blank(&race, 1);
+    let asked = [DriveInput::default(); 2];
+    let fell = Event::Kart(race.karts().next().unwrap().0, KartEvent::Fell);
+    tape.watch(&race, &asked, &[fell]);
+    assert_eq!(count(&tape), 0, "nothing happens on the grid");
+    for _ in 0..3 {
+        step(&mut race);
+    }
+    tape.watch(&race, &asked, &[]);
+    for _ in 0..2 {
+        tape.watch(&race, &asked, &[fell]);
+        let bytes = tape.encode(&tape.label("house".into(), 0));
+        assert_eq!(count(&Tape::decode(&bytes).unwrap().0), 1);
+    }
+}
+
+#[test]
+fn a_file_keeps_every_event_and_every_motion() {
+    use sim::{Boost, BoostCause, Charge, Side};
+    let mut race = start(2);
+    let mut tape = blank(&race, 1);
+    let [one, other] = [0, 1].map(|kart| race.grid().kart(kart).unwrap());
+    let events = [
+        KartEvent::Boosted(BoostCause::Start),
+        KartEvent::Boosted(BoostCause::Drift(Boost::Small)),
+        KartEvent::Boosted(BoostCause::Drift(Boost::Large)),
+        KartEvent::Boosted(BoostCause::Pad),
+        KartEvent::DriftStarted(Side::Left),
+        KartEvent::DriftStarted(Side::Right),
+        KartEvent::DriftEnded(None),
+        KartEvent::DriftEnded(Some(Boost::Small)),
+        KartEvent::DriftEnded(Some(Boost::Large)),
+        KartEvent::LeftGround,
+        KartEvent::Landed,
+        KartEvent::Fell,
+        KartEvent::PutBack,
+        KartEvent::Returned,
+        KartEvent::Lap(2),
+        KartEvent::Finished,
+    ];
+    let contact = Event::Contact {
+        karts: [one, other],
+        normal: glam::Vec3::X,
+        speed: 4.5,
+    };
+    let events = events.map(|event| Event::Kart(other, event)).into_iter();
+    let events: Vec<_> = events.chain([contact]).collect();
+    let since = Tick::new(1);
+    let charge = Charge(40);
+    let motions = [
+        Motion::OnGrid { pressed: None },
+        Motion::OnGrid {
+            pressed: Some(since),
+        },
+        Motion::Rolling,
+        Motion::Drifting {
+            side: Side::Left,
+            charge,
+        },
+        Motion::Drifting {
+            side: Side::Right,
+            charge,
+        },
+        Motion::Settling,
+        Motion::Airborne {
+            left: race.karts().next().unwrap().1.progress().spot(),
+        },
+        Motion::Stranded { since },
+        Motion::Respawning {
+            until: Tick::new(90),
+        },
+    ];
+    for (motion, tick) in motions.iter().zip(50..) {
+        let mut state = race.snapshot();
+        state.tick = Tick::new(tick);
+        state.karts[0].motion = *motion;
+        race.restore(&state).unwrap();
+        tape.watch(&race, &[DriveInput::default(); 2], &events);
+    }
+    let bytes = tape.encode(&tape.label("house".into(), 0));
+    let mut playback = Playback::new(Arc::new(Tape::decode(&bytes).unwrap().0));
+    playback.seek(Tick::new(49));
+    for motion in motions {
+        assert_eq!(playback.step(), events);
+        assert_eq!(playback.race().karts().next().unwrap().1.motion(), motion);
+    }
+    assert!(playback.is_over());
+}
+
+/// How many events a tape tells.
+fn count(tape: &Tape) -> usize {
+    let mut playback = Playback::new(Arc::new(tape.clone()));
+    let mut events = 0;
+    while !playback.is_over() {
+        events += playback.step().len();
+    }
+    events
+}
+
+#[test]
+fn half_an_hour_is_kept() {
+    let mut race = start(1);
+    let mut tape = blank(&race, 1);
+    let last = 30 * 60 * 120;
+    for tick in [last, last + 1, last + 6] {
+        let mut state = race.snapshot();
+        state.tick = Tick::new(tick);
+        race.restore(&state).unwrap();
+        tape.watch(&race, &[DriveInput::default()], &[]);
+        assert_eq!(tape.last(), Tick::new(last));
+    }
+}
+
+#[test]
+fn a_kart_stays_on_its_fork() {
+    let mut race = start(1);
+    let mut tape = blank(&race, 1);
+    let mut state = race.snapshot();
+    state.tick = Tick::new(6);
+    state.karts[0].progress.way = track::Way::Fork(0);
+    state.karts[0].progress.distance = 1.0;
+    race.restore(&state).unwrap();
+    tape.watch(&race, &[DriveInput::default()], &[]);
+    let (tape, _) = Tape::decode(&tape.encode(&tape.label("house".into(), 0))).unwrap();
+    let mut playback = Playback::new(Arc::new(tape));
+    playback.seek(Tick::new(6));
+    let way = playback.race().karts().next().unwrap().1.progress().way;
+    assert_eq!(way, track::Way::Fork(0));
+}
+
+#[test]
+fn the_players_are_among_the_karts() {
+    let tape = blank(&start(2), 2);
+    assert_eq!(tape.source(), HOUSE);
+    let read = |players| {
+        let mut label = tape.label("house".into(), 0);
+        label.standings = vec![label.standings[0]; players];
+        Tape::decode(&tape.encode(&label)).map(|(tape, _)| tape.players())
+    };
+    assert_eq!(read(2).unwrap(), 0..2);
+    for players in [0, 3] {
+        assert_eq!(read(players), Err(DecodeError::Invalid("players")));
+    }
 }
 
 #[test]
@@ -266,19 +421,40 @@ fn the_first_format_is_still_read() {
     assert!(happened > 0);
 }
 
+/// Two karts at the start, which is quick to read.
+static SHORT: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let mut race = start(2);
+    let mut early = race.snapshot();
+    early.tick = Tick::new(330);
+    race.restore(&early).unwrap();
+    let mut tape = blank(&race, 1);
+    for _ in 0..90 {
+        let (inputs, events) = step(&mut race);
+        tape.watch(&race, &inputs, &events);
+    }
+    tape.encode(&tape.label("house".into(), 1))
+});
+
 proptest! {
+    // The fuzz target of the tape tries many more.
+    #![proptest_config(ProptestConfig::with_cases(64))]
     #[test]
-    fn a_damaged_file_is_refused_or_played(at in 0..FIRST.len(), byte: u8, cut in 0..FIRST.len()) {
-        let mut bytes = FIRST.to_vec();
+    fn a_damaged_file_is_refused_or_played(
+        at in 0..SHORT.len(),
+        byte: u8,
+        cut in 0..SHORT.len(),
+    ) {
+        let mut bytes = SHORT.clone();
         bytes[at] = byte;
         if let Ok((tape, label)) = Tape::decode(&bytes) {
             tape.label(label.track, 0);
             let mut playback = Playback::new(Arc::new(tape));
+            playback.seek(Tick::new(320));
             while !playback.is_over() {
                 playback.step();
             }
         }
-        prop_assert!(Tape::decode(&bytes[..cut]).is_err());
+        prop_assert!(Tape::decode(&SHORT[..cut]).is_err());
     }
 }
 

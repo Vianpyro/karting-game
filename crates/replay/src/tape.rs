@@ -81,11 +81,12 @@ impl Tape {
     /// Keeps what a tick led to. The server may have moved the race back.
     pub fn watch(&mut self, race: &Race, asked: &[DriveInput], events: &[Event]) {
         let now = race.tick();
-        if now > LAST {
+        // The first state, on the grid, always stays.
+        if now == Tick::default() || now > LAST {
             return;
         }
         let before = self.passing.take().filter(|still| still.state.tick < now);
-        while self.states.len() > 1 && self.last() >= now {
+        while self.last() >= now {
             self.states.pop();
         }
         let known = self.events.partition_point(|(at, _)| *at < now);

@@ -128,6 +128,7 @@ struct Table {
 
 enum Activity {
     Race(Live),               // a prediction, and at home its recording
+    Film(Playback),           // the tape of a race that is over
     Workshop(Timeline),       // development builds only
 }
 
