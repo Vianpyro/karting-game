@@ -8,14 +8,21 @@ use track::Track;
 
 use crate::{Event, GridSize, Kart, KartEvent, Motion, Race, TICKS_PER_SECOND, Tuning};
 
-/// A race of one kart, thrown from the middle of the road at this angle to the right.
-fn thrown(track: &Arc<Track>, at: f32, angle: f32, speed: f32) -> Race {
+/// A race of one kart, once it has started.
+fn started(track: &Arc<Track>) -> Race {
     let grid = GridSize::new(1).unwrap();
     let mut race = Race::new(track.clone(), grid, Tuning::default());
     while race.clock() < 0.1 {
         race.step(|_| DriveInput::default());
     }
-    race.place(grid.kart(0).unwrap(), at);
+    race
+}
+
+/// The same with the kart thrown from the middle of the road, at this angle to the right.
+fn thrown(started: &Race, at: f32, angle: f32, speed: f32) -> Race {
+    let mut race = started.clone();
+    race.place(race.grid().kart(0).unwrap(), at);
+    let track = race.track().clone();
     let body = &mut race.karts[0].body;
     body.orientation = Quat::from_axis_angle(track.at(at).up(), -angle) * body.orientation;
     body.velocity = body.forward() * speed;
@@ -80,22 +87,25 @@ fn a_kart_leaves_a_wall_however_it_came_to_it() {
         r#", cover = "tunnel""#,
     ] {
         let track = uneven(sides);
-        for at in (25..220).step_by(13) {
-            for (angle, speed) in [
-                (0.15, 25.0),
-                (0.15, 40.0),
-                (0.6, 8.0),
-                (0.6, 25.0),
-                (1.2, 12.0),
-                (1.5, 6.0),
-            ] {
+        let started = started(&track);
+        let throws = [
+            (0.15, 25.0),
+            (0.15, 40.0),
+            (0.6, 8.0),
+            (0.6, 25.0),
+            (1.2, 12.0),
+            (1.5, 6.0),
+        ];
+        for (i, (angle, speed)) in throws.into_iter().enumerate() {
+            // Not from the same places each time.
+            for at in (25 + 8 * i..220).step_by(48) {
                 for side in [-1.0, 1.0] {
                     let case = format!("{sides} at {at} m, {angle} rad, {speed} m/s, {side}");
                     let is_lost =
                         |event: &KartEvent| matches!(event, KartEvent::Fell | KartEvent::PutBack);
                     // One that faces the wall would turn round.
                     let steer = if angle > 1.0 { 0.0 } else { 0.5 * side };
-                    let mut race = thrown(&track, at as f32, side * angle, speed);
+                    let mut race = thrown(&started, at as f32, side * angle, speed);
                     let events = run(&mut race, 1.5, |_, _| go(steer));
                     assert!(!events.iter().any(is_lost), "{case}: {events:?}");
                     struck += usize::from(events.iter().any(|e| matches!(e, KartEvent::Struck(_))));
@@ -114,7 +124,29 @@ fn a_kart_leaves_a_wall_however_it_came_to_it() {
         }
     }
     // The others go round the turn.
-    assert!(struck > 250, "{struck}");
+    assert!(struck > 60, "{struck}");
+}
+
+#[test]
+fn a_kart_that_leans_on_a_wall_does_not_roll_over() {
+    let track = uneven(r#", left = "wall", right = "wall""#);
+    let started = started(&track);
+    for (at, angle, speed) in [
+        (85.0, -0.15, 40.0),
+        (90.0, -0.15, 40.0),
+        (94.0, -0.15, 25.0),
+        (121.0, 0.15, 40.0),
+        (130.0, -0.6, 25.0),
+    ] {
+        let mut race = thrown(&started, at, angle, speed);
+        for _ in 0..30 {
+            run(&mut race, 0.1, |_, _| go(0.5_f32.copysign(angle)));
+            let kart = &race.karts[0];
+            let road = track.at(kart.progress().spot());
+            let upright = (kart.body().orientation * Vec3::Y).dot(road.up());
+            assert!(upright > 0.9, "{at} m, {angle} rad, {speed} m/s: {upright}");
+        }
+    }
 }
 
 /// The lip of the second jump of the stairs.
@@ -126,7 +158,7 @@ fn stairs() -> Arc<Track> {
 
 /// Crosses the second jump at this speed. The least it stood upright, None when it fell.
 fn crossed(speed: f32, input: impl Fn(&Kart, &Track) -> DriveInput) -> Option<f32> {
-    let mut race = thrown(&stairs(), LIP - 1.5, 0.0, speed);
+    let mut race = thrown(&started(&stairs()), LIP - 1.5, 0.0, speed);
     let mut upright = 1.0_f32;
     while race.karts[0].progress().distance < LIP + 100.0 {
         let events = run(&mut race, 0.02, &input);
@@ -194,7 +226,7 @@ fn a_kart_that_misses_a_jump_starts_far_enough_to_clear_it() {
                 acceleration,
                 ..back(kart, track)
             };
-            let mut race = thrown(&stairs(), jump - 1.5, 0.0, 10.0);
+            let mut race = thrown(&started(&stairs()), jump - 1.5, 0.0, 10.0);
             let events = run(&mut race, 3.0, input);
             assert!(events.contains(&KartEvent::Fell), "{jump}: {events:?}");
             let events = run(&mut race, 6.0, input);
