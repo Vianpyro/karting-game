@@ -55,7 +55,6 @@ pub(super) fn plugin(app: &mut App) {
                 prepare,
                 hang,
                 cut,
-                curtain::open,
             )
                 .chain()
                 .after(Build)
@@ -64,6 +63,13 @@ pub(super) fn plugin(app: &mut App) {
                 .run_if(in_state(Screen::Lobby))
                 .run_if(resource_exists::<Stage>)
                 .run_if(resource_exists::<Assets<Cutout>>),
+        )
+        .add_systems(
+            Update,
+            curtain::open
+                .after(cut)
+                .before(Arrange)
+                .run_if(in_state(Screen::Lobby)),
         )
         .add_systems(FixedUpdate, play.run_if(in_state(Screen::Lobby)))
         .add_systems(OnExit(Screen::Lobby), close);
@@ -782,7 +788,11 @@ pub(in crate::lobby) mod tests {
 
     fn curtains(app: &mut App) -> usize {
         let world = app.world_mut();
-        world.query::<&curtain::Curtain>().iter(world).count()
+        world
+            .query::<&curtain::Until>()
+            .iter(world)
+            .filter(|until| **until == curtain::Until::Taken)
+            .count()
     }
 
     fn pictures(app: &mut App) -> Vec<Visibility> {

@@ -90,8 +90,7 @@ impl Offer {
 }
 
 /// Reads what the game has, unless it was done.
-pub(crate) fn read_catalogue(app: &mut App) {
-    let world = app.world_mut();
+pub(crate) fn read_catalogue(world: &mut World) {
     if world.contains_resource::<Offer>() {
         return;
     }
@@ -117,14 +116,24 @@ pub(crate) mod tests {
 
     /// A game with this many cups. The second one is a draft, and the third has two tracks.
     pub(crate) fn offer_of(cups: usize, steps: Steps) -> Offer {
+        offer_named(cups, steps, |n| [format!("Cup {n}"), format!("Coupe {n}")])
+    }
+
+    /// Each cup has a name in English, then in French.
+    pub(crate) fn offer_named(
+        cups: usize,
+        steps: Steps,
+        name: impl Fn(usize) -> [String; 2],
+    ) -> Offer {
         let tracks: Vec<_> = (0..=cups).map(|n| format!("t{n}")).collect();
         let cups = (0..cups).map(|n| {
             let named = |id: &str| format!("id = \"{id}\", name = {{ en = \"The {id}\", fr = \"La {id}\" }}");
             let more = if n == 2 { &tracks[cups..] } else { &[] };
             let held = [&tracks[n..=n], more].concat();
+            let [en, fr] = name(n);
             let held: Vec<_> = held.iter().map(|id| format!("{{ {} }}", named(id))).collect();
             format!(
-                "[[cups]]\nid = \"c{n}\"\nname = {{ en = \"Cup {n}\", fr = \"Coupe {n}\" }}\ndraft = {}\ntracks = [{}]\n",
+                "[[cups]]\nid = \"c{n}\"\nname = {{ en = \"{en}\", fr = \"{fr}\" }}\ndraft = {}\ntracks = [{}]\n",
                 n == 1,
                 held.join(", ")
             )
