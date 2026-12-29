@@ -1,5 +1,6 @@
 //! The track file: roads made of pieces laid one after the other on a grid. Each piece starts where
-//! the previous one ends, and its height, banking and width ease into those of its neighbours.
+//! the previous one ends, and its height, banking and width ease into those of its neighbours. A lap
+//! that does not come back to its start is a stage.
 
 use std::f32::consts::FRAC_PI_2;
 use std::ops::{Range, RangeInclusive};
@@ -8,9 +9,9 @@ use glam::{IVec2, Vec2, Vec3};
 use serde::Deserialize;
 
 use crate::VERGE;
-use crate::build::{BoostPad, ItemRow, Tunnel, Visibility, Wall};
+use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
 use crate::road::{Curve, Station};
-use crate::track::{Track, TrackError, Way, check_forks};
+use crate::track::{Route, Track, TrackError, Way, check_forks};
 
 /// Half the side of a cell. Roads go from the middle of one side to the middle of another, so every
 /// end is a whole number of these.
@@ -22,6 +23,7 @@ const LEVELS: RangeInclusive<i32> = 0..=40;
 const FURTHEST: i32 = 100;
 const PIECES: RangeInclusive<usize> = 1..=256;
 const SIZES: RangeInclusive<u8> = 1..=4;
+const JUMPS: RangeInclusive<u8> = 1..=2;
 /// Between two stations of a piece, in metres.
 const STEP: f32 = 0.25;
 /// Half cells that a shift goes ahead, then aside.
@@ -38,7 +40,7 @@ struct Definition {
     forks: Vec<Fork>,
 }
 
-/// Starts at the line and comes back to it.
+/// Comes back to its start, or is raced once.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lap {
@@ -109,6 +111,8 @@ enum Shape {
         #[serde(default)]
         lean: Lean,
     },
+    /// No road for this many cells.
+    Jump { cells: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -271,9 +275,15 @@ impl Edge {
             level: self.level + i32::from(piece.rise),
             facing: match piece.shape {
                 Shape::Turn { to, .. } => self.facing.turned(to),
-                Shape::Straight | Shape::Shift { .. } => self.facing,
+                Shape::Straight | Shape::Shift { .. } | Shape::Jump { .. } => self.facing,
             },
         }
+    }
+}
+
+impl Piece {
+    fn is_jump(&self) -> bool {
+        matches!(self.shape, Shape::Jump { .. })
     }
 }
 
@@ -287,6 +297,7 @@ impl Shape {
                 IVec2::new(radius, to.sign() * radius)
             }
             Self::Shift { to, .. } => IVec2::new(SHIFT.x, to.sign() * SHIFT.y),
+            Self::Jump { cells } => IVec2::new(2 * i32::from(cells), 0),
         }
     }
 
@@ -294,7 +305,7 @@ impl Shape {
     fn length(self) -> f32 {
         let reach = self.reach().as_vec2().abs() * HALF_CELL;
         match self {
-            Self::Straight => reach.x,
+            Self::Straight | Self::Jump { .. } => reach.x,
             Self::Turn { .. } => reach.x * FRAC_PI_2,
             Self::Shift { .. } => 2.0 * bend(reach) * (2.0 * (reach.y / reach.x).atan()),
         }
@@ -308,7 +319,7 @@ impl Shape {
             Vec2::new(radius * sin, (radius * (1.0 - cos)).copysign(reach.y))
         };
         match self {
-            Self::Straight => Vec2::new(along, 0.0),
+            Self::Straight | Self::Jump { .. } => Vec2::new(along, 0.0),
             Self::Turn { .. } => arc(reach.x, along),
             Self::Shift { .. } => {
                 let radius = bend(reach.abs());
@@ -325,7 +336,7 @@ impl Shape {
     /// The banking in radians, `share` of the way through. Positive lowers the right side.
     fn bank(self, share: f32) -> f32 {
         let (to, lean) = match self {
-            Self::Straight => return 0.0,
+            Self::Straight | Self::Jump { .. } => return 0.0,
             Self::Turn { to, lean, .. } => (to, lean),
             Self::Shift { to, lean } => (to, lean),
         };
@@ -367,11 +378,13 @@ impl Track {
         check_forks(forks.len())?;
         let pieces = &definition.lap.pieces;
         let edges = edges(definition.lap.from, pieces)?;
-        if edges[0] != edges[pieces.len()] {
-            return Err(TrackError::Open);
-        }
-        let laid = Laid::new(&edges, pieces, Ends::Closed);
-        let mut track = Self::around(definition.theme, &laid.curve)?;
+        let (route, ends) = if edges[0] == edges[pieces.len()] {
+            (Route::Circuit, Ends::Closed)
+        } else {
+            (Route::Stage, Ends::Open([0.0; 2]))
+        };
+        let laid = Laid::new(&edges, pieces, ends);
+        let mut track = Self::along(definition.theme, &laid.curve, route)?;
         let mut built = Built::default();
         laid.equip(&mut track, Way::Lap, pieces, &mut built)?;
 
@@ -379,17 +392,17 @@ impl Track {
             let wrong = |e| TrackError::Fork(i, Box::new(e));
             let own = self::edges(fork.from, &fork.pieces).map_err(wrong)?;
             let on_lap = |edge: &Edge| edges.iter().position(|other| other == edge);
-            let ends = on_lap(&own[0]).zip(on_lap(&own[fork.pieces.len()]));
-            let (leaves, joins) = ends.ok_or_else(|| wrong(TrackError::ForkEnds))?;
+            let met = on_lap(&own[0]).zip(on_lap(&own[fork.pieces.len()]));
+            let (leaves, joins) = met.ok_or_else(|| wrong(TrackError::ForkEnds))?;
             let distances = [leaves, joins].map(|edge| laid.start_of(edge));
             track.check_ends(distances).map_err(wrong)?;
-            let climbs = [leaves, joins].map(|edge| climb_at(pieces, edge, Ends::Closed));
+            let climbs = [leaves, joins].map(|edge| climb_at(pieces, edge, ends));
             let own = Laid::new(&own, &fork.pieces, Ends::Open(climbs));
             let way = track.add_fork(distances, fork.visibility, &own.curve)?;
             own.equip(&mut track, way, &fork.pieces, &mut built)
                 .map_err(wrong)?;
         }
-        track.build(built.tunnels, built.walls)?;
+        track.build(built.tunnels, built.walls, built.gaps)?;
         Ok(track)
     }
 }
@@ -398,6 +411,7 @@ impl Track {
 struct Built {
     tunnels: Vec<Tunnel>,
     walls: Vec<Wall>,
+    gaps: Vec<Gap>,
 }
 
 /// Where each piece starts, then where the last one ends.
@@ -406,6 +420,14 @@ fn edges(from: From, pieces: &[Piece]) -> Result<Vec<Edge>, TrackError> {
     for (i, piece) in pieces.iter().enumerate() {
         if matches!(piece.shape, Shape::Turn { size, .. } if !SIZES.contains(&size)) {
             return Err(TrackError::TurnSize(i));
+        }
+        if let Shape::Jump { cells } = piece.shape
+            && (!JUMPS.contains(&cells)
+                || piece.on.is_some()
+                || i.checked_sub(1)
+                    .is_some_and(|before| pieces[before].is_jump()))
+        {
+            return Err(TrackError::Jump(i));
         }
         let edge = edges[i].after(piece);
         if edge.at.abs().max_element() > FURTHEST || !LEVELS.contains(&edge.level) {
@@ -432,13 +454,32 @@ fn beside(pieces: &[Piece], edge: usize, ends: Ends) -> [Option<&Piece>; 2] {
 }
 
 /// How steep the road is at an edge, in metres up for each metre ahead. A road that goes on climbing
-/// keeps climbing there. At the top, at the bottom and beside a level piece, it is level.
+/// keeps climbing there. At the top, at the bottom and beside a level piece, it is level. Before and
+/// after a jump, it goes on as it was.
 fn climb_at(pieces: &[Piece], edge: usize, ends: Ends) -> f32 {
     let climb = |piece: &Piece| f32::from(piece.rise) * LEVEL / piece.shape.length();
-    match (
-        beside(pieces, edge, ends).map(|piece| piece.map(climb)),
-        ends,
-    ) {
+    let around = beside(pieces, edge, ends);
+    if let [Some(before), Some(after)] = around
+        && before.is_jump() != after.is_jump()
+    {
+        let (road, other) = if after.is_jump() {
+            (before, (edge + pieces.len() - 1) % pieces.len())
+        } else {
+            (after, edge + 1)
+        };
+        let is_between_jumps = beside(pieces, other, ends)
+            .into_iter()
+            .flatten()
+            .any(Piece::is_jump);
+        let climb = climb(road);
+        return if is_between_jumps {
+            climb
+        } else {
+            // The slope at which a cubic is no longer curved.
+            (3.0 * climb - climb_at(pieces, other, ends)) / 2.0
+        };
+    }
+    match (around.map(|piece| piece.map(climb)), ends) {
         ([Some(before), Some(after)], _) => {
             // The harmonic mean keeps the height between those of the two ends.
             if before.min(after) > 0.0 || before.max(after) < 0.0 {
@@ -561,6 +602,10 @@ impl Laid {
             let [from, to] = stretch(&run);
             built.tunnels.push(Tunnel { way, from, to });
         }
+        for run in runs(pieces, Piece::is_jump) {
+            let [from, to] = [run.start, run.end].map(|piece| self.start_of(piece));
+            built.gaps.push(track.gap(way, from, to)?);
+        }
         for (side, sign) in [(Hand::Left, -1.0), (Hand::Right, 1.0)] {
             let has_wall = |piece: &Piece| {
                 let stands = match side {
@@ -571,13 +616,11 @@ impl Laid {
             };
             for run in runs(pieces, has_wall) {
                 let [from, to] = stretch(&run);
-                let road = track.stretch(way, from, to);
-                let widest = road.map(|s| s.half_width).fold(0.0, f32::max);
                 built.walls.push(Wall {
                     way,
                     from,
                     to,
-                    offset: sign * (widest + VERGE + WALL_THICKNESS / 2.0),
+                    offset: sign * (VERGE + WALL_THICKNESS / 2.0),
                     thickness: WALL_THICKNESS,
                     height: WALL_HEIGHT,
                 });

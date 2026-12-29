@@ -173,7 +173,11 @@ impl Footing<'_> {
         let across = |road: &Sample| (point - road.position).dot(road.right);
         if across(&road).abs() > road.half_width {
             // Another road may start or end here.
-            road = self.track.at(self.track.place(point, self.spot).spot());
+            spot = self.track.place(point, self.spot).spot();
+            road = self.track.at(spot);
+        }
+        if !self.track.has_ground(spot) {
+            return None;
         }
         let up = road.up();
         let height = (point - road.position).dot(up);

@@ -2,7 +2,7 @@
 
 == ADR-0040: Roads are made of pieces laid on a grid <adr-0040>
 
-*Status:* accepted on 2026-12-28, to validate. Amends #adr("0005") and #adr("0021") on what a track file holds.
+*Status:* accepted on 2026-12-28, to validate. Amends #adr("0005") and #adr("0021") on what a track file holds. Completed by #adr("0043").
 
 === Context
 

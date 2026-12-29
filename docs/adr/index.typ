@@ -51,6 +51,7 @@
   [#adr("0040", body: "0040")], [Roads are made of pieces laid on a grid], [Accepted, to validate],
   [#adr("0041", body: "0041")], [The number of a kart does not say where it starts], [Accepted, to validate],
   [#adr("0042", body: "0042")], [Whoever has finished watches the others], [Accepted, to validate],
+  [#adr("0043", body: "0043")], [Jumps, walls that stop karts, and stages], [Accepted, validated],
   [#adr("0044", body: "0044")], [Manual acceleration has no speed limit], [Accepted, to validate],
   [#adr("0045", body: "0045")], [The players choose the race together], [Accepted, to validate],
   [#adr("0046", body: "0046")], [The menu shows what each player drives], [Accepted, to validate],
@@ -100,6 +101,7 @@
 #include "0040-blocks.typ"
 #include "0041-random-grid.typ"
 #include "0042-spectators.typ"
+#include "0043-jumps.typ"
 #include "0044-open-speed.typ"
 #include "0045-votes.typ"
 #include "0046-garage-tile.typ"

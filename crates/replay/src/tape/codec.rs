@@ -16,7 +16,8 @@ use super::{LAST, Label, Standing, Still, Tape};
 use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
 
 const MAGIC: [u8; 4] = *b"TAPE";
-const FORMAT: u16 = 1;
+/// The second one adds the walls that karts hit.
+const FORMAT: u16 = 2;
 /// Of the name of a track.
 const LONGEST_NAME: usize = 64;
 
@@ -233,6 +234,10 @@ fn put_event(out: &mut Vec<u8>, event: &Event) {
             out.extend((*laps as i16).to_le_bytes());
         }
         KartEvent::Finished => out.extend([14, kart]),
+        KartEvent::Struck(speed) => {
+            out.extend([15, kart]);
+            out.extend(speed.to_le_bytes());
+        }
     }
 }
 
@@ -247,7 +252,7 @@ impl<'a> Reader<'a> {
             return Err(DecodeError::NotARecording);
         }
         let format = u16::from_le_bytes(self.take()?);
-        if format != FORMAT {
+        if !(1..=FORMAT).contains(&format) {
             return Err(DecodeError::Format(format));
         }
         let raced_at = u64::from_le_bytes(self.take()?);
@@ -383,6 +388,7 @@ impl<'a> Reader<'a> {
             12 => KartEvent::Returned,
             13 => KartEvent::Lap(i16::from_le_bytes(self.take()?).into()),
             14 => KartEvent::Finished,
+            15 => KartEvent::Struck(self.measure()?),
             _ => return Err(DecodeError::Invalid("event")),
         };
         Ok(Event::Kart(kart, event))

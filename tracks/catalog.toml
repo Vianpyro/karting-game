@@ -15,3 +15,10 @@ name = { en = "The roller coaster", fr = "Les montagnes russes" }
 tracks = [
   { id = "coaster", name = { en = "The roller coaster", fr = "Les montagnes russes" } },
 ]
+
+[[cups]]
+id = "stairs"
+name = { en = "The stairs", fr = "L'escalier" }
+tracks = [
+  { id = "stairs", name = { en = "The stairs", fr = "L'escalier" } },
+]

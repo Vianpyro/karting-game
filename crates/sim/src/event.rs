@@ -22,6 +22,8 @@ pub enum KartEvent {
     DriftStarted(Side),
     /// Without a boost when the drift was too short, or the kart too slow to keep it.
     DriftEnded(Option<Boost>),
+    /// Against a wall, which it was approaching this fast.
+    Struck(f32),
     LeftGround,
     Landed,
     Fell,

@@ -125,7 +125,7 @@ The first track is set in a house where the karts are toy-sized. The themes of t
 
 The camera leans with the slope of the road, so that it stays above it in a drop. It never turns with a kart that rolls over. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
-Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040).
+Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040). Some pieces have no road and are jumped over, and walls stop the karts that hit them. A track that does not come back to its start is a stage, raced once, and its three parts count as laps (ADR-0043).
 
 The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
 

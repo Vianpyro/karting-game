@@ -1,0 +1,56 @@
+theme = "house"
+
+# From the top of the stairs down to the floor.
+[lap]
+from = { cell = [0, 0], level = 37, facing = "north" }
+pieces = [
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide", on = { boxes = 5 } },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  # The first step.
+  { shape = "straight", rise = 3 },
+  { shape = { jump = { cells = 1 } }, rise = -3 },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = -2, width = "wide" },
+  { shape = "straight", rise = -1, width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = { turn = { to = "right", size = 3, lean = "slight" } }, rise = -1, left = "wall" },
+  { shape = { turn = { to = "right", size = 2, lean = "slight" } }, left = "wall" },
+  { shape = "straight" },
+  { shape = "straight", on = { boxes = 4 } },
+  # The second one, between two walls.
+  { shape = "straight", rise = 3, left = "wall", right = "wall" },
+  { shape = { jump = { cells = 1 } }, rise = -2, left = "wall", right = "wall" },
+  { shape = "straight", rise = -3, left = "wall", right = "wall" },
+  { shape = "straight", rise = -3, left = "wall", right = "wall" },
+  { shape = "straight", rise = -2, left = "wall", right = "wall" },
+  { shape = "straight", rise = -1, left = "wall", right = "wall" },
+  { shape = "straight", left = "wall", right = "wall" },
+  { shape = "straight" },
+  { shape = { shift = { to = "left" } }, rise = -2 },
+  { shape = { turn = { to = "left", size = 2, lean = "slight" } }, width = "wide", right = "wall" },
+  { shape = "straight", width = "wide" },
+  { shape = { turn = { to = "left", size = 3, lean = "slight" } }, rise = -2, right = "wall" },
+  { shape = "straight", on = { boxes = 4 } },
+  { shape = "straight" },
+  # The last one, faster.
+  { shape = "straight", on = { boost = "middle" } },
+  { shape = "straight", rise = 3 },
+  { shape = { jump = { cells = 1 } }, rise = -2 },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = -2, width = "wide" },
+  { shape = "straight", rise = -1, width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = { turn = { to = "right", size = 4, lean = "slight" } }, rise = -2, cover = "tunnel" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+]

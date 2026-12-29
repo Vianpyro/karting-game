@@ -55,6 +55,8 @@ exclude_re = [
   # to 19 us instead of 12, and the races are the same.
   "is_far -> bool with false|replace (\\|\\| with &&|[<>] with ==|\\+ with \\*) in Footing.*::is_far",
   "replace > with == in (Body::hit_ground|collide)",
+  # It skips the walls that are too far, which only saves time.
+  "is_near -> bool with true",
 ]
 # A test that never ends is stopped by .config/nextest.toml first, which counts as caught.
 minimum_test_timeout = 150
