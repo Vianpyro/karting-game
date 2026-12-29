@@ -35,6 +35,14 @@ fn turning(steer: f32) -> DriveInput {
     }
 }
 
+/// Without a drift, however long it lasts.
+fn rolling(steer: f32) -> DriveInput {
+    DriveInput {
+        acceleration: Acceleration::Manual,
+        ..turning(steer)
+    }
+}
+
 fn drifting(steer: f32) -> DriveInput {
     DriveInput {
         drift: Button::Down,
@@ -137,7 +145,7 @@ fn turn_in_a_second(input: DriveInput) -> f32 {
 
 #[test]
 fn a_drift_can_be_tightened_or_widened() {
-    near(turn_in_a_second(turning(1.0)), 1.19, 0.03);
+    near(turn_in_a_second(rolling(1.0)), 1.19, 0.03);
     near(turn_in_a_second(turning(-0.5)), -0.6, 0.02);
     near(turn_in_a_second(drifting(1.0)), 1.9, 0.1);
     near(turn_in_a_second(drifting(-1.0)), -1.9, 0.1);
@@ -164,7 +172,7 @@ fn a_drift_slides_more_than_a_turn() {
         let facing = body.facing();
         body.velocity.cross(facing).length() / body.velocity.length()
     };
-    near(slide(turning(1.0)), 0.02, 0.02);
+    near(slide(rolling(1.0)), 0.02, 0.02);
     near(slide(drifting(1.0)), 0.49, 0.05);
 }
 
@@ -225,7 +233,7 @@ fn a_kart_that_leaves_a_drift_goes_straight_again() {
             hold(&mut race, drifting(1.0), 0.5);
             let released = DriveInput {
                 pedal,
-                ..turning(steer)
+                ..rolling(steer)
             };
             let motion = hold(&mut race, released, 0.05).motion();
             assert_eq!(motion, Motion::Settling);

@@ -23,7 +23,7 @@ pub use chassis::{Axle, Ball, Chassis, Drive, Mount, WHEELS};
 pub use entrant::{Driver, Entrant, Governance, Grid, Player, Readiness, Stance, Wish};
 pub use event::{BoostCause, Event, KartEvent};
 pub use fingerprint::Fingerprint;
-pub use kart::{Boost, Charge, Kart, Motion, Progress, Side};
+pub use kart::{Boost, Charge, Drifter, Kart, Motion, Progress, Side, Steered};
 pub use race::{GridSize, GridSizeError, KartId, LAPS, Race};
 pub use snapshot::{Snapshot, SnapshotError};
 pub use time::{TICKS_PER_SECOND, Tick};

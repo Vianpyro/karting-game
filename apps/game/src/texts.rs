@@ -406,8 +406,8 @@ static ENGLISH: Texts = Texts {
         relayed_phone: "Phone, by the server",
         elsewhere: "Other screen",
         acceleration: |acceleration| match acceleration {
-            Acceleration::Automatic => "auto gas",
-            Acceleration::Manual => "manual gas",
+            Acceleration::Automatic => "auto driving",
+            Acceleration::Manual => "manual driving",
         },
         without_place: "no place yet",
         cap: |cap| match cap {
@@ -710,8 +710,8 @@ static FRENCH: Texts = Texts {
         relayed_phone: "Téléphone, serveur",
         elsewhere: "Autre écran",
         acceleration: |acceleration| match acceleration {
-            Acceleration::Automatic => "gaz auto",
-            Acceleration::Manual => "gaz manuel",
+            Acceleration::Automatic => "conduite auto",
+            Acceleration::Manual => "conduite manuelle",
         },
         without_place: "sans place",
         cap: |cap| match cap {
