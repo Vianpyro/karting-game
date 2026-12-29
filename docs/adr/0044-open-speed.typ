@@ -2,7 +2,7 @@
 
 == ADR-0044: Manual acceleration has no speed limit <adr-0044>
 
-*Status:* proposed on 2026-12-29.
+*Status:* accepted on 2026-12-29, to validate.
 
 === Context
 
