@@ -705,6 +705,8 @@ pub(crate) mod tests {
         }
         let ready = pipelines(&app).len();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        let mut table = app.world_mut().resource_mut::<Table>();
+        table.govern(sim::Governance::Host);
         let mut seen = [false; 3];
         for (views, until) in [(1, 5.0), (2, f32::MIN), (GRID_PLACES, f32::MIN)] {
             while app.world().resource::<LocalPlayers>().len() < views {

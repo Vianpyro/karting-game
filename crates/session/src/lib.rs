@@ -1,20 +1,22 @@
 //! Who is in a room, who drives which kart, and when a race starts. No connection, no message.
 
 mod audience;
+mod course;
 mod lots;
 mod rotation;
 
+use std::mem;
 use std::ops::Range;
-use std::sync::Arc;
 
 use sim::{
-    Entrant, Event, Grid, GridSize, KartEvent, KartId, Player, Race, Readiness, TICKS_PER_SECOND,
-    Tick, Tuning,
+    Entrant, Event, Governance, Grid, GridSize, KartEvent, KartId, Player, Race, Readiness, Stance,
+    TICKS_PER_SECOND, Tick, Tuning,
 };
 use thiserror::Error;
-use track::{GRID_PLACES, Track};
+use track::{CupId, GRID_PLACES};
 
 pub use audience::MAX_VIEWERS;
+pub use course::{Course, Courses};
 pub use lots::Lots;
 pub use rotation::NextPlayers;
 
@@ -27,8 +29,11 @@ pub const MAX_STATIONS: usize = GRID_PLACES;
 /// The race is over this long after its first finish.
 const LAST_CHANCE: i64 = 45 * TICKS_PER_SECOND as i64;
 
-/// In ticks, from the moment everyone is ready to the start.
-pub const COUNTDOWN: u32 = 3 * TICKS_PER_SECOND;
+/// In ticks, from the draw to the start.
+pub const DRAW: u32 = 3 * TICKS_PER_SECOND;
+
+/// In ticks, how long those who are ready wait for the others once they are half of the players.
+pub const PATIENCE: u32 = 30 * TICKS_PER_SECOND;
 
 /// A station of a room. It is not given again to another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,6 +45,10 @@ pub enum Refusal {
     Full,
     #[error("only the first station of the room decides that")]
     NotHost,
+    #[error("the players of the room decide that together")]
+    Together,
+    #[error("the next race is drawn already")]
+    Drawn,
     #[error("nobody plays yet")]
     NoPlayer,
     #[error("the race is not over")]
@@ -74,17 +83,56 @@ struct Seats {
     karts: Range<usize>,
 }
 
+/// What comes before a race.
+#[derive(Clone, Debug, Default)]
+pub enum Wait {
+    #[default]
+    Gathering,
+    /// At least half of the players are ready. The ticks left to the others.
+    Hurrying(u32),
+    Drawing(Drawing),
+}
+
+/// The next race is known, and nothing changes it any more.
+#[derive(Clone, Debug)]
+pub struct Drawing {
+    /// In ticks.
+    pub left: u32,
+    /// The number of the player whose vote was drawn. None when nobody had voted.
+    pub vote: Option<usize>,
+    /// How many play on each station. Whoever comes later waits for the next race.
+    crews: Vec<(StationId, usize)>,
+}
+
+impl Drawing {
+    fn crew(&self, station: StationId) -> usize {
+        let crew = self.crews.iter().find(|(known, _)| *known == station);
+        crew.map_or(0, |(_, players)| *players)
+    }
+}
+
+/// What a room keeps from one race to the next, and from one server to another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Terms {
+    pub cup: CupId,
+    /// How many karts race at least. Bots drive those that no player has.
+    pub grid: GridSize,
+    pub governance: Governance,
+}
+
 #[derive(Debug)]
 pub struct Session {
-    track: Arc<Track>,
+    courses: Courses,
+    /// Of the next race.
+    course: Course,
     /// In order of arrival.
     members: Vec<Member>,
     next: u32,
     /// How many karts race at least. Bots drive those that no player has.
     grid: GridSize,
+    governance: Governance,
     stage: Stage,
-    /// The ticks left before the next race, once everyone is ready.
-    countdown: Option<u32>,
+    wait: Wait,
     lots: Lots,
     /// None until the room takes viewers.
     audience: Option<Audience>,
@@ -98,6 +146,7 @@ pub enum Stage {
 
 #[derive(Debug)]
 pub struct Racing {
+    course: Course,
     race: Race,
     seats: Vec<Seats>,
     first_finish: Option<Tick>,
@@ -108,7 +157,11 @@ impl Racing {
         &self.race
     }
 
-    /// Empty for a station that came after the start.
+    pub fn course(&self) -> &Course {
+        &self.course
+    }
+
+    /// Empty for a station that came after the start, or left the race.
     pub fn karts_of(&self, station: StationId) -> Range<usize> {
         let seats = self.seats.iter().find(|s| s.station == station);
         seats.map_or(0..0, |s| s.karts.clone())
@@ -124,10 +177,10 @@ impl Racing {
         events
     }
 
-    /// Nobody waits for the bots.
+    /// Nobody waits for the bots, nor for the karts of a station that left.
     pub fn is_over(&self) -> bool {
-        let players = self.seats.last().map_or(0, |s| s.karts.end);
-        let mut karts = self.race.karts().take(players);
+        let has_player = |kart: &KartId| self.seats.iter().any(|s| s.karts.contains(&kart.index()));
+        let mut karts = self.race.karts().filter(|(kart, _)| has_player(kart));
         karts.all(|(_, kart)| kart.finished().is_some())
             || self
                 .first_finish
@@ -136,29 +189,35 @@ impl Racing {
 }
 
 impl Session {
-    pub fn new(track: Arc<Track>, lots: Lots) -> Self {
+    /// On the first cup, until another one is chosen or drawn.
+    pub fn new(courses: &Courses, lots: Lots) -> Self {
         Self {
-            track,
+            courses: courses.clone(),
+            course: courses.first().clone(),
             members: Vec::new(),
             next: 0,
             grid: GridSize::FULL,
+            governance: Governance::default(),
             stage: Stage::Lobby,
-            countdown: None,
+            wait: Wait::Gathering,
             lots,
             audience: None,
         }
     }
 
     /// A room that another server had. Its stations are expected, the first one being the host.
+    /// None when its cup is unknown here.
     pub fn moved(
-        track: Arc<Track>,
+        courses: &Courses,
         lots: Lots,
-        grid: GridSize,
+        terms: &Terms,
         stations: usize,
-    ) -> (Self, Vec<StationId>) {
+    ) -> Option<(Self, Vec<StationId>)> {
         let mut session = Self {
-            grid,
-            ..Self::new(track, lots)
+            course: courses.find(&terms.cup)?.clone(),
+            grid: terms.grid,
+            governance: terms.governance,
+            ..Self::new(courses, lots)
         };
         let expected = (0..stations.min(MAX_STATIONS)).map(|_| {
             let station = session.next_id();
@@ -170,7 +229,24 @@ impl Session {
             station
         });
         let expected = expected.collect();
-        (session, expected)
+        Some((session, expected))
+    }
+
+    pub fn terms(&self) -> Terms {
+        Terms {
+            cup: self.course.cup.clone(),
+            grid: self.grid(),
+            governance: self.governance,
+        }
+    }
+
+    /// Of the next race.
+    pub fn course(&self) -> &Course {
+        &self.course
+    }
+
+    pub fn governance(&self) -> Governance {
+        self.governance
     }
 
     pub fn stage(&self) -> &Stage {
@@ -195,7 +271,6 @@ impl Session {
             players: Vec::new(),
             presence: Presence::Here,
         });
-        self.countdown = None;
         Ok(station)
     }
 
@@ -253,7 +328,7 @@ impl Session {
         if let Some(audience) = &mut self.audience {
             audience.mark(station, Presence::Away);
         }
-        let expected = self.is_owner(station) || self.is_racing(station);
+        let expected = self.is_owner(station) || self.is_racing(station) || self.is_drawn(station);
         match self.member_mut(station) {
             Some(member) if expected => member.presence = Presence::Away,
             _ => self.members.retain(|m| m.station != station),
@@ -267,7 +342,6 @@ impl Session {
         if audience.is_some_and(|a| a.mark(station, Presence::Here)) {
             return true;
         }
-        self.countdown = None;
         let member = self.member_mut(station);
         member.map(|m| m.presence = Presence::Here).is_some()
     }
@@ -278,25 +352,48 @@ impl Session {
             || self.audience.as_ref().is_some_and(|a| a.has(station))
     }
 
-    /// Who plays on the station of a friend, from the next race on. A viewer is always alone.
-    pub fn bring(&mut self, station: StationId, mut players: Vec<Player>) {
+    /// Who plays on the station of a friend, from the next race on, and what they say. A viewer is
+    /// always alone.
+    pub fn bring(&mut self, station: StationId, mut players: Vec<Player>) -> Result<(), Refusal> {
+        players.truncate(GRID_PLACES);
+        let mut votes = players.iter().filter_map(|player| player.stance.vote());
+        if votes.any(|cup| self.courses.find(cup).is_none()) {
+            return Err(Refusal::UnknownCup);
+        }
+        let is_drawn = matches!(self.wait, Wait::Drawing(_));
         if let Some(member) = self.member_mut(station) {
-            players.truncate(GRID_PLACES);
+            if is_drawn {
+                for (new, old) in players.iter_mut().zip(&member.players) {
+                    new.stance = old.stance.clone();
+                }
+            }
             member.players = players;
         }
+        Ok(())
     }
 
     /// Chooses how many karts race, from the next race on.
     pub fn resize(&mut self, by: StationId, grid: GridSize) -> Result<(), Refusal> {
-        self.check_host(by)?;
+        self.check_undrawn()?;
+        if self.governance == Governance::Host || self.member_mut(by).is_none() {
+            self.check_host(by)?;
+        }
         self.grid = grid;
         Ok(())
     }
 
-    /// Chooses where the next race is.
-    pub fn move_to(&mut self, by: StationId, track: Arc<Track>) -> Result<(), Refusal> {
+    /// Chooses where the next race is, without a vote.
+    pub fn move_to(&mut self, by: StationId, cup: &CupId) -> Result<(), Refusal> {
+        self.check_alone(by)?;
+        self.course = self.courses.find(cup).ok_or(Refusal::UnknownCup)?.clone();
+        Ok(())
+    }
+
+    /// Chooses who decides.
+    pub fn govern(&mut self, by: StationId, governance: Governance) -> Result<(), Refusal> {
+        self.check_undrawn()?;
         self.check_host(by)?;
-        self.track = track;
+        self.governance = governance;
         Ok(())
     }
 
@@ -308,49 +405,93 @@ impl Session {
         GridSize::new(players.max(self.grid.get())).unwrap_or(GridSize::FULL)
     }
 
-    /// Starts a race with everyone who is there, or another one once it is over.
+    /// Starts a race with everyone who is there, or another one once it is over, without a vote.
     pub fn start(&mut self, by: StationId, next: NextPlayers) -> Result<(), Refusal> {
-        self.check_host(by)?;
+        self.check_alone(by)?;
         self.depart(next)
     }
 
-    /// Advances by one tick what comes before a race, which starts once everyone has been ready for
-    /// long enough. An arrival or a change of mind begins it again.
-    pub fn count_down(&mut self) {
-        self.countdown = match self.countdown {
-            _ if self.is_racing_now() || !self.is_everyone_ready() => None,
-            None => Some(COUNTDOWN),
-            Some(left) if left > 1 => Some(left - 1),
-            Some(_) => {
-                let _ = self.depart(NextPlayers::Rotate);
-                None
+    /// Advances by one tick what comes before a race, and says whether one starts.
+    pub fn count_down(&mut self) -> bool {
+        self.wait = match mem::take(&mut self.wait) {
+            Wait::Drawing(drawing) if drawing.left > 1 => Wait::Drawing(Drawing {
+                left: drawing.left - 1,
+                ..drawing
+            }),
+            Wait::Drawing(drawing) => {
+                if !self.here().any(|m| drawing.crew(m.station) > 0) {
+                    return false;
+                }
+                self.wait = Wait::Drawing(drawing);
+                let departed = self.depart(NextPlayers::Rotate);
+                self.wait = Wait::Gathering;
+                return departed.is_ok();
             }
+            wait => self.gather(&wait),
         };
+        false
     }
 
-    /// The ticks left before the next race, once everyone is ready.
-    pub fn countdown(&self) -> Option<u32> {
-        self.countdown
+    pub fn wait(&self) -> &Wait {
+        &self.wait
+    }
+
+    fn gather(&mut self, before: &Wait) -> Wait {
+        if self.governance == Governance::Host || self.is_racing_now() {
+            return Wait::Gathering;
+        }
+        let players = self.here().flat_map(|m| &m.players).take(GRID_PLACES);
+        let stances: Vec<_> = players.map(|player| &player.stance).collect();
+        let ready = stances
+            .iter()
+            .filter(|stance| stance.readiness() == Readiness::Ready)
+            .count();
+        if ready == 0 || 2 * ready < stances.len() {
+            return Wait::Gathering;
+        }
+        match before {
+            _ if ready == stances.len() => {}
+            Wait::Hurrying(left) if *left > 1 => return Wait::Hurrying(left - 1),
+            Wait::Hurrying(_) => {}
+            Wait::Gathering | Wait::Drawing(_) => return Wait::Hurrying(PATIENCE),
+        }
+        let votes = stances.iter().enumerate();
+        let votes: Vec<_> = votes
+            .filter_map(|(number, stance)| Some((number, stance.vote()?.clone())))
+            .collect();
+        self.draw(&votes)
+    }
+
+    /// Each vote has the same odds. Without any vote, each cup has.
+    fn draw(&mut self, votes: &[(usize, CupId)]) -> Wait {
+        let vote = votes.get(self.lots.below(votes.len()));
+        let course = match vote {
+            Some((_, cup)) => self.courses.find(cup),
+            None => {
+                let cups = self.courses.all().count();
+                self.courses.all().nth(self.lots.below(cups))
+            }
+        };
+        if let Some(course) = course {
+            self.course = course.clone();
+        }
+        Wait::Drawing(Drawing {
+            left: DRAW,
+            vote: vote.map(|(number, _)| *number),
+            crews: self.here().map(|m| (m.station, m.players.len())).collect(),
+        })
     }
 
     /// What those who have these places say. A viewer holds nobody up.
-    pub fn readiness(&self, station: StationId, places: &Range<usize>) -> Vec<Readiness> {
-        match self.members.iter().find(|m| m.station == station) {
-            Some(member) => {
-                let placed = member.players.iter().take(places.len());
-                placed.map(|player| player.readiness).collect()
-            }
-            None => vec![Readiness::Ready; places.len()],
-        }
-    }
-
-    fn is_everyone_ready(&self) -> bool {
-        let mut friends = self
-            .here()
-            .flat_map(|m| &m.players)
-            .take(GRID_PLACES)
-            .peekable();
-        friends.peek().is_some() && friends.all(|player| player.readiness == Readiness::Ready)
+    pub fn stances(&self, station: StationId, places: &Range<usize>) -> Vec<Stance> {
+        let Some(member) = self.members.iter().find(|m| m.station == station) else {
+            return vec![Stance::Ready; places.len()];
+        };
+        let players = member.players.iter().take(places.len());
+        let mut stances: Vec<_> = players.map(|player| player.stance.clone()).collect();
+        // Someone may have left since the draw.
+        stances.resize(places.len(), Stance::Preparing);
+        stances
     }
 
     fn is_racing_now(&self) -> bool {
@@ -375,21 +516,34 @@ impl Session {
         }
         let seats = line_up.into_iter();
         self.stage = Stage::Race(Box::new(Racing {
-            race: Race::new(self.track.clone(), grid, Tuning::default()),
+            course: self.course.clone(),
+            race: Race::new(self.course.track.clone(), grid, Tuning::default()),
             seats: seats
                 .map(|(station, karts)| Seats { station, karts })
                 .collect(),
             first_finish: None,
         }));
-        self.countdown = None;
+        self.wait = Wait::Gathering;
         for player in self.members.iter_mut().flat_map(|m| &mut m.players) {
-            player.readiness = Readiness::Preparing;
+            player.stance = Stance::Preparing;
         }
         Ok(())
     }
 
+    /// Bots drive the karts of this station to the end. The race ends once nobody is left in it.
+    pub fn leave_race(&mut self, station: StationId) {
+        let Stage::Race(racing) = &mut self.stage else {
+            return;
+        };
+        racing.seats.retain(|seats| seats.station != station);
+        if racing.seats.iter().all(|seats| seats.karts.is_empty()) {
+            self.close_race();
+        }
+    }
+
+    /// Ends the race for everyone.
     pub fn back_to_lobby(&mut self, by: StationId) -> Result<(), Refusal> {
-        self.check_host(by)?;
+        self.check_alone(by)?;
         self.close_race();
         Ok(())
     }
@@ -411,14 +565,14 @@ impl Session {
     /// The numbers of those who have a place now. Whoever came first keeps their place when there
     /// are too many, and friends come before viewers.
     pub fn line_up(&self) -> impl Iterator<Item = (StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.players.len()));
+        let friends = self.friends();
         let viewers = self.audience.iter().flat_map(Audience::seated);
         number(friends.chain(viewers.map(|s| (s, 1))))
     }
 
     /// The numbers of the next race. `start` gives exactly these.
     pub fn next_line_up(&self, next: NextPlayers) -> Vec<(StationId, Range<usize>)> {
-        let friends = self.here().map(|m| (m.station, m.players.len()));
+        let friends = self.friends();
         let viewers = self.rotation(next).map_or(Vec::new(), |r| r.seated);
         let viewers = viewers.into_iter().map(|s| (s, 1));
         number(friends.chain(viewers)).collect()
@@ -434,15 +588,37 @@ impl Session {
             let member = self.members.iter().find(|m| m.station == *station);
             let players = member.map_or(&[][..], |m| &m.players);
             let places = karts.clone().enumerate();
-            places.map(|(n, place)| players.get(n).copied().unwrap_or_default().wish.at(place))
+            places.map(|(n, place)| {
+                players
+                    .get(n)
+                    .map_or_else(Default::default, |p| p.wish)
+                    .at(place)
+            })
         };
         line_up.iter().flat_map(of).collect()
     }
 
     fn rotation(&self, next: NextPlayers) -> Option<Rotation> {
-        let friends = self.here().map(|m| m.players.len()).sum();
+        let friends = self.friends().map(|(_, players)| players).sum();
         let audience = self.audience.as_ref()?;
         Some(audience.next(friends, next, |s| self.is_racing(s)))
+    }
+
+    /// How many play on the station of each friend. The draw settles it for the next race.
+    fn friends(&self) -> impl Iterator<Item = (StationId, usize)> {
+        self.members.iter().filter_map(|member| {
+            let is_here = member.presence == Presence::Here;
+            let players = match &self.wait {
+                Wait::Drawing(drawing) => drawing.crew(member.station),
+                Wait::Gathering | Wait::Hurrying(_) => member.players.len(),
+            };
+            (is_here || self.is_drawn(member.station)).then_some((member.station, players))
+        })
+    }
+
+    /// Whether the station has karts in the race that was drawn.
+    fn is_drawn(&self, station: StationId) -> bool {
+        matches!(&self.wait, Wait::Drawing(drawing) if drawing.crew(station) > 0)
     }
 
     fn is_racing(&self, station: StationId) -> bool {
@@ -481,10 +657,36 @@ impl Session {
         }
     }
 
+    fn check_undrawn(&self) -> Result<(), Refusal> {
+        match self.wait {
+            Wait::Drawing(_) => Err(Refusal::Drawn),
+            Wait::Gathering | Wait::Hurrying(_) => Ok(()),
+        }
+    }
+
+    /// Whether this station decides without a vote. Whoever plays alone in a room does.
+    fn check_alone(&self, station: StationId) -> Result<(), Refusal> {
+        self.check_undrawn()?;
+        let mut crews = self.here().filter(|m| !m.players.is_empty());
+        match (self.governance, crews.next(), crews.next()) {
+            (Governance::Host, ..) | (Governance::Together, None, _) => self.check_host(station),
+            (Governance::Together, Some(only), None)
+                if only.players.len() == 1 && only.station == station =>
+            {
+                Ok(())
+            }
+            (Governance::Together, Some(_), _) => Err(Refusal::Together),
+        }
+    }
+
     fn forget_away(&mut self) {
         let owner = self.owner();
+        let wait = mem::take(&mut self.wait);
+        let is_drawn =
+            |m: &Member| matches!(&wait, Wait::Drawing(drawing) if drawing.crew(m.station) > 0);
         self.members
-            .retain(|m| m.presence == Presence::Here || Some(m.station) == owner);
+            .retain(|m| m.presence == Presence::Here || Some(m.station) == owner || is_drawn(m));
+        self.wait = wait;
         if let Some(audience) = &mut self.audience {
             audience.forget_away();
         }
@@ -492,6 +694,7 @@ impl Session {
 
     fn close_if_empty(&mut self) {
         if self.is_empty() {
+            self.wait = Wait::Gathering;
             self.forget_away();
             self.stage = Stage::Lobby;
         }

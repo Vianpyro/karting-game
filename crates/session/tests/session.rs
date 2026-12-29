@@ -2,21 +2,18 @@
 
 mod common;
 
-use std::sync::Arc;
-
-use common::{HOUSE, advance, crew, grid, session};
+use common::{COURSES, advance, crew, cups, grid, hosted};
 use proptest::prelude::*;
-use session::{COUNTDOWN, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
-use sim::Readiness::{Preparing, Ready};
-use sim::{GridSize, Player, Readiness, TICKS_PER_SECOND, Wish};
-use track::{GRID_PLACES, Track};
+use session::{DRAW, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId, Terms};
+use sim::{Governance, GridSize, Player, Stance, Wish};
+use track::GRID_PLACES;
 
 #[test]
 fn the_host_chooses_the_grid_and_players_always_have_a_place() {
-    let mut session = session();
+    let mut session = hosted();
     let [host, other] = [2, 3].map(|players| {
         let station = session.join().unwrap();
-        session.bring(station, crew(players));
+        session.bring(station, crew(players)).unwrap();
         station
     });
     assert_eq!(session.grid(), GridSize::FULL);
@@ -33,31 +30,30 @@ fn the_host_chooses_the_grid_and_players_always_have_a_place() {
 
 #[test]
 fn the_host_chooses_where_the_next_race_is() {
-    let source = include_str!("../../../tracks/coaster.toml");
-    let coaster = Arc::new(Track::parse(source).unwrap());
-    let mut session = session();
+    let cups = cups();
+    let mut session = hosted();
     let [host, other] = [1, 1].map(|players| {
         let station = session.join().unwrap();
-        session.bring(station, crew(players));
+        session.bring(station, crew(players)).unwrap();
         station
     });
-    let refused = session.move_to(other, coaster.clone());
+    let refused = session.move_to(other, &cups[1]);
     assert_eq!(refused, Err(Refusal::NotHost));
     let raced = |session: &mut Session| {
         session.start(host, NextPlayers::Rotate).unwrap();
-        session.racing_mut().unwrap().race().track().length()
+        session.racing_mut().unwrap().course().cup().clone()
     };
-    assert_eq!(raced(&mut session), HOUSE.length());
+    assert_eq!(raced(&mut session), cups[0]);
     session.back_to_lobby(host).unwrap();
-    session.move_to(host, coaster.clone()).unwrap();
-    assert_eq!(raced(&mut session), coaster.length());
+    session.move_to(host, &cups[1]).unwrap();
+    assert_eq!(raced(&mut session), cups[1]);
 }
 
 #[test]
 fn nobody_waits_for_the_bots() {
-    let mut session = session();
+    let mut session = hosted();
     let host = session.join().unwrap();
-    session.bring(host, crew(2));
+    session.bring(host, crew(2)).unwrap();
     session.resize(host, grid(3)).unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     let racing = session.racing_mut().unwrap();
@@ -72,21 +68,21 @@ fn nobody_waits_for_the_bots() {
 
 #[test]
 fn a_race_needs_a_player() {
-    let mut session = session();
+    let mut session = hosted();
     let host = session.join().unwrap();
     assert_eq!(
         session.start(host, NextPlayers::Rotate),
         Err(Refusal::NoPlayer)
     );
     assert!(matches!(session.stage(), Stage::Lobby));
-    session.bring(host, crew(1));
+    session.bring(host, crew(1)).unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     assert!(matches!(session.stage(), Stage::Race(_)));
 }
 
 #[test]
 fn a_room_holds_ten_stations() {
-    let mut session = session();
+    let mut session = hosted();
     let all: Vec<_> = (0..MAX_STATIONS).map(|_| session.join().unwrap()).collect();
     assert_eq!(session.join(), Err(Refusal::Full));
     session.lose(all[3]);
@@ -95,10 +91,10 @@ fn a_room_holds_ten_stations() {
 
 #[test]
 fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
-    let mut session = session();
+    let mut session = hosted();
     let [host, away, idle] = [1, 2, 0].map(|players| {
         let station = session.join().unwrap();
-        session.bring(station, crew(players));
+        session.bring(station, crew(players)).unwrap();
         station
     });
     session.start(host, NextPlayers::Rotate).unwrap();
@@ -120,7 +116,13 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
 
 #[test]
 fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
-    let (mut session, expected) = Session::moved(HOUSE.clone(), Lots::new(1), grid(3), 2);
+    let terms = Terms {
+        cup: cups()[1].clone(),
+        grid: grid(3),
+        governance: Governance::Host,
+    };
+    let (mut session, expected) = Session::moved(&COURSES, Lots::new(1), &terms, 2).unwrap();
+    assert_eq!(session.terms(), terms);
     assert!(session.is_empty());
     let (first, second) = (expected[0], expected[1]);
     assert!(session.come_back(second));
@@ -136,9 +138,9 @@ fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
 
 #[test]
 fn a_station_lost_in_the_lobby_leaves_the_others() {
-    let mut session = session();
+    let mut session = hosted();
     let [first, second] = [(); 2].map(|()| session.join().unwrap());
-    session.bring(second, crew(1));
+    session.bring(second, crew(1)).unwrap();
     session.lose(first);
     assert!(!session.has(first));
     assert_eq!(session.host(), Some(second));
@@ -150,9 +152,9 @@ fn a_station_lost_in_the_lobby_leaves_the_others() {
 
 #[test]
 fn a_race_is_over_a_while_after_the_first_finish() {
-    let mut session = session();
+    let mut session = hosted();
     let host = session.join().unwrap();
-    session.bring(host, crew(2));
+    session.bring(host, crew(2)).unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     let racing = session.racing_mut().unwrap();
     let mut finished = None;
@@ -168,74 +170,26 @@ fn a_race_is_over_a_while_after_the_first_finish() {
     assert!(!session.racing_mut().unwrap().is_over());
 }
 
-fn say(readiness: &[Readiness]) -> Vec<Player> {
-    let players = readiness.iter().map(|readiness| Player {
-        readiness: *readiness,
-        ..Player::default()
-    });
-    players.collect()
+#[derive(Clone, Copy, Debug)]
+enum Said {
+    Nothing,
+    Ready,
+    Vote(usize),
 }
 
-fn wait(session: &mut Session, ticks: u32) {
-    (0..ticks).for_each(|_| session.count_down());
-}
-
-#[test]
-fn a_race_starts_a_while_after_everyone_is_ready() {
-    let mut session = session();
-    let [first, second, _idle] = [(); 3].map(|()| session.join().unwrap());
-    wait(&mut session, 1);
-    assert_eq!(session.countdown(), None, "nobody plays");
-    session.bring(first, say(&[Ready, Ready]));
-    session.bring(second, say(&[Preparing]));
-    wait(&mut session, 2 * COUNTDOWN);
-    assert_eq!(session.countdown(), None);
-
-    session.bring(second, say(&[Ready]));
-    wait(&mut session, 3 * TICKS_PER_SECOND);
-    assert_eq!(session.countdown(), Some(1));
-    session.bring(first, say(&[Ready, Preparing]));
-    wait(&mut session, 1);
-    assert_eq!(session.countdown(), None, "a player took it back");
-
-    session.bring(first, say(&[Ready, Ready]));
-    wait(&mut session, COUNTDOWN);
-    session.join().unwrap();
-    wait(&mut session, 1);
-    assert_eq!(session.countdown(), Some(COUNTDOWN), "someone came");
-    assert!(session.racing_mut().is_none());
-    wait(&mut session, COUNTDOWN);
-    assert_eq!(session.racing_mut().unwrap().karts_of(second), 2..3);
-    assert_eq!(session.countdown(), None);
-    assert_eq!(session.readiness(first, &(0..2)), [Preparing; 2]);
-}
-
-#[test]
-fn a_race_that_is_on_ends_before_the_next_one() {
-    let mut session = session();
-    let host = session.join().unwrap();
-    session.bring(host, say(&[Ready]));
-    session.start(host, NextPlayers::Rotate).unwrap();
-    session.bring(host, say(&[Ready]));
-    wait(&mut session, 2 * COUNTDOWN);
-    assert_eq!(session.countdown(), None);
-    let racing = session.racing_mut().unwrap();
-    while !racing.is_over() {
-        advance(racing, 1);
+impl Said {
+    fn by(self, players: usize) -> Vec<Player> {
+        let stance = match self {
+            Self::Nothing => Stance::Preparing,
+            Self::Ready => Stance::Ready,
+            Self::Vote(cup) => Stance::Voted(cups()[cup].clone()),
+        };
+        let player = Player {
+            stance,
+            ..Player::default()
+        };
+        vec![player; players]
     }
-    wait(&mut session, COUNTDOWN + 1);
-    assert!(!session.racing_mut().unwrap().is_over());
-}
-
-#[test]
-fn whoever_has_no_place_holds_nobody_up() {
-    let mut session = session();
-    let [first, second] = [(); 2].map(|()| session.join().unwrap());
-    session.bring(first, say(&[Ready; 10]));
-    session.bring(second, say(&[Preparing]));
-    wait(&mut session, 1);
-    assert_eq!(session.countdown(), Some(COUNTDOWN));
-    assert_eq!(session.readiness(second, &(10..10)), []);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,7 +199,10 @@ enum Action {
     Lose(usize),
     ComeBack(usize),
     Dismiss(usize),
-    Bring(usize, usize),
+    Bring(usize, usize, Said),
+    Govern(usize, Governance),
+    LeaveRace(usize),
+    Wait(u32),
     Resize(usize, usize),
     OpenQueue(usize),
     CloseQueue(usize),
@@ -257,13 +214,22 @@ enum Action {
 fn action() -> impl Strategy<Value = Action> {
     let station = || 0..12_usize;
     let next = prop_oneof![Just(NextPlayers::Rotate), Just(NextPlayers::Keep)];
+    let said = prop_oneof![
+        Just(Said::Nothing),
+        Just(Said::Ready),
+        (0..2_usize).prop_map(Said::Vote)
+    ];
+    let governance = prop_oneof![Just(Governance::Together), Just(Governance::Host)];
     prop_oneof![
         2 => Just(Action::Join),
         4 => Just(Action::JoinQueue),
         1 => station().prop_map(Action::Lose),
         1 => station().prop_map(Action::ComeBack),
         1 => station().prop_map(Action::Dismiss),
-        1 => (station(), 0..15_usize).prop_map(|(s, n)| Action::Bring(s, n)),
+        3 => (station(), 0..15_usize, said).prop_map(|(s, n, said)| Action::Bring(s, n, said)),
+        1 => (0..3_usize, governance).prop_map(|(s, g)| Action::Govern(s, g)),
+        1 => station().prop_map(Action::LeaveRace),
+        2 => prop_oneof![1..DRAW, Just(DRAW + 1)].prop_map(Action::Wait),
         1 => (station(), 1..=GRID_PLACES).prop_map(|(s, n)| Action::Resize(s, n)),
         1 => (0..3_usize).prop_map(Action::OpenQueue),
         1 => (0..3_usize).prop_map(Action::CloseQueue),
@@ -278,7 +244,7 @@ proptest! {
     /// bots.
     #[test]
     fn no_kart_has_two_stations(actions in prop::collection::vec(action(), 0..60)) {
-        let mut session = session();
+        let mut session = hosted();
         let mut known: Vec<StationId> = Vec::new();
         let mut friends: Vec<StationId> = Vec::new();
         let mut places = GRID_PLACES;
@@ -293,7 +259,23 @@ proptest! {
                 Action::Lose(s) => at(s).into_iter().for_each(|s| session.lose(s)),
                 Action::ComeBack(s) => { at(s).map(|s| session.come_back(s)); }
                 Action::Dismiss(s) => at(s).into_iter().for_each(|s| session.dismiss(s)),
-                Action::Bring(s, n) => at(s).into_iter().for_each(|s| session.bring(s, crew(n))),
+                Action::Bring(s, n, said) => {
+                    at(s).into_iter().for_each(|s| session.bring(s, said.by(n)).unwrap());
+                }
+                Action::Govern(s, governance) => { at(s).map(|s| session.govern(s, governance)); }
+                Action::LeaveRace(s) => at(s).into_iter().for_each(|s| session.leave_race(s)),
+                Action::Wait(ticks) => for _ in 0..ticks {
+                    let forecast = session.next_line_up(NextPlayers::Rotate);
+                    if session.count_down() {
+                        prop_assert!(forecast.iter().any(|(_, karts)| !karts.is_empty()));
+                        let Stage::Race(racing) = session.stage() else {
+                            panic!("a race starts");
+                        };
+                        for (station, karts) in forecast {
+                            prop_assert_eq!(racing.karts_of(station), karts);
+                        }
+                    }
+                },
                 Action::Resize(s, n) => { at(s).map(|s| session.resize(s, grid(n))); }
                 Action::OpenQueue(s) => { at(s).map(|s| session.open_queue(s)); }
                 Action::CloseQueue(s) => { at(s).map(|s| session.close_queue(s)); }
@@ -327,8 +309,8 @@ proptest! {
                 prop_assert!(!session.is_empty());
                 let mut karts: Vec<_> = known.iter().flat_map(|s| racing.karts_of(*s)).collect();
                 karts.sort_unstable();
-                prop_assert!(karts.iter().copied().eq(0..karts.len()));
-                prop_assert!((1..=racing.race().grid().get()).contains(&karts.len()));
+                prop_assert!(karts.windows(2).all(|two| two[0] < two[1]));
+                prop_assert!(karts.last().is_some_and(|last| *last < racing.race().grid().get()));
             }
         }
     }
@@ -355,7 +337,7 @@ fn players_race_with_what_they_chose() {
         });
         players.collect::<Vec<_>>()
     };
-    let mut session = session();
+    let mut session = hosted();
     let crews = [
         vec![driven(Racer, Wizard), kart(Tractor)],
         vec![],
@@ -363,7 +345,7 @@ fn players_race_with_what_they_chose() {
     ];
     let [host, idle, other] = crews.map(|crew| {
         let station = session.join().unwrap();
-        session.bring(station, brought(crew));
+        session.bring(station, brought(crew)).unwrap();
         station
     });
     session.resize(host, grid(4)).unwrap();
@@ -382,9 +364,11 @@ fn players_race_with_what_they_chose() {
     while !racing.is_over() {
         advance(racing, 3);
     }
-    session.bring(host, brought(vec![kart(Soapbox)]));
+    session.bring(host, brought(vec![kart(Soapbox)])).unwrap();
     session.lose(idle);
-    session.bring(other, brought(vec![driven(Tractor, Chef)]));
+    session
+        .bring(other, brought(vec![driven(Tractor, Chef)]))
+        .unwrap();
     session.start(host, NextPlayers::Rotate).unwrap();
     let race = session.racing_mut().unwrap().race();
     let expected = [kart(Soapbox).at(0), driven(Tractor, Chef).at(1)];
@@ -394,9 +378,11 @@ fn players_race_with_what_they_chose() {
 #[test]
 fn each_race_draws_who_starts_where() {
     let orders = |seed| {
-        let mut session = Session::new(HOUSE.clone(), Lots::new(seed));
+        let mut session = Session::moved(&COURSES, Lots::new(seed), &hosted().terms(), 0)
+            .unwrap()
+            .0;
         let host = session.join().unwrap();
-        session.bring(host, crew(2));
+        session.bring(host, crew(2)).unwrap();
         session.resize(host, grid(6)).unwrap();
         let races = (0..50).map(|_| {
             session.start(host, NextPlayers::Rotate).unwrap();

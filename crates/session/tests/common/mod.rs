@@ -1,19 +1,34 @@
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use input::{DriveInput, Pedal};
-use session::{Lots, Racing, Session};
-use sim::{GridSize, Player};
-use track::Track;
+use session::{Courses, Lots, Racing, Session, Terms};
+use sim::{Governance, GridSize, Player};
+use track::{Catalog, CupId, Drafts};
 
-pub(crate) static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
-    let house = include_str!("../../../../tracks/house.toml");
-    Arc::new(Track::parse(house).unwrap())
-});
+pub(crate) static COURSES: LazyLock<Courses> =
+    LazyLock::new(|| Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap());
 
+/// The players decide together.
+#[allow(dead_code)]
 pub(crate) fn session() -> Session {
-    Session::new(HOUSE.clone(), Lots::new(1))
+    Session::new(&COURSES, Lots::new(1))
+}
+
+/// The host decides.
+pub(crate) fn hosted() -> Session {
+    let terms = Terms {
+        governance: Governance::Host,
+        ..session().terms()
+    };
+    Session::moved(&COURSES, Lots::new(1), &terms, 0).unwrap().0
+}
+
+#[allow(dead_code)]
+pub(crate) fn cups() -> Vec<CupId> {
+    let catalog = Catalog::of_the_game(Drafts::Left).unwrap();
+    catalog.cups().map(|cup| cup.id.clone()).collect()
 }
 
 pub(crate) fn crew(players: usize) -> Vec<Player> {

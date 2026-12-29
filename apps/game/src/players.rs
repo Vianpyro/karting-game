@@ -4,8 +4,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use input::Button;
 use protocol::pairing::{PhoneKey, Seat};
-use sim::{Entrant, Player, Readiness, Wish};
-use track::GRID_PLACES;
+use sim::{Entrant, Player, Stance, Wish};
+use track::{CupId, GRID_PLACES};
 
 use crate::devices::{Acceleration, Device, Devices};
 use crate::lobby::Pick;
@@ -13,11 +13,11 @@ use crate::paint::PLAYERS;
 use crate::phones::Phones;
 use crate::texts::LobbyTexts;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalPlayer {
     pub control: Control,
     pub wish: Wish,
-    pub readiness: Readiness,
+    pub stance: Stance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,14 +95,21 @@ impl LocalPlayers {
     /// This player is ready, or takes it back.
     pub(crate) fn change_mind(&mut self, player: usize) {
         if let Some(player) = self.0.get_mut(player) {
-            player.readiness = player.readiness.other();
+            player.stance = player.stance.other();
+        }
+    }
+
+    /// Whoever votes is ready.
+    pub(crate) fn vote(&mut self, player: usize, cup: &CupId) {
+        if let Some(player) = self.0.get_mut(player) {
+            player.stance = Stance::Voted(cup.clone());
         }
     }
 
     /// Everyone has to say it again before the next race.
     pub(crate) fn prepare(&mut self) {
         for player in &mut self.0 {
-            player.readiness = Readiness::Preparing;
+            player.stance = Stance::Preparing;
         }
     }
 
@@ -135,7 +142,7 @@ impl LocalPlayers {
             self.0.push(LocalPlayer {
                 control,
                 wish,
-                readiness: Readiness::default(),
+                stance: Stance::default(),
             });
         }
     }
@@ -179,7 +186,7 @@ impl LocalPlayers {
         seated.map_or(Seat::Waiting, |(rank, place, player)| Seat::Playing {
             number: place as u8 + 1,
             color: color(place),
-            readiness: may_say(rank).then_some(player.readiness),
+            readiness: may_say(rank).then(|| player.stance.readiness()),
         })
     }
 
@@ -201,7 +208,7 @@ impl LocalPlayers {
     pub fn players(&self) -> Vec<Player> {
         let players = self.0.iter().map(|player| Player {
             wish: player.wish,
-            readiness: player.readiness,
+            stance: player.stance.clone(),
         });
         players.collect()
     }

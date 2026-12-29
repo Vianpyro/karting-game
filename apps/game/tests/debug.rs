@@ -32,7 +32,7 @@ use game::{Screen, race};
 use net::testing::start_server;
 use protocol::invitation::RoomRequest;
 use replay::{Recording, Timeline};
-use sim::Fingerprint;
+use sim::{Fingerprint, Governance};
 
 struct Station {
     app: App,
@@ -80,6 +80,9 @@ impl Station {
         for half in [Half::Left, Half::Right] {
             players.join(Device::Keyboard(half), sim::Wish::default());
         }
+        let mut table = world.resource_mut::<Table>();
+        table.govern(Governance::Host);
+        table.refresh();
         self.go_to(Screen::Race);
         self.key(KeyCode::KeyW, "w", ButtonState::Pressed);
         self.key(KeyCode::ArrowUp, "", ButtonState::Pressed);
@@ -93,7 +96,9 @@ impl Station {
         self.app.insert_resource(server);
         let is_in = |world: &World| matches!(world.resource::<Table>().standing(), Standing::In(_));
         self.wait_for(is_in).await;
-        self.app.world_mut().resource_mut::<Table>().start();
+        let mut table = self.app.world_mut().resource_mut::<Table>();
+        table.govern(Governance::Host);
+        table.start();
         self.wait_for(World::contains_resource::<Driving>).await;
     }
 

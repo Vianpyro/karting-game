@@ -13,7 +13,7 @@ use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, Connection, Endpoint, TransportConfig, VarInt};
-use sim::{GridSize, Player};
+use sim::{Governance, GridSize, Player};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -153,7 +153,7 @@ impl Online {
         self.shared.lock().state.take()
     }
 
-    /// What each player of this station drives. The server is told again after a cut.
+    /// What each player of this station drives and says. The server is told again after a cut.
     pub fn bring(&self, players: Vec<Player>) {
         self.players.send_if_modified(|told| {
             let changed = *told != players;
@@ -162,22 +162,32 @@ impl Online {
         });
     }
 
-    /// Without effect unless this station is the host.
-    pub fn start(&self) {
-        let _ = self.wishes.try_send(StationMessage::Start);
+    /// Without effect unless this station decides without a vote.
+    pub fn start(&self, cup: CupId) {
+        let _ = self.wishes.try_send(StationMessage::Start(cup));
+    }
+
+    /// Goes out of the race, and stays in the room.
+    pub fn leave_race(&self) {
+        let _ = self.wishes.try_send(StationMessage::Leave);
     }
 
     /// Without effect unless this station is the host.
+    pub fn govern(&self, governance: Governance) {
+        let _ = self.wishes.try_send(StationMessage::Govern(governance));
+    }
+
+    /// Without effect for a guest when the host decides.
     pub fn resize(&self, grid: GridSize) {
         let _ = self.wishes.try_send(StationMessage::Grid(grid));
     }
 
-    /// Without effect unless this station is the host.
+    /// Without effect unless this station decides without a vote.
     pub fn race_on(&self, cup: CupId) {
         let _ = self.wishes.try_send(StationMessage::Cup(cup));
     }
 
-    /// Without effect unless this station is the host.
+    /// Without effect unless this station decides without a vote.
     pub fn back_to_lobby(&self) {
         let _ = self.wishes.try_send(StationMessage::BackToLobby);
     }

@@ -149,7 +149,7 @@ fn turn(
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use input::DriveInput;
-    use sim::{Player, Readiness, Wish};
+    use sim::{Governance, Player, Readiness, Wish};
 
     use super::*;
     use crate::choice::Steps;
@@ -161,11 +161,13 @@ mod tests {
     /// A race of this station against bots, which also drive for its players.
     fn station(players: usize, karts: isize) -> World {
         let mut table = Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap();
+        table.govern(Governance::Host);
         table.bring(vec![Player::default(); players]);
         table.refresh();
         table.resize(karts - 10);
         table.start();
         table.refresh();
+        table.govern(Governance::Together);
         let driving = Driving::live(table.race().unwrap(), false).unwrap();
         let mut world = World::new();
         for (rank, (kart, state)) in driving.race().karts().take(players).enumerate() {
@@ -253,7 +255,9 @@ mod tests {
             world.run_system_once(film).unwrap();
             world.run_system_once(turn).unwrap();
             world.resource_mut::<Table>().refresh();
-            world.resource::<LocalPlayers>().players()[0].readiness
+            world.resource::<LocalPlayers>().players()[0]
+                .stance
+                .readiness()
         };
         while *world.resource::<Picture>() == Picture::Split {
             let drift = match world.resource::<Driving>().tick() % 60 {

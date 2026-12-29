@@ -13,7 +13,7 @@ use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
-use sim::Wish;
+use sim::{Governance, Wish};
 use sound::Layer;
 
 pub use card::Card;
@@ -151,6 +151,8 @@ pub struct Settings {
     pub sound_shapes: SoundShapes,
     pub previews: Previews,
     pub discord: DiscordStatus,
+    /// In the rooms of which this computer is the host.
+    pub governance: Governance,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
     /// None for the one the system chooses.
@@ -195,6 +197,7 @@ pub enum Row {
     SoundShapes,
     Previews,
     Discord,
+    Governance,
     Frames(Moment),
     BackgroundSound,
     Card,
@@ -223,6 +226,12 @@ impl Settings {
             Row::SoundShapes => self.sound_shapes = self.sound_shapes.other(),
             Row::Previews => self.previews = self.previews.other(),
             Row::Discord => self.discord = self.discord.other(),
+            Row::Governance => {
+                self.governance = match self.governance {
+                    Governance::Together => Governance::Host,
+                    Governance::Host => Governance::Together,
+                }
+            }
             Row::Frames(moment) => self.frames.turn(moment, by),
             Row::BackgroundSound => self.background_sound = self.background_sound.other(),
             Row::Card => self.card = card::turn(self.card.as_ref(), cards, by),
@@ -599,6 +608,7 @@ mod tests {
             Row::SoundShapes,
             Row::Previews,
             Row::Discord,
+            Row::Governance,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),
             Row::Frames(Moment::Background),

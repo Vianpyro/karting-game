@@ -85,6 +85,8 @@ fn screens() -> [(Front, Hand); 10] {
 fn crowd(app: &mut App) {
     let world = app.world_mut();
     let pads: Vec<_> = (0..8).map(|_| world.spawn_empty().id()).collect();
+    let cups = world.resource::<Offer>().cups();
+    let longest = cups.max_by_key(|cup| cup.name.fr.len()).unwrap().id.clone();
     let mut players = world.resource_mut::<LocalPlayers>();
     let halves = [Half::Left, Half::Right].map(Device::Keyboard);
     for device in halves
@@ -94,6 +96,7 @@ fn crowd(app: &mut App) {
         players.join(device, sim::Wish::default());
         players.change_acceleration(device);
     }
+    (0..4).for_each(|player| players.vote(player, &longest));
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
     let code = Node {
         width: vmin(25),
@@ -743,6 +746,14 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
             other => panic!("{other:?}"),
         }
     };
+    host.govern(sim::Governance::Host);
+    while host
+        .view()
+        .is_none_or(|view| view.governance != sim::Governance::Host)
+    {
+        phone.run(Duration::from_millis(10)).await;
+        host.refresh();
+    }
     let mut table = app.world_mut().resource_mut::<Table>();
     table.go(&server, RoomRequest::Join { code }).unwrap();
     play(&mut app, &mut phone, "the room opens", has_settled).await;

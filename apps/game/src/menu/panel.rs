@@ -359,6 +359,7 @@ fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
         Row::SeenSounds => (menu.seen_sounds)(settings.seen_sounds).into(),
         Row::SoundShapes => (menu.sound_shapes)(settings.sound_shapes).into(),
         Row::Previews => (menu.previews)(settings.previews).into(),
+        Row::Governance => (menu.governance)(settings.governance).into(),
         Row::Discord => (menu.discord)(settings.discord).into(),
         Row::Frames(moment) => (menu.rate)(settings.frames.rate(moment)),
         Row::BackgroundSound => (menu.background_sound)(settings.background_sound).into(),

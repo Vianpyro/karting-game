@@ -85,7 +85,7 @@ enum Holder {
 enum Control { Station(StationId), StandIn }
 ```
 
-Before a race, `session` counts three seconds once every player is ready (#adr("0038")). The countdown on the starting line belongs to the race, because pressing drift during it can give a boost. A race exists only in the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
+Before a race, `session` waits for the players, draws one of their votes and counts three seconds (#adr("0045")). The countdown on the starting line belongs to the race, because pressing drift during it can give a boost. A race exists only in the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
 
 == Kart
 
@@ -213,7 +213,7 @@ The server answers on `/versions` with its version, that of its rooms and the ne
 
 == Session messages
 
-Each pair of programs has tagged unions, one for each direction, defined in `crates/protocol`. They cover joining and returning, names, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
+Each pair of programs has tagged unions, one for each direction, defined in `crates/protocol`. They cover joining and returning, names, votes, who decides, the size of the grid, the start of a race, the results, and refusals with a reason that can be shown. The versions of both programs are compared in the first message.
 
 = Threads and timing
 

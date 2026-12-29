@@ -36,8 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut told, mut heard) = (String::new(), Instant::now());
     loop {
         match orders.recv_timeout(TURN).as_deref() {
-            Ok("start") => online.start(),
-            Ok("lobby") => online.back_to_lobby(),
+            Ok("start") => {
+                if let Link::Open { room, .. } = online.link() {
+                    online.start(room.cup);
+                }
+            }
+            Ok("lobby") => online.leave_race(),
             Ok(other) => eprintln!("{other}: unknown"),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),

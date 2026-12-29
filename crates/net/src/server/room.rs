@@ -10,6 +10,7 @@ use session::StationId;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior, interval};
 use tracing::debug;
+use track::CupId;
 
 use super::handover::Departure;
 
@@ -76,9 +77,9 @@ pub(super) async fn run(
                 }
             }
             _ = clock.tick(), if !guests.is_empty() => {
-                let before = room.countdown();
+                let before = room.wait();
                 room.tick();
-                if room.countdown() != before {
+                if room.wait() != before {
                     // The next race is for the newest server, where the lobby goes at once.
                     if departure.is_near() {
                         room.close_race();
@@ -143,7 +144,7 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving:
         }
         Notice::Message { station, message } => {
             let message = match message {
-                StationMessage::Start => started(is_leaving, room.is_racing()),
+                StationMessage::Start(cup) => started(cup, is_leaving, room.is_racing()),
                 message => message,
             };
             if let Err(refusal) = room.receive(station, message) {
@@ -161,11 +162,11 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving:
 }
 
 /// What a start asks for. The next race is for the newest server, where the lobby goes at once.
-fn started(is_leaving: bool, is_racing: bool) -> StationMessage {
+fn started(cup: CupId, is_leaving: bool, is_racing: bool) -> StationMessage {
     if is_leaving && !is_racing {
         StationMessage::BackToLobby
     } else {
-        StationMessage::Start
+        StationMessage::Start(cup)
     }
 }
 
@@ -187,13 +188,19 @@ fn tell(room: &Room, guests: &mut [Guest]) {
 
 #[cfg(test)]
 mod tests {
+    use track::{Catalog, Drafts};
+
     use super::*;
 
     #[test]
     fn no_race_starts_on_a_server_that_leaves() {
-        assert_eq!(started(false, false), StationMessage::Start);
-        assert_eq!(started(true, false), StationMessage::BackToLobby);
+        let catalog = Catalog::of_the_game(Drafts::Left).unwrap();
+        let cup = &catalog.first().id;
+        let asked = |is_leaving, is_racing| started(cup.clone(), is_leaving, is_racing);
+        let start = StationMessage::Start(cup.clone());
+        assert_eq!(asked(false, false), start);
+        assert_eq!(asked(true, false), StationMessage::BackToLobby);
         // Refused by the room, since a race is on.
-        assert_eq!(started(true, true), StationMessage::Start);
+        assert_eq!(asked(true, true), start);
     }
 }

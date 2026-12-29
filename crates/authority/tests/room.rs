@@ -6,9 +6,9 @@ use authority::{Courses, Lots, Room};
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
-use protocol::room::{RaceView, StageView, StationMessage::*};
+use protocol::room::{RaceView, StageView, StationMessage::*, Wait};
 use session::{Refusal, StationId};
-use sim::{GridSize, Player, Race, Readiness, Tick, Tuning};
+use sim::{Governance, GridSize, Player, Race, Stance, Tick, Tuning};
 use track::{Catalog, CupId, Drafts, Track};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -45,7 +45,14 @@ fn room(players: &[u8]) -> (Room, Vec<StationId>) {
     });
     let ids: Vec<_> = ids.collect();
     room.receive(ids[0], Grid(grid(1))).unwrap();
+    room.receive(ids[0], Govern(Governance::Host)).unwrap();
     (room, ids)
+}
+
+/// Where the room is.
+fn start(room: &mut Room, by: StationId) -> Result<(), Refusal> {
+    let cup = room.next().cup().clone();
+    room.receive(by, Start(cup))
 }
 
 fn grid(karts: usize) -> GridSize {
@@ -94,7 +101,7 @@ fn the_lobby_shows_each_station_its_place() {
 #[test]
 fn a_station_comes_back_to_its_karts() {
     let (mut room, ids) = room(&[1, 2]);
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     room.lose(ids[1]);
     assert!(room.view(ids[0]).unwrap().crews().eq([1]));
     let late = room.enter(key(9)).unwrap();
@@ -124,7 +131,7 @@ fn a_station_lost_in_the_lobby_is_forgotten() {
 #[test]
 fn inputs_wait_for_their_tick() {
     let (mut room, ids) = room(&[1, 1]);
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     room.drive(ids[1], &inputs(1, 2, 1));
     let changed = Inputs {
         rows: vec![vec![Some(DriveInput::default()).into()]; 2],
@@ -148,7 +155,7 @@ fn inputs_wait_for_their_tick() {
 fn inputs_that_make_no_sense_are_ignored() {
     let (mut room, ids) = room(&[1, 1]);
     room.drive(ids[0], &inputs(0, 1, 1));
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     let other_race = Inputs {
         race: RaceId(2),
         ..inputs(0, 1, 1)
@@ -171,7 +178,7 @@ fn inputs_that_make_no_sense_are_ignored() {
 #[test]
 fn late_inputs_tell_the_station_that_it_is_late() {
     let (mut room, ids) = room(&[1]);
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     (0..10).for_each(|_| room.tick());
     room.drive(ids[0], &inputs(4, 2, 1));
     assert_eq!(room.state(ids[0]).unwrap().awaited, Tick::new(6));
@@ -181,13 +188,13 @@ fn late_inputs_tell_the_station_that_it_is_late() {
 #[test]
 fn only_the_host_decides() {
     let (mut room, ids) = room(&[0, 1]);
-    assert_eq!(room.receive(ids[1], Start), Err(Refusal::NotHost));
-    room.receive(ids[0], Start).unwrap();
-    assert_eq!(room.receive(ids[0], Start), Err(Refusal::Racing));
+    assert_eq!(start(&mut room, ids[1]), Err(Refusal::NotHost));
+    start(&mut room, ids[0]).unwrap();
+    assert_eq!(start(&mut room, ids[0]), Err(Refusal::Racing));
     assert_eq!(room.receive(ids[1], BackToLobby), Err(Refusal::NotHost));
     room.receive(ids[0], BackToLobby).unwrap();
     assert_eq!(room.view(ids[1]).unwrap().stage, StageView::Lobby);
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     assert_eq!(race(&room, ids[1]).id, RaceId(2));
     assert_eq!(room.race(), RaceId(2));
 }
@@ -198,7 +205,7 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     assert_eq!(room.receive(ids[1], Grid(grid(5))), Err(Refusal::NotHost));
     room.receive(ids[0], Grid(grid(5))).unwrap();
     assert_eq!(room.view(ids[1]).unwrap().grid, grid(5));
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     assert_eq!(race(&room, ids[1]).grid.size(), grid(5));
 
     for tick in 0..6 * 120 {
@@ -244,14 +251,15 @@ fn a_room_goes_on_elsewhere_with_its_host_its_grid_and_its_cup() {
     let keys: Vec<_> = old.stations().collect();
     assert_eq!(keys, [key(0), key(1)]);
 
-    let mut new = Room::moved(&courses(), Lots::new(1), old.cup(), old.grid(), &keys).unwrap();
+    let mut new = Room::moved(&courses(), Lots::new(1), &old.terms(), &keys).unwrap();
     assert!(new.is_in_lobby());
     let second = new.enter(key(1)).unwrap();
     let first = new.enter(key(0)).unwrap();
     let view = new.view(second).unwrap();
     assert_eq!((view.host, view.you, view.grid.get()), (0, 1, 5));
+    assert_eq!(view.governance, Governance::Host);
     new.receive(first, Players(crew(1))).unwrap();
-    new.receive(first, Start).unwrap();
+    start(&mut new, first).unwrap();
     assert_eq!(view.cup, cup);
     assert_eq!(race(&new, first).track, source);
     assert!(!new.is_in_lobby());
@@ -261,7 +269,7 @@ fn a_room_goes_on_elsewhere_with_its_host_its_grid_and_its_cup() {
 fn a_race_is_on_until_its_last_player_finishes() {
     let (mut room, ids) = room(&[1]);
     assert!(!room.is_racing());
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     assert!(room.is_racing());
     room.receive(ids[0], BackToLobby).unwrap();
     assert!(!room.is_racing());
@@ -270,27 +278,37 @@ fn a_race_is_on_until_its_last_player_finishes() {
 #[test]
 fn a_race_that_nobody_started_is_a_race_like_any_other() {
     let ready = Player {
-        readiness: Readiness::Ready,
+        stance: Stance::Ready,
         ..Player::default()
     };
     let (mut room, ids) = room(&[1, 1]);
+    room.receive(ids[0], Govern(Governance::Together)).unwrap();
     let (cup, source) = second();
-    room.receive(ids[0], Cup(cup)).unwrap();
-    room.receive(ids[1], Players(vec![ready])).unwrap();
+    let vote = Player {
+        stance: Stance::Voted(cup.clone()),
+        ..Player::default()
+    };
+    room.receive(ids[1], Players(vec![vote.clone()])).unwrap();
     room.tick();
     let view = room.view(ids[0]).unwrap();
-    assert_eq!(view.countdown, None);
-    assert_eq!(view.stations, [[Readiness::Preparing], [Readiness::Ready]]);
+    assert_eq!(view.wait, Wait::Hurrying(30));
+    assert_eq!(view.stations, [[Stance::Preparing], [vote.stance]]);
 
     room.receive(ids[0], Players(vec![ready])).unwrap();
     let mut told = Vec::new();
     while room.is_in_lobby() {
         room.tick();
-        told.extend(room.countdown());
+        told.push(room.wait());
     }
+    assert_eq!(told.pop(), Some(Wait::Gathering));
     assert_eq!(told.len(), 3 * 120);
     told.dedup();
-    assert_eq!(told, [3, 2, 1]);
+    let drawn = [3, 2, 1].map(|seconds| Wait::Drawing {
+        seconds,
+        vote: Some(1),
+    });
+    assert_eq!(told, drawn);
+    assert_eq!(*room.next().cup(), cup);
     let race = race(&room, ids[1]);
     assert_eq!((race.id, race.first, race.track), (RaceId(1), 1, source));
     assert_eq!(room.state(ids[0]).unwrap().snapshot.tick(), Tick::new(0));
@@ -316,11 +334,26 @@ tracks = [{ id = "a", name = { en = "", fr = "" } }]"#;
     let unknown = Cup(elsewhere.first().id.clone());
     assert_eq!(room.receive(ids[0], unknown), Err(Refusal::UnknownCup));
 
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     room.receive(ids[0], Cup(cup.clone())).unwrap();
     assert_eq!(room.view(ids[1]).unwrap().cup, cup);
     assert_eq!(race(&room, ids[1]).track, HOUSE, "the race goes on");
     room.receive(ids[0], BackToLobby).unwrap();
-    room.receive(ids[0], Start).unwrap();
+    start(&mut room, ids[0]).unwrap();
     assert_eq!(race(&room, ids[1]).track, source);
+}
+
+#[test]
+fn a_race_goes_on_without_a_station_that_left() {
+    let (mut room, ids) = room(&[1, 1]);
+    start(&mut room, ids[0]).unwrap();
+    room.receive(ids[1], Leave).unwrap();
+    let left = race(&room, ids[1]);
+    assert_eq!((left.id, left.karts), (RaceId(1), 0));
+    room.drive(ids[1], &inputs(0, 1, 1));
+    assert_eq!(room.state(ids[1]).unwrap().awaited, Tick::new(0));
+    assert!(room.is_racing());
+    room.receive(ids[0], Leave).unwrap();
+    assert!(room.is_in_lobby());
+    assert_eq!(room.stations().count(), 2);
 }

@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn the_picture_splits_once_it_is_full() {
-        let mut app = started(2, |_| {});
+        let mut app = started(2, |settings| settings.governance = sim::Governance::Host);
         let whole = Some(URect::from_corners(UVec2::ZERO, SIZE));
         let seen = views(&mut app);
         assert_eq!(

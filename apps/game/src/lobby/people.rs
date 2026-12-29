@@ -3,10 +3,11 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use net::station::{Invitation, Road};
-use sim::Readiness;
+use sim::{Readiness, Stance};
 
 use super::hands::Hands;
 use crate::cardboard::{Kit, Workbench};
+use crate::choice::Offer;
 use crate::devices::{Acceleration, Device};
 use crate::paint::{INK, PAPER, PLAYERS};
 use crate::phones::Phones;
@@ -14,7 +15,7 @@ use crate::players::{Control, LocalPlayer, LocalPlayers};
 use crate::qr_code::qr_code;
 use crate::settings::Settings;
 use crate::table::Table;
-use crate::texts::{Cap, LobbyTexts, Texts};
+use crate::texts::{Cap, Language, LobbyTexts, Texts};
 
 /// Where phones are invited, and what it shows now.
 #[derive(Component, Default)]
@@ -135,21 +136,18 @@ struct Person {
     readiness: Readiness,
     name: &'static str,
     /// What drives, or what else has to be known.
-    detail: &'static str,
+    detail: String,
     /// How they accelerate, after the key that changes it. A phone has it on its page.
     acceleration: Option<(Cap, Acceleration)>,
 }
 
 impl Person {
-    fn elsewhere(place: usize, readiness: Readiness, texts: &Texts) -> Self {
+    fn elsewhere(place: usize, stance: &Stance, said: Option<&str>, texts: &Texts) -> Self {
         Self {
             place: Some(place),
-            readiness,
+            readiness: stance.readiness(),
             name: texts.lobby.elsewhere,
-            detail: match readiness {
-                Readiness::Preparing => "",
-                Readiness::Ready => texts.lobby.ready,
-            },
+            detail: said.unwrap_or_default().into(),
             acceleration: None,
         }
     }
@@ -157,6 +155,7 @@ impl Person {
     fn here(
         place: Option<usize>,
         player: &LocalPlayer,
+        said: Option<&str>,
         phones: Option<&Phones>,
         hands: &Hands,
         settings: &Settings,
@@ -188,12 +187,11 @@ impl Person {
         };
         Self {
             place,
-            readiness: player.readiness,
+            readiness: player.stance.readiness(),
             name,
-            detail: match (place, player.readiness) {
-                (None, _) => texts.without_place,
-                (Some(_), Readiness::Ready) => texts.ready,
-                (Some(_), Readiness::Preparing) => detail,
+            detail: match place {
+                None => texts.without_place.into(),
+                Some(_) => said.unwrap_or(detail).into(),
             },
             acceleration: place.and(acceleration),
         }
@@ -206,21 +204,39 @@ pub(super) struct People<'w> {
     phones: Option<Res<'w, Phones>>,
     table: Res<'w, Table>,
     hands: Res<'w, Hands>,
+    offer: Res<'w, Offer>,
 }
 
 impl People<'_> {
+    /// That a player is ready, or where they want to race.
+    fn said<'a>(&'a self, stance: &Stance, language: Language) -> Option<&'a str> {
+        match stance {
+            Stance::Preparing => None,
+            Stance::Ready => Some(language.texts().lobby.ready),
+            Stance::Voted(cup) => {
+                let cup = self.offer.cups().find(|listed| listed.id == *cup);
+                Some(cup.map_or(language.texts().lobby.ready, |cup| language.of(&cup.name)))
+            }
+        }
+    }
+
     /// Everyone in the room, in the order of the numbers.
     fn all(&self, settings: &Settings) -> Vec<Person> {
         let mut places = self.table.places();
         let first = places.start;
         let phones = self.phones.as_deref();
-        let here = |player| Person::here(places.next(), player, phones, &self.hands, settings);
+        let language = settings.language();
+        let here = |player: &LocalPlayer| {
+            let said = self.said(&player.stance, language);
+            Person::here(places.next(), player, said, phones, &self.hands, settings)
+        };
         let local: Vec<_> = self.players.iter().map(here).collect();
         let Some(view) = self.table.view() else {
             return local;
         };
-        let elsewhere =
-            |(place, said): (usize, &Readiness)| Person::elsewhere(place, *said, settings.texts());
+        let elsewhere = |(place, stance): (usize, &Stance)| {
+            Person::elsewhere(place, stance, self.said(stance, language), settings.texts())
+        };
         let you = usize::from(view.you);
         let before = view.stations.iter().take(you).flatten();
         let after = view.stations.iter().skip(you + 1).flatten();
@@ -307,7 +323,7 @@ fn person(
         }
         row.spawn(words).with_children(|words| {
             words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
-            words.spawn((kit.text(person.detail, 2.6), TextLayout::no_wrap()));
+            words.spawn((kit.text(&person.detail, 2.6), TextLayout::no_wrap()));
             let Some((cap, acceleration)) = person.acceleration else {
                 return;
             };

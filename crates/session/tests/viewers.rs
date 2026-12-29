@@ -2,14 +2,14 @@
 
 mod common;
 
-use common::{advance, crew, grid, session};
+use common::{advance, crew, grid, hosted};
 use session::NextPlayers::{Keep, Rotate};
 use session::{MAX_VIEWERS, Refusal, Session, Stage, StationId};
 use track::GRID_PLACES;
 
 fn friend(session: &mut Session, players: usize) -> StationId {
     let station = session.join().unwrap();
-    session.bring(station, crew(players));
+    session.bring(station, crew(players)).unwrap();
     station
 }
 
@@ -21,7 +21,7 @@ fn queue(session: &mut Session, viewers: usize) -> Vec<StationId> {
 
 /// A streamer who plays, with an open queue.
 fn stream(places: usize, viewers: usize) -> (Session, StationId, Vec<StationId>) {
-    let mut session = session();
+    let mut session = hosted();
     let host = friend(&mut session, 1);
     session.open_queue(host).unwrap();
     session.open_places(host, grid(places)).unwrap();
@@ -48,7 +48,7 @@ fn waiting(session: &Session) -> Vec<StationId> {
 
 #[test]
 fn a_room_takes_viewers_once_its_queue_is_open() {
-    let mut session = session();
+    let mut session = hosted();
     let host = friend(&mut session, 1);
     assert_eq!(session.join_queue(), Err(Refusal::NoQueue));
     assert_eq!(session.close_queue(host), Err(Refusal::NoQueue));
@@ -65,7 +65,7 @@ fn a_room_takes_viewers_once_its_queue_is_open() {
 
 #[test]
 fn only_the_host_opens_the_queue() {
-    let mut session = session();
+    let mut session = hosted();
     let host = friend(&mut session, 1);
     let other = friend(&mut session, 1);
     assert_eq!(session.open_queue(other), Err(Refusal::NotHost));
@@ -87,7 +87,7 @@ fn a_room_holds_a_hundred_viewers() {
 
 #[test]
 fn friends_race_every_time() {
-    let mut session = session();
+    let mut session = hosted();
     let friends = [(); 2].map(|()| friend(&mut session, 1));
     let host = friends[0];
     session.open_queue(host).unwrap();
@@ -173,7 +173,7 @@ fn a_seated_viewer_who_leaves_is_out() {
 
 #[test]
 fn a_friend_takes_the_place_of_a_viewer() {
-    let mut session = session();
+    let mut session = hosted();
     let host = friend(&mut session, 0);
     session.open_queue(host).unwrap();
     let viewers = queue(&mut session, 10);
@@ -224,9 +224,9 @@ fn a_seated_viewer_can_drop_and_return_in_the_lobby() {
 #[test]
 fn a_viewer_has_one_place() {
     let (mut session, host, viewers) = stream(6, 1);
-    session.bring(viewers[0], crew(4));
+    session.bring(viewers[0], crew(4)).unwrap();
     session.start(host, Rotate).unwrap();
-    session.bring(viewers[0], crew(4));
+    session.bring(viewers[0], crew(4)).unwrap();
     let karts: Vec<_> = session.line_up().map(|(_, karts)| karts).collect();
     assert_eq!(karts, [0..1, 1..2]);
 }

@@ -18,7 +18,7 @@ mod wheels;
 
 pub use body::Body;
 pub use chassis::{Axle, Ball, Chassis, Drive, Mount, WHEELS};
-pub use entrant::{Driver, Entrant, Grid, Player, Readiness, Wish};
+pub use entrant::{Driver, Entrant, Governance, Grid, Player, Readiness, Stance, Wish};
 pub use event::{BoostCause, Event, KartEvent};
 pub use fingerprint::Fingerprint;
 pub use kart::{Boost, Charge, Kart, Motion, Progress, Side};

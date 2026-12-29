@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use track::GRID_PLACES;
+use track::{CupId, GRID_PLACES};
 
 use crate::race::{GridSize, GridSizeError};
 use crate::vehicle::Vehicle;
@@ -82,11 +82,54 @@ impl Readiness {
     }
 }
 
-/// Someone who plays on a station, before a race.
+/// The same, with the vote of a player. Whoever votes is ready.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stance {
+    #[default]
+    Preparing,
+    Ready,
+    Voted(CupId),
+}
+
+impl Stance {
+    pub fn readiness(&self) -> Readiness {
+        match self {
+            Self::Preparing => Readiness::Preparing,
+            Self::Ready | Self::Voted(_) => Readiness::Ready,
+        }
+    }
+
+    /// Says ready, or takes back whatever was said.
+    pub fn other(&self) -> Self {
+        match self {
+            Self::Preparing => Self::Ready,
+            Self::Ready | Self::Voted(_) => Self::Preparing,
+        }
+    }
+
+    pub fn vote(&self) -> Option<&CupId> {
+        match self {
+            Self::Voted(cup) => Some(cup),
+            Self::Preparing | Self::Ready => None,
+        }
+    }
+}
+
+/// Who chooses the next race of a room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Governance {
+    /// All the players, who vote.
+    #[default]
+    Together,
+    Host,
+}
+
+/// Someone who plays on a station, before a race.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub wish: Wish,
-    pub readiness: Readiness,
+    pub stance: Stance,
 }
 
 /// The entrant of each kart of a race, and where it starts.

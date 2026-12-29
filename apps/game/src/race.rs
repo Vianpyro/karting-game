@@ -12,7 +12,7 @@ use protocol::room::{RaceView, StageView};
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Recording, Setup};
-use sim::{Body, Event, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Body, Event, Governance, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tuning};
 
 use crate::Screen;
 use crate::choice::{self, Offer};
@@ -20,6 +20,7 @@ use crate::devices::Devices;
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayers};
 use crate::set::Stage;
+use crate::settings::Settings;
 use crate::table::{Chance, Table};
 
 /// A slower computer slows the race down instead of falling further behind.
@@ -35,9 +36,7 @@ pub fn plugin(app: &mut App) {
         .get_resource::<Offer>()
         .map(|offer| Table::new(offer, chance))
     {
-        Some(Ok(table)) => {
-            app.insert_resource(table);
-        }
+        Some(Ok(table)) => _ = app.insert_resource(table),
         Some(Err(e)) => error!("the track cannot be used: {e}"),
         None => {}
     }
@@ -74,6 +73,10 @@ pub fn plugin(app: &mut App) {
             (|mut table: ResMut<Table>| table.wait()).run_if(resource_exists::<Table>),
         )
         .configure_sets(FixedUpdate, Advance.after(ReadInputs))
+        .add_systems(
+            Update,
+            govern.run_if(resource_exists::<Table>.and_then(resource_exists::<Settings>)),
+        )
         .add_systems(
             Update,
             (leave_or_restart.run_if(resource_exists::<Driving>), follow)
@@ -401,10 +404,19 @@ pub(crate) fn advance(
     happened.write_batch(events.into_iter().map(|event| Happened { clock, event }));
 }
 
+/// A race that is drawn keeps its rules, so the change waits for it.
+fn govern(settings: Res<Settings>, mut table: ResMut<Table>, mut told: Local<Governance>) {
+    if *told != settings.governance && !table.is_drawn() {
+        *told = settings.governance;
+        table.govern(*told);
+    }
+}
+
 #[cfg_attr(not(any(test, feature = "workshop")), expect(unused_mut))]
 fn leave_or_restart(
     devices: Devices,
     mut table: ResMut<Table>,
+    mut players: ResMut<LocalPlayers>,
     mut driving: ResMut<Driving>,
     mut next: ResMut<NextState<Screen>>,
 ) {
@@ -413,7 +425,16 @@ fn leave_or_restart(
     } else if devices.starting() {
         match &driving.activity {
             // The room refuses while the race is not over.
-            Activity::Race(_) => table.start(),
+            Activity::Race(_) if table.decides() => table.start(),
+            Activity::Race(_) => {
+                let race = driving.race();
+                let mut here = race
+                    .karts()
+                    .filter(|(id, _)| driving.views().contains(&id.index()));
+                if here.all(|(_, kart)| kart.finished().is_some()) {
+                    (0..players.len()).for_each(|player| players.vote(player, table.cup()));
+                }
+            }
             #[cfg(any(test, feature = "workshop"))]
             Activity::Workshop(timeline) => {
                 let race = timeline.race();
