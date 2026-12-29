@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "authority"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bots",
  "input",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "bots"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
  "input",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "director"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bots",
  "glam",
@@ -3567,7 +3567,7 @@ dependencies = [
 
 [[package]]
 name = "game"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "authority",
  "bevy",
@@ -4266,7 +4266,7 @@ dependencies = [
 
 [[package]]
 name = "input"
-version = "0.30.0"
+version = "0.31.0"
 
 [[package]]
 name = "inventory"
@@ -4863,7 +4863,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "authority",
  "axum",
@@ -5770,7 +5770,7 @@ dependencies = [
 
 [[package]]
 name = "prediction"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "authority",
  "bots",
@@ -5834,7 +5834,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "input",
  "postcard",
@@ -6175,7 +6175,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "replay"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
  "input",
@@ -6595,7 +6595,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "net",
  "tokio",
@@ -6605,7 +6605,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "input",
  "proptest",
@@ -6638,7 +6638,7 @@ dependencies = [
 
 [[package]]
 name = "shapes"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
  "sound",
@@ -6678,7 +6678,7 @@ checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 
 [[package]]
 name = "sim"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
  "input",
@@ -6837,7 +6837,7 @@ dependencies = [
 
 [[package]]
 name = "sound"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
 ]
@@ -7503,7 +7503,7 @@ dependencies = [
 
 [[package]]
 name = "track"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "glam",
  "proptest",
