@@ -100,6 +100,8 @@ pub struct LobbyTexts {
     pub join: &'static str,
     pub no_server: &'static str,
     pub settings: &'static str,
+    /// The tile where players choose what they drive and who they are.
+    pub garage: &'static str,
     pub room: &'static str,
     pub entering: &'static str,
     pub wait: fn(Wait) -> &'static str,
@@ -123,7 +125,7 @@ pub struct LobbyTexts {
     pub tracks: fn(usize) -> String,
     /// On what players do not have yet.
     pub draft: &'static str,
-    /// The button that opens the garage, and its first shelf.
+    /// The shelves of the garage.
     pub karts: &'static str,
     pub drivers: &'static str,
     pub vehicle: fn(Vehicle) -> &'static str,
@@ -186,6 +188,7 @@ pub enum Hint {
     Ready,
     Download,
     ChangeRace,
+    Garage,
     Karts,
     Drivers,
     Create,
@@ -296,6 +299,7 @@ static ENGLISH: Texts = Texts {
         join: "Join",
         no_server: "No server",
         settings: "Settings",
+        garage: "Garage",
         room: "Room",
         entering: "Entering the room…",
         wait: |wait| match wait {
@@ -410,6 +414,7 @@ static ENGLISH: Texts = Texts {
             Hint::Download => "Opens the page of the new version",
             Hint::Ready => "Tells that you are ready, or takes it back",
             Hint::ChangeRace => "Change",
+            Hint::Garage => "Changes your kart and your driver",
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
             Hint::Create => "Opens a room for your friends, each at home",
@@ -583,6 +588,7 @@ static FRENCH: Texts = Texts {
         join: "Rejoindre",
         no_server: "Pas de serveur",
         settings: "Réglages",
+        garage: "Garage",
         room: "Salon",
         entering: "Connexion au salon…",
         wait: |wait| match wait {
@@ -697,6 +703,7 @@ static FRENCH: Texts = Texts {
             Hint::Download => "Ouvre la page de la nouvelle version",
             Hint::Ready => "Vous êtes prêt, ou plus tout à fait",
             Hint::ChangeRace => "Changer",
+            Hint::Garage => "Change de kart et de pilote",
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",

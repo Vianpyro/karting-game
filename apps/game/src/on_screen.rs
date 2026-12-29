@@ -42,6 +42,8 @@ impl OnScreen<'_> {
         Some(match playing.or(posing)? {
             Subject::Race => Seen::Demo(running),
             Subject::Engine => Seen::Showroom(running.at_rest()),
+            // They are on the shelf, as soon as it is open.
+            Subject::Party => return None,
         })
     }
 }

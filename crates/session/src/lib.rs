@@ -482,16 +482,19 @@ impl Session {
         })
     }
 
-    /// What those who have these places say. A viewer holds nobody up.
-    pub fn stances(&self, station: StationId, places: &Range<usize>) -> Vec<Stance> {
+    /// Those who have these places. A viewer holds nobody up.
+    pub fn players(&self, station: StationId, places: &Range<usize>) -> Vec<Player> {
         let Some(member) = self.members.iter().find(|m| m.station == station) else {
-            return vec![Stance::Ready; places.len()];
+            let viewer = Player {
+                stance: Stance::Ready,
+                ..Player::default()
+            };
+            return vec![viewer; places.len()];
         };
-        let players = member.players.iter().take(places.len());
-        let mut stances: Vec<_> = players.map(|player| player.stance.clone()).collect();
-        // Someone may have left since the draw.
-        stances.resize(places.len(), Stance::Preparing);
-        stances
+        let mut players = member.players.clone();
+        // Someone may have come or left since the draw.
+        players.resize(places.len(), Player::default());
+        players
     }
 
     fn is_racing_now(&self) -> bool {

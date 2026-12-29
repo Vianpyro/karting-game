@@ -14,6 +14,7 @@ use sim::{Body, GridSize, KartId};
 
 use super::curtain;
 use super::demo::{Demo, Running, Seeds};
+use super::portraits::{self, Album, Gathered, Party};
 use super::{Build, Entrance, Front, Tile, shown};
 use crate::Screen;
 use crate::cardboard::{self, Sheet};
@@ -23,6 +24,7 @@ use crate::engine::Pictures;
 use crate::pace::Attention;
 use crate::race::Follow;
 use crate::scenery::showroom::Visitor;
+use crate::scenery::turntable::Turntable;
 use crate::set::Stage;
 use crate::settings::{Focus, Previews, Settings};
 use crate::views::{Arrange, Chase, lens};
@@ -40,9 +42,21 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<Demo>()
         .init_resource::<Opening>()
         .init_resource::<Seeds>()
+        .init_resource::<Gathered>()
+        .init_resource::<Album>()
         .add_systems(
             Update,
-            (ask, pose, choose, film, prepare, hang, cut, curtain::open)
+            (
+                portraits::gather,
+                ask,
+                pose,
+                choose,
+                film,
+                prepare,
+                hang,
+                cut,
+                curtain::open,
+            )
                 .chain()
                 .after(Build)
                 .after(Follow)
@@ -72,22 +86,26 @@ struct Paper;
 pub(crate) enum Subject {
     Race,
     Engine,
+    /// What the players have, on the road.
+    Party,
 }
 
 impl Subject {
     fn of(tile: Tile) -> Self {
         match tile {
-            Tile::Play | Tile::Garage | Tile::Online(_) | Tile::Update => Self::Race,
+            Tile::Play | Tile::Online(_) | Tile::Update => Self::Race,
+            Tile::Garage => Self::Party,
             Tile::Settings => Self::Engine,
         }
     }
 }
 
 /// Films what the tile that plays shows.
-#[derive(Component, Clone, Copy, PartialEq)]
+#[derive(Component, Clone, PartialEq)]
 pub(crate) enum Onlooker {
     Race(Shot),
     Engine,
+    Party(Turntable),
 }
 
 /// Poses for the picture of a tile.
@@ -135,6 +153,13 @@ impl Preview {
         self.tile().map(Subject::of)
     }
 
+    fn since(self) -> Option<Duration> {
+        match self {
+            Self::Playing { since, .. } => Some(since),
+            Self::Still => None,
+        }
+    }
+
     pub(crate) fn age(self, now: Duration) -> Duration {
         match self {
             Self::Playing { since, .. } => now.saturating_sub(since),
@@ -157,14 +182,32 @@ pub(crate) enum Stills {
     Posing {
         scene: Scene,
         pictures: Vec<(Tile, Handle<Faded>)>,
-        /// The subjects take turns, as one kart is not the same for both.
-        subject: Subject,
+        turn: Turn,
         complete: u32,
     },
     Taken {
         scene: Scene,
         pictures: Vec<(Tile, Handle<Faded>)>,
     },
+}
+
+/// The subjects take turns, as karts are not at the same place for each.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Turn {
+    Race,
+    Engine,
+    /// With the portrait of each player, kept for later since the last ones are still shown.
+    Party(Vec<(usize, Handle<Image>)>),
+}
+
+impl Turn {
+    fn subject(&self) -> Subject {
+        match self {
+            Self::Race => Subject::Race,
+            Self::Engine => Subject::Engine,
+            Self::Party(_) => Subject::Party,
+        }
+    }
 }
 
 impl Stills {
@@ -177,7 +220,7 @@ impl Stills {
 
     pub(crate) fn subject(&self) -> Option<Subject> {
         match self {
-            Self::Posing { subject, .. } => Some(*subject),
+            Self::Posing { turn, .. } => Some(turn.subject()),
             Self::Missing | Self::Taken { .. } => None,
         }
     }
@@ -221,10 +264,12 @@ fn play(preview: Res<Preview>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>)
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Garage | Tile::Update => 0,
+        Tile::Play | Tile::Update => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),
+        // Players change what it shows, so it has a turn of its own.
+        Tile::Garage => return None,
     };
     let grid = GridSize::FULL;
     let kart = grid.kart((shot.kart.index() + ahead) % grid.get())?;
@@ -241,6 +286,7 @@ fn posing(running: &Running, tile: Tile) -> Option<Eye> {
 enum Eye {
     Race(Chase),
     Engine,
+    Party(Turntable),
 }
 
 impl Eye {
@@ -248,6 +294,7 @@ impl Eye {
         match self {
             Self::Race(chase) => camera.insert(chase),
             Self::Engine => camera.insert(Visitor),
+            Self::Party(table) => camera.insert(table),
         };
     }
 }
@@ -258,101 +305,173 @@ fn body_of(running: &Running, kart: KartId) -> Option<Body> {
     found.map(|(.., body)| body)
 }
 
+/// Takes pictures of a size, before the menu is drawn.
+struct Studio<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    images: &'a mut Assets<Image>,
+}
+
+impl Studio<'_, '_, '_> {
+    fn shoot(&mut self, size: UVec2, subject: Subject, is_active: bool, eye: Eye) -> Handle<Image> {
+        // The format of most windows. Another one only takes longer.
+        let format = TextureFormat::Bgra8UnormSrgb;
+        let picture = Image::new_target_texture(size.x, size.y, format, None);
+        let picture = self.images.add(picture);
+        eye.hold(&mut self.commands.spawn((
+            DespawnOnExit(Screen::Lobby),
+            Photographer(subject),
+            Direct,
+            lens(),
+            RenderTarget::from(picture.clone()),
+            Camera {
+                order: -2,
+                is_active,
+                ..default()
+            },
+        )));
+        picture
+    }
+
+    /// The tile of the garage in this size, if it is there, and everyone.
+    fn shoot_party(
+        &mut self,
+        party: &Party,
+        tile: Option<UVec2>,
+        window: UVec2,
+    ) -> (Option<Handle<Image>>, Turn) {
+        let unit = window.min_element() as f32 / 100.0;
+        let size = (portraits::SIZE * unit).as_uvec2().max(UVec2::ONE);
+        let mut shoot = |place, size| {
+            let eye = Eye::Party(party.table(place, None)?);
+            Some(self.shoot(size, Subject::Party, true, eye))
+        };
+        let own = tile.and_then(|size| shoot(party.own, size));
+        let portraits = party.all.iter();
+        let portraits = portraits.filter_map(|(place, _)| Some((*place, shoot(*place, size)?)));
+        (own, Turn::Party(portraits.collect()))
+    }
+}
+
 fn pose(
     mut commands: Commands,
     (stage, demo, pictures): (Res<Stage>, Res<Demo>, Option<Res<Pictures>>),
     window: Single<&Window, With<PrimaryWindow>>,
     holes: Query<(&Shows, &ComputedNode)>,
     mut cameras: Query<(Entity, &Photographer, &mut Camera)>,
-    mut stills: ResMut<Stills>,
-    (mut images, mut faded): (ResMut<Assets<Image>>, ResMut<Assets<Faded>>),
+    (mut stills, mut images, mut faded): (
+        ResMut<Stills>,
+        ResMut<Assets<Image>>,
+        ResMut<Assets<Faded>>,
+    ),
+    (gathered, mut album, time): (Res<Gathered>, ResMut<Album>, Res<Time<Real>>),
 ) {
     let scene = stage.ready().map(|(set, _)| Scene {
         set,
         window: window.physical_size(),
     });
+    let mut pack = |commands: &mut Commands| {
+        for (camera, ..) in &mut cameras {
+            commands.entity(camera).despawn();
+        }
+    };
     if stills.scene().is_some() && stills.scene() != scene {
-        cameras
-            .iter()
-            .for_each(|(camera, ..)| commands.entity(camera).despawn());
+        pack(&mut commands);
         *stills = Stills::Missing;
     }
+    let sizes = holes.iter().map(|(Shows(tile), node)| (*tile, node.size()));
+    let sizes = sizes.map(|(tile, size)| (tile, size.as_uvec2()));
+    let mut sizes = sizes.filter(|(_, size)| size.min_element() > 0);
+    let mut hang = |picture| {
+        faded.add(Faded {
+            picture,
+            cover: 1.0,
+        })
+    };
+    let is_late = gathered.party != album.party && gathered.is_settled(time.elapsed());
+    let mut call = |commands: &mut Commands, scene: Scene, mut pictures: Vec<_>| {
+        album.party.clone_from(&gathered.party);
+        let tile = sizes.find(|(tile, _)| *tile == Tile::Garage);
+        let mut studio = Studio {
+            commands,
+            images: &mut images,
+        };
+        let tile = tile.map(|(_, size)| size);
+        let (own, turn) = studio.shoot_party(&gathered.party, tile, scene.window);
+        if let Some(own) = own {
+            pictures.retain(|(tile, _)| *tile != Tile::Garage);
+            pictures.push((Tile::Garage, hang(own)));
+        }
+        Stills::Posing {
+            scene,
+            pictures,
+            turn,
+            complete: 0,
+        }
+    };
     let are_complete = pictures.is_none_or(|pictures| pictures.are_complete());
     *stills = match std::mem::take(&mut *stills) {
         Stills::Missing => {
             let (Some(scene), Some(running)) = (scene, demo.running()) else {
                 return;
             };
-            let mut taken = Vec::new();
-            for (Shows(tile), node) in &holes {
-                let size = node.size().as_uvec2();
-                let eye = posing(running, *tile).filter(|_| size.min_element() > 0);
-                let Some(eye) = eye else { continue };
-                // The format of most windows. Another one only takes longer.
-                let format = TextureFormat::Bgra8UnormSrgb;
-                let picture = images.add(Image::new_target_texture(size.x, size.y, format, None));
-                let subject = Subject::of(*tile);
-                eye.hold(&mut commands.spawn((
-                    DespawnOnExit(Screen::Lobby),
-                    Photographer(subject),
-                    Direct,
-                    lens(),
-                    RenderTarget::from(picture.clone()),
-                    Camera {
-                        order: -2,
-                        is_active: subject == Subject::Race,
-                        ..default()
-                    },
-                )));
-                taken.push((
-                    *tile,
-                    faded.add(Faded {
-                        picture,
-                        cover: 1.0,
-                    }),
-                ));
-            }
-            if taken.is_empty() {
+            let mut studio = Studio {
+                commands: &mut commands,
+                images: &mut images,
+            };
+            let shoot = |(tile, size)| {
+                let subject = Subject::of(tile);
+                let eye = posing(running, tile)?;
+                let picture = studio.shoot(size, subject, subject == Subject::Race, eye);
+                Some((tile, hang(picture)))
+            };
+            let pictures: Vec<_> = sizes.filter_map(shoot).collect();
+            if pictures.is_empty() {
                 return;
             }
             Stills::Posing {
                 scene,
-                pictures: taken,
-                subject: Subject::Race,
+                pictures,
+                turn: Turn::Race,
                 complete: 0,
             }
         }
         Stills::Posing {
             scene,
             pictures,
-            subject,
+            turn,
             complete,
         } => {
             let complete = if are_complete { complete + 1 } else { 0 };
-            if complete < POSES {
-                Stills::Posing {
+            match turn {
+                turn if complete < POSES => Stills::Posing {
                     scene,
                     pictures,
-                    subject,
+                    turn,
                     complete,
+                },
+                Turn::Race => {
+                    for (_, photographer, mut camera) in &mut cameras {
+                        camera.is_active = photographer.0 == Subject::Engine;
+                    }
+                    Stills::Posing {
+                        scene,
+                        pictures,
+                        turn: Turn::Engine,
+                        complete: 0,
+                    }
                 }
-            } else if subject == Subject::Race {
-                for (_, photographer, mut camera) in &mut cameras {
-                    camera.is_active = photographer.0 == Subject::Engine;
+                Turn::Engine => {
+                    pack(&mut commands);
+                    call(&mut commands, scene, pictures)
                 }
-                Stills::Posing {
-                    scene,
-                    pictures,
-                    subject: Subject::Engine,
-                    complete: 0,
+                Turn::Party(portraits) => {
+                    pack(&mut commands);
+                    album.portraits = portraits;
+                    Stills::Taken { scene, pictures }
                 }
-            } else {
-                cameras
-                    .iter()
-                    .for_each(|(camera, ..)| commands.entity(camera).despawn());
-                Stills::Taken { scene, pictures }
             }
         }
+        Stills::Taken { scene, pictures } if is_late => call(&mut commands, scene, pictures),
         taken => taken,
     };
 }
@@ -375,8 +494,6 @@ fn choose(
         Focus::Elsewhere => Previews::Still,
     };
     let chosen = match (&*front, previews) {
-        // Its button lies on the race.
-        (Front::Tiles(Tile::Garage), Previews::Moving) => Some(Tile::Play).filter(is_seen),
         (Front::Tiles(tile), Previews::Moving) => Some(*tile).filter(is_seen),
         _ => None,
     };
@@ -393,7 +510,7 @@ fn choose(
 
 /// The hole through which a race plays, and the part of the window it is drawn in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
-struct Opening(Option<(Entity, URect)>);
+pub(super) struct Opening(Option<(Entity, URect)>);
 
 impl Opening {
     fn is_through(self, hole: Entity) -> bool {
@@ -412,9 +529,9 @@ fn around(node: &ComputedNode, at: &UiGlobalTransform, window: UVec2) -> URect {
     URect::from_corners(min.as_uvec2(), max.as_uvec2())
 }
 
-fn film(
+pub(super) fn film(
     mut commands: Commands,
-    (preview, demo): (Res<Preview>, Res<Demo>),
+    (preview, demo, album): (Res<Preview>, Res<Demo>, Res<Album>),
     window: Single<&Window, With<PrimaryWindow>>,
     holes: Query<(Entity, &Shows, &ComputedNode, &UiGlobalTransform)>,
     mut camera: Query<(Entity, &mut Onlooker, &mut Camera)>,
@@ -447,12 +564,18 @@ fn film(
             (Onlooker::Race(shot), Eye::Race(chase))
         }
         Some(Subject::Engine) => (Onlooker::Engine, Eye::Engine),
+        Some(Subject::Party) => {
+            let Some(table) = album.party.table(album.party.own, preview.since()) else {
+                return;
+            };
+            (Onlooker::Party(table.clone()), Eye::Party(table))
+        }
         None => return,
     };
     if let Ok((id, mut onlooker, mut camera)) = camera.single_mut() {
         if *onlooker != wanted {
             *onlooker = wanted;
-            eye.hold(commands.entity(id).remove::<(Chase, Visitor)>());
+            eye.hold(commands.entity(id).remove::<(Chase, Visitor, Turntable)>());
         }
         if camera.physical_viewport_rect() != Some(place) {
             camera.viewport = Some(viewport);
@@ -623,18 +746,22 @@ pub(in crate::lobby) mod tests {
     use bevy::math::Affine2;
     use bevy::time::TimeUpdateStrategy;
 
+    use super::super::Pick;
     use super::super::demo::tests::{HOUSE, asked};
     use super::*;
     use crate::choice::Steps;
     use crate::choice::tests::offer_of;
+    use crate::devices::{Device, Half};
     use crate::direct::tests::{develop, snap, studio_of};
     use crate::matter::Grains;
+    use crate::players::LocalPlayers;
     use crate::scenery::showroom::poses;
     use crate::set::tests::pipelines;
     use crate::settings::Theme;
     use crate::sunlight::tests::smooth;
     use crate::texts::Language;
     use crate::{engine, lobby, menu, race, views};
+    use sim::{Vehicle, Wish};
 
     pub(in crate::lobby) const SIZE: UVec2 = UVec2::new(640, 360);
     const LIMIT: Duration = Duration::from_secs(180);
@@ -821,13 +948,17 @@ pub(in crate::lobby) mod tests {
         );
         assert_eq!(orders::<Photographer>(&mut app), [-2; 4]);
         assert_eq!(posers(&mut app), [Subject::Race; 3]);
-        assert_eq!(pictures(&mut app), [Visibility::Hidden; 4]);
+        assert_eq!(pictures(&mut app), [Visibility::Hidden; 5]);
         let world = app.world_mut();
         let mut papers = world.query_filtered::<&Visibility, With<Paper>>();
         assert!(papers.iter(world).all(|shown| *shown != Visibility::Hidden));
         let is_next = |stills: &Stills| stills.subject() == Some(Subject::Engine);
         assert!(update_until(&mut app, is_next) >= POSES - 1);
         assert_eq!(posers(&mut app), [Subject::Engine]);
+        let is_last = |stills: &Stills| stills.subject() == Some(Subject::Party);
+        assert!(update_until(&mut app, is_last) >= POSES);
+        let party = [Subject::Party; 2];
+        assert_eq!(posers(&mut app), party, "the tile and a portrait");
         assert!(update_until(&mut app, Stills::are_taken) >= POSES);
         app.update();
         assert_eq!(orders::<Photographer>(&mut app), [0; 0]);
@@ -1127,7 +1258,7 @@ pub(in crate::lobby) mod tests {
         let before = develop(&mut app).pixels;
         pass(&mut app, Duration::from_secs(2));
         assert_eq!(changed(&before, &snap(&mut app), |_| true), 0.0);
-        assert_eq!(pictures(&mut app), [Visibility::Inherited; 4]);
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 5]);
     }
 
     #[test]
@@ -1154,11 +1285,82 @@ pub(in crate::lobby) mod tests {
         };
         resize(&mut app, 680, 380);
         assert!(!app.world().resource::<Stills>().are_taken());
-        assert_eq!(pictures(&mut app), [Visibility::Inherited; 4]);
+        assert_eq!(pictures(&mut app), [Visibility::Inherited; 5]);
         assert_eq!(curtains(&mut app), 0);
         // Another layout has new tiles.
         resize(&mut app, 512, 384);
-        assert_eq!(curtains(&mut app), 4);
+        assert_eq!(curtains(&mut app), 5);
+    }
+
+    fn portraits(app: &App) -> Vec<(usize, AssetId<Image>)> {
+        let album = app.world().resource::<Album>();
+        let portraits = album.portraits.iter();
+        portraits.map(|(place, one)| (*place, one.id())).collect()
+    }
+
+    #[test]
+    fn new_pictures_are_taken_once_players_have_settled() {
+        let mut app = menu_of(Theme::Light, |_| {});
+        pass(&mut app, Duration::from_secs(1));
+        let playing = |app: &App| app.world().resource::<Preview>().tile();
+        assert_eq!(playing(&app), Some(Tile::Play));
+        let alone = portraits(&app);
+        assert!(matches!(alone[..], [(0, _)]), "{alone:?}");
+
+        for half in [Half::Left, Half::Right] {
+            let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+            players.join(Device::Keyboard(half), Wish::default());
+            pass(&mut app, Duration::from_millis(200));
+            assert_eq!(portraits(&app), alone, "it does not wait");
+        }
+        let start = Instant::now();
+        while portraits(&app) == alone {
+            assert!(start.elapsed() < LIMIT, "no picture is taken");
+            pass(&mut app, Duration::from_millis(50));
+        }
+        let both = portraits(&app);
+        assert!(matches!(both[..], [(0, _), (1, _)]), "{both:?}");
+        let world = app.world_mut();
+        let mut shown = world.query_filtered::<&ImageNode, With<portraits::Likeness>>();
+        let shown = shown.iter(world).map(|node| node.image.id());
+        let mut shown: Vec<_> = shown.collect();
+        let mut taken: Vec<_> = both.iter().map(|(_, one)| *one).collect();
+        shown.sort_unstable();
+        taken.sort_unstable();
+        assert_eq!(shown, taken);
+        pass(&mut app, Duration::from_millis(100));
+        assert_eq!(playing(&app), Some(Tile::Play));
+        pass(&mut app, Duration::from_secs(1));
+        assert_eq!(portraits(&app), both, "they are taken for nothing");
+    }
+
+    #[test]
+    fn the_garage_shows_the_kart_of_the_first_player_here() {
+        let mut app = menu_of(Theme::Light, |settings| settings.previews = Previews::Still);
+        let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+        players.join(Device::Keyboard(Half::Left), Wish::default());
+        app.update();
+        let garage = hole(&mut app, Tile::Garage);
+        let inside = |at| garage.contains(at);
+        let before = develop(&mut app).pixels;
+        let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+        players.take(0, Pick::Vehicle(Vehicle::Tractor));
+        pass(&mut app, Duration::from_secs(1));
+        let after = develop(&mut app).pixels;
+        let share = changed(&before, &after, inside);
+        assert!(IS_VIRTUAL || share > 0.1, "it is another kart: {share}");
+
+        app.world_mut().resource_mut::<Settings>().previews = Previews::Moving;
+        choose_tile(&mut app, Tile::Garage);
+        pass(&mut app, Duration::from_secs(1));
+        let world = app.world_mut();
+        let mut tables = world.query::<(&Onlooker, &Turntable)>();
+        let (_, table) = tables.single(world).unwrap();
+        assert_eq!((table.place, table.vehicle), (0, Vehicle::Tractor));
+        let first = snap(&mut app);
+        pass(&mut app, Duration::from_secs(1));
+        let turned = changed(&first, &snap(&mut app), inside);
+        assert!(IS_VIRTUAL || turned > 0.1, "it stands still: {turned}");
     }
 
     /// Where a part of a curtain is, from the corner of its hole, in shares of its size.
@@ -1320,12 +1522,13 @@ pub(in crate::lobby) mod tests {
     #[test]
     fn curtains_open_on_the_pictures_once() {
         let mut app = curtained(Theme::Light, |_| {});
-        assert_eq!(curtains(&mut app), 4);
+        assert_eq!(curtains(&mut app), 5);
         let tiles = [
             Tile::Play,
             Tile::Online(Entrance::Create),
             Tile::Online(Entrance::Join),
             Tile::Settings,
+            Tile::Garage,
         ];
         let place = tiles.map(|tile| hole(&mut app, tile));
         let closed = snap(&mut app);

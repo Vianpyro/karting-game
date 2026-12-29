@@ -24,10 +24,10 @@ struct Look {
 impl Look {
     fn of(cards: usize, format: Format) -> Self {
         let (title, beside) = match (format, cards) {
-            (Format::Wide, ..=2) => (5.4, FlexDirection::Column),
+            (Format::Wide, ..=2) => (4.3, FlexDirection::Column),
             (Format::Wide, 3 | 4) => (3.8, FlexDirection::Row),
             (Format::Wide, _) => (3.0, FlexDirection::Column),
-            (Format::Square, ..=2) => (3.6, FlexDirection::Column),
+            (Format::Square, ..=2) => (2.9, FlexDirection::Column),
             (Format::Square, _) => (2.8, FlexDirection::Column),
             (Format::Tall, ..=3) => (3.8, FlexDirection::Column),
             (Format::Tall, _) => (2.8, FlexDirection::Column),

@@ -3,10 +3,13 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use net::station::{Invitation, Road};
-use sim::{Readiness, Stance};
+use sim::{Player, Readiness, Stance, Wish};
+use track::GRID_PLACES;
 
-use super::hands::Hands;
-use crate::cardboard::{Kit, Workbench};
+use super::front::Goal;
+use super::hands::{Hands, Target};
+use super::portraits::{self, Album, Likeness, Party};
+use crate::cardboard::{self, Kit, Workbench};
 use crate::choice::Offer;
 use crate::devices::{Acceleration, Device};
 use crate::paint::{INK, PAPER, PLAYERS};
@@ -133,69 +136,30 @@ pub(super) struct Listed(Vec<Person>);
 struct Person {
     /// None until a place is free.
     place: Option<usize>,
+    /// Among those of this screen, who can be dressed from here.
+    rank: Option<usize>,
     readiness: Readiness,
     name: &'static str,
-    /// What drives, or what else has to be known.
-    detail: String,
-    /// How they accelerate, after the key that changes it. A phone has it on its page.
-    acceleration: Option<(Cap, Acceleration)>,
+    /// What they drive with.
+    keys: &'static str,
+    below: Below,
 }
 
-impl Person {
-    fn elsewhere(place: usize, stance: &Stance, said: Option<&str>, texts: &Texts) -> Self {
-        Self {
-            place: Some(place),
-            readiness: stance.readiness(),
-            name: texts.lobby.elsewhere,
-            detail: said.unwrap_or_default().into(),
-            acceleration: None,
-        }
-    }
+/// Under the name of a player.
+#[derive(PartialEq)]
+enum Below {
+    Nothing,
+    /// That they are ready, or where they want to race.
+    Said(String),
+    /// How they accelerate, after the key that changes it. A phone has it on its page.
+    Acceleration(Cap, Acceleration),
+}
 
-    fn here(
-        place: Option<usize>,
-        player: &LocalPlayer,
-        said: Option<&str>,
-        phones: Option<&Phones>,
-        hands: &Hands,
-        settings: &Settings,
-    ) -> Self {
-        let texts = &settings.texts().lobby;
-        let (name, detail, acceleration) = match &player.control {
-            Control::Holding {
-                device,
-                acceleration,
-            } => {
-                let keys = match device {
-                    Device::Keyboard(half) => {
-                        let letters = hands.letters(settings.language());
-                        half.printed(letters, texts)
-                    }
-                    Device::Gamepad(_) => "",
-                };
-                let acceleration = Some((device.option(), *acceleration));
-                ((texts.device)(*device), keys, acceleration)
-            }
-            Control::Phone(key) => {
-                let road = phones.and_then(|phones| phones.0.road(*key));
-                let name = match road {
-                    Some(Road::Relayed) => texts.relayed_phone,
-                    Some(Road::Direct) | None => texts.phone,
-                };
-                (name, "", None)
-            }
-        };
-        Self {
-            place,
-            readiness: player.stance.readiness(),
-            name,
-            detail: match place {
-                None => texts.without_place.into(),
-                Some(_) => said.unwrap_or(detail).into(),
-            },
-            acceleration: place.and(acceleration),
-        }
-    }
+/// Someone in the room.
+enum Who<'a> {
+    /// By their rank on this screen.
+    Here(usize, &'a LocalPlayer),
+    Elsewhere(&'a Player),
 }
 
 #[derive(SystemParam)]
@@ -208,39 +172,22 @@ pub(super) struct People<'w> {
 }
 
 impl People<'_> {
-    /// That a player is ready, or where they want to race.
-    fn said<'a>(&'a self, stance: &Stance, language: Language) -> Option<&'a str> {
-        match stance {
-            Stance::Preparing => None,
-            Stance::Ready => Some(language.texts().lobby.ready),
-            Stance::Voted(cup) => {
-                let cup = self.offer.cups().find(|listed| listed.id == *cup);
-                Some(cup.map_or(language.texts().lobby.ready, |cup| language.of(&cup.name)))
-            }
-        }
-    }
-
     /// Everyone in the room, in the order of the numbers.
-    fn all(&self, settings: &Settings) -> Vec<Person> {
+    fn all(&self) -> Vec<(Option<usize>, Who<'_>)> {
         let mut places = self.table.places();
         let first = places.start;
-        let phones = self.phones.as_deref();
-        let language = settings.language();
-        let here = |player: &LocalPlayer| {
-            let said = self.said(&player.stance, language);
-            Person::here(places.next(), player, said, phones, &self.hands, settings)
-        };
-        let local: Vec<_> = self.players.iter().map(here).collect();
+        let local = self.players.iter().enumerate();
+        let local: Vec<_> = local
+            .map(|(rank, player)| (places.next(), Who::Here(rank, player)))
+            .collect();
         let Some(view) = self.table.view() else {
             return local;
         };
-        let elsewhere = |(place, stance): (usize, &Stance)| {
-            Person::elsewhere(place, stance, self.said(stance, language), settings.texts())
-        };
+        let elsewhere = |(place, player)| (Some(place), Who::Elsewhere(player));
         let you = usize::from(view.you);
         let before = view.stations.iter().take(you).flatten();
         let after = view.stations.iter().skip(you + 1).flatten();
-        let next = first + local.iter().filter(|person| person.place.is_some()).count();
+        let next = first + local.iter().filter(|(place, _)| place.is_some()).count();
         (0..)
             .zip(before)
             .map(elsewhere)
@@ -248,18 +195,96 @@ impl People<'_> {
             .chain((next..).zip(after).map(elsewhere))
             .collect()
     }
+
+    /// `mine` is what whoever comes first on this screen would have.
+    pub(super) fn party(&self, mine: Wish) -> Party {
+        let own = self.table.places().start.min(GRID_PLACES - 1);
+        let all = self.all().into_iter().filter_map(|(place, who)| {
+            let wish = match who {
+                Who::Here(_, player) => player.wish,
+                Who::Elsewhere(player) => player.wish,
+            };
+            let place = place.filter(|place| *place < GRID_PLACES)?;
+            Some((place, wish.at(place)))
+        });
+        let mut all: Vec<_> = all.collect();
+        if all.iter().all(|(place, _)| *place != own) {
+            all.push((own, mine.at(own)));
+        }
+        Party { own, all }
+    }
+
+    fn said(&self, stance: &Stance, language: Language) -> Option<String> {
+        let ready = language.texts().lobby.ready;
+        match stance {
+            Stance::Preparing => None,
+            Stance::Ready => Some(ready.into()),
+            Stance::Voted(cup) => {
+                let cup = self.offer.cups().find(|listed| listed.id == *cup);
+                Some(cup.map_or(ready, |cup| language.of(&cup.name)).into())
+            }
+        }
+    }
+
+    fn person(&self, place: Option<usize>, who: Who, settings: &Settings) -> Person {
+        let language = settings.language();
+        let texts = &language.texts().lobby;
+        let (rank, stance) = match &who {
+            Who::Here(rank, player) => (Some(*rank), &player.stance),
+            Who::Elsewhere(player) => (None, &player.stance),
+        };
+        let (name, keys, acceleration) = match who {
+            Who::Elsewhere(_) => (texts.elsewhere, "", None),
+            Who::Here(_, player) => match player.control {
+                Control::Holding {
+                    device,
+                    acceleration,
+                } => {
+                    let keys = match device {
+                        Device::Keyboard(half) => half.printed(self.hands.letters(language), texts),
+                        Device::Gamepad(_) => "",
+                    };
+                    let option = Below::Acceleration(device.option(), acceleration);
+                    ((texts.device)(device), keys, Some(option))
+                }
+                Control::Phone(key) => {
+                    let phones = self.phones.as_ref();
+                    let road = phones.and_then(|phones| phones.0.road(key));
+                    let name = match road {
+                        Some(Road::Relayed) => texts.relayed_phone,
+                        Some(Road::Direct) | None => texts.phone,
+                    };
+                    (name, "", None)
+                }
+            },
+        };
+        let said = match place {
+            None => Some(texts.without_place.into()),
+            Some(_) => self.said(stance, language),
+        };
+        Person {
+            place,
+            rank,
+            readiness: stance.readiness(),
+            name,
+            keys,
+            below: said.map_or(acceleration.unwrap_or(Below::Nothing), Below::Said),
+        }
+    }
 }
 
 pub(super) fn list(
     mut commands: Commands,
     people: People,
     bench: Workbench,
+    album: Res<Album>,
     list: Single<(Entity, &mut Listed)>,
     mut how: Query<(&mut Node, Option<&mut Text>), With<How>>,
 ) {
     let (entity, mut listed) = list.into_inner();
-    let now = people.all(&bench.settings);
-    if !listed.set_if_neq(Listed(now)) {
+    let all = people.all().into_iter();
+    let now = all.map(|(place, who)| people.person(place, who, &bench.settings));
+    if !listed.set_if_neq(Listed(now.collect())) {
         return;
     }
     let kit = bench.kit();
@@ -286,7 +311,7 @@ pub(super) fn list(
         .despawn_children()
         .with_children(|list| {
             for person in &listed.0 {
-                self::person(&kit, list, person, texts, is_crowded);
+                self::person(&kit, list, person, &album, texts, is_crowded);
             }
         });
 }
@@ -295,20 +320,29 @@ fn person(
     kit: &Kit,
     list: &mut ChildSpawnerCommands,
     person: &Person,
+    album: &Album,
     texts: &LobbyTexts,
     is_crowded: bool,
 ) {
+    let (portrait, name, below) = if is_crowded {
+        (0.75 * portraits::SIZE, 1.9, 1.9)
+    } else {
+        (portraits::SIZE, 2.4, 2.1)
+    };
     let row = Node {
         align_items: AlignItems::Center,
-        column_gap: vmin(1.1),
+        column_gap: vmin(1),
         ..default()
     };
     let words = Node {
         flex_grow: 1.0,
         flex_basis: vmin(0),
-        flex_wrap: FlexWrap::Wrap,
+        flex_direction: FlexDirection::Column,
+        ..default()
+    };
+    let line = Node {
+        align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
-        column_gap: vmin(0.8),
         ..default()
     };
     let option = Node {
@@ -317,34 +351,75 @@ fn person(
         ..default()
     };
     list.spawn(row).with_children(|row| {
-        let mut badge = badge(kit, row, person.place, BADGE);
-        if person.readiness == Readiness::Ready {
-            badge.with_children(|badge| tick(badge, 0.62 * BADGE));
-        }
+        self::portrait(kit, row, person, album, portrait);
         row.spawn(words).with_children(|words| {
-            words.spawn((kit.text(person.name, 2.6), TextLayout::no_wrap()));
-            words.spawn((kit.text(&person.detail, 2.6), TextLayout::no_wrap()));
-            let Some((cap, acceleration)) = person.acceleration else {
-                return;
-            };
-            let says = (texts.acceleration)(acceleration);
-            match acceleration {
-                _ if !is_crowded => {
+            words.spawn(line).with_children(|line| {
+                line.spawn((kit.text(person.name, name), TextLayout::no_wrap()));
+                line.spawn((kit.text(person.keys, name), TextLayout::no_wrap()));
+            });
+            match &person.below {
+                Below::Nothing => {}
+                Below::Said(said) => {
+                    words.spawn((kit.text(said, below), TextLayout::no_wrap()));
+                }
+                Below::Acceleration(cap, acceleration) => {
                     words.spawn(option).with_children(|option| {
-                        kit.key(option, (texts.cap)(cap), 2.2);
-                        option.spawn((kit.text(says, 2.2), TextLayout::no_wrap()));
+                        if !is_crowded {
+                            kit.key(option, (texts.cap)(*cap), below);
+                        }
+                        let says = kit.text((texts.acceleration)(*acceleration), below);
+                        option.spawn((says, TextLayout::no_wrap()));
                     });
                 }
-                Acceleration::Manual => {
-                    words.spawn((kit.text(says, 2.2), TextLayout::no_wrap()));
-                }
-                Acceleration::Automatic => {}
             }
         });
     });
 }
 
-/// How wide a badge is in the list.
+/// What a player drives, below their number. Those of this screen have the look of a button.
+fn portrait(kit: &Kit, row: &mut ChildSpawnerCommands, person: &Person, album: &Album, size: Vec2) {
+    let palette = kit.palette();
+    let frame = Node {
+        width: vmin(size.x),
+        height: vmin(size.y),
+        border: UiRect::all(vmin(0.4)),
+        border_radius: BorderRadius::all(vmin(1)),
+        flex_shrink: 0.0,
+        ..default()
+    };
+    let picture = Node {
+        border_radius: BorderRadius::all(vmin(0.6)),
+        ..cardboard::whole()
+    };
+    let corner = Node {
+        position_type: PositionType::Absolute,
+        left: vmin(-0.5),
+        bottom: vmin(-0.4),
+        ..default()
+    };
+    let edge = match person.rank {
+        Some(_) => palette.paper,
+        None => Color::NONE,
+    };
+    let mut frame = row.spawn((frame, BackgroundColor(palette.cut), BorderColor::all(edge)));
+    if let Some(rank) = person.rank {
+        frame.insert(Target(Goal::Portrait(rank)));
+    }
+    frame.with_children(|frame| {
+        if let Some(place) = person.place {
+            frame.spawn((Likeness(place), album.portrait(place), picture));
+        }
+        frame.spawn(corner).with_children(|corner| {
+            let size = 0.5 * size.y;
+            badge(kit, corner, person.place, size);
+        });
+        if person.readiness == Readiness::Ready {
+            tick(frame, 0.35 * size.y);
+        }
+    });
+}
+
+/// How wide a badge is on a shelf.
 pub(super) const BADGE: f32 = 4.0;
 
 /// The number of a player, in the colour of their kart.
@@ -354,7 +429,6 @@ pub(super) fn badge<'a>(
     place: Option<usize>,
     size: f32,
 ) -> EntityCommands<'a> {
-    // A head can take the place of the number without moving the list.
     let badge = Node {
         width: vmin(size),
         height: vmin(size),
@@ -377,11 +451,12 @@ pub(super) fn badge<'a>(
     badge
 }
 
-fn tick(badge: &mut ChildSpawnerCommands, size: f32) {
+/// In the lower corner of a portrait.
+fn tick(portrait: &mut ChildSpawnerCommands, size: f32) {
     let disc = Node {
         position_type: PositionType::Absolute,
-        right: vmin(-0.45 * size),
-        bottom: vmin(-0.35 * size),
+        right: vmin(-0.3 * size),
+        bottom: vmin(-0.2 * size),
         width: vmin(size),
         height: vmin(size),
         border_radius: BorderRadius::MAX,
@@ -401,7 +476,7 @@ fn tick(badge: &mut ChildSpawnerCommands, size: f32) {
         },
         ..default()
     };
-    badge.spawn((disc, BackgroundColor(READY))).with_child((
+    portrait.spawn((disc, BackgroundColor(READY))).with_child((
         mark,
         BorderColor::all(PAPER),
         UiTransform::from_rotation(Rot2::degrees(45.0)),

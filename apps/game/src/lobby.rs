@@ -11,6 +11,7 @@ mod hands;
 mod help;
 mod leave;
 mod people;
+mod portraits;
 pub(crate) mod preview;
 mod releases;
 #[cfg(test)]
@@ -69,6 +70,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Settings>()
         .init_resource::<Cards>()
         .init_resource::<Copied>()
+        .init_resource::<Dressing>()
         .add_message::<Touched>()
         .add_message::<CursorMoved>()
         .add_message::<WindowCloseRequested>()
@@ -96,7 +98,7 @@ pub fn plugin(app: &mut App) {
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
                     (code::tell, leave::tell, releases::tell),
-                    people::list,
+                    (people::list, portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
                 )
                     .after(Follow)
@@ -128,6 +130,10 @@ pub(crate) struct Build;
 /// The menu answered to a player.
 #[derive(Clone, Copy, Debug, Message)]
 pub(crate) struct Touched(pub(crate) Touch);
+
+/// Whom the mouse chooses for in the garage. Without anyone, whoever acts with it.
+#[derive(Default, Resource)]
+struct Dressing(Option<Controller>);
 
 /// When the code of the room was put in the clipboard.
 #[derive(Default, Resource)]
@@ -243,6 +249,7 @@ struct Station<'w, 's> {
     closing: MessageWriter<'w, WindowCloseRequested>,
     clipboard: Option<ResMut<'w, Clipboard>>,
     copied: ResMut<'w, Copied>,
+    dressing: ResMut<'w, Dressing>,
     versions: Res<'w, Versions>,
     time: Res<'w, Time<Real>>,
 }
@@ -352,7 +359,11 @@ impl Station<'_, '_> {
                     self.players.change_mind(player);
                 }
             }
-            Order::EnterGarage => self.players.need_one(by, self.settings.mine),
+            Order::EnterGarage => {
+                self.dressing.0 = None;
+                self.players.need_one(by, self.settings.mine);
+            }
+            Order::Dress(player) => self.dressing.0 = self.players.controller(player),
             Order::Browse(rack, way) => {
                 let chooser = garage::chooser(&self.players, by);
                 let entrants = self.players.entrants(self.table.places());
@@ -362,6 +373,7 @@ impl Station<'_, '_> {
                 }
             }
             Order::Take(pick) => {
+                let by = self.dressing.0.unwrap_or(by);
                 let chooser = garage::chooser(&self.players, by);
                 self.take(chooser, pick);
             }
