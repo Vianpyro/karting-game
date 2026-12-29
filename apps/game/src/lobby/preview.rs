@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use bevy::camera::{RenderTarget, Viewport};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::UiGlobalTransform;
@@ -398,14 +399,20 @@ impl Studio<'_, '_, '_> {
     }
 }
 
+/// What there is to take pictures of.
+#[derive(SystemParam)]
+struct Backstage<'w> {
+    stage: Res<'w, Stage>,
+    aimed: Res<'w, Aimed>,
+    demo: Res<'w, Demo>,
+    pictures: Option<Res<'w, Pictures>>,
+}
+
 fn pose(
     mut commands: Commands,
-    (stage, aimed): (Res<Stage>, Res<Aimed>),
-    (demo, pictures): (Res<Demo>, Option<Res<Pictures>>),
-    (window, holes): (
-        Single<&Window, With<PrimaryWindow>>,
-        Query<(&Shows, &ComputedNode)>,
-    ),
+    backstage: Backstage,
+    window: Single<&Window, With<PrimaryWindow>>,
+    holes: Query<(&Shows, &ComputedNode)>,
     mut cameras: Query<(Entity, &Photographer, &mut Camera)>,
     (mut stills, mut images, mut faded): (
         ResMut<Stills>,
@@ -414,6 +421,12 @@ fn pose(
     ),
     (gathered, mut album, time): (Res<Gathered>, ResMut<Album>, Res<Time<Real>>),
 ) {
+    let Backstage {
+        stage,
+        aimed,
+        demo,
+        pictures,
+    } = backstage;
     let scene = stage.ready().map(|(set, _)| Scene {
         set,
         window: window.physical_size(),
