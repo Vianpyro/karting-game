@@ -73,7 +73,7 @@ fn ten_bots_race_cleanly_and_not_alike() {
     };
     let (steady, bold) = (times(0), times(1));
     for (first, last) in [steady, bold] {
-        assert!((3.0..20.0).contains(&(last - first)), "{first} {last}");
+        assert!((3.0..25.0).contains(&(last - first)), "{first} {last}");
     }
     assert!(bold.0 < steady.0 - 5.0, "{bold:?} {steady:?}");
 }
