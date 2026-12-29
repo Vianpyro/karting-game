@@ -394,6 +394,7 @@ mod tests {
                 cup: 0,
             },
             columns: Columns::Two,
+            has_update: false,
             now: Duration::ZERO,
         };
         let mut ask = |ask| {

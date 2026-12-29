@@ -11,6 +11,7 @@ use protocol::pairing::{
     Ask, Menu, PairReply, PairRequest, PhoneKey, Refusal, Seat, Standings, Token,
 };
 use protocol::phone::{DrivePacket, Sequence};
+use semver::Version;
 use str0m::change::SdpAnswer;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
 use str0m::net::{Protocol, Receive};
@@ -26,6 +27,7 @@ use crate::server::{Access, Config, Play, serve};
 use crate::station::{Invitation, Phones, Reach};
 
 pub const ORIGIN: &str = "https://karts.example";
+pub const SERVER_VERSION: Version = Version::new(4, 5, 6);
 
 pub async fn start_server() -> String {
     let (server, stop) = serve_on("127.0.0.1:0".parse().unwrap());
@@ -72,6 +74,9 @@ pub fn serve_with(
             public: public.to_string(),
             catalog: Catalog::of_the_game(Drafts::Left).unwrap(),
         },
+        version: Some(SERVER_VERSION),
+        // Nobody is there, and no test may ask GitHub.
+        releases: "http://127.0.0.1:9".into(),
     };
     let (stop, stopped) = oneshot::channel::<()>();
     let runtime = tokio::runtime::Builder::new_current_thread()

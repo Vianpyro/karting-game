@@ -6,3 +6,4 @@ pub mod phone;
 pub mod race;
 pub mod relay;
 pub mod room;
+pub mod versions;

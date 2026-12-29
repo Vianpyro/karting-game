@@ -101,7 +101,7 @@ pub(super) fn close(hole: &mut ChildSpawnerCommands, tile: Tile) {
     };
     hole.spawn((Curtain::Closed, place, ZIndex(-1)))
         .with_children(|curtain| match tile {
-            Tile::Play | Tile::Garage => cloth(curtain),
+            Tile::Play | Tile::Garage | Tile::Update => cloth(curtain),
             Tile::Settings => toolbox(curtain),
             Tile::Online(Entrance::Create) => shutter(curtain),
             Tile::Online(Entrance::Join) => flag(curtain),

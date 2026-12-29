@@ -12,6 +12,7 @@ mod help;
 mod leave;
 mod people;
 pub(crate) mod preview;
+mod releases;
 #[cfg(test)]
 mod screens;
 mod steps;
@@ -41,6 +42,7 @@ use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
+use crate::versions::{self, DOWNLOAD, Versions};
 use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room, can_change};
 pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
 pub(crate) use front::{Goal, Pick};
@@ -57,7 +59,7 @@ pub fn plugin(app: &mut App) {
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
-        .add_plugins(growth::plugin)
+        .add_plugins((growth::plugin, versions::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -92,7 +94,7 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
-                    (code::tell, leave::tell),
+                    (code::tell, leave::tell, releases::tell),
                     people::list,
                     people::invite.run_if(resource_exists::<Phones>),
                 )
@@ -237,6 +239,7 @@ struct Station<'w, 's> {
     closing: MessageWriter<'w, WindowCloseRequested>,
     clipboard: Option<ResMut<'w, Clipboard>>,
     copied: ResMut<'w, Copied>,
+    versions: Res<'w, Versions>,
     time: Res<'w, Time<Real>>,
 }
 
@@ -260,6 +263,7 @@ impl Station<'_, '_> {
             room: self.room(),
             offered: offered(&self.offer),
             columns: self.format.columns(),
+            has_update: self.versions.update().is_some(),
             now,
         };
         let reply = shown.act(act, around);
@@ -357,6 +361,11 @@ impl Station<'_, '_> {
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
             Order::CopyCode => self.copy_code(),
             Order::LeaveRoom => self.table.go_home(),
+            Order::Download => {
+                if let Err(e) = open::that_detached(DOWNLOAD) {
+                    error!("no browser opens {DOWNLOAD}: {e}");
+                }
+            }
             // The same way out as the button of the window.
             Order::Quit => {
                 let closed = self.window.iter();
@@ -609,8 +618,8 @@ fn write(
         ground,
     );
     let size = match *format {
-        Format::Tall => 6.6,
-        Format::Square | Format::Wide => 9.0,
+        Format::Tall | Format::Square => 6.6,
+        Format::Wide => 9.0,
     };
     commands.spawn(part).with_children(|menu| {
         menu.spawn((
@@ -619,6 +628,7 @@ fn write(
             title,
         ));
         menu.spawn((Zone(View::all(offered(&offer))), zone));
+        releases::spawn(menu);
         people::spawn(&kit, menu, texts);
         help::spawn(menu);
         kit.band(menu);

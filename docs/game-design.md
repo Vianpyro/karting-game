@@ -31,6 +31,8 @@ A player opens the game and chooses to play here or online.
 
 Each copy of the game then adds its local players, from one to ten. Each one picks a device by pressing a button on it, or by scanning the QR code on the screen with their phone. One press is still enough to race alone. When nobody has joined, whoever presses Enter or Start plays, with the half of the keyboard whose keys were used last in the menu, or the left one. The whole menu is reached with any device. A phone becomes a remote while its screen is in the menu, with arrows, OK, back and a button for the next page, and it can start the race unless that screen is a guest in a room.
 
+Each player says that they are ready with their own device, by pressing drift again or with a button on the phone, and a green tick appears on their card. Once everyone is ready, the race starts after three seconds, unless somebody takes it back. The first player can start it without waiting. Holding drift for one second leaves the game (ADR-0038).
+
 | Situation | Copies of the game | Views | Devices |
 |---|---|---|---|
 | Evening on the television | 1 | 1 to 10 | Phones, gamepads |
@@ -46,7 +48,7 @@ The menu is made of cardboard tiles. The largest one starts a race here, with bu
 
 Each player takes one of four karts, and several can take the same one. The wind-up toy is average at everything. The soapbox turns best, the racer is the fastest, and the tractor has the best acceleration and is the heaviest, so it pushes the others away. Each one has its own centre of gravity and driven wheels, and the soapbox and the tractor can roll over in a turn taken too fast (ADR-0037). A shelf shows them where the sun reaches the road, with pegs in a board for what each one is good at. Everybody chooses there at the same time, with what they drive with, and a phone has the arrows of its remote. A second shelf has ten drivers, who change nothing to the driving. Any of them fits any kart, and two players may take the same one. Whoever chooses nothing gets the wind-up toy, and a driver from their place on the grid. The game remembers the kart and the driver of the first player at the computer (ADR-0037). The card of a player shows the key that switches between automatic and manual acceleration.
 
-Every action of the menu can be reached with the keyboard, a gamepad or the mouse. On a gamepad, the code of a room is chosen in a grid of letters. A click on the code of the room copies it to send it to friends, who can paste it. Leaving the game takes an answer, or the key that asked held for one second. Each press is answered in the next image and by a short sound of wood and cardboard.
+Every action of the menu can be reached with the keyboard, a gamepad or the mouse. On a gamepad, the code of a room is chosen in a grid of letters. A click on the code of the room copies it to send it to friends, who can paste it. Leaving the game takes an answer, or the key that asked held for one second. The version of the game and that of the server are written above the tiles. When a newer release is out, a button takes their place and opens its page (ADR-0039). Each press is answered in the next image and by a short sound of wood and cardboard.
 
 The game prepares the race behind the menu. A start asked before it is ready is kept, and the menu says that the engines are warming up (ADR-0028).
 

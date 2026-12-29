@@ -37,6 +37,7 @@ pub mod sound;
 pub mod sunlight;
 pub mod table;
 pub mod texts;
+mod versions;
 pub mod views;
 
 use bevy::prelude::*;

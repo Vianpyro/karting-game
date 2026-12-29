@@ -77,7 +77,7 @@ pub(crate) enum Subject {
 impl Subject {
     fn of(tile: Tile) -> Self {
         match tile {
-            Tile::Play | Tile::Garage | Tile::Online(_) => Self::Race,
+            Tile::Play | Tile::Garage | Tile::Online(_) | Tile::Update => Self::Race,
             Tile::Settings => Self::Engine,
         }
     }
@@ -227,7 +227,7 @@ fn play(
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Garage => 0,
+        Tile::Play | Tile::Garage | Tile::Update => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),

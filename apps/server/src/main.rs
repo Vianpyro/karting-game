@@ -17,6 +17,15 @@ use net::server::{Access, Config, Play, serve};
 use tokio::net::TcpListener;
 use track::{Catalog, Drafts};
 
+/// Where players get the game.
+const RELEASES: &str = "https://github.com/Vianpyro/karting-game/releases/latest";
+
+/// The workflow that publishes the image gives the number, since it builds before the manifest has it.
+const VERSION: &str = match option_env!("KARTING_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Where races are played.
 const PLAY: &str = "0.0.0.0:53281";
 
@@ -80,6 +89,8 @@ async fn run_server() -> Result<(), String> {
         play,
         origin,
         page: variable("KARTING_PAGE").unwrap_or("page".into()).into(),
+        version: VERSION.parse().ok(),
+        releases: RELEASES.into(),
     };
     let served = serve(web().await?, config, stopped()).await;
     served.map_err(|e| e.to_string())

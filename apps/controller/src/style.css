@@ -357,7 +357,8 @@ fieldset input:focus-visible + span {
 #remote [data-ask="ready"] {
   right: 3.5rem;
   bottom: 10.25rem;
-  width: 13.5rem;
+  /* Clear of the rank in the middle on the smallest phones. */
+  width: min(13.5rem, 50% - 5.25rem);
   height: 4rem;
 }
 

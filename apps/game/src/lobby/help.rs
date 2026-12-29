@@ -88,6 +88,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Play, Room::Host) => Hint::PlayTogether,
                 (Tile::Play, Room::Guest) => Hint::Ready,
                 (Tile::Garage, _) => Hint::Karts,
+                (Tile::Update, _) => Hint::Download,
                 (Tile::Settings, _) => Hint::Settings,
                 (Tile::Online(_), Room::Stranded) => Hint::NoServer,
                 (Tile::Online(Entrance::Create), Room::Home) => Hint::Create,

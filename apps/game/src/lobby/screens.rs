@@ -29,6 +29,7 @@ use crate::players::LocalPlayers;
 use crate::settings::{Settings, Theme};
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
+use crate::versions::Versions;
 use crate::{Screen, engine, menu, race};
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
@@ -136,6 +137,15 @@ fn check_texts(size: UVec2) {
         for (front, hand) in screens() {
             show(&mut app, front.clone(), hand);
             check(&mut app, &format!("{front:?} at {size}, {language:?}"));
+        }
+        for latest in ["0.0.1", "10.10.10"] {
+            app.insert_resource(Versions::told(protocol::versions::Versions {
+                server: "10.10.10".parse().ok(),
+                room: 0,
+                latest: latest.parse().ok(),
+            }));
+            show(&mut app, Front::Tiles(Tile::Update), Hand::Keyboard);
+            check(&mut app, &format!("{latest} at {size}, {language:?}"));
         }
     }
 }

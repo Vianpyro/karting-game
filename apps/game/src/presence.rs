@@ -21,14 +21,12 @@ use crate::race::{Driving, Follow, lap_of};
 use crate::settings::{DiscordStatus, Settings};
 use crate::table::{Server, Standing, Table, players};
 use crate::texts::Language;
+use crate::versions::DOWNLOAD;
 
 /// Of the public application that gives the name and the pictures.
 pub(crate) const APPLICATION: &str = "1586493058403274882";
 /// The name of the picture in that application.
 const LOGO: &str = "logo";
-/// For a friend without the game. Discord refuses a button beside an invitation, but not a link.
-const DOWNLOAD: &str = "https://github.com/Vianpyro/karting-game/releases/latest";
-
 /// Said by Discord when the player accepts an invitation.
 const JOIN: &str = "ACTIVITY_JOIN";
 
@@ -282,6 +280,7 @@ fn show(
     let texts = status.language.texts();
     let mut activity = Activity::new()
         .details((texts.presence)(status.doing))
+        // For a friend without the game. A button is refused beside an invitation, but not a link.
         .details_url(DOWNLOAD)
         .timestamps(Timestamps::new().start(since))
         .assets(Assets::new().large_image(LOGO).large_url(DOWNLOAD));

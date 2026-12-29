@@ -7,6 +7,7 @@ mod limits;
 mod port;
 mod quic;
 mod relay;
+mod releases;
 mod room;
 mod rooms;
 mod stations;
@@ -29,7 +30,9 @@ use protocol::invitation::{self, EntryRefusal, RoomReply, RoomRequest};
 use protocol::pairing::{
     MAX_MESSAGE, PairReply, PairRequest, Refusal, ServerNumber, StationReply, VERSION,
 };
+use protocol::versions::{self, Versions};
 use quinn::{Runtime, TokioRuntime};
+use semver::Version;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
@@ -44,6 +47,7 @@ use behind::Behind;
 use handover::Answer;
 use limits::Limits;
 use relay::Relay;
+use releases::Releases;
 use rooms::Rooms;
 use stations::Stations;
 
@@ -62,6 +66,10 @@ pub struct Config {
     /// The built phone page.
     pub page: PathBuf,
     pub play: Play,
+    /// Of this program, when it has a number.
+    pub version: Option<Version>,
+    /// The page that leads to the newest release.
+    pub releases: String,
 }
 
 /// Where races are played.
@@ -88,6 +96,8 @@ struct Shared {
     rooms: Rooms,
     relay: Relay,
     limits: Limits,
+    version: Option<Version>,
+    releases: Releases,
     place: watch::Receiver<Place>,
 }
 
@@ -139,6 +149,8 @@ pub async fn serve(
         stations: Stations::new(relay.clone()),
         relay,
         limits: Limits::default(),
+        version: config.version,
+        releases: Releases::new(config.releases).map_err(std::io::Error::other)?,
         place,
     });
     if let Some((behind, front)) = behind {
@@ -168,6 +180,7 @@ fn router(page: PathBuf, shared: Arc<Shared>) -> Router {
         .route(&format!("/station/{VERSION}"), get(open_station))
         .route("/phone", get(open_phone))
         .route("/room/{version}", get(open_room))
+        .route(versions::PATH, get(tell_versions))
         .route("/health", get(|| async { "ok" }))
         .route("/status", get(status))
         .fallback_service(ServeDir::new(page))
@@ -376,6 +389,26 @@ async fn finish(socket: &mut WebSocket, reply: &impl Serialize) {
         let _ = socket.send(Message::text(text)).await;
     }
     let _ = socket.send(Message::Close(None)).await;
+}
+
+async fn tell_versions(
+    Client(address): Client,
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+) -> Response {
+    if headers.contains_key(ORIGIN) {
+        warn!(%address, "refused a page posing as a station");
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    limited(socket).on_upgrade(async move |mut socket| {
+        let versions = Versions {
+            server: shared.version.clone(),
+            room: invitation::VERSION,
+            latest: shared.releases.latest().await,
+        };
+        finish(&mut socket, &versions).await;
+    })
 }
 
 async fn open_phone(

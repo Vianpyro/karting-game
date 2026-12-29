@@ -21,7 +21,7 @@ declare -A allowed=(
   [game]="authority bots director prediction input net protocol replay shapes sim sound track"
 )
 # Crates that only one component may use.
-declare -A owner=([bevy]=game [rodio]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net)
+declare -A owner=([bevy]=game [rodio]=game [quinn]=net [str0m]=net [axum]=net [tokio-tungstenite]=net [reqwest]=net)
 
 failed=0
 fail() { echo "FAIL  $1"; failed=1; }

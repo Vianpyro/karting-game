@@ -47,6 +47,8 @@ pub enum Tile {
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
     Settings,
+    /// The label of a newer release, when there is one.
+    Update,
 }
 
 /// A card of a step, by its place in it.
@@ -200,6 +202,8 @@ pub(crate) struct Around {
     pub(crate) room: Room,
     pub(crate) offered: Offered,
     pub(crate) columns: Columns,
+    /// Whether players can get a newer release.
+    pub(crate) has_update: bool,
     pub(crate) now: Duration,
 }
 
@@ -273,6 +277,8 @@ pub(crate) enum Order {
     Enter(RoomCode),
     CopyCode,
     LeaveRoom,
+    /// Shows where the newest release is.
+    Download,
     Quit,
 }
 
@@ -317,6 +323,7 @@ impl Tile {
         match (self, way) {
             (Self::Online(Create), Right) if has_halves => return Some(Self::Online(Join)),
             (Self::Online(Join), Left) if has_halves => return Some(Self::Online(Create)),
+            (Self::Play, Up) if around.has_update => return Some(Self::Update),
             _ => {}
         }
         match (around.columns, self, way) {
@@ -326,6 +333,11 @@ impl Tile {
             }
             (Columns::Two, Self::Play | Self::Garage, Right)
             | (Columns::One, Self::Garage, Down) => Some(Self::Online(Create)),
+            (Columns::Two, Self::Online(_), Up) if around.has_update => Some(Self::Update),
+            (Columns::One, Self::Update, Down) | (Columns::Two, Self::Update, Left) => {
+                Some(Self::Play)
+            }
+            (Columns::Two, Self::Update, Down) => Some(Self::Online(Create)),
             (_, Self::Online(_), Down) => Some(Self::Settings),
             (_, Self::Settings, Up) => Some(Self::Online(Create)),
             _ => None,
@@ -568,6 +580,7 @@ impl Front {
                 Reply::ask(Order::EnterGarage, Touch::Press)
             }
             (Tile::Settings, _) => self.go(Self::Settings(Page::Game.first()), Touch::Press),
+            (Tile::Update, _) => Reply::ask(Order::Download, Touch::Press),
             (Tile::Online(_), Room::Stranded) => Reply::heard(Touch::Refused),
             (Tile::Online(Entrance::Create), Room::Home) => {
                 *self = Self::Tiles(Tile::Play);
@@ -792,6 +805,7 @@ mod tests {
             room,
             offered: ONE,
             columns: Columns::Two,
+            has_update: false,
             now: Duration::from_secs(5),
         }
     }
@@ -896,6 +910,41 @@ mod tests {
         let (front, _) = after(CREATE, &[Act::Move(Right)], Room::Host);
         assert_eq!(front, CREATE, "a room is one tile");
         assert_eq!(after(JOIN, &[Act::Move(Left)], Room::Host).0, PLAY);
+    }
+
+    #[test]
+    fn a_newer_release_is_above_the_tiles() {
+        use Way::{Down, Left, Up};
+        let update = Front::Tiles(Tile::Update);
+        for (columns, moves) in [
+            (Columns::Two, &[(Up, CREATE), (Left, PLAY)][..]),
+            (Columns::One, &[(Up, PLAY)][..]),
+        ] {
+            let around = Around {
+                columns,
+                has_update: true,
+                ..around(Room::Home)
+            };
+            for (way, from) in moves {
+                let mut front = from.clone();
+                if *way == Up {
+                    front.act(Act::Move(Up), around);
+                    assert_eq!(front, update, "from {from:?}");
+                }
+                let back = if *way == Up { Down } else { *way };
+                let mut front = update.clone();
+                front.act(Act::Move(back), around);
+                assert_eq!(front, *from);
+            }
+        }
+        assert_eq!(after(CREATE, &[Act::Move(Up)], Room::Home).0, CREATE);
+        let click = Act::Click(Goal::Tile(Tile::Update));
+        for (front, act) in [(update.clone(), Act::Press), (PLAY, click)] {
+            assert_eq!(
+                after(front, &[act], Room::Home),
+                (update.clone(), Some(Order::Download))
+            );
+        }
     }
 
     #[test]

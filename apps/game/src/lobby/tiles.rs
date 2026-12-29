@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use protocol::invitation::EntryRefusal;
 use protocol::room::{RoomView, StageView};
 
 use super::front::{Goal, Room};
@@ -14,6 +15,7 @@ use crate::set::Stage;
 use crate::settings::Settings;
 use crate::table::{Standing, Table, players};
 use crate::texts::{Language, LobbyTexts, Texts, Wait};
+use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const GARAGE: Goal = Goal::Tile(Tile::Garage);
@@ -409,6 +411,7 @@ pub(super) fn tell(
 pub(super) fn tell_room(
     table: Res<Table>,
     (copied, time): (Res<Copied>, Res<Time<Real>>),
+    versions: Res<Versions>,
     settings: Res<Settings>,
     mut lines: Query<(&Part, &mut Text)>,
     mut places: Query<(&Part, &mut Node)>,
@@ -425,7 +428,7 @@ pub(super) fn tell_room(
             Part::Grid => grid.clone(),
             Part::Wait => match table.standing() {
                 Standing::In(_) if copied.is_told(time.elapsed()) => texts.lobby.copied.into(),
-                _ => standing(&table, texts).into(),
+                _ => standing(&table, &versions, texts).into(),
             },
             Part::Screens => match (table.standing(), view) {
                 (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.stations.len()),
@@ -446,7 +449,7 @@ pub(super) fn tell_room(
     }
 }
 
-fn standing(table: &Table, texts: &Texts) -> &'static str {
+fn standing(table: &Table, versions: &Versions, texts: &Texts) -> &'static str {
     let texts = &texts.lobby;
     match table.standing() {
         Standing::Home => "",
@@ -458,6 +461,7 @@ fn standing(table: &Table, texts: &Texts) -> &'static str {
             }) => Wait::ForTheNextRace,
             _ => Wait::ForEveryone,
         }),
+        Standing::Refused(EntryRefusal::Version) => (texts.late)(versions.late()),
         Standing::Refused(reason) => (texts.refused)(reason),
     }
 }
