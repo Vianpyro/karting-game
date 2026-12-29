@@ -124,7 +124,12 @@ fn film(driving: Res<Driving>, mut coverage: ResMut<Coverage>) {
     let is_film = driving.playback().is_some() && *eye == Eye::Broadcast;
     if is_film || here.any(|kart| rest(race, kart).is_some()) {
         let broadcast = broadcast.get_or_insert_with(|| Broadcast::new(race));
-        broadcast.follow(race, players, |from, to| space.is_clear(from, to));
+        let accelerating = |kart: &KartId| {
+            let asked = driving.asked(*kart).unwrap_or_default();
+            (*kart, asked.acceleration)
+        };
+        let players: Vec<_> = players.iter().map(accelerating).collect();
+        broadcast.follow(race, &players, |from, to| space.is_clear(from, to));
     } else {
         *broadcast = None;
     }

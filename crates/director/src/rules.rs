@@ -21,6 +21,8 @@ pub(crate) const WHIP: f32 = 0.6;
 /// A kart put back on the road jumps further than this between two moments, in metres.
 pub(crate) const LEAP: f32 = 15.0;
 
+/// How many times more a shot is worth when it follows a player who accelerates by hand.
+pub(crate) const BY_HAND: f32 = 1.15;
 /// What a kart is worth when nothing happens to it.
 pub(crate) const PRESENCE: f32 = 0.2;
 /// How far a neighbour makes a kart worth watching, in metres.

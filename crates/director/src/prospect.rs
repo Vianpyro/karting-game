@@ -99,6 +99,21 @@ impl<'a> Prospects<'a> {
         }
     }
 
+    /// The worth of a shot that follows this kart, whom some subjects make more interesting.
+    pub(crate) fn following(
+        &self,
+        view: View,
+        kart: KartId,
+        subjects: Subjects,
+        is_clear: &impl Clear,
+    ) -> Worth {
+        let worth = self.worth(view, kart, is_clear);
+        Worth {
+            total: worth.total * subjects[kart.index()],
+            ..worth
+        }
+    }
+
     pub(crate) fn seen(&self, view: View, kart: KartId, is_clear: &impl Clear) -> Each {
         self.glimpses[0].seen(view, kart, is_clear)
     }
@@ -118,9 +133,9 @@ impl<'a> Prospects<'a> {
         let open = |_: Vec3, _: Vec3| true;
         let mut hopes: Vec<_> = carried
             .chain(self.stands.iter().copied())
-            .filter(|(kart, _)| subjects[kart.index()])
+            .filter(|(kart, _)| subjects[kart.index()] > 0.0)
             .filter(|(kart, view)| last.is_none_or(|last| self.may_follow(&last, *view, *kart)))
-            .map(|(kart, view)| (self.worth(view, kart, &open), view, kart))
+            .map(|(kart, view)| (self.following(view, kart, subjects, &open), view, kart))
             .filter(|(hope, ..)| hope.may_begin(more_than))
             .collect();
         hopes.sort_by(|(a, ..), (b, ..)| b.total.total_cmp(&a.total));
@@ -132,7 +147,7 @@ impl<'a> Prospects<'a> {
             if hope.total <= bar {
                 break;
             }
-            let worth = self.worth(view, kart, is_clear);
+            let worth = self.following(view, kart, subjects, is_clear);
             if worth.may_begin(bar) {
                 best = Some((view, kart));
                 bar = worth.total;
@@ -437,6 +452,21 @@ mod tests {
         }
         assert_eq!(prospects.best(None, ANYONE, most, &OPEN), None);
         assert!(prospects.best(None, ANYONE, 0.99 * most, &OPEN).is_some());
+    }
+
+    #[test]
+    fn who_accelerates_by_hand_is_followed_unless_more_happens_to_another() {
+        let mut moments = film(|_| [20.0, 100.0]);
+        let followed = |moments: &VecDeque<Moment>, by_hand: usize| {
+            let mut subjects = ANYONE;
+            subjects[by_hand] = BY_HAND;
+            let prospects = Prospects::of(moments, &Memory::default());
+            let (_, at) = prospects.best(None, subjects, 0.0, &OPEN).unwrap();
+            at.index()
+        };
+        assert_eq!([0, 1].map(|by_hand| followed(&moments, by_hand)), [0, 1]);
+        moments[50].actions[0] = DRIFT;
+        assert_eq!([0, 1].map(|by_hand| followed(&moments, by_hand)), [0, 0]);
     }
 
     #[test]

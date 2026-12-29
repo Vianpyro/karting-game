@@ -3054,6 +3054,7 @@ version = "0.28.0"
 dependencies = [
  "bots",
  "glam",
+ "input",
  "shapes",
  "sim",
  "sound",
