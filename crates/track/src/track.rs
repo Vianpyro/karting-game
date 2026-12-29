@@ -32,10 +32,16 @@ const GRID_GAP: f32 = 2.5;
 const GRID_OFFSET: f32 = 1.6;
 /// Behind the start line, which leaves some room behind the last kart.
 const GRID_LENGTH: f32 = 30.0;
-/// Road of a stage before its start line, and after its finish.
-const BEYOND: f32 = 40.0;
+/// Road of a stage before its start line.
+const BEFORE: f32 = 40.0;
+/// And after its finish, where a kart at full speed coasts to a stop.
+const BEYOND: f32 = 80.0;
+/// Leaves some road between its two lines.
+const SHORTEST_STAGE: f32 = 140.0;
 /// What a kart needs to be fast enough for a jump.
 const RUN_UP: f32 = 40.0;
+/// A kart comes down from a jump, bounces included, within this distance after it.
+const LANDING: f32 = 80.0;
 /// Closer than this to a jump, before or after it, a kart does not stand wholly on the road.
 const LIP: f32 = 2.0;
 /// Between the end of a stage and a kart that is put back, or between a jump and the end of its fork.
@@ -92,7 +98,9 @@ pub enum TrackError {
     #[cfg(feature = "curves")]
     #[error("the banking at point {0} exceeds 45 degrees")]
     Bank(usize),
-    #[error("a lap is 100 to 3000 m long and a fork at most 3000, not {0:.0}")]
+    #[error(
+        "a lap is 100 to 3000 m long, a stage at least 140, and a fork at most 3000, not {0:.0}"
+    )]
     Length(f32),
     #[error("the road is too steep at {0:.0} m")]
     TooSteep(f32),
@@ -247,7 +255,11 @@ impl Track {
     /// A bare lap. Parsing puts the rest on it, in the order of the methods below.
     pub(crate) fn along(theme: String, curve: &Curve, route: Route) -> Result<Self, TrackError> {
         let length = curve.length;
-        if !LENGTHS.contains(&length) {
+        let shortest = match route {
+            Route::Circuit => *LENGTHS.start(),
+            Route::Stage => SHORTEST_STAGE,
+        };
+        if !(shortest..=*LENGTHS.end()).contains(&length) {
             return Err(TrackError::Length(length));
         }
         let count = (length / SPACING).ceil() as usize;
@@ -411,7 +423,7 @@ impl Track {
     pub fn start(&self) -> f32 {
         match self.route {
             Route::Circuit => 0.0,
-            Route::Stage => BEYOND,
+            Route::Stage => BEFORE,
         }
     }
 
@@ -437,6 +449,19 @@ impl Track {
             Route::Circuit => distance.rem_euclid(self.length),
             Route::Stage => distance.clamp(0.0, self.length.next_down()),
         }
+    }
+
+    /// Whether a kart in the air here comes from a jump.
+    // shortcut: forgets the jump of a fork once the kart is back on the lap, until a track jumps there.
+    pub fn is_landing(&self, Spot { distance, way }: Spot) -> bool {
+        let mut gaps = self.gaps.iter().filter(|gap| gap.way == way);
+        gaps.any(|gap| {
+            let after = match (self.route, way) {
+                (Route::Circuit, Way::Lap) => self.within(distance - gap.to),
+                _ => distance - gap.to,
+            };
+            (0.0..LANDING).contains(&after)
+        })
     }
 
     /// Whether there is a road to drive on, rather than a jump or the end of a stage.

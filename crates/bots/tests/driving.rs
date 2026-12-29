@@ -125,7 +125,7 @@ fn ten_bots_go_down_the_stairs() {
         .filter(|e| matches!(e, Event::Kart(_, KartEvent::Landed)));
     assert!(jumps.count() >= 30);
     // They race it once.
-    assert!((30.0..50.0).contains(&race.clock()), "{}", race.clock());
+    assert!((35.0..60.0).contains(&race.clock()), "{}", race.clock());
 }
 
 #[test]

@@ -126,6 +126,12 @@ fn a_fast_kart_clears_a_jump() {
         events.extend(step(&mut race, input));
         let up = first(&race).body().orientation * Vec3::Y;
         assert!(up.y > 0.8, "{up}");
+        // The bounces of the landing do not make it dive.
+        let spot = first(&race).progress().distance;
+        if spot > 105.0 && matches!(first(&race).motion(), Motion::Airborne { .. }) {
+            let dive = up.dot(race.track().at(spot).forward);
+            assert!(dive < 0.2, "{dive} at {spot} m");
+        }
     }
     assert!(events.contains(&KartEvent::LeftGround), "{events:?}");
     assert!(!events.iter().any(is_lost), "{events:?}");
@@ -162,7 +168,7 @@ fn a_kart_that_misses_a_jump_gets_a_run_up_and_makes_it() {
 
 #[test]
 fn a_stage_is_raced_once_in_three_parts() {
-    let mut race = race(&track(&cells(25, "")), 2);
+    let mut race = race(&track(&cells(27, "")), 2);
     let mut laps = Vec::new();
     let mut before = first(&race).progress();
     assert_eq!(before.laps, -1);
@@ -194,7 +200,7 @@ fn a_stage_is_raced_once_in_three_parts() {
 
 #[test]
 fn a_kart_goes_back_and_forth_over_the_lines_of_a_stage() {
-    let track = track(&cells(25, ""));
+    let track = track(&cells(27, ""));
     let mut race = ready(&track, 38.0);
     let laps = |race: &Race| first(race).progress().laps;
     assert_eq!(laps(&race), -1);

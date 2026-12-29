@@ -84,13 +84,18 @@ impl<'a> Road<'a> {
         let tuning = self.race.tuning_of(self.id);
         let turning = self.race.turning(self.id, self.speed);
         let grip = turning.drift + turning.tighter / 2.0;
+        let track = self.race.track();
         let mut from = self.here.forward;
         let mut sharpest = f32::EPSILON;
         let mut crest = f32::EPSILON;
         for turn in 1..=TURNS {
-            let to = self.ahead(turn as f32 * TURN).forward;
+            let spot = way_on(track, self.kart, self.style, turn as f32 * TURN);
+            let to = track.at(spot).forward;
             sharpest = sharpest.max(angle(from, to).abs() / TURN);
-            crest = crest.max((from.y.asin() - to.y.asin()) / TURN);
+            // A jump is there to take off from.
+            if track.has_ground(spot) {
+                crest = crest.max((from.y.asin() - to.y.asin()) / TURN);
+            }
             from = to;
         }
         let top = match self.style.acceleration {
@@ -322,6 +327,17 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             slowed += u32::from(is_near(flat, allowed));
         }
         assert!(slowed > 5, "{slowed}");
+    }
+
+    #[test]
+    fn a_bold_bot_takes_off_from_a_jump_at_full_speed() {
+        let stairs = include_str!("../../../tracks/stairs.toml");
+        let track = Arc::new(Track::parse(stairs).unwrap());
+        let grid = GridSize::new(2).unwrap();
+        let mut race = Race::new(track, grid, Tuning::default());
+        place(&mut race, 0, 0.0);
+        place(&mut race, 1, 95.0);
+        assert_eq!(road(&race, 1, 0.0, 25.0).fastest(), 0.9 * 38.0);
     }
 
     #[test]

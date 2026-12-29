@@ -396,7 +396,7 @@ impl Kart {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
         let (from, before) = (self.progress, self.body.position);
-        if !track.has_ground(from.spot()) {
+        if !track.has_ground(from.spot()) || flies && track.is_landing(from.spot()) {
             self.body.follow_jump(&footing.road);
         }
         self.body.move_by(forces.total(), forces.twist, chassis);

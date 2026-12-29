@@ -303,7 +303,8 @@ fn refuses_each_invalid_lap() {
     let refused = |pieces: &[String]| lap(pieces).expect_err("this lap is invalid");
     assert_eq!(refused(&[]), E::PieceCount(0));
     assert_eq!(refused(&plain(257)), E::PieceCount(257));
-    assert!(matches!(refused(&plain(3)), E::Length(_)));
+    assert!(matches!(refused(&plain(6)), E::Length(length) if length > 119.0));
+    assert!(lap(&plain(7)).is_ok());
     assert_eq!(refused(&vec![turn("right", 0, ""); 4]), E::TurnSize(0));
     let too_large = [turn("right", 4, ""), turn("right", 5, "")];
     assert_eq!(refused(&too_large), E::TurnSize(1));
@@ -467,6 +468,19 @@ fn a_ramp_in_two_pieces_ends_steeper_than_it_starts() {
 }
 
 #[test]
+fn a_kart_lands_after_a_jump_and_not_before() {
+    let landing = |track: &Track, at: [f32; 5]| at.map(|at| track.is_landing(at.into()));
+    let expected = [false, false, true, true, false];
+    let track = with_jump();
+    assert_eq!(landing(&track, [59.0, 79.0, 81.0, 159.0, 161.0]), expected);
+    let next = track.length();
+    let after = [59.0, 79.0, 81.0, 159.0, 161.0].map(|at| at + next);
+    assert_eq!(landing(&track, after), expected);
+    let stage = lap(&[plain(4), vec![jump(1, "")], plain(8)].concat()).unwrap();
+    assert_eq!(landing(&stage, [1.0, 99.0, 101.0, 179.0, 181.0]), expected);
+}
+
+#[test]
 fn a_jump_may_be_two_cells_long() {
     let track = lap(&[plain(4), vec![jump(2, "")], plain(4)].concat()).unwrap();
     let ground = [79.0, 81.0, 119.0, 121.0].map(|at: f32| track.has_ground(at.into()));
@@ -551,20 +565,20 @@ fn refuses_each_invalid_jump() {
     );
 }
 
-/// 200 m straight ahead.
+/// 240 m straight ahead.
 fn stage() -> Track {
-    lap(&plain(10)).expect("a valid stage")
+    lap(&plain(12)).expect("a valid stage")
 }
 
 #[test]
 fn a_lap_that_does_not_come_back_is_a_stage() {
     let track = stage();
-    assert!((track.length() - 200.0).abs() < 0.01);
+    assert!((track.length() - 240.0).abs() < 0.01);
     assert_eq!((track.start(), track.closing()), (40.0, None));
     assert!((track.finish() - 160.0).abs() < 0.01);
     let ends = [0.0, track.length()].map(|distance| track.at(distance).position.z);
     assert!(
-        (ends[0] - 10.0).abs() < 0.01 && (ends[1] + 190.0).abs() < 0.01,
+        (ends[0] - 10.0).abs() < 0.01 && (ends[1] + 230.0).abs() < 0.01,
         "{ends:?}"
     );
     let done = [40.0, 100.0, 160.0].map(|distance| track.done(distance).unwrap());
@@ -576,7 +590,7 @@ fn a_lap_that_does_not_come_back_is_a_stage() {
     assert!(grid.iter().all(|spot| spot.position.z < 8.0));
     assert_eq!(with_jump().done(50.0), None);
     let last = &track.samples()[track.samples().len() - 1];
-    assert!(last.position.distance(Vec3::new(0.0, 0.0, -190.0)) < 0.01);
+    assert!(last.position.distance(Vec3::new(0.0, 0.0, -230.0)) < 0.01);
 }
 
 #[test]
@@ -586,17 +600,17 @@ fn nothing_goes_on_beyond_the_ends_of_a_stage() {
     let here = place(-90.0, 97.0);
     assert!((here.distance - 100.0).abs() < 0.01);
     assert!((here.offset - 1.0).abs() < 0.01 && (here.height - 0.5).abs() < 0.01);
-    for (z, near) in [(-195.0, 199.0), (14.0, 1.0)] {
+    for (z, near) in [(-235.0, 239.0), (14.0, 1.0)] {
         let spot = place(z, near).spot();
         assert!((0.0..track.length()).contains(&spot.distance));
         assert!(!track.has_ground(spot), "{spot:?}");
     }
-    for (distance, expected) in [(-1.0, false), (1.0, true), (199.0, true), (201.0, false)] {
+    for (distance, expected) in [(-1.0, false), (1.0, true), (239.0, true), (241.0, false)] {
         assert_eq!(track.has_ground(distance.into()), expected, "{distance}");
     }
-    let back = [0.0, 50.0, 200.0].map(|at: f32| track.way_back(at.into()).distance);
+    let back = [0.0, 50.0, 240.0].map(|at: f32| track.way_back(at.into()).distance);
     assert_eq!(back[..2], [10.0, 50.0]);
-    assert!((back[2] - 190.0).abs() < 0.01);
+    assert!((back[2] - 230.0).abs() < 0.01);
 }
 
 #[test]
@@ -621,10 +635,10 @@ fn a_stage_refuses_what_its_ends_do_not_leave_room_for() {
     let jumps = |before: usize, after: usize| {
         lap(&[plain(before), vec![jump(1, "")], plain(after)].concat())
     };
-    assert!(jumps(4, 2).is_ok());
-    assert!(matches!(jumps(3, 4), Err(TrackError::NoRunUp(_))));
-    assert!(matches!(jumps(6, 1), Err(TrackError::NoRunUp(_))));
-    let turns = [plain(2), vec![turn("right", 4, ""); 2], plain(3)].concat();
+    assert!(jumps(4, 4).is_ok());
+    assert!(matches!(jumps(3, 6), Err(TrackError::NoRunUp(_))));
+    assert!(matches!(jumps(6, 3), Err(TrackError::NoRunUp(_))));
+    let turns = [plain(2), vec![turn("right", 4, ""); 2], plain(5)].concat();
     let fork_from = |cell: i32, pieces: usize| {
         let from = format!("cell = [0, {cell}], facing = \"north\"");
         Track::parse(&file(
