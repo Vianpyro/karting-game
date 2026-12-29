@@ -1,0 +1,396 @@
+//! The file of a tape, little endian. Players keep theirs, so every format ever released is read for
+//! ever, and `tests/tapes` holds a file of each. It may come from anyone too, so nothing is allocated
+//! from the sizes it announces.
+
+use std::sync::Arc;
+
+use glam::{Quat, Vec3};
+use input::{DriveInput, Steer};
+use sim::{
+    Body, Boost, BoostCause, Charge, Event, Grid, GridSize, Kart, KartEvent, KartId, Motion,
+    Progress, Side, Snapshot, Tick,
+};
+use track::{Track, Way};
+
+use super::{LAST, Label, Standing, Still, Tape};
+use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
+
+const MAGIC: [u8; 4] = *b"TAPE";
+const FORMAT: u16 = 1;
+/// Of the name of a track.
+const LONGEST_NAME: usize = 64;
+
+/// For each unit, in the numbers of two bytes.
+const TURN: f32 = 32_767.0;
+const SPEED: f32 = 256.0;
+const SPIN: f32 = 512.0;
+
+/// Stands for no time.
+const NEVER: u32 = u32::MAX;
+
+impl Tape {
+    pub fn encode(&self, label: &Label) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend(MAGIC);
+        out.extend(FORMAT.to_le_bytes());
+        out.extend(label.raced_at.to_le_bytes());
+        put_length(&mut out, label.track.len());
+        out.extend(label.track.bytes());
+        out.push(label.standings.len() as u8);
+        for standing in &label.standings {
+            out.push(standing.place);
+            out.extend(standing.time.unwrap_or(f32::NAN).to_le_bytes());
+        }
+        put_length(&mut out, self.source.len());
+        out.extend(self.source.bytes());
+        out.extend([self.players.start as u8, self.grid.size().get() as u8]);
+        for (one, place) in Vec::from(self.grid.clone()) {
+            out.extend([one.vehicle as u8, one.driver as u8, place]);
+        }
+        put_length(&mut out, self.states.len());
+        put_length(&mut out, self.events.len());
+        for Still { state, asked } in &self.states {
+            put_tick(&mut out, state.tick);
+            for (kart, input) in state.karts.iter().zip(asked) {
+                put_kart(&mut out, kart, state.tick);
+                put_short(&mut out, input.steer.get(), TURN);
+                out.push(flags(input));
+            }
+        }
+        for (tick, event) in &self.events {
+            put_tick(&mut out, *tick);
+            put_event(&mut out, event);
+        }
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<(Self, Label), DecodeError> {
+        let mut reader = Reader(bytes);
+        let label = reader.label()?;
+        let length = reader.length(MAX_SOURCE, "track length")?;
+        let source = reader.text(length)?;
+        let track = Arc::new(Track::parse(source)?);
+        let first = usize::from(reader.byte()?);
+        let size = GridSize::new(reader.byte()?.into()).ok_or(DecodeError::Invalid("grid"))?;
+        let players = first..first + label.standings.len();
+        if players.is_empty() || players.end > size.get() {
+            return Err(DecodeError::Invalid("players"));
+        }
+        let karts: Result<Vec<_>, _> = (0..size.get())
+            .map(|_| Ok::<_, DecodeError>((reader.entrant()?, reader.byte()?)))
+            .collect();
+        let grid = Grid::try_from(karts?).map_err(|_| DecodeError::Invalid("grid"))?;
+        let states = reader.length(LAST.count() as usize, "number of states")?;
+        let events = reader.length(usize::MAX, "number of events")?;
+        let mut tape = Self {
+            source: source.into(),
+            track,
+            grid,
+            players,
+            states: Vec::new(),
+            passing: None,
+            events: Vec::new(),
+        };
+        let mut race = tape.race();
+        for _ in 0..states {
+            let tick = reader.tick()?;
+            if tape
+                .states
+                .last()
+                .is_some_and(|last| last.state.tick >= tick)
+            {
+                return Err(DecodeError::Invalid("order of states"));
+            }
+            let (mut karts, mut asked) = (Vec::new(), Vec::new());
+            for _ in 0..size.get() {
+                karts.push(reader.kart_at(tick)?);
+                asked.push(reader.asked()?);
+            }
+            let state = Snapshot { tick, karts };
+            race.restore(&state)
+                .map_err(|_| DecodeError::Invalid("state"))?;
+            tape.states.push(Still { state, asked });
+        }
+        if tape.states.is_empty() {
+            return Err(DecodeError::Invalid("number of states"));
+        }
+        for _ in 0..events {
+            let tick = reader.tick()?;
+            if tape.events.last().is_some_and(|(last, _)| *last > tick) {
+                return Err(DecodeError::Invalid("order of events"));
+            }
+            tape.events.push((tick, reader.event(size)?));
+        }
+        if !reader.0.is_empty() {
+            return Err(DecodeError::Trailing);
+        }
+        Ok((tape, label))
+    }
+}
+
+impl Label {
+    /// From the start of the file of a tape, without reading the rest.
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        Reader(bytes).label()
+    }
+}
+
+fn put_tick(out: &mut Vec<u8>, tick: Tick) {
+    out.extend(tick.count().to_le_bytes());
+}
+
+/// A number that does not fit becomes the closest one.
+fn put_short(out: &mut Vec<u8>, value: f32, unit: f32) {
+    out.extend(((value * unit).round() as i16).to_le_bytes());
+}
+
+fn put_shorts(out: &mut Vec<u8>, value: Vec3, unit: f32) {
+    value
+        .to_array()
+        .into_iter()
+        .for_each(|part| put_short(out, part, unit));
+}
+
+fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
+    let Kart {
+        body,
+        motion,
+        progress,
+        boost_until,
+        protected_until,
+        finished,
+    } = kart;
+    let left = |until: &Tick| until.since(now).clamp(0, u16::MAX.into()) as u16;
+    for part in body.position.to_array() {
+        out.extend(part.to_le_bytes());
+    }
+    for part in body.orientation.to_array() {
+        put_short(out, part, TURN);
+    }
+    put_shorts(out, body.velocity, SPEED);
+    put_shorts(out, body.spin, SPIN);
+    put_short(out, body.steer, TURN);
+    let (kind, more) = match motion {
+        Motion::OnGrid { pressed } => (0, pressed.map_or(NEVER, Tick::count)),
+        Motion::Rolling => (1, 0),
+        Motion::Drifting { side, charge } => match side {
+            Side::Left => (2, charge.0),
+            Side::Right => (3, charge.0),
+        },
+        Motion::Settling => (4, 0),
+        // Where it left the road only matters to what comes next.
+        Motion::Airborne { .. } => (5, 0),
+        Motion::Stranded { since } => (6, since.count()),
+        Motion::Respawning { until } => (7, until.count()),
+    };
+    out.push(kind);
+    out.extend(more.to_le_bytes());
+    out.extend((progress.laps as i16).to_le_bytes());
+    out.extend(progress.distance.to_le_bytes());
+    out.push(match progress.way {
+        Way::Lap => 0,
+        Way::Fork(fork) => fork + 1,
+    });
+    out.extend(left(boost_until).to_le_bytes());
+    out.extend(left(protected_until).to_le_bytes());
+    out.extend(finished.map_or(NEVER, Tick::count).to_le_bytes());
+}
+
+fn put_event(out: &mut Vec<u8>, event: &Event) {
+    let (kart, event) = match event {
+        Event::Contact {
+            karts: [one, other],
+            normal,
+            speed,
+        } => {
+            out.extend([0, one.index() as u8, other.index() as u8]);
+            for part in normal.to_array().into_iter().chain([*speed]) {
+                out.extend(part.to_le_bytes());
+            }
+            return;
+        }
+        Event::Kart(kart, event) => (kart.index() as u8, event),
+    };
+    let boost = |boost: Boost| match boost {
+        Boost::Small => 0,
+        Boost::Large => 1,
+    };
+    match event {
+        KartEvent::Boosted(BoostCause::Start) => out.extend([1, kart]),
+        KartEvent::Boosted(BoostCause::Drift(size)) => out.extend([2, kart, boost(*size)]),
+        KartEvent::Boosted(BoostCause::Pad) => out.extend([3, kart]),
+        KartEvent::DriftStarted(Side::Left) => out.extend([4, kart]),
+        KartEvent::DriftStarted(Side::Right) => out.extend([5, kart]),
+        KartEvent::DriftEnded(None) => out.extend([6, kart]),
+        KartEvent::DriftEnded(Some(size)) => out.extend([7, kart, boost(*size)]),
+        KartEvent::LeftGround => out.extend([8, kart]),
+        KartEvent::Landed => out.extend([9, kart]),
+        KartEvent::Fell => out.extend([10, kart]),
+        KartEvent::PutBack => out.extend([11, kart]),
+        KartEvent::Returned => out.extend([12, kart]),
+        KartEvent::Lap(laps) => {
+            out.extend([13, kart]);
+            out.extend((*laps as i16).to_le_bytes());
+        }
+        KartEvent::Finished => out.extend([14, kart]),
+    }
+}
+
+impl<'a> Reader<'a> {
+    fn text(&mut self, length: usize) -> Result<&'a str, DecodeError> {
+        let text = std::str::from_utf8(self.slice(length)?);
+        text.map_err(|_| DecodeError::Invalid("text"))
+    }
+
+    fn label(&mut self) -> Result<Label, DecodeError> {
+        if self.take::<4>() != Ok(MAGIC) {
+            return Err(DecodeError::NotARecording);
+        }
+        let format = u16::from_le_bytes(self.take()?);
+        if format != FORMAT {
+            return Err(DecodeError::Format(format));
+        }
+        let raced_at = u64::from_le_bytes(self.take()?);
+        let length = self.length(LONGEST_NAME, "name")?;
+        let track = self.text(length)?.to_owned();
+        let players = self.byte()?;
+        let standings: Result<_, DecodeError> = (0..players)
+            .map(|_| {
+                Ok(Standing {
+                    place: self.byte()?,
+                    time: Some(self.float()?).filter(|time| time.is_finite()),
+                })
+            })
+            .collect();
+        Ok(Label {
+            raced_at,
+            track,
+            standings: standings?,
+        })
+    }
+
+    fn tick(&mut self) -> Result<Tick, DecodeError> {
+        Ok(Tick::new(u32::from_le_bytes(self.take()?)))
+    }
+
+    fn some_tick(&mut self) -> Result<Option<Tick>, DecodeError> {
+        Ok(Some(self.tick()?).filter(|tick| tick.count() != NEVER))
+    }
+
+    fn short(&mut self, unit: f32) -> Result<f32, DecodeError> {
+        Ok(f32::from(i16::from_le_bytes(self.take()?)) / unit)
+    }
+
+    fn vector(
+        &mut self,
+        part: impl Fn(&mut Self) -> Result<f32, DecodeError>,
+    ) -> Result<Vec3, DecodeError> {
+        Ok(Vec3::new(part(self)?, part(self)?, part(self)?))
+    }
+
+    fn kart_at(&mut self, now: Tick) -> Result<Kart, DecodeError> {
+        let position = self.vector(Self::float)?;
+        let turn = [(); 4].map(|()| self.short(TURN));
+        let [x, y, z, w] = turn;
+        let body = Body {
+            position,
+            // One that has no length stays so, and is refused with the state.
+            orientation: Quat::from_xyzw(x?, y?, z?, w?).normalize(),
+            velocity: self.vector(|part| part.short(SPEED))?,
+            spin: self.vector(|part| part.short(SPIN))?,
+            steer: self.short(TURN)?,
+        };
+        let (kind, more) = (self.byte()?, self.tick()?);
+        let progress = Progress {
+            laps: i16::from_le_bytes(self.take()?).into(),
+            distance: self.float()?,
+            way: match self.byte()? {
+                0 => Way::Lap,
+                fork => Way::Fork(fork - 1),
+            },
+        };
+        let charge = Charge(more.count());
+        let motion = match kind {
+            0 => Motion::OnGrid {
+                pressed: Some(more).filter(|tick| tick.count() != NEVER),
+            },
+            1 => Motion::Rolling,
+            2 => Motion::Drifting {
+                side: Side::Left,
+                charge,
+            },
+            3 => Motion::Drifting {
+                side: Side::Right,
+                charge,
+            },
+            4 => Motion::Settling,
+            5 => Motion::Airborne {
+                left: progress.spot(),
+            },
+            6 => Motion::Stranded { since: more },
+            7 => Motion::Respawning { until: more },
+            _ => return Err(DecodeError::Invalid("motion")),
+        };
+        let mut left = || -> Result<Tick, DecodeError> {
+            let left = u16::from_le_bytes(self.take()?);
+            Ok(Tick::new(now.count().saturating_add(left.into())))
+        };
+        Ok(Kart {
+            body,
+            motion,
+            progress,
+            boost_until: left()?,
+            protected_until: left()?,
+            finished: self.some_tick()?,
+        })
+    }
+
+    fn asked(&mut self) -> Result<DriveInput, DecodeError> {
+        let steer = Steer::new(self.short(TURN)?);
+        self.pressed(steer)
+    }
+
+    fn boost(&mut self) -> Result<Boost, DecodeError> {
+        match self.byte()? {
+            0 => Ok(Boost::Small),
+            1 => Ok(Boost::Large),
+            _ => Err(DecodeError::Invalid("boost")),
+        }
+    }
+
+    fn event(&mut self, grid: GridSize) -> Result<Event, DecodeError> {
+        let kind = self.byte()?;
+        let kart: KartId = self.kart(grid)?;
+        let event = match kind {
+            0 => {
+                return Ok(Event::Contact {
+                    karts: [kart, self.kart(grid)?],
+                    normal: self.vector(Self::measure)?,
+                    speed: self.measure()?,
+                });
+            }
+            1 => KartEvent::Boosted(BoostCause::Start),
+            2 => KartEvent::Boosted(BoostCause::Drift(self.boost()?)),
+            3 => KartEvent::Boosted(BoostCause::Pad),
+            4 => KartEvent::DriftStarted(Side::Left),
+            5 => KartEvent::DriftStarted(Side::Right),
+            6 => KartEvent::DriftEnded(None),
+            7 => KartEvent::DriftEnded(Some(self.boost()?)),
+            8 => KartEvent::LeftGround,
+            9 => KartEvent::Landed,
+            10 => KartEvent::Fell,
+            11 => KartEvent::PutBack,
+            12 => KartEvent::Returned,
+            13 => KartEvent::Lap(i16::from_le_bytes(self.take()?).into()),
+            14 => KartEvent::Finished,
+            _ => return Err(DecodeError::Invalid("event")),
+        };
+        Ok(Event::Kart(kart, event))
+    }
+
+    fn measure(&mut self) -> Result<f32, DecodeError> {
+        let value = self.float()?;
+        let is_finite = value.is_finite().then_some(value);
+        is_finite.ok_or(DecodeError::Invalid("number"))
+    }
+}

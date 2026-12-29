@@ -93,7 +93,7 @@ pub(crate) enum Subject {
 impl Subject {
     fn of(tile: Tile) -> Self {
         match tile {
-            Tile::Play | Tile::Online(_) | Tile::Update => Self::Race,
+            Tile::Play | Tile::Races | Tile::Online(_) | Tile::Update => Self::Race,
             Tile::Garage => Self::Party,
             Tile::Settings => Self::Engine,
         }
@@ -264,7 +264,7 @@ fn play(preview: Res<Preview>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>)
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Update => 0,
+        Tile::Play | Tile::Races | Tile::Update => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),
@@ -494,6 +494,8 @@ fn choose(
         Focus::Elsewhere => Previews::Still,
     };
     let chosen = match (&*front, previews) {
+        // Its button lies on the race.
+        (Front::Tiles(Tile::Races), Previews::Moving) => Some(Tile::Play).filter(is_seen),
         (Front::Tiles(tile), Previews::Moving) => Some(*tile).filter(is_seen),
         _ => None,
     };

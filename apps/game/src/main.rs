@@ -6,12 +6,13 @@ use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::choice::Steps;
 use game::phones::{self, Phones};
+use game::races::Races;
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
 use game::{
     SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, presence, race,
-    seen_sounds, spectate, views,
+    races, screening, seen_sounds, spectate, views,
 };
 
 fn main() -> AppExit {
@@ -39,6 +40,9 @@ fn main() -> AppExit {
     if let Some(file) = SettingsFile::of_the_player() {
         app.insert_resource(file);
     }
+    if let Some(races) = Races::of_the_player() {
+        app.insert_resource(races);
+    }
     app.insert_resource(if cfg!(debug_assertions) {
         Steps::All
     } else {
@@ -50,9 +54,9 @@ fn main() -> AppExit {
         menu::plugin,
         lobby::plugin,
         phones::plugin,
-        race::plugin,
+        (race::plugin, races::plugin),
         views::plugin,
-        spectate::plugin,
+        (spectate::plugin, screening::plugin),
         hud::plugin,
         board::plugin,
         input_display::plugin,

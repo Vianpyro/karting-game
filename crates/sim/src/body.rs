@@ -28,7 +28,7 @@ pub struct Body {
     /// Around each axis of the world, in radians per second.
     pub spin: Vec3,
     /// What the driver turned the wheels in front by, in radians to the right.
-    pub(crate) steer: f32,
+    pub steer: f32,
 }
 
 impl Body {

@@ -11,6 +11,7 @@ use track::{GRID_PLACES, Track, TrackError};
 use crate::engine::Pictures;
 use crate::on_screen::OnScreen;
 use crate::race::Driving;
+use crate::races::Projector;
 use crate::scenery::{Plan, Shapes, Stock, silhouette};
 use crate::settings::{Look, Settings};
 use crate::sunlight::Shadows;
@@ -100,8 +101,12 @@ impl Stage {
 
     /// Whether the race of the room has to wait for its set.
     pub(crate) fn holds_back(&self, table: &Table) -> bool {
-        let is_for_it = self.key().is_some_and(|key| *key.track == *table.track());
-        table.race().is_some() && !(self.is_settled() && is_for_it)
+        table.race().is_some() && !self.is_settled_for(table.track())
+    }
+
+    /// Whether nothing more is prepared for this track file.
+    pub(crate) fn is_settled_for(&self, track: &str) -> bool {
+        self.is_settled() && self.key().is_some_and(|key| *key.track == *track)
     }
 }
 
@@ -212,8 +217,11 @@ impl Builder<'_, '_> {
 }
 
 /// Behind the menu, without ever making it wait.
-pub(crate) fn prepare(mut builder: Builder, table: Res<Table>) {
-    builder.ask(table.track());
+pub(crate) fn prepare(mut builder: Builder, table: Res<Table>, projector: Option<Res<Projector>>) {
+    let tape = projector
+        .as_ref()
+        .and_then(|projector| projector.0.as_ref());
+    builder.ask(tape.map_or(table.track(), |tape| tape.source()));
     if builder.can_advance() {
         builder.advance();
     }

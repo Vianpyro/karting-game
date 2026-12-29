@@ -14,9 +14,9 @@ pub(crate) const SECOND: usize = TICKS_PER_SECOND as usize;
 /// its track has changed.
 #[derive(Clone, Debug)]
 pub struct Setup {
-    source: Arc<str>,
-    track: Arc<Track>,
-    grid: Grid,
+    pub(crate) source: Arc<str>,
+    pub(crate) track: Arc<Track>,
+    pub(crate) grid: Grid,
     tuning: Tuning,
 }
 

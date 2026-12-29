@@ -28,6 +28,8 @@ use crate::direct::tests::{develop, snap, studio_of};
 use crate::menu::Page;
 use crate::phones::{self, Phones};
 use crate::players::LocalPlayers;
+use crate::race::Driving;
+use crate::races::tests::{album, stocked};
 use crate::settings::{Settings, Theme};
 use crate::table::{Chance, Server, Standing, Table};
 use crate::texts::Language;
@@ -58,6 +60,7 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     let mut app = studio_of(size, engine::plugins());
     app.init_state::<Screen>()
         .insert_resource(offer)
+        .insert_resource(album(7))
         .insert_resource(Chance(1))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(Settings::in_language(language).in_theme(theme))
@@ -70,10 +73,13 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app
 }
 
-fn screens() -> [(Front, Hand); 10] {
+fn screens() -> [(Front, Hand); 13] {
     [
         (Front::Tiles(Tile::Play), Hand::Keyboard),
         (Front::Tiles(Tile::Garage), Hand::Keyboard),
+        (Front::Tiles(Tile::Races), Hand::Keyboard),
+        (Front::Races(0), Hand::Keyboard),
+        (Front::Races(6), Hand::Keyboard),
         (Front::Tiles(Tile::Online(Entrance::Join)), Hand::Keyboard),
         (Front::Settings(Page::Game.first()), Hand::Keyboard),
         (Front::Settings(Page::Sound.first()), Hand::Keyboard),
@@ -432,6 +438,41 @@ fn the_frame_after_a_press_shows_the_whole_next_screen() {
 }
 
 #[test]
+fn a_race_of_the_disk_is_seen_from_its_page_and_back() {
+    let (_folder, races) = stocked("menu");
+    let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
+    app.insert_resource(races);
+    let screen = |app: &App| *app.world().resource::<State<Screen>>().get();
+    let go = |app: &mut App, to| {
+        app.world_mut().resource_mut::<NextState<Screen>>().set(to);
+        app.update();
+    };
+    // The menu lists them as it opens.
+    go(&mut app, Screen::Race);
+    go(&mut app, Screen::Lobby);
+    show(&mut app, Front::Races(0), Hand::Keyboard);
+    let read = |app: &mut App| {
+        let texts = app.world_mut().run_system_once(written).unwrap();
+        texts.into_iter().map(|(text, ..)| text).collect::<Vec<_>>()
+    };
+    assert!(read(&mut app).contains(&"Garder".into()));
+    press(&mut app, KeyCode::Tab);
+    app.update();
+    app.update();
+    assert!(read(&mut app).contains(&"Gardée".into()));
+
+    press(&mut app, KeyCode::Enter);
+    app.update();
+    app.update();
+    assert_eq!(screen(&app), Screen::Race);
+    assert!(app.world().resource::<Driving>().playback().is_some());
+    go(&mut app, Screen::Lobby);
+    assert_eq!(*app.world().resource::<Front>(), Front::Races(0));
+    app.update();
+    assert_eq!(screen(&app), Screen::Lobby, "it is seen once");
+}
+
+#[test]
 fn a_letter_held_with_f3_is_only_for_the_debug_mode() {
     let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
     let mut tap = |code, key: Key, state| {
@@ -498,6 +539,11 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Change,
         Goal::Portrait(0),
         Goal::Tile(Tile::Garage),
+        Goal::Tile(Tile::Races),
+        Goal::Race(5),
+        Goal::Keep(5),
+        Goal::Leaf(Way::Right),
+        Goal::Leaf(Way::Left),
         Goal::Rack(Rack::Drivers),
         Goal::Pick(Pick::Vehicle(Vehicle::Tractor)),
         Goal::Pick(Pick::Driver(Driver::Propeller)),
@@ -880,7 +926,7 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
     app.update();
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Open));
-    for ask in [Ask::Down, Ask::Down, Ask::Press, Ask::Right] {
+    for ask in [Ask::Down, Ask::Down, Ask::Down, Ask::Press, Ask::Right] {
         phone.ask(ask);
     }
     let takes = |app: &App| {

@@ -74,6 +74,7 @@ fn cups_and_tracks_keep_their_order() {
         [vec!["file b", "file a"], vec!["file c"]]
     );
     assert_eq!(catalog.first().first().source, "file b");
+    assert_eq!(catalog.first().first().id.to_string(), "b");
 }
 
 #[test]

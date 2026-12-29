@@ -314,7 +314,7 @@ impl Settings {
 
     fn write(&self, path: &Path) -> std::io::Result<()> {
         let text = toml::to_string(self).map_err(std::io::Error::other)?;
-        files::write(path, &text)
+        files::write(path, text.as_bytes())
     }
 }
 
@@ -629,11 +629,11 @@ mod tests {
     fn a_file_that_makes_no_sense_is_kept_aside() -> std::io::Result<()> {
         let temporary = Temporary::new("strange-settings");
         let path = temporary.0.join("settings.toml");
-        files::write(&path, "language = 3")?;
+        files::write(&path, b"language = 3")?;
         assert_eq!(Settings::read(&path), Settings::default());
         let kept = std::fs::read_to_string(path.with_extension("toml.illisible"))?;
         assert_eq!(kept, "language = 3");
-        files::write(&path, "music = 3")?;
+        files::write(&path, b"music = 3")?;
         assert_eq!(Settings::read(&path), Settings::default());
         assert!(path.exists(), "a setting of a newer game is no error");
         Ok(())
