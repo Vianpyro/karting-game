@@ -14,6 +14,11 @@ slow-timeout = { period = "480s", terminate-after = 1 }
 filter = "package(director)"
 slow-timeout = { period = "120s", terminate-after = 1 }
 
+# They run several races each, which takes 13 to 30 seconds with the coverage of the CI.
+[[profile.default.overrides]]
+filter = "test(/^(a_race_goes_on_alike_from_its_state|screens_of_every_size_play_together|start_opens_a_new_race_only)/)"
+slow-timeout = { period = "120s", terminate-after = 1 }
+
 # They build the scenery two or three times, which takes 25 seconds on a slow runner.
 [[profile.default.overrides]]
 filter = "package(game) & test(/^set::tests::(a_race_begun_without_a_set|a_set_serves_until)/)"
