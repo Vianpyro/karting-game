@@ -22,8 +22,9 @@ use crate::menu::{Chosen, Desk, Page};
 use crate::pace::Attention;
 use crate::race::{Advance, Driving, Happened, Show};
 use crate::settings::{Row, Settings};
+use crate::spectate::Picture;
 use crate::views::View;
-use follow::{Follower, Watcher, karts, whereabouts};
+use follow::{Follower, Watcher, filmed, karts, whereabouts, whereabouts_from};
 pub(crate) use follow::{HEIGHT, TOUCH};
 pub(crate) use output::Cards;
 pub use output::Output;
@@ -140,7 +141,7 @@ fn tell(
     driving: Res<Driving>,
     (output, settings): (Res<Output>, Res<Settings>),
     attention: Attention,
-    cameras: Query<&Transform, With<View>>,
+    (cameras, picture): (Query<(&View, &Transform)>, Option<Res<Picture>>),
     (growing, time): (Option<Single<&Growing>>, Res<Time<Real>>),
     mut happened: MessageReader<Happened>,
     mut playing: ResMut<Playing>,
@@ -161,20 +162,29 @@ fn tell(
     if cues.is_empty() && !race.tick().count().is_multiple_of(2) {
         return;
     }
-    let watcher = match cameras.single() {
-        Ok(camera) => Watcher::Alone(*camera),
-        Err(_) => Watcher::Together,
-    };
+    let is_whole = picture.is_some_and(|picture| *picture == Picture::Whole);
+    let alone = cameras.single().ok().map(|(_, camera)| *camera);
+    let film = cameras
+        .iter()
+        .find_map(|(view, camera)| (is_whole && view.rank == 0).then_some(camera));
     let taste = settings.levels.taste();
     if let Some(tracer) = &playing.tracer
         && race.tick().count().is_multiple_of(RAYS_EVERY)
         && taste[Layer::Echoes] > 0.0
     {
-        tracer.ask(whereabouts(&driving));
+        tracer.ask(match film {
+            Some(camera) => whereabouts_from(race, camera),
+            None => whereabouts(&driving),
+        });
     }
+    let (views, karts) = match (film, driving.views().len(), alone) {
+        (Some(camera), ..) => (1, filmed(race, camera, |kart| driving.asked(kart))),
+        (None, views, Some(camera)) => (views, karts(&driving, Watcher::Alone(camera))),
+        (None, views, None) => (views, karts(&driving, Watcher::Together)),
+    };
     playing.speaker.tell(Scene {
-        views: driving.views().len(),
-        karts: karts(&driving, watcher),
+        views,
+        karts,
         cues,
         volume: settings.gain(attention.focus()),
         through: growing.map_or(1.0, |growing| murmur::opening(growing.done(time.elapsed()))),

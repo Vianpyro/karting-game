@@ -224,6 +224,13 @@ pub struct Looking<'w, 's> {
 }
 
 impl Looking<'_, '_> {
+    /// Whether one of the players does, for a picture that they share.
+    pub(crate) fn anyone(&self) -> Button {
+        let mut buttons = (0..self.players.len()).map(|player| self.standings(player));
+        let held = buttons.find(|button| *button == Button::Down);
+        held.unwrap_or_default()
+    }
+
     pub fn standings(&self, player: usize) -> Button {
         match self.players.0.get(player).map(|player| player.control) {
             Some(Control::Holding { device, .. }) => match (self.devices.standings(device), device)

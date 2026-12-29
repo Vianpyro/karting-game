@@ -2,7 +2,6 @@
 
 use bevy::prelude::*;
 use input::{Button, DriveInput, Pedal};
-use sim::KartId;
 
 use crate::Screen;
 use crate::paint::{GameFont, INK, PAPER};
@@ -32,9 +31,9 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 struct Panel;
 
-/// The kart whose driver is shown.
+/// The view whose driver is shown.
 #[derive(Clone, Copy, Component)]
-struct Of(KartId);
+struct Of(Entity);
 
 #[derive(Component)]
 struct Marker;
@@ -68,11 +67,11 @@ fn spawn(
     mut commands: Commands,
     font: Res<GameFont>,
     settings: Res<Settings>,
-    views: Query<(Entity, &View), Added<View>>,
+    views: Query<Entity, Added<View>>,
 ) {
     let texts = settings.texts();
-    for (camera, view) in &views {
-        let of = Of(view.kart);
+    for camera in &views {
+        let of = Of(camera);
         let light = |control| {
             (
                 control,
@@ -157,11 +156,13 @@ fn show(settings: Res<Settings>, mut panels: Query<&mut Node, With<Panel>>) {
 fn light(
     driving: Res<Driving>,
     inputs: Res<Inputs>,
+    views: Query<&View>,
     mut lights: Query<(&Control, &Of, &mut BackgroundColor, &Children)>,
     mut words: Query<&mut TextColor>,
 ) {
     for (control, of, mut background, children) in &mut lights {
-        let (behind, ink) = if control.is_held(input_of(&driving, &inputs, of.0)) {
+        let Ok(view) = views.get(of.0) else { continue };
+        let (behind, ink) = if control.is_held(input_of(&driving, &inputs, view.shown())) {
             (PAPER, INK)
         } else {
             (RESTING, PAPER)
@@ -177,10 +178,12 @@ fn light(
 fn steer(
     driving: Res<Driving>,
     inputs: Res<Inputs>,
+    views: Query<&View>,
     mut markers: Query<(&Of, &mut Node), With<Marker>>,
 ) {
     for (of, mut node) in &mut markers {
-        let steer = input_of(&driving, &inputs, of.0).steer.get();
+        let Ok(view) = views.get(of.0) else { continue };
+        let steer = input_of(&driving, &inputs, view.shown()).steer.get();
         let left = percent(REACH * (1.0 + steer));
         if node.left != left {
             node.left = left;

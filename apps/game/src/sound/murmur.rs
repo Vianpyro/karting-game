@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
+use input::{DriveInput, Pedal};
 use sound::{Answer, KARTS, Kart, Layer, SINGLE, Scene, Starter, TWIN, Taste};
 
 use super::follow::{Follower, filmed};
@@ -81,7 +82,12 @@ pub(super) fn play(
     now.heard = fade(now.heard, filmed_race.is_some(), time.delta());
     let mut cues = Vec::new();
     if let Some((race, camera)) = filmed_race {
-        now.karts = filmed(race, camera);
+        // The bots brake too rarely for anyone to miss it behind a wall.
+        let asked = DriveInput {
+            pedal: Pedal::Accelerate,
+            ..DriveInput::default()
+        };
+        now.karts = filmed(race, camera, |_| Some(asked));
         cues = now
             .follower
             .follow(race, std::iter::empty())

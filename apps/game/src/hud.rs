@@ -5,7 +5,7 @@ use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
 use crate::race::{Driving, Show, lap_of};
 use crate::settings::Settings;
-use crate::views::{self, View};
+use crate::views::{self, Sight, View};
 
 /// "GO" stays this long after the start.
 const GO: f32 = 1.0;
@@ -22,6 +22,8 @@ pub fn plugin(app: &mut App) {
 
 #[derive(Clone, Copy, Component)]
 enum Label {
+    /// Of the kart in the picture.
+    Number,
     Rank,
     Lap,
     Centre,
@@ -30,6 +32,10 @@ enum Label {
 /// The view a label belongs to.
 #[derive(Component)]
 struct On(Entity);
+
+/// In the colour of the kart in the picture.
+#[derive(Component)]
+struct Chip;
 
 fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &View), Added<View>>) {
     for (camera, view) in &views {
@@ -71,6 +77,8 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                     corner(px(20), Val::Auto),
                     children![
                         (
+                            Chip,
+                            On(camera),
                             Node {
                                 padding: UiRect::axes(px(14), px(2)),
                                 border_radius: BorderRadius::MAX,
@@ -78,7 +86,9 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                             },
                             BackgroundColor(PLAYERS[view.kart.index()]),
                             children![(
-                                Text::new((view.kart.index() + 1).to_string()),
+                                Label::Number,
+                                On(camera),
+                                Text::default(),
                                 font.sized(FontSize::Vh(4.0)),
                                 TextColor(INK),
                             )],
@@ -98,18 +108,26 @@ fn write(
     settings: Res<Settings>,
     views: Query<&View>,
     mut labels: Query<(&Label, &On, &mut Text)>,
+    mut chips: Query<(&On, &mut BackgroundColor), With<Chip>>,
 ) {
     let texts = settings.texts();
     let race = driving.race();
     let ranking = race.ranking();
+    for (on, mut color) in &mut chips {
+        if let Ok(view) = views.get(on.0) {
+            color.set_if_neq(PLAYERS[view.shown().index()].into());
+        }
+    }
     for (label, on, mut text) in &mut labels {
         let Ok(view) = views.get(on.0) else { continue };
-        let Some((_, kart)) = race.karts().find(|(id, _)| *id == view.kart) else {
+        let shown = view.shown();
+        let Some(kart) = race.kart(shown) else {
             continue;
         };
-        let rank = ranking.iter().take_while(|id| **id != view.kart).count() + 1;
+        let rank = ranking.iter().take_while(|id| **id != shown).count() + 1;
         let time = race.time_of(kart);
         let line = match label {
+            Label::Number => (shown.index() + 1).to_string(),
             Label::Rank => (texts.ordinal)(rank),
             Label::Lap => {
                 let lap = lap_of(kart);
@@ -117,6 +135,7 @@ fn write(
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
             Label::Centre => match time {
+                _ if view.sight != Sight::Own => String::new(),
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
                 None if driving.is_waiting() => texts.lost.into(),
                 None => countdown(race, texts.go),

@@ -272,19 +272,34 @@ pub(super) fn whereabouts(driving: &Driving) -> Whereabouts {
     Whereabouts { listeners, karts }
 }
 
-/// The karts of a race that nobody here drives, around the camera that films it.
-pub(super) fn filmed(race: &Race, camera: &Transform) -> [Option<Kart>; KARTS] {
-    // The bots brake too rarely for anyone to miss it behind a wall.
-    let asked = DriveInput {
-        pedal: Pedal::Accelerate,
-        ..DriveInput::default()
+/// The same for a race that is filmed, heard from the camera.
+pub(super) fn whereabouts_from(race: &Race, camera: &Transform) -> Whereabouts {
+    let listener = Listener {
+        at: camera.translation,
+        right: *camera.right(),
     };
+    let mut karts = [None; KARTS];
+    for ((_, kart), hidden) in race.karts().zip(&mut karts) {
+        *hidden = Some((0, kart.body().position + HEIGHT));
+    }
+    Whereabouts {
+        listeners: vec![listener],
+        karts,
+    }
+}
+
+/// The karts of a race, around the camera that films it.
+pub(super) fn filmed(
+    race: &Race,
+    camera: &Transform,
+    asked: impl Fn(KartId) -> Option<DriveInput>,
+) -> [Option<Kart>; KARTS] {
     let mut karts = [None; KARTS];
     for ((id, kart), heard) in race.karts().zip(&mut karts) {
         let at = kart.body().position;
         let place = around(camera, at, camera.translation);
         let whose = Whose::Other(fading(at.distance(camera.translation)));
-        *heard = Some(describe(race, id, kart, Some(asked), place, whose));
+        *heard = Some(describe(race, id, kart, asked(id), place, whose));
     }
     karts
 }
@@ -696,7 +711,7 @@ mod tests {
         let race = driving.race();
         let at = race.kart(first()).unwrap().body().position;
         let camera = Transform::from_translation(at + Vec3::new(0.0, 0.0, 10.0));
-        let heard = filmed(race, &camera);
+        let heard = filmed(race, &camera, |_| Some(AWAY));
         assert_eq!(heard.iter().flatten().count(), 3);
         let Some(Kart {
             place: Place::Around(from),
@@ -711,7 +726,7 @@ mod tests {
         let Some(Kart {
             whose: Whose::Other(less),
             ..
-        }) = filmed(race, &further)[0]
+        }) = filmed(race, &further, |_| Some(AWAY))[0]
         else {
             panic!("nobody drives here");
         };
@@ -719,7 +734,7 @@ mod tests {
 
         let mut timeline = Timeline::new(setup(1));
         (0..600).for_each(|_| _ = timeline.drive(&[AWAY], &[]));
-        let moving = filmed(timeline.race(), &camera)[0].unwrap();
+        let moving = filmed(timeline.race(), &camera, |_| Some(AWAY))[0].unwrap();
         assert!(moving.speed > 0.5 && moving.load > 0.3, "{moving:?}");
     }
 

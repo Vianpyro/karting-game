@@ -13,6 +13,7 @@ use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::players::Looking;
 use crate::race::{Driving, Show};
 use crate::settings::Settings;
+use crate::spectate::Picture;
 use crate::texts::Texts;
 use crate::views::{self, View};
 
@@ -38,6 +39,10 @@ pub fn plugin(app: &mut App) {
                 .run_if(resource_exists::<Driving>),
         );
 }
+
+/// Draws the cells without a view.
+#[derive(Component)]
+pub(crate) struct Boards;
 
 /// Shows while the player of this view holds the button.
 #[derive(Component)]
@@ -202,7 +207,7 @@ fn spawn(
                 order: players as isize,
                 ..default()
             };
-            let camera = (Camera2d, Msaa::Off, Direct, above);
+            let camera = (Boards, Camera2d, Msaa::Off, Direct, above);
             commands.spawn((DespawnOnExit(Screen::Race), camera)).id()
         });
         let share = |at: u32, count: u32| percent(100.0 * at as f32 / count as f32);
@@ -281,10 +286,18 @@ fn spawn(
     }
 }
 
-fn reveal(looking: Looking, views: Query<&View>, mut panels: Query<(&Held, &mut Node)>) {
+fn reveal(
+    looking: Looking,
+    picture: Option<Res<Picture>>,
+    views: Query<&View>,
+    mut panels: Query<(&Held, &mut Node)>,
+) {
     for (held, mut node) in &mut panels {
         let view = views.get(held.0);
-        let button = view.map_or(Button::Up, |view| looking.standings(view.rank));
+        let button = match picture.as_deref() {
+            Some(Picture::Whole) => looking.anyone(),
+            _ => view.map_or(Button::Up, |view| looking.standings(view.rank)),
+        };
         let display = match button {
             Button::Up => Display::None,
             Button::Down => Display::Flex,
