@@ -54,3 +54,6 @@ pub(crate) const LONGEST: f32 = 8.0;
 pub(crate) const DEAREST_CUT: f32 = 30.0;
 /// A smaller change of side on the same kart looks like a jump, in degrees.
 pub(crate) const LEAST_TURN: f32 = 30.0;
+
+/// Seconds for which a kart that has finished is still worth a shot.
+pub(crate) const LINGER: f32 = 2.0;

@@ -36,6 +36,14 @@ impl Demo {
         demo
     }
 
+    /// What bots would make of this race.
+    pub(crate) fn from(race: Race) -> Self {
+        Self {
+            race,
+            styles: Styles::of_the_grid(),
+        }
+    }
+
     pub(crate) fn race(&self) -> &Race {
         &self.race
     }
