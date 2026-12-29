@@ -36,7 +36,7 @@ pub enum Button {
     Down,
 }
 
-/// Who holds the accelerator. By hand, a drift may tip the kart.
+/// Whether the kart accelerates and drifts alone. By hand, a drift may tip it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Acceleration {
     #[default]

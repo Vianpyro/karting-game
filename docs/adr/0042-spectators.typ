@@ -25,7 +25,7 @@ These cameras choose a shot from what it is going to show, so they simulate the 
 
 `director` has a second kind of film, a `Broadcast`, which follows a race that others drive. It copies the race and lets bots go on with the copy, nine ticks in each tick of the race. After half a second the copy goes four seconds ahead. It then replaces the one in use, and a new copy starts from the race as it is.
 
-A shot follows a player who still races. When none is left it follows a bot who still races, then anyone. Whoever finishes is still filmed for two seconds.
+A shot follows a player who still races. When none is left it follows a bot who still races, then anyone. Whoever finishes is still filmed for two seconds. At equal interest, a player who accelerates by hand is preferred: a shot that follows them counts for 15 % more.
 
 The view of a player shows their result for three seconds, then the film. The other views of the screen do not change. Once every player of the screen watches, a single picture takes the place of the views and of the map between them. It shows the standings when the last kart has finished.
 

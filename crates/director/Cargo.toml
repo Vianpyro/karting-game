@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 bots.workspace = true
 glam.workspace = true
+input.workspace = true
 sim.workspace = true
 track.workspace = true
 

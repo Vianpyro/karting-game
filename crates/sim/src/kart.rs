@@ -42,6 +42,10 @@ pub enum Side {
 }
 
 impl Side {
+    fn of(steer: f32) -> Self {
+        if steer < 0.0 { Self::Left } else { Self::Right }
+    }
+
     /// What goes to the right by this much, seen as going to this side, and the other way round.
     pub fn towards(self, right: f32) -> f32 {
         match self {
@@ -78,6 +82,25 @@ impl Charge {
     }
 }
 
+/// Who started a drift, and ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Drifter {
+    Player,
+    /// It charges no more than the small boost, and never tips.
+    Kart,
+}
+
+/// The wheels in front are turned far to a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Steered {
+    pub side: Side,
+    pub since: Tick,
+}
+
+fn drifts_alone(input: DriveInput) -> bool {
+    input.acceleration == Acceleration::Automatic && input.pedal != Pedal::Brake
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Motion {
     /// Waiting for the start, with the moment drift was pressed if it still is.
@@ -88,6 +111,7 @@ pub enum Motion {
     Drifting {
         side: Side,
         charge: Charge,
+        by: Drifter,
     },
     /// It slides after a drift or a light contact, and its wheels catch it without tipping it.
     Settling,
@@ -143,6 +167,8 @@ pub struct Kart {
     pub motion: Motion,
     pub progress: Progress,
     pub boost_until: Tick,
+    /// Where a drift of its own comes from.
+    pub steered: Option<Steered>,
     /// Nothing tips the kart before.
     pub protected_until: Tick,
     pub finished: Option<Tick>,
@@ -159,6 +185,7 @@ impl Kart {
                 way: Way::Lap,
             },
             boost_until: Tick::default(),
+            steered: None,
             protected_until: Tick::default(),
             finished: None,
         }
@@ -265,6 +292,7 @@ impl Kart {
                 report(KartEvent::Returned);
             }
             Motion::Airborne { .. } | Motion::Stranded { .. } => {
+                self.steered = None;
                 self.advance(input, moment, report);
             }
             Motion::Rolling | Motion::Drifting { .. } | Motion::Settling => {
@@ -292,13 +320,56 @@ impl Kart {
         report: &mut impl FnMut(KartEvent),
     ) {
         let (speed, steer) = (self.body.speed(), input.steer.get());
-        self.motion = match (self.motion, input.drift) {
-            (Motion::Drifting { side, charge }, Button::Down)
-                if speed > tuning.drift_keep_speed =>
-            {
-                Motion::Drifting { side, charge }
+        let Motion::Drifting { side, charge, by } = self.motion else {
+            self.steered = self.steered_far(input, tuning, now);
+            let by = match (input.drift, self.steered) {
+                (Button::Down, _) if steer.abs() > tuning.drift_start_steer => {
+                    Some(Drifter::Player)
+                }
+                (_, Some(Steered { since, .. })) if now >= since.after(tuning.auto_drift) => {
+                    Some(Drifter::Kart)
+                }
+                _ => None,
+            };
+            self.motion = match by {
+                Some(by) if speed > tuning.drift_start_speed => {
+                    let side = Side::of(steer);
+                    report(KartEvent::DriftStarted(side));
+                    Motion::Drifting {
+                        side,
+                        charge: Charge::default(),
+                        by,
+                    }
+                }
+                _ if self.motion == Motion::Settling && self.body.skid().abs() > SETTLED => {
+                    Motion::Settling
+                }
+                _ => Motion::Rolling,
+            };
+            return;
+        };
+
+        // What the driver last did to this side.
+        let last = match self.steered {
+            Some(steered) if side.towards(steer) < tuning.drift_start_steer => steered,
+            _ => Steered { side, since: now },
+        };
+        self.steered = Some(last);
+        let turns_back = side.towards(steer) < -tuning.drift_start_steer;
+        let keeps =
+            drifts_alone(input) && !turns_back && now < last.since.after(tuning.auto_drift_release);
+        let by = match (by, input.drift) {
+            (_, Button::Down) => Some(Drifter::Player),
+            (Drifter::Kart, Button::Up) if keeps => Some(Drifter::Kart),
+            _ => None,
+        };
+        self.motion = match by {
+            Some(by) if speed > tuning.drift_keep_speed => Motion::Drifting { side, charge, by },
+            Some(_) => {
+                report(KartEvent::DriftEnded(None));
+                Motion::Settling
             }
-            (Motion::Drifting { charge, .. }, Button::Up) => {
+            None => {
                 let earned = charge.boost(tuning);
                 report(KartEvent::DriftEnded(earned));
                 if let Some(boost) = earned {
@@ -311,23 +382,18 @@ impl Kart {
                 }
                 Motion::Settling
             }
-            (Motion::Drifting { .. }, Button::Down) => {
-                report(KartEvent::DriftEnded(None));
-                Motion::Settling
-            }
-            (Motion::Rolling | Motion::Settling, Button::Down)
-                if speed > tuning.drift_start_speed && steer.abs() > tuning.drift_start_steer =>
-            {
-                let side = if steer < 0.0 { Side::Left } else { Side::Right };
-                report(KartEvent::DriftStarted(side));
-                Motion::Drifting {
-                    side,
-                    charge: Charge::default(),
-                }
-            }
-            (Motion::Settling, _) if self.body.skid().abs() > SETTLED => Motion::Settling,
-            _ => Motion::Rolling,
         };
+    }
+
+    /// Since when the driver steers far to this side, if the kart may drift alone.
+    fn steered_far(&self, input: DriveInput, tuning: &Tuning, now: Tick) -> Option<Steered> {
+        let steer = input.steer.get();
+        if !drifts_alone(input) || steer.abs() < tuning.auto_drift_steer {
+            return None;
+        }
+        let side = Side::of(steer);
+        let before = self.steered.filter(|steered| steered.side == side);
+        Some(before.unwrap_or(Steered { side, since: now }))
     }
 
     /// Turns the wheels in front, then weighs what all of them do.
@@ -340,14 +406,18 @@ impl Kart {
         } = moment;
         let steer = input.steer.get();
         let is_automatic = input.acceleration == Acceleration::Automatic;
-        let (is_drifting, wanted) = match self.motion {
-            Motion::Drifting { side, .. } => {
+        let (drifter, wanted) = match self.motion {
+            Motion::Drifting { side, by, .. } => {
                 let speed = self.body.speed();
                 let turning = Turning::of(speed, input.acceleration, chassis, tuning);
-                let slide = side.towards(turning.drifting(side.towards(steer))) / tuning.grip;
-                (true, wheels::lean(slide, speed, chassis, tuning))
+                let turn = match by {
+                    Drifter::Player => side.towards(turning.drifting(side.towards(steer))),
+                    Drifter::Kart => steer * turning.alone,
+                };
+                let slide = turn / tuning.grip;
+                (Some(by), wheels::lean(slide, speed, chassis, tuning))
             }
-            _ => (false, steer * wheels::lock(self.body.speed(), tuning)),
+            _ => (None, steer * wheels::lock(self.body.speed(), tuning)),
         };
         self.body.steer += (wanted - self.body.steer) * tuning.steer_response * STEP;
 
@@ -361,7 +431,7 @@ impl Kart {
         let demand = Demand {
             input,
             is_boosted: self.is_boosted(now),
-            is_drifting,
+            drifter,
             reach,
         };
         wheels::weigh(&self.body, chassis, footing, demand, tuning)
@@ -389,8 +459,9 @@ impl Kart {
         let footing = self.footing(moment);
         let scrapes = self.body.hit_ground(chassis, footing, tuning);
         let forces = self.weigh(input, moment, footing);
-        if let Motion::Drifting { charge, .. } = &mut self.motion
+        if let Motion::Drifting { charge, by, .. } = &mut self.motion
             && forces.slides_behind()
+            && (*by == Drifter::Player || charge.boost(tuning).is_none())
         {
             charge.0 += 1;
         }
@@ -520,6 +591,7 @@ impl Kart {
             motion,
             progress,
             boost_until,
+            steered,
             protected_until,
             finished,
         } = *self;
@@ -544,6 +616,7 @@ impl Kart {
             && is_on(progress.spot())
             && progress.laps.unsigned_abs() <= MOST_LAPS
             && soon(boost_until)
+            && steered.is_none_or(|steered| past(steered.since))
             && soon(protected_until)
             && finished.is_none_or(past)
     }
@@ -555,6 +628,7 @@ impl Kart {
             motion,
             progress,
             boost_until,
+            steered,
             protected_until,
             finished,
         } = *self;
@@ -580,8 +654,11 @@ impl Kart {
                 digest.word(at.0);
             }
             Motion::Rolling => digest.word(2),
-            Motion::Drifting { side, charge } => {
-                digest.word(3);
+            Motion::Drifting { side, charge, by } => {
+                digest.word(match by {
+                    Drifter::Player => 3,
+                    Drifter::Kart => 8,
+                });
                 digest.float(side.towards(1.0));
                 digest.word(charge.0);
             }
@@ -603,6 +680,10 @@ impl Kart {
         digest.word(progress.laps.cast_unsigned());
         digest_spot(digest, progress.spot());
         digest.word(boost_until.0);
+        if let Some(Steered { side, since }) = steered {
+            digest.float(side.towards(1.0));
+            digest.word(since.0);
+        }
         // A race never finishes at tick 0.
         digest.word(finished.map_or(0, |at| at.0));
     }
@@ -702,6 +783,7 @@ mod tests {
         kart.motion = Motion::Drifting {
             side: Side::Right,
             charge: Charge::default(),
+            by: Drifter::Player,
         };
         assert!((kart.wheel_angle() - 0.3).abs() < 1e-4);
     }

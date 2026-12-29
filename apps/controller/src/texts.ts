@@ -3,7 +3,7 @@ import type { Trouble } from "./link";
 const ORDINALS = new Intl.PluralRules("en", { type: "ordinal" });
 
 const ENGLISH = {
-  acceleration: "Accelerate",
+  acceleration: "Gas and drift",
   accelerationAutomatic: "Automatically",
   accelerationManual: "By hand",
   back: "Back",
@@ -57,7 +57,7 @@ const ENGLISH = {
 export type Texts = typeof ENGLISH;
 
 const FRENCH: Texts = {
-  acceleration: "Accélérer",
+  acceleration: "Gaz et dérapage",
   accelerationAutomatic: "Automatique",
   accelerationManual: "À la main",
   back: "Retour",

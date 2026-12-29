@@ -8,6 +8,7 @@ use track::{Sample, Spot, Track};
 
 use crate::body::Body;
 use crate::chassis::{Axle, Chassis, Mount, WHEELS};
+use crate::kart::Drifter;
 use crate::tuning::{ROAD_THICKNESS, Tuning};
 
 /// Compression that the springs take before they harden, beyond that of a kart at rest.
@@ -105,7 +106,7 @@ impl Forces {
 pub(crate) struct Demand {
     pub(crate) input: DriveInput,
     pub(crate) is_boosted: bool,
-    pub(crate) is_drifting: bool,
+    pub(crate) drifter: Option<Drifter>,
     /// How far the grip may go.
     pub(crate) reach: Reach,
 }
@@ -229,6 +230,8 @@ pub struct Turning {
     pub rolling: f32,
     /// The fastest that does not tip the kart.
     pub upright: f32,
+    /// The fastest in a drift that the kart started alone.
+    pub alone: f32,
     /// In a drift that is not steered.
     pub drift: f32,
     /// Added by steering the drift to its side.
@@ -252,9 +255,11 @@ impl Turning {
         };
         let drift = (tuning.drift_angle * tuning.grip).min(fastest);
         let range = tuning.drift_range * tuning.grip;
+        let rolling = lock(speed, tuning).tan() * speed.abs() / chassis.base();
         Self {
-            rolling: lock(speed, tuning).tan() * speed.abs() / chassis.base(),
+            rolling,
             upright,
+            alone: rolling * tuning.auto_drift_turn,
             drift,
             tighter: range.min(fastest - drift),
             wider: range,
@@ -377,7 +382,7 @@ pub(crate) fn weigh(
         .normalize_or(footing.road.forward);
     let right = forward.cross(up);
     let centre = body.orientation * chassis.centre_of_gravity;
-    let steering = Quat::from_rotation_y(-angle(body, demand.is_drifting));
+    let steering = Quat::from_rotation_y(-angle(body, demand.drifter.is_some()));
     let speed = body.velocity.dot(forward);
     let climb = gravity.dot(forward);
     let furthest = demand.reach.limit(chassis);
@@ -413,8 +418,9 @@ pub(crate) fn weigh(
         };
         let ahead = points.reject_from(stands.normal).normalize_or(forward);
         let aside = ahead.cross(stands.normal);
-        let grip = match mount.axle {
-            Axle::Rear if demand.is_drifting => tuning.drift_grip,
+        let grip = match (mount.axle, demand.drifter) {
+            (Axle::Rear, Some(Drifter::Player)) => tuning.drift_grip,
+            (Axle::Rear, Some(Drifter::Kart)) => tuning.auto_drift_grip,
             _ => tuning.grip,
         };
         let slide = stands.velocity.dot(aside);
@@ -434,7 +440,7 @@ pub(crate) fn weigh(
     let sides: f32 = slips.iter().flatten().map(|slip| slip.side).sum();
     // Limiting each wheel alone would leave nothing to straighten a kart that slides, which only a
     // drift wants.
-    let (held_back, each) = if demand.is_drifting {
+    let (held_back, each) = if demand.drifter.is_some() {
         (1.0, furthest)
     } else {
         let all = furthest * weight / sides.abs().max(f32::EPSILON);
@@ -637,7 +643,7 @@ pub(crate) mod tests {
             item: None,
         },
         is_boosted: false,
-        is_drifting: false,
+        drifter: None,
         reach: Reach::Free,
     };
     const BOOSTED: Demand = Demand {
@@ -885,7 +891,7 @@ pub(crate) mod tests {
             let mut rig = Rig::moving(20.0);
             rig.body.velocity += rig.body.orientation * Vec3::X * 15.0;
             let demand = Demand {
-                is_drifting: true,
+                drifter: Some(Drifter::Player),
                 reach,
                 ..with(Pedal::Coast)
             };
@@ -1110,7 +1116,7 @@ pub(crate) mod tests {
             axis in prop::array::uniform3(-1.0_f32..1.0),
             turned in 0.0_f32..6.3,
             steer in -1.0_f32..1.0,
-            is_drifting: bool,
+            drifter in prop::sample::select(vec![None, Some(Drifter::Player), Some(Drifter::Kart)]),
         ) {
             let mut rig = Rig::moving(0.0);
             rig.body.position += Vec3::from(place) * Vec3::new(1.0, 0.05, 1.0);
@@ -1119,7 +1125,7 @@ pub(crate) mod tests {
             let axis = Vec3::from(axis).normalize_or(Vec3::X);
             rig.body.orientation = Quat::from_axis_angle(axis, turned);
             rig.body.steer = steer;
-            rig.run(Demand { is_drifting, ..BOOSTED }, 0.5);
+            rig.run(Demand { drifter, ..BOOSTED }, 0.5);
             prop_assert!(rig.body.position.is_finite() && rig.body.orientation.is_finite());
             prop_assert!(rig.body.velocity.length() < 200.0, "{:?}", rig.body);
         }
