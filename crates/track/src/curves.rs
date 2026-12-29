@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::build::{BoostPad, ItemRow, Tunnel, Visibility, Wall};
 use crate::road::{Curve, Station};
-use crate::track::{Track, TrackError, Way, check_forks};
+use crate::track::{Route, Track, TrackError, Way, check_forks};
 
 const POINTS: RangeInclusive<usize> = 4..=256;
 const FORK_POINTS: RangeInclusive<usize> = 1..=64;
@@ -82,7 +82,7 @@ impl Track {
             return Err(TrackError::PointsTooClose(points.len() - 1));
         }
         let stations: Vec<_> = points.iter().map(Station::from).collect();
-        let mut track = Self::around(definition.theme, &Curve::through(&stations))?;
+        let mut track = Self::along(definition.theme, &Curve::through(&stations), Route::Circuit)?;
         track.furnish(Way::Lap, &definition.item_rows, &definition.boost_pads)?;
         for (i, fork) in definition.forks.iter().enumerate() {
             let wrong = |e| TrackError::Fork(i, Box::new(e));
@@ -94,7 +94,7 @@ impl Track {
                 .furnish(way, &fork.item_rows, &fork.boost_pads)
                 .map_err(wrong)?;
         }
-        track.build(definition.tunnels, definition.walls)?;
+        track.build(definition.tunnels, definition.walls, Vec::new())?;
         Ok(track)
     }
 }

@@ -4,10 +4,11 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::build::{BoostPad, ItemRow, Tunnel, Visibility, Wall};
+use crate::barrier::Barrier;
+use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
 use crate::fork::Fork;
 use crate::road::{Curve, Station};
-use crate::{GRID_PLACES, TUNNEL_SIDE, VERGE};
+use crate::{GRID_PLACES, HEADROOM, TUNNEL_SIDE, VERGE};
 
 pub(crate) const SPACING: f32 = 0.5;
 pub(crate) const LENGTHS: RangeInclusive<f32> = 100.0..=3_000.0;
@@ -29,6 +30,24 @@ const MOST_FORKS: usize = 8;
 const GRID_FIRST: f32 = 3.0;
 const GRID_GAP: f32 = 2.5;
 const GRID_OFFSET: f32 = 1.6;
+/// Behind the start line, which leaves some room behind the last kart.
+const GRID_LENGTH: f32 = 30.0;
+/// Road of a stage before its start line.
+const BEFORE: f32 = 40.0;
+/// And after its finish, where a kart at full speed coasts to a stop.
+const BEYOND: f32 = 80.0;
+/// Leaves some road between its two lines.
+const SHORTEST_STAGE: f32 = 140.0;
+/// What a kart needs to be fast enough for a jump.
+const RUN_UP: f32 = 80.0;
+/// A kart comes down from a jump, bounces included, within this distance after it.
+const LANDING: f32 = 80.0;
+/// Closer than this after a jump, a kart does not stand wholly on the road.
+const LIP: f32 = 2.0;
+/// Between the end of a stage and a kart that is put back, or between a jump and the end of its fork.
+const END: f32 = 10.0;
+/// A point beyond the end of a stage is placed on the end itself.
+const BRINK: f32 = 0.01;
 /// Half of a kart, or of an item box, with some room.
 const HALF_BODY: f32 = 1.0;
 const BOXES: RangeInclusive<u8> = 1..=8;
@@ -58,8 +77,12 @@ pub enum TrackError {
     TurnSize(usize),
     #[error("piece {0} leaves the room there is for a track")]
     OutOfBounds(usize),
-    #[error("the last piece of the lap does not end where the first one starts")]
-    Open,
+    #[error(
+        "a jump is 1 or 2 cells long, with nothing on it and road on both sides, which piece {0} is not"
+    )]
+    Jump(usize),
+    #[error("the jump at {0:.0} m has less than 80 m of road before it, or not enough after it")]
+    NoRunUp(f32),
     #[cfg(feature = "curves")]
     #[error("a lap has 4 to 256 points and a fork 1 to 64, not {0}")]
     PointCount(usize),
@@ -75,7 +98,9 @@ pub enum TrackError {
     #[cfg(feature = "curves")]
     #[error("the banking at point {0} exceeds 45 degrees")]
     Bank(usize),
-    #[error("a lap is 100 to 3000 m long and a fork at most 3000, not {0:.0}")]
+    #[error(
+        "a lap is 100 to 3000 m long, a stage at least 140, and a fork at most 3000, not {0:.0}"
+    )]
     Length(f32),
     #[error("the road is too steep at {0:.0} m")]
     TooSteep(f32),
@@ -193,9 +218,28 @@ impl Place {
     }
 }
 
+/// What the lap of a track is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// Ends where it starts.
+    Circuit,
+    /// Raced once from one end to the other.
+    Stage,
+}
+
+/// A road without a gap.
+#[derive(Clone, Copy, Debug)]
+pub struct Strip<'a> {
+    pub way: Way,
+    /// The place of its first sample along the whole road.
+    pub first: usize,
+    pub samples: &'a [Sample],
+}
+
 #[derive(Clone, Debug)]
 pub struct Track {
     theme: String,
+    route: Route,
     samples: Vec<Sample>,
     length: f32,
     item_boxes: Vec<Vec3>,
@@ -203,23 +247,38 @@ pub struct Track {
     forks: Vec<Fork>,
     tunnels: Vec<Tunnel>,
     walls: Vec<Wall>,
+    barriers: Vec<Barrier>,
+    gaps: Vec<Gap>,
 }
 
 impl Track {
     /// A bare lap. Parsing puts the rest on it, in the order of the methods below.
-    pub(crate) fn around(theme: String, curve: &Curve) -> Result<Self, TrackError> {
+    pub(crate) fn along(theme: String, curve: &Curve, route: Route) -> Result<Self, TrackError> {
         let length = curve.length;
-        if !LENGTHS.contains(&length) {
+        let shortest = match route {
+            Route::Circuit => *LENGTHS.start(),
+            Route::Stage => SHORTEST_STAGE,
+        };
+        if !(shortest..=*LENGTHS.end()).contains(&length) {
             return Err(TrackError::Length(length));
         }
         let count = (length / SPACING).ceil() as usize;
-        let samples = {
-            let road = curve.resample(count, count);
-            let next = |i: usize| road[(i + 1) % count].at - road[(i + count - 1) % count].at;
-            orient(&road, next, |i| i as f32 / count as f32 * length)?
+        let along = |i: usize| i as f32 / count as f32 * length;
+        let samples = match route {
+            Route::Circuit => {
+                let road = curve.resample(count, count);
+                let next = |i: usize| road[(i + 1) % count].at - road[(i + count - 1) % count].at;
+                orient(&road, next, along)?
+            }
+            Route::Stage => {
+                let road = curve.resample(count, count + 1);
+                let next = |i: usize| road[(i + 1).min(count)].at - road[i.saturating_sub(1)].at;
+                orient(&road, next, along)?
+            }
         };
         let track = Self {
             theme,
+            route,
             samples,
             length,
             item_boxes: Vec::new(),
@@ -227,8 +286,13 @@ impl Track {
             forks: Vec::new(),
             tunnels: Vec::new(),
             walls: Vec::new(),
+            barriers: Vec::new(),
+            gaps: Vec::new(),
         };
-        if let Some(i) = turns_too_tight(&track.samples, 0..count) {
+        // No piece is too tight, and only circuits are made of points.
+        if route == Route::Circuit
+            && let Some(i) = turns_too_tight(&track.samples, 0..count)
+        {
             return Err(TrackError::TurnTooTight(i as f32 * track.spacing()));
         }
         track.check_crossings()?;
@@ -259,7 +323,7 @@ impl Track {
     }
 
     pub(crate) fn check_ends(&self, [leaves, joins]: [f32; 2]) -> Result<(), TrackError> {
-        let is_within = leaves > 0.0 && leaves < joins && joins < self.length;
+        let is_within = self.start() < leaves && leaves < joins && joins < self.finish();
         if is_within {
             Ok(())
         } else {
@@ -284,26 +348,189 @@ impl Track {
         Ok(Way::Fork(place as u8))
     }
 
+    /// The jump between two distances from the start of a road.
+    pub(crate) fn gap(&self, way: Way, from: f32, to: f32) -> Result<Gap, TrackError> {
+        let (spacing, allowed) = match self.fork(way) {
+            Some(fork) => (fork.spacing, 0.0..=fork.length() - END),
+            None => {
+                let last = match self.route {
+                    Route::Circuit => self.length - GRID_LENGTH,
+                    Route::Stage => self.finish(),
+                };
+                (self.spacing(), self.start()..=last)
+            }
+        };
+        let run_up = from - RUN_UP;
+        if !allowed.contains(&run_up) || !allowed.contains(&to) {
+            return Err(TrackError::NoRunUp(from));
+        }
+        // Cut at samples, so that karts fall where the road is seen to end.
+        let samples = [from, to].map(|metres| (metres / spacing).round() as usize);
+        let [from, to] = samples.map(|i| self.worth(way, i as f32 * spacing));
+        Ok(Gap {
+            way,
+            run_up: self.worth(way, run_up),
+            from,
+            to,
+            samples: samples[0]..samples[1],
+        })
+    }
+
     /// Comes last, since nothing may stand on a road.
     pub(crate) fn build(
         &mut self,
         tunnels: Vec<Tunnel>,
         walls: Vec<Wall>,
+        gaps: Vec<Gap>,
     ) -> Result<(), TrackError> {
         self.tunnels = tunnels;
         self.walls = walls;
-        self.check_buildings()
+        self.gaps = gaps;
+        self.check_buildings()?;
+        self.barriers = self.stand().collect();
+        Ok(())
+    }
+
+    fn stand(&self) -> impl Iterator<Item = Barrier> {
+        let walls = self.walls.iter().filter_map(|wall| {
+            let road = self.stretch(wall.way, wall.from, wall.to);
+            Barrier::along(road, wall.thickness, |s| {
+                wall.beside(s).with_y(s.position.y + wall.height)
+            })
+        });
+        let sides = self.tunnels.iter().flat_map(|tunnel| {
+            [-1.0, 1.0].into_iter().filter_map(|side| {
+                let road = self.stretch(tunnel.way, tunnel.from, tunnel.to);
+                Barrier::along(road, TUNNEL_SIDE, |s| {
+                    let out = s.half_width + VERGE + TUNNEL_SIDE / 2.0;
+                    s.across(side * out) + Vec3::Y * HEADROOM
+                })
+            })
+        });
+        walls.chain(sides)
     }
 
     pub fn theme(&self) -> &str {
         &self.theme
     }
 
+    /// Of the lap, or of the whole road of a stage.
     pub fn length(&self) -> f32 {
         self.length
     }
 
-    /// Evenly spaced along the lap, from the start line.
+    /// The distance of the start line. The road of a stage begins before it.
+    pub fn start(&self) -> f32 {
+        match self.route {
+            Route::Circuit => 0.0,
+            Route::Stage => BEFORE,
+        }
+    }
+
+    pub fn finish(&self) -> f32 {
+        match self.route {
+            Route::Circuit => self.length,
+            Route::Stage => self.length - BEYOND,
+        }
+    }
+
+    /// How much of a stage is behind this distance, from 0 at its start to 1 at its finish. None on
+    /// a circuit, where laps count.
+    pub fn done(&self, distance: f32) -> Option<f32> {
+        match self.route {
+            Route::Circuit => None,
+            Route::Stage => Some((distance - self.start()) / (self.finish() - self.start())),
+        }
+    }
+
+    /// The same place on a circuit, or the closest end of a stage.
+    pub fn within(&self, distance: f32) -> f32 {
+        match self.route {
+            Route::Circuit => distance.rem_euclid(self.length),
+            Route::Stage => distance.clamp(0.0, self.length.next_down()),
+        }
+    }
+
+    /// Whether a kart in the air here comes from a jump.
+    // shortcut: forgets the jump of a fork once the kart is back on the lap, until a track jumps there.
+    pub fn is_landing(&self, Spot { distance, way }: Spot) -> bool {
+        let mut gaps = self.gaps.iter().filter(|gap| gap.way == way);
+        gaps.any(|gap| {
+            let after = match (self.route, way) {
+                (Route::Circuit, Way::Lap) => self.within(distance - gap.to),
+                _ => distance - gap.to,
+            };
+            (0.0..LANDING).contains(&after)
+        })
+    }
+
+    /// Whether what a kart does here decides if it clears a jump.
+    pub fn is_run_up(&self, spot: Spot) -> bool {
+        self.jump_after(self.within_way(spot)).is_some()
+    }
+
+    fn jump_after(&self, spot: Spot) -> Option<&Gap> {
+        let leads = |gap: &&Gap| {
+            gap.way == spot.way && (gap.run_up.next_up()..gap.to + LIP).contains(&spot.distance)
+        };
+        self.gaps.iter().find(leads)
+    }
+
+    fn within_way(&self, mut spot: Spot) -> Spot {
+        if spot.way == Way::Lap {
+            spot.distance = self.within(spot.distance);
+        }
+        spot
+    }
+
+    /// Whether there is a road to drive on, rather than a jump or the end of a stage.
+    pub fn has_ground(&self, Spot { distance, way }: Spot) -> bool {
+        let is_beyond = way == Way::Lap
+            && self.route == Route::Stage
+            && !(BRINK..=self.length - BRINK).contains(&distance);
+        let distance = match way {
+            Way::Lap => self.within(distance),
+            Way::Fork(_) => distance,
+        };
+        let mut gaps = self.gaps.iter().filter(|gap| gap.way == way);
+        !is_beyond && !gaps.any(|gap| gap.from < distance && distance < gap.to)
+    }
+
+    /// Where a kart that was lost at a spot can start again. It needs a whole run-up before a jump.
+    pub fn way_back(&self, mut spot: Spot) -> Spot {
+        while let Some(gap) = self.jump_after(spot) {
+            spot.distance = gap.run_up;
+        }
+        if spot.way == Way::Lap && self.route == Route::Stage {
+            spot.distance = spot.distance.clamp(END, self.length - END);
+        }
+        spot
+    }
+
+    /// Every road, cut where karts jump. The end of a circuit is not joined to its start.
+    pub fn strips(&self) -> impl Iterator<Item = Strip<'_>> {
+        let forks = (0..).map(Way::Fork).zip(self.forks());
+        let roads = std::iter::once((Way::Lap, self.samples())).chain(forks);
+        roads.flat_map(|(way, samples)| {
+            let gaps = self.gaps.iter().filter(move |gap| gap.way == way);
+            let starts = std::iter::once(0).chain(gaps.clone().map(|gap| gap.samples.end));
+            let ends = gaps.map(|gap| gap.samples.start);
+            let ends = ends.chain([samples.len() - 1]);
+            starts.zip(ends).map(move |(first, last)| Strip {
+                way,
+                first,
+                samples: &samples[first..=last],
+            })
+        })
+    }
+
+    /// The last sample of a circuit and the first one, which a road joins.
+    pub fn closing(&self) -> Option<[Sample; 2]> {
+        let ends = [self.samples[self.samples.len() - 1], self.samples[0]];
+        (self.route == Route::Circuit).then_some(ends)
+    }
+
+    /// Evenly spaced along the lap, from its start.
     pub fn samples(&self) -> &[Sample] {
         &self.samples
     }
@@ -360,13 +587,18 @@ impl Track {
         &self.walls
     }
 
+    /// The walls and the sides of the tunnels, as karts meet them.
+    pub fn barriers(&self) -> &[Barrier] {
+        &self.barriers
+    }
+
     /// The road at any spot. On the lap, before the start line and after a lap included.
     pub fn at(&self, spot: impl Into<Spot>) -> Sample {
         let Spot { distance, way } = spot.into();
         if let Some(fork) = self.fork(way) {
             return fork.at(distance);
         }
-        let position = distance.rem_euclid(self.length) / self.spacing();
+        let position = self.within(distance) / self.spacing();
         let index = position as usize;
         let from = self.samples[index % self.samples.len()];
         let to = self.samples[(index + 1) % self.samples.len()];
@@ -413,18 +645,20 @@ impl Track {
     pub(crate) fn place_on_lap(&self, point: Vec3, near: f32) -> Place {
         let count = self.samples.len();
         let reach = (SEARCH / self.spacing()) as usize;
-        let first = (near.rem_euclid(self.length) / self.spacing()) as usize + count - reach;
-        let (index, t) = nearest(point, first..first + 2 * reach, |i| {
-            self.samples[i % count].position
-        });
-        let distance = ((index as f32 + t) * self.spacing()).rem_euclid(self.length);
+        let here = (self.within(near) / self.spacing()) as usize;
+        let searched = match self.route {
+            Route::Circuit => here + count - reach..here + count + reach,
+            Route::Stage => here.saturating_sub(reach)..(here + reach).min(count - 1),
+        };
+        let (index, t) = nearest(point, searched, |i| self.samples[i % count].position);
+        let distance = self.within((index as f32 + t) * self.spacing());
         Place::on(&self.at(distance), Way::Lap, distance, point)
     }
 
     /// The first place is the closest to the start line.
     pub fn grid(&self) -> [Sample; GRID_PLACES] {
         std::array::from_fn(|place| {
-            let mut spot = self.at(-GRID_FIRST - GRID_GAP * place as f32);
+            let mut spot = self.at(self.start() - GRID_FIRST - GRID_GAP * place as f32);
             let side = if place % 2 == 0 { -1.0 } else { 1.0 };
             spot.position = spot.across(side * GRID_OFFSET);
             spot
@@ -439,7 +673,20 @@ impl Track {
     }
 
     pub(crate) fn spacing(&self) -> f32 {
-        self.length / self.samples.len() as f32
+        let segments = match self.route {
+            Route::Circuit => self.samples.len(),
+            Route::Stage => self.samples.len() - 1,
+        };
+        self.length / segments as f32
+    }
+
+    /// Between two distances along the lap, the shortest way.
+    pub(crate) fn apart(&self, a: f32, b: f32) -> f32 {
+        let apart = (a - b).abs();
+        match self.route {
+            Route::Circuit => apart.min(self.length - apart),
+            Route::Stage => apart,
+        }
     }
 
     fn check_buildings(&self) -> Result<(), TrackError> {
@@ -448,7 +695,7 @@ impl Track {
             let stands = [-1.0, 1.0].iter().all(|side| {
                 [0.0, TUNNEL_SIDE].iter().all(|out| {
                     self.is_free(tunnel.way, tunnel.from, tunnel.to, |road| {
-                        side * (beside(road) + out)
+                        road.across(side * (beside(road) + out))
                     })
                 })
             });
@@ -461,10 +708,12 @@ impl Track {
                 && HEIGHTS.contains(&wall.height)
                 && OFFSETS.contains(&wall.offset);
             let half = wall.thickness / 2.0;
-            let faces = [wall.offset - half, wall.offset, wall.offset + half];
-            let stands = faces
-                .iter()
-                .all(|offset| self.is_free(wall.way, wall.from, wall.to, |_| *offset));
+            let stands = [-half, 0.0, half].iter().all(|out| {
+                self.is_free(wall.way, wall.from, wall.to, |road| {
+                    let position = wall.beside(road);
+                    Sample { position, ..*road }.across(*out)
+                })
+            });
             if !is_sized || !stands {
                 return Err(TrackError::Wall(wall.from));
             }
@@ -473,18 +722,20 @@ impl Track {
     }
 
     /// Whether a line beside a road touches none, whatever their heights.
-    fn is_free(&self, way: Way, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
+    fn is_free(&self, way: Way, from: f32, to: f32, line: impl Fn(&Sample) -> Vec3) -> bool {
         let lap = 0.0..=self.length;
         let is_long_enough = from + SHORTEST <= to;
         if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
             return false;
         }
         self.stretch(way, from, to).all(|road| {
-            let at = road.across(offset(road)).xz();
+            let at = line(road).xz();
             let mut roads = self.samples.iter().chain(self.forks().flatten());
             roads.all(|s| {
-                let ground = (s.half_width + VERGE) * s.right.xz().length();
-                s.position.xz().distance(at) > ground - TOLERANCE
+                let from = at - s.position.xz();
+                let (across, level) = s.right.xz().normalize_and_length();
+                let ground = (s.half_width + VERGE) * level;
+                from.perp_dot(across).abs() > SPACING || from.dot(across).abs() > ground - TOLERANCE
             })
         })
     }
@@ -497,7 +748,7 @@ impl Track {
         for (i, &(from, a)) in picked.iter().enumerate() {
             for &(to, b) in &picked[i..] {
                 // Along the tightest allowed turn, two points this far apart are clear of each other.
-                let apart = (to - from).min(self.length - (to - from));
+                let apart = self.apart(from, to);
                 if apart > clearance(&a, &b) * std::f32::consts::FRAC_PI_2 && !are_clear(&a, &b) {
                     return Err(TrackError::TouchesItself(from, to));
                 }

@@ -41,15 +41,18 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     if let Motion::OnGrid { .. } = kart.motion() {
         return reflex::start(-race.clock(), style.reaction, tuning);
     }
+    let road = Road::seen_from(race, id, kart, style);
+    let balances = style.acceleration == Acceleration::Manual && road.is_balanced_by_braking();
     if let Motion::Airborne { .. } = kart.motion()
-        && kart.body().spin.length() > TUMBLES
+        && (balances || kart.body().spin.length() > TUMBLES)
     {
         return DriveInput {
             pedal: Pedal::Brake,
+            acceleration: style.acceleration,
             ..DriveInput::default()
         };
     }
-    let sight = Road::seen_from(race, id, kart, style).sight();
+    let sight = road.sight();
     let turning = race.turning(id, sight.speed);
     let is_boosted = kart.is_boosted(race.tick());
     let acceleration = match kart.motion() {

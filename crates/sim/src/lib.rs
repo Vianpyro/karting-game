@@ -11,6 +11,8 @@ mod race;
 #[cfg(test)]
 mod rolling_over;
 mod snapshot;
+#[cfg(test)]
+mod thrown;
 mod time;
 mod tuning;
 mod vehicle;

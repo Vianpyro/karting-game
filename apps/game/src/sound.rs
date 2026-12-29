@@ -9,7 +9,7 @@ mod preview;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use sim::Event;
+use sim::{Event, KartEvent};
 use sound::{
     Answer, Cue, Effect, KARTS, Layer, SINGLE, Scene, Space, Starter, TWIN, Touch, Tracer,
 };
@@ -153,6 +153,8 @@ fn tell(
     }
     let contacts = happened.read().filter_map(|happened| match happened.event {
         Event::Contact { karts, speed, .. } => Some((karts, speed)),
+        // A wall answers like a kart.
+        Event::Kart(kart, KartEvent::Struck(speed)) => Some(([kart; 2], speed)),
         Event::Kart(..) => None,
     });
     let Some(cues) = playing.follower.follow(race, contacts) else {

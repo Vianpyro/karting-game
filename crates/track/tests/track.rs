@@ -805,17 +805,17 @@ fn a_wall_stands_beside_the_road_and_has_a_size() {
         ))
     };
     // The road and its verge end 7 m from the centre.
-    for offset in ["9", "-9"] {
+    for offset in ["4", "-4"] {
         assert_eq!(wall(offset, "3", "8").unwrap().walls().len(), 1);
     }
     for (offset, thickness, height) in [
         ("0", "3", "8"),
-        ("8", "3", "8"),
-        ("-8", "3", "8"),
-        ("12", "9.5", "8"),
-        ("9", "0", "8"),
-        ("9", "3", "0"),
-        ("9", "3", "31"),
+        ("3", "3", "8"),
+        ("-3", "3", "8"),
+        ("7", "9.5", "8"),
+        ("4", "0", "8"),
+        ("4", "3", "0"),
+        ("4", "3", "31"),
         ("inf", "3", "8"),
         ("nan", "3", "8"),
         ("51", "3", "8"),
@@ -837,7 +837,7 @@ fn nothing_is_built_where_a_fork_leaves() {
     };
     assert_eq!(tunnel(22.0, 40.0).unwrap_err(), TrackError::Tunnel(22.0));
     assert!(tunnel(80.0, 100.0).is_ok());
-    let wall = "[[walls]]\nfrom = 80\nto = 100\noffset = -26\nthickness = 3\nheight = 8\n";
+    let wall = "[[walls]]\nfrom = 80\nto = 100\noffset = -21\nthickness = 3\nheight = 8\n";
     let wall = Track::curved(&stadium(&(bypass + wall)));
     assert_eq!(wall.unwrap_err(), TrackError::Wall(80.0));
 }

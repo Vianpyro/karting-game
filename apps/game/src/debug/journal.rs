@@ -65,6 +65,7 @@ pub fn tell(event: &Event) -> String {
         KartEvent::DriftStarted(Side::Right) => "dérapage à droite".into(),
         KartEvent::DriftEnded(None) => "fin de dérapage, sans boost".into(),
         KartEvent::DriftEnded(Some(boost)) => format!("fin de dérapage, {} boost", size(boost)),
+        KartEvent::Struck(speed) => format!("heurte un mur à {speed:.1} m/s"),
         KartEvent::LeftGround => "décolle".into(),
         KartEvent::Landed => "atterrit".into(),
         KartEvent::Fell => "tombe".into(),
