@@ -105,6 +105,11 @@ impl Running {
         self.film.race()
     }
 
+    /// The track file.
+    pub(super) fn source(&self) -> &Arc<str> {
+        &self.source
+    }
+
     pub(crate) fn at_rest(&self) -> &Race {
         &self.at_rest
     }

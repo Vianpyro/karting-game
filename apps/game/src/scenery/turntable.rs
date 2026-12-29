@@ -1,6 +1,7 @@
 //! What goes around a kart at rest, for whoever chooses one or its driver.
 
 use std::f32::consts::TAU;
+use std::time::Duration;
 
 use bevy::prelude::*;
 use sim::Vehicle;
@@ -24,7 +25,8 @@ pub(crate) struct Turntable {
     pub(crate) place: usize,
     pub(crate) vehicle: Vehicle,
     pub(crate) framing: Framing,
-    pub(crate) turns: bool,
+    /// Since this moment, or not at all.
+    pub(crate) turns: Option<Duration>,
 }
 
 /// What fills the picture.
@@ -73,11 +75,10 @@ fn turn(
         let Some((_, kart)) = models.iter().find(|(model, _)| is_there(model)) else {
             continue;
         };
-        let seconds = if table.turns {
-            time.elapsed_secs()
-        } else {
-            0.0
-        };
+        let turned = table
+            .turns
+            .map(|since| time.elapsed().saturating_sub(since));
+        let seconds = turned.unwrap_or_default().as_secs_f32();
         at.set_if_neq(*kart * table.framing.eye(seconds));
         if let Projection::Perspective(lens) = &mut *projection {
             lens.fov = field(lens.aspect_ratio);

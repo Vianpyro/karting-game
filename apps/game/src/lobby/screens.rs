@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiGlobalTransform;
@@ -13,14 +14,15 @@ use net::testing::{FakePhone, open_station, start_server};
 use protocol::invitation::RoomRequest;
 use protocol::pairing::{Ask, Menu, PhoneKey};
 use sim::{Driver, Vehicle};
+use track::GRID_PLACES;
 
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
-use super::people::Panel;
+use super::people::{Panel, People};
 use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
 use crate::cardboard::{EDGE, Sheet, Tiled};
 use crate::choice::tests::offer_of;
-use crate::choice::{Offer, Steps};
+use crate::choice::{Offer, Steps, read};
 use crate::devices::{Device, Half};
 use crate::direct::tests::{develop, snap, studio_of};
 use crate::menu::Page;
@@ -38,7 +40,18 @@ const NARROWEST_WIDE: UVec2 = UVec2::new(1200, 800);
 const NARROWEST_SQUARE: UVec2 = UVec2::new(960, 800);
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
-    game_with(offer_of(1, Steps::OnlyChoices), size, language, theme)
+    game_with(the_longest(Steps::OnlyChoices), size, language, theme)
+}
+
+/// What players have, on the cup whose name takes the most room.
+fn the_longest(steps: Steps) -> Offer {
+    let mut offer = read(steps, None).unwrap();
+    let names = offer
+        .cups()
+        .map(|cup| cup.name.fr.len().max(cup.name.en.len()));
+    let (at, _) = names.enumerate().max_by_key(|(_, name)| *name).unwrap();
+    offer.choose(at);
+    offer
 }
 
 fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App {
@@ -85,8 +98,7 @@ fn screens() -> [(Front, Hand); 10] {
 fn crowd(app: &mut App) {
     let world = app.world_mut();
     let pads: Vec<_> = (0..8).map(|_| world.spawn_empty().id()).collect();
-    let cups = world.resource::<Offer>().cups();
-    let longest = cups.max_by_key(|cup| cup.name.fr.len()).unwrap().id.clone();
+    let longest = world.resource::<Offer>().cup().id.clone();
     let mut players = world.resource_mut::<LocalPlayers>();
     let halves = [Half::Left, Half::Right].map(Device::Keyboard);
     for device in halves
@@ -96,7 +108,7 @@ fn crowd(app: &mut App) {
         players.join(device, sim::Wish::default());
         players.change_acceleration(device);
     }
-    (0..4).for_each(|player| players.vote(player, &longest));
+    (0..GRID_PLACES).for_each(|player| players.vote(player, &longest));
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
     let code = Node {
         width: vmin(25),
@@ -215,16 +227,20 @@ fn check(app: &mut App, on: &str) {
     }
 }
 
-/// The steps with every number of cards that changes how they are arranged.
+/// The steps of the game, then with every number of cards that changes how they are arranged.
 fn check_steps(size: UVec2) {
-    for (cups, language) in [
+    let the_game = [Language::French, Language::English];
+    let the_game = the_game.map(|language| (the_longest(Steps::All), language));
+    let others = [
         (1, Language::French),
         (2, Language::English),
         (4, Language::French),
         (6, Language::French),
         (7, Language::English),
-    ] {
-        let offer = offer_of(cups, Steps::All);
+    ];
+    let others = others.map(|(cups, language)| (offer_of(cups, Steps::All), language));
+    for (offer, language) in the_game.into_iter().chain(others) {
+        let cups = offer.cups().count();
         let mut app = game_with(offer, size, language, Theme::Light);
         crowd(&mut app);
         let last = Card::Cup(cups - 1);
@@ -452,6 +468,9 @@ fn pointed(pointer: Pointer) -> Option<Goal> {
 #[test]
 fn the_mouse_reaches_whatever_can_be_pressed() {
     let mut app = game(UVec2::new(1280, 704), Language::French, Theme::Light);
+    app.world_mut()
+        .resource_mut::<LocalPlayers>()
+        .join(Device::Keyboard(Half::Left), sim::Wish::default());
     let mut reached = Vec::new();
     for (front, hand) in screens() {
         show(&mut app, front.clone(), hand);
@@ -475,6 +494,8 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Tile(Tile::Settings),
         Goal::Karts(-1),
         Goal::Karts(1),
+        Goal::Change,
+        Goal::Portrait(0),
         Goal::Tile(Tile::Garage),
         Goal::Rack(Rack::Drivers),
         Goal::Pick(Pick::Vehicle(Vehicle::Tractor)),
@@ -485,6 +506,101 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
     ];
     for goal in wanted.into_iter().chain(rows.map(Goal::Row)).chain(letters) {
         assert!(reached.contains(&goal), "{goal:?}");
+    }
+}
+
+fn click(app: &mut App, goal: Goal) {
+    let world = app.world_mut();
+    let found = world.run_system_once(aimed).unwrap().into_iter();
+    let (_, at) = { found }.find(|(aimed, _)| *aimed == goal).unwrap();
+    let mut window = world.query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>();
+    let (id, mut window) = window.single_mut(world).unwrap();
+    window.set_physical_cursor_position(Some(at.as_dvec2()));
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window: id,
+        });
+        app.update();
+    }
+    app.update();
+}
+
+#[test]
+fn the_mouse_dresses_the_player_whose_portrait_it_pressed() {
+    let mut app = game(UVec2::new(1280, 704), Language::French, Theme::Light);
+    let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+    for half in [Half::Left, Half::Right] {
+        players.join(Device::Keyboard(half), sim::Wish::default());
+    }
+    app.update();
+    app.update();
+    let pick = |vehicle| Goal::Pick(Pick::Vehicle(vehicle));
+    let vehicles = |app: &App| {
+        let players = app.world().resource::<LocalPlayers>().players();
+        [0, 1].map(|player: usize| players[player].wish.vehicle)
+    };
+    click(&mut app, Goal::Portrait(1));
+    assert_eq!(
+        *app.world().resource::<Front>(),
+        Front::Garage(Rack::Vehicles)
+    );
+    click(&mut app, pick(Vehicle::Tractor));
+    assert_eq!(vehicles(&app), [None, Some(Vehicle::Tractor)]);
+    press(&mut app, KeyCode::Escape);
+    app.update();
+    app.update();
+    click(&mut app, Goal::Tile(Tile::Garage));
+    click(&mut app, pick(Vehicle::Racer));
+    assert_eq!(
+        vehicles(&app),
+        [Some(Vehicle::Racer), Some(Vehicle::Tractor)]
+    );
+}
+
+#[tokio::test]
+async fn the_pictures_are_about_everyone_in_the_room() {
+    let server = Server(start_server().await);
+    let mut app = game(LAPTOP, Language::French, Theme::Light);
+    let wish = |vehicle| sim::Wish {
+        vehicle: Some(vehicle),
+        driver: None,
+    };
+    let party = |app: &mut App| {
+        let mine = wish(Vehicle::Soapbox);
+        let world = app.world_mut();
+        let party = world.run_system_once(move |people: People| people.party(mine));
+        let party = party.unwrap();
+        let vehicles = party.all.iter();
+        let vehicles = vehicles.map(|(place, one)| (*place, one.vehicle));
+        (party.own, vehicles.collect::<Vec<_>>())
+    };
+    assert_eq!(party(&mut app), (0, vec![(0, Vehicle::Soapbox)]));
+
+    let mut host = Table::new(app.world().resource::<Offer>(), Chance(1)).unwrap();
+    host.go(&server, RoomRequest::Create).unwrap();
+    let start = Instant::now();
+    let code = loop {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        if let Standing::In(code) = host.standing() {
+            break code;
+        }
+    };
+    host.bring(vec![sim::Player {
+        wish: wish(Vehicle::Tractor),
+        ..default()
+    }]);
+    let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+    players.join(Device::Keyboard(Half::Left), wish(Vehicle::Racer));
+    let mut table = app.world_mut().resource_mut::<Table>();
+    table.go(&server, RoomRequest::Join { code }).unwrap();
+    let everyone = (1, vec![(0, Vehicle::Tractor), (1, Vehicle::Racer)]);
+    while party(&mut app) != everyone {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        app.update();
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 
@@ -581,12 +697,12 @@ fn a_cup_shows_its_name_above_its_maps_or_beside_them() {
     let mut app = choosing(2, WIDE, Card::Cup(1));
     let above = [
         ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
-        ("1 piste", [2.4, 10.1, 0.0, 0.0]),
-        ("En chantier", [12.4, 10.2, 0.0, 0.0]),
-        ("", [2.4, 14.9, 28.7, 20.0]),
-        ("", [32.1, 14.9, 28.7, 20.0]),
-        ("", [2.4, 35.9, 28.7, 20.0]),
-        ("", [32.1, 35.9, 28.7, 20.0]),
+        ("1 piste", [2.4, 8.7, 0.0, 0.0]),
+        ("En chantier", [12.4, 8.8, 0.0, 0.0]),
+        ("", [2.4, 13.5, 28.7, 20.7]),
+        ("", [32.1, 13.5, 28.7, 20.7]),
+        ("", [2.4, 35.2, 28.7, 20.7]),
+        ("", [32.1, 35.2, 28.7, 20.7]),
     ];
     check_card(&mut app, Card::Cup(1), &above);
     let mut app = choosing(4, WIDE, Card::Cup(1));
@@ -627,8 +743,8 @@ fn a_cup_has_holes_for_the_maps_to_come() {
 fn the_mode_shows_the_start_of_a_track_above_its_name() {
     let mut app = choosing(2, WIDE, Card::Mode(0));
     let wanted = [
-        ("", [2.4, 2.4, 73.1, 40.8]),
-        ("Grand Prix", [2.4, 44.6, 0.0, 0.0]),
+        ("", [2.4, 2.4, 73.1, 42.1]),
+        ("Grand Prix", [2.4, 46.0, 0.0, 0.0]),
         ("Entre amis", [2.4, 52.6, 0.0, 0.0]),
     ];
     check_card(&mut app, Card::Mode(0), &wanted);
@@ -763,7 +879,7 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
     app.update();
     phone.run(Duration::from_millis(100)).await;
     assert_eq!(phone.menus.last(), Some(&Menu::Open));
-    for ask in [Ask::Down, Ask::Press, Ask::Right] {
+    for ask in [Ask::Down, Ask::Down, Ask::Press, Ask::Right] {
         phone.ask(ask);
     }
     let takes = |app: &App| {

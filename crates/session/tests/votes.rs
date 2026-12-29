@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::ops::Range;
+
 use common::{advance, crew, cups, grid, hosted, session};
 use session::NextPlayers::Rotate;
 use session::{DRAW, PATIENCE, Refusal, Session, StationId, Wait};
@@ -26,6 +28,11 @@ fn stations<const N: usize>(session: &mut Session, crews: [&[Stance]; N]) -> [St
         session.bring(station, say(stances)).unwrap();
         station
     })
+}
+
+fn stances(session: &Session, station: StationId, places: &Range<usize>) -> Vec<Stance> {
+    let players = session.players(station, places).into_iter();
+    players.map(|player| player.stance).collect()
 }
 
 /// Whether a race starts within these ticks.
@@ -65,7 +72,7 @@ fn a_race_is_drawn_once_everyone_is_ready_and_starts_a_while_later() {
     assert_eq!(*racing.course().cup(), cups()[1]);
     assert_eq!(racing.karts_of(second), 2..3);
     assert!(matches!(session.wait(), Wait::Gathering));
-    assert_eq!(session.stances(first, &(0..2)), [Preparing, Preparing]);
+    assert_eq!(stances(&session, first, &(0..2)), [Preparing, Preparing]);
 }
 
 #[test]
@@ -119,15 +126,15 @@ fn nothing_changes_a_race_that_is_drawn() {
         stance: Preparing,
     };
     session.bring(host, vec![changed; 2]).unwrap();
-    assert_eq!(session.stances(host, &(0..1)), [vote(1)]);
+    assert_eq!(stances(&session, host, &(0..1)), [vote(1)]);
     let [late] = stations(&mut session, [&[Preparing]]);
     let line_up: Vec<_> = session.line_up().collect();
     assert_eq!(line_up, [(host, 0..1), (other, 1..2), (late, 2..2)]);
     session.lose(other);
     assert!(session.has(other), "its kart waits for it");
-    assert_eq!(session.stances(other, &(1..2)), [Ready]);
+    assert_eq!(stances(&session, other, &(1..2)), [Ready]);
     session.bring(host, vec![]).unwrap();
-    assert_eq!(session.stances(host, &(0..1)), [Preparing]);
+    assert_eq!(stances(&session, host, &(0..1)), [Preparing]);
     session.bring(host, say(&[Preparing])).unwrap();
 
     assert!(wait(&mut session, DRAW));
@@ -209,7 +216,7 @@ fn a_host_who_decides_waits_for_nobody_and_hears_what_the_others_want() {
     assert_eq!(session.governance(), Governance::Host);
     assert!(!wait(&mut session, 2 * PATIENCE));
     assert!(matches!(session.wait(), Wait::Gathering));
-    assert_eq!(session.stances(other, &(1..2)), [vote(1)]);
+    assert_eq!(stances(&session, other, &(1..2)), [vote(1)]);
     assert_eq!(session.resize(other, grid(3)), Err(Refusal::NotHost));
     assert_eq!(session.start(other, Rotate), Err(Refusal::NotHost));
     session.start(host, Rotate).unwrap();
@@ -286,7 +293,7 @@ fn whoever_has_no_place_has_no_vote() {
     let [_, second] = stations(&mut session, [&ready, &[Preparing]]);
     wait(&mut session, 1);
     assert_eq!(drawn(&session), Some(None));
-    assert_eq!(session.stances(second, &(10..10)), []);
+    assert_eq!(stances(&session, second, &(10..10)), []);
 }
 
 #[test]
@@ -302,6 +309,6 @@ tracks = [{ id = "a", name = { en = "", fr = "" } }]"#;
     let [player] = stations(&mut session, [&[Preparing]]);
     let vote = say(&[Voted(unknown.clone())]);
     assert_eq!(session.bring(player, vote), Err(Refusal::UnknownCup));
-    assert_eq!(session.stances(player, &(0..1)), [Preparing]);
+    assert_eq!(stances(&session, player, &(0..1)), [Preparing]);
     assert_eq!(session.move_to(player, &unknown), Err(Refusal::UnknownCup));
 }

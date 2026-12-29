@@ -249,7 +249,7 @@ async fn a_race_is_drawn_and_starts_by_itself_once_everyone_is_ready() {
     second.bring(says(vote.clone()));
     let hurried = |room: &RoomView| room.wait == Wait::Hurrying(30);
     let seen = room(&first, "the vote", hurried).await;
-    assert_eq!(seen.stations, [[Stance::Preparing], [vote]]);
+    assert_eq!(seen.stations, [says(Stance::Preparing), says(vote)]);
     first.bring(says(Stance::Ready));
     for seconds in [3, 2, 1] {
         let vote = Some(1);
@@ -258,7 +258,10 @@ async fn a_race_is_drawn_and_starts_by_itself_once_everyone_is_ready() {
         assert_eq!(seen.cup, cup.id);
     }
     let started = room(&second, "the race", |room| race_of(room).is_some()).await;
-    assert_eq!(started.stations, [[Stance::Preparing], [Stance::Preparing]]);
+    assert_eq!(
+        started.stations,
+        [says(Stance::Preparing), says(Stance::Preparing)]
+    );
     assert_eq!(race_of(&started).unwrap().track, cup.first().source);
 
     first.leave_race();

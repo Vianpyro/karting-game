@@ -233,7 +233,7 @@ impl Room {
         Some(RoomView {
             stations: line_up
                 .iter()
-                .map(|(station, places)| self.session.stances(*station, places))
+                .map(|(station, places)| self.session.players(*station, places))
                 .collect(),
             you: place(station)? as u8,
             host: place(self.session.host()?)? as u8,
