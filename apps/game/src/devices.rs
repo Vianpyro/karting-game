@@ -30,7 +30,10 @@ struct Keys {
     left: KeyCode,
     right: KeyCode,
     drift: KeyCode,
+    /// The acceleration, in the lobby.
     option: KeyCode,
+    /// In a race. In the menu, Tab goes to the next page.
+    standings: KeyCode,
 }
 
 impl Half {
@@ -50,6 +53,7 @@ impl Half {
                 right: KeyCode::KeyD,
                 drift: KeyCode::Space,
                 option: KeyCode::KeyE,
+                standings: KeyCode::Tab,
             },
             Self::Right => Keys {
                 accelerate: KeyCode::ArrowUp,
@@ -58,6 +62,7 @@ impl Half {
                 right: KeyCode::ArrowRight,
                 drift: KeyCode::ShiftRight,
                 option: KeyCode::ControlRight,
+                standings: KeyCode::ControlRight,
             },
         }
     }
@@ -204,7 +209,7 @@ impl Devices<'_, '_> {
     /// Whether the player of this device looks at the standings.
     pub fn standings(&self, device: Device) -> Button {
         let held = match device {
-            Device::Keyboard(half) => self.keys.pressed(half.keys().option),
+            Device::Keyboard(half) => self.keys.pressed(half.keys().standings),
             Device::Gamepad(pad) => {
                 let pad = self.pads.get(pad);
                 pad.is_ok_and(|(_, pad)| pad.pressed(PAD_OPTION))
@@ -227,6 +232,8 @@ impl Devices<'_, '_> {
                 right,
                 drift,
                 option,
+                // Tab turns the pages for both halves.
+                standings: _,
             } = half.keys();
             self.keys
                 .any_just_pressed([accelerate, brake, left, right, drift, option])

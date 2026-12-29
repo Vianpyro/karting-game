@@ -533,8 +533,10 @@ fn each_player_asks_for_the_standings_on_their_own_device() {
     assert_eq!(station.looking(), [Up; 4]);
     let before = station.inputs();
     station.press(KeyCode::KeyE);
+    assert_eq!(station.looking(), [Up; 4]);
+    station.release(KeyCode::KeyE).press(KeyCode::Tab);
     assert_eq!(station.looking(), [Down, Up, Up, Up]);
-    station.release(KeyCode::KeyE).press(KeyCode::ControlRight);
+    station.release(KeyCode::Tab).press(KeyCode::ControlRight);
     assert_eq!(station.looking(), [Up, Down, Up, Up]);
     station.release(KeyCode::ControlRight);
     station.click(pad, GamepadButton::North);
