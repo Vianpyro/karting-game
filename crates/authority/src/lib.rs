@@ -7,13 +7,13 @@ use input::DriveInput;
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId, State};
 use protocol::room::{RaceView, RoomView, StageView, StationMessage};
-pub use session::StationId;
 use session::{NextPlayers, Racing, Refusal, Session, Stage};
 use sim::{GridSize, TICKS_PER_SECOND};
 use track::CupId;
 
 pub use course::{Course, Courses};
 use line::Line;
+pub use session::{Lots, StationId};
 
 #[derive(Debug)]
 pub struct Room {
@@ -38,16 +38,16 @@ struct Guest {
 
 impl Room {
     /// Races on the first cup until the host chooses another one.
-    pub fn new(courses: &Courses) -> Self {
-        Self::on(courses, courses.first())
+    pub fn new(courses: &Courses, lots: Lots) -> Self {
+        Self::on(courses, courses.first(), lots)
     }
 
-    fn on(courses: &Courses, course: &Course) -> Self {
+    fn on(courses: &Courses, course: &Course, lots: Lots) -> Self {
         Self {
             courses: courses.clone(),
             course: course.clone(),
             next: course.clone(),
-            session: Session::new(course.track.clone()),
+            session: Session::new(course.track.clone(), lots),
             guests: Vec::new(),
             race: RaceId::default(),
             applied: Vec::new(),
@@ -58,12 +58,14 @@ impl Room {
     /// is unknown here.
     pub fn moved(
         courses: &Courses,
+        lots: Lots,
         cup: &CupId,
         grid: GridSize,
         stations: &[StationKey],
     ) -> Option<Self> {
-        let mut room = Self::on(courses, courses.find(cup)?);
-        let (session, expected) = Session::moved(room.next.track.clone(), grid, stations.len());
+        let mut room = Self::on(courses, courses.find(cup)?, lots.clone());
+        let track = room.next.track.clone();
+        let (session, expected) = Session::moved(track, lots, grid, stations.len());
         room.session = session;
         let guests = stations.iter().zip(expected);
         room.guests = guests

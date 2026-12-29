@@ -3,7 +3,7 @@
 use std::sync::{Arc, LazyLock};
 
 use input::{DriveInput, Pedal};
-use session::{Racing, Session};
+use session::{Lots, Racing, Session};
 use sim::{GridSize, Player};
 use track::Track;
 
@@ -13,7 +13,7 @@ pub(crate) static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
 });
 
 pub(crate) fn session() -> Session {
-    Session::new(HOUSE.clone())
+    Session::new(HOUSE.clone(), Lots::new(1))
 }
 
 pub(crate) fn crew(players: usize) -> Vec<Player> {

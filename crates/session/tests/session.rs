@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
-use session::{COUNTDOWN, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
+use session::{COUNTDOWN, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
 use sim::Readiness::{Preparing, Ready};
 use sim::{GridSize, Player, Readiness, TICKS_PER_SECOND, Wish};
 use track::{GRID_PLACES, Track};
@@ -120,7 +120,7 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
 
 #[test]
 fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
-    let (mut session, expected) = Session::moved(HOUSE.clone(), grid(3), 2);
+    let (mut session, expected) = Session::moved(HOUSE.clone(), Lots::new(1), grid(3), 2);
     assert!(session.is_empty());
     let (first, second) = (expected[0], expected[1]);
     assert!(session.come_back(second));
@@ -389,4 +389,32 @@ fn players_race_with_what_they_chose() {
     let race = session.racing_mut().unwrap().race();
     let expected = [kart(Soapbox).at(0), driven(Tractor, Chef).at(1)];
     assert_eq!(race.entrants().entrants()[..2], expected);
+}
+
+#[test]
+fn each_race_draws_who_starts_where() {
+    let orders = |seed| {
+        let mut session = Session::new(HOUSE.clone(), Lots::new(seed));
+        let host = session.join().unwrap();
+        session.bring(host, crew(2));
+        session.resize(host, grid(6)).unwrap();
+        let races = (0..50).map(|_| {
+            session.start(host, NextPlayers::Rotate).unwrap();
+            let racing = session.racing_mut().unwrap();
+            assert_eq!(racing.karts_of(host), 0..2);
+            let places = racing.race().entrants().places().to_vec();
+            session.back_to_lobby(host).unwrap();
+            places
+        });
+        races.collect::<Vec<_>>()
+    };
+    let races = orders(1);
+    assert_eq!(races, orders(1));
+    assert_ne!(races, orders(2));
+    assert!(races.windows(2).any(|two| two[0] != two[1]));
+    for kart in 0..6 {
+        for place in 0..6 {
+            assert!(races.iter().any(|places| places[kart] == place));
+        }
+    }
 }

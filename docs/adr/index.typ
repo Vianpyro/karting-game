@@ -49,6 +49,7 @@
   [#adr("0038", body: "0038")], [The race starts once everyone is ready], [Accepted, to validate],
   [#adr("0039", body: "0039")], [The server tells the games which release is the newest], [Accepted],
   [#adr("0040", body: "0040")], [Roads are made of pieces laid on a grid], [Accepted, to validate],
+  [#adr("0041", body: "0041")], [The number of a kart does not say where it starts], [Accepted, to validate],
   [#adr("0042", body: "0042")], [Whoever has finished watches the others], [Accepted, to validate],
 )
 
@@ -92,4 +93,5 @@
 #include "0038-ready.typ"
 #include "0039-versions.typ"
 #include "0040-blocks.typ"
+#include "0041-random-grid.typ"
 #include "0042-spectators.typ"

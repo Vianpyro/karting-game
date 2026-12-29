@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use authority::{Courses, Room};
+use authority::{Courses, Lots, Room};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket};
 use protocol::pairing::{Pass, ServerNumber};
 use tokio::sync::{mpsc, watch};
@@ -93,7 +93,7 @@ impl Rooms {
 
     fn create(&self) -> Result<RoomCode, EntryRefusal> {
         let code = RoomCode::new(random()?);
-        self.open(code, Room::new(&self.courses))?;
+        self.open(code, Room::new(&self.courses, lots()?))?;
         Ok(code)
     }
 
@@ -103,7 +103,10 @@ impl Rooms {
         if self.lock().rooms.contains_key(&moved.code) {
             return true;
         }
-        Room::moved(&self.courses, &moved.cup, moved.grid, &moved.stations)
+        let Ok(lots) = lots() else {
+            return false;
+        };
+        Room::moved(&self.courses, lots, &moved.cup, moved.grid, &moved.stations)
             .is_some_and(|room| self.open(moved.code, room).is_ok())
     }
 
@@ -160,6 +163,10 @@ impl State {
         self.wrong += 1;
         Err(EntryRefusal::UnknownRoom)
     }
+}
+
+fn lots() -> Result<Lots, EntryRefusal> {
+    random().map(|seed| Lots::new(u64::from_le_bytes(seed)))
 }
 
 fn random<const N: usize>() -> Result<[u8; N], EntryRefusal> {

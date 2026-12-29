@@ -1,6 +1,7 @@
 //! Who is in a room, who drives which kart, and when a race starts. No connection, no message.
 
 mod audience;
+mod lots;
 mod rotation;
 
 use std::ops::Range;
@@ -14,6 +15,7 @@ use thiserror::Error;
 use track::{GRID_PLACES, Track};
 
 pub use audience::MAX_VIEWERS;
+pub use lots::Lots;
 pub use rotation::NextPlayers;
 
 use audience::Audience;
@@ -65,7 +67,7 @@ struct Member {
     presence: Presence,
 }
 
-/// The karts of one station. They follow each other on the grid.
+/// The karts of one station. Their numbers follow each other.
 #[derive(Clone, Debug)]
 struct Seats {
     station: StationId,
@@ -83,6 +85,7 @@ pub struct Session {
     stage: Stage,
     /// The ticks left before the next race, once everyone is ready.
     countdown: Option<u32>,
+    lots: Lots,
     /// None until the room takes viewers.
     audience: Option<Audience>,
 }
@@ -133,7 +136,7 @@ impl Racing {
 }
 
 impl Session {
-    pub fn new(track: Arc<Track>) -> Self {
+    pub fn new(track: Arc<Track>, lots: Lots) -> Self {
         Self {
             track,
             members: Vec::new(),
@@ -141,15 +144,21 @@ impl Session {
             grid: GridSize::FULL,
             stage: Stage::Lobby,
             countdown: None,
+            lots,
             audience: None,
         }
     }
 
     /// A room that another server had. Its stations are expected, the first one being the host.
-    pub fn moved(track: Arc<Track>, grid: GridSize, stations: usize) -> (Self, Vec<StationId>) {
+    pub fn moved(
+        track: Arc<Track>,
+        lots: Lots,
+        grid: GridSize,
+        stations: usize,
+    ) -> (Self, Vec<StationId>) {
         let mut session = Self {
             grid,
-            ..Self::new(track)
+            ..Self::new(track, lots)
         };
         let expected = (0..stations.min(MAX_STATIONS)).map(|_| {
             let station = session.next_id();
@@ -357,7 +366,8 @@ impl Session {
         if line_up.iter().all(|(_, karts)| karts.is_empty()) {
             return Err(Refusal::NoPlayer);
         }
-        let grid = Grid::filled(self.entrants(&line_up), self.grid());
+        let grid = Grid::filled(self.entrants(&line_up), self.grid())
+            .shuffled(|count| self.lots.below(count));
         let rotation = self.rotation(next);
         self.count_race();
         if let (Some(audience), Some(rotation)) = (&mut self.audience, rotation) {
@@ -418,7 +428,7 @@ impl Session {
         self.here().next().is_none() && self.audience.as_ref().is_none_or(Audience::is_empty)
     }
 
-    /// Those of the players, who have the first karts of the grid.
+    /// Those of the players, who have the first numbers.
     fn entrants(&self, line_up: &[(StationId, Range<usize>)]) -> Vec<Entrant> {
         let of = |(station, karts): &(StationId, Range<usize>)| {
             let member = self.members.iter().find(|m| m.station == *station);

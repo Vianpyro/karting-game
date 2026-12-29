@@ -27,7 +27,7 @@ use crate::menu::Page;
 use crate::phones::{self, Phones};
 use crate::players::LocalPlayers;
 use crate::settings::{Settings, Theme};
-use crate::table::{Server, Standing, Table};
+use crate::table::{Chance, Server, Standing, Table};
 use crate::texts::Language;
 use crate::versions::Versions;
 use crate::{Screen, engine, menu, race};
@@ -45,6 +45,7 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     let mut app = studio_of(size, engine::plugins());
     app.init_state::<Screen>()
         .insert_resource(offer)
+        .insert_resource(Chance(1))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(Settings::in_language(language).in_theme(theme))
         .insert_resource(Server("http://127.0.0.1:9".into()))
@@ -732,7 +733,7 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
     assert_eq!(phone.menus.last(), Some(&Menu::Open));
 
     let server = Server(server);
-    let mut host = Table::new(app.world().resource::<Offer>()).unwrap();
+    let mut host = Table::new(app.world().resource::<Offer>(), Chance(1)).unwrap();
     host.go(&server, RoomRequest::Create).unwrap();
     let code = loop {
         phone.run(Duration::from_millis(10)).await;
