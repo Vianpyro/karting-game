@@ -88,6 +88,8 @@ On each side of the road, two metres of ground slow the karts, unless they are b
 
 A kart can roll over, after a jump, a fall from the edge, a hard contact or full steering during a boost. If it lands on its wheels it drives on. Otherwise it goes back to the middle of the road after one second. While it waits there, it is seen through and the others pass through it. For the next two seconds it glows softly twice per second, and contacts push it without rolling it over. Braking in the air stops the kart from turning.
 
+Automatic acceleration holds a speed that leaves time for the turns. Manual acceleration goes on gaining speed, less and less, and slopes and boosts take it further, so its player has to let go or brake before a sharp turn (ADR-0044).
+
 With automatic acceleration, a drift never rolls a kart over. With manual acceleration it turns tighter, and does when it is held to its side for too long.
 
 The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.

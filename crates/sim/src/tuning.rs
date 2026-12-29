@@ -72,8 +72,13 @@ values! {
     /// Length of the boost given at the start.
     start_boost: Seconds = 1.0, 0.0..=5.0;
 
-    /// Speed reached on the road.
+    /// Speed that automatic acceleration holds on the road.
     top_speed: Speed = 25.0, 5.0..=60.0;
+    /// Speed at which the air holds back all that the engine gives, on a flat road. Only manual
+    /// acceleration gets there, and a slope or a boost takes it further.
+    open_speed: Speed = 38.0, 5.0..=80.0;
+    /// How sharply a kart gets closer to that speed once above the one that is held.
+    open_settle: PerSecond = 0.25, 0.01..=30.0;
     /// Speed reached backwards.
     reverse_speed: Speed = 6.0, 0.0..=30.0;
     /// Speed reached next to the road.

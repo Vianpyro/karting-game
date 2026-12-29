@@ -287,6 +287,73 @@ fn a_boost_exceeds_the_top_speed_then_fades() {
     near(first(&race).body().speed(), 25.0, 0.5);
 }
 
+const OPEN: DriveInput = DriveInput {
+    acceleration: Acceleration::Manual,
+    ..GO
+};
+
+/// Speeds after each of these numbers of seconds, one after the other.
+fn speeds<const N: usize>(track: &Arc<Track>, input: DriveInput, waits: [f32; N]) -> [f32; N] {
+    let mut race = at_speed(track);
+    waits.map(|seconds| {
+        for _ in 0..(seconds * TICKS_PER_SECOND as f32) as u32 {
+            let steer = pilot(first(&race), track, 0.0).steer;
+            race.step(|_| DriveInput { steer, ..input });
+        }
+        first(&race).body().speed()
+    })
+}
+
+#[test]
+fn only_manual_acceleration_goes_on_gaining_speed() {
+    let [held] = speeds(&flat(), GO, [6.0]);
+    near(held, 25.0, 0.3);
+    let [soon, later, last] = speeds(&flat(), OPEN, [2.0, 4.0, 14.0]);
+    near(soon, 30.0, 1.0);
+    near(later, 35.0, 1.0);
+    near(last, 38.0, 0.7);
+}
+
+#[test]
+fn a_boost_takes_a_fast_kart_further_and_the_air_alone_slows_it() {
+    let track = ring(
+        WIDE,
+        30.0,
+        "boost_pads = [{ distance = 600, offset = 0 }]",
+        |_| 0.0,
+    );
+    let mut race = at_speed(&track);
+    let (mut before, mut most) = (None, 0.0_f32);
+    let mut after = Vec::new();
+    while race.clock() < 30.0 {
+        let steer = pilot(first(&race), &track, 0.0).steer;
+        race.step(|_| DriveInput { steer, ..OPEN });
+        let speed = first(&race).body().speed();
+        if first(&race).is_boosted(race.tick()) {
+            before.get_or_insert(speed);
+            most = most.max(speed);
+        } else if before.is_some() {
+            after.push(speed);
+        }
+    }
+    let before = before.unwrap();
+    assert!(before > 33.0, "already faster than a boost: {before}");
+    assert!(most > before + 5.0, "{before} to {most}");
+    let second = after[TICKS_PER_SECOND as usize];
+    assert!((most - 3.0..most).contains(&second), "{most} to {second}");
+}
+
+#[test]
+fn a_slope_gives_speed_to_manual_acceleration_only() {
+    // Down and up again, once around.
+    let height = |i: usize| 60.0 * (i as f32 / 48.0 * std::f32::consts::TAU).cos();
+    let hill = || ring(WIDE, 30.0, "", height);
+    let [held] = speeds(&hill(), GO, [18.0]);
+    near(held, 25.0, 0.5);
+    let [fast] = speeds(&hill(), OPEN, [18.0]);
+    assert!(fast > 39.0, "{fast}");
+}
+
 #[test]
 fn drift_pressed_at_the_right_moment_boosts_the_start() {
     let start = |wait: f32, held: f32| {
