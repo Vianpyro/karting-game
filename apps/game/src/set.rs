@@ -211,9 +211,14 @@ impl Builder<'_, '_> {
     }
 }
 
+/// The track file that someone looks at in the menu. Its set takes the place of the next race's.
+#[derive(Default, Resource)]
+pub(crate) struct Aimed(pub(crate) Option<Arc<str>>);
+
 /// Behind the menu, without ever making it wait.
-pub(crate) fn prepare(mut builder: Builder, table: Res<Table>) {
-    builder.ask(table.track());
+pub(crate) fn prepare(mut builder: Builder, table: Res<Table>, aimed: Res<Aimed>) {
+    let aimed = aimed.0.as_deref().filter(|_| table.race().is_none());
+    builder.ask(aimed.unwrap_or(table.track()));
     if builder.can_advance() {
         builder.advance();
     }
@@ -298,6 +303,7 @@ pub(crate) mod tests {
         world.init_resource::<Assets<ShaderBuffer>>();
         world.init_resource::<Settings>();
         world.init_resource::<Stage>();
+        world.init_resource::<Aimed>();
         world.insert_resource(grains);
         world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap());
         look(&mut world, Look::Flat);
@@ -553,6 +559,7 @@ pub(crate) mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
             .init_state::<Screen>()
             .init_resource::<Stage>()
+            .init_resource::<Aimed>()
             .add_plugins(race::plugin);
         let mut players = app.world_mut().resource_mut::<LocalPlayers>();
         players.join(Device::Keyboard(Half::Left), sim::Wish::default());

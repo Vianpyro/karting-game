@@ -8,7 +8,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 
 use super::curtain::stroke;
-use super::preview::Shows;
+use super::preview::{Pane, Shows};
 use super::{Build, Tile};
 use crate::Screen;
 use crate::cardboard::{Sheet, whole};
@@ -75,7 +75,9 @@ fn measure(
         let place = Rect::from_center_size(at.translation, size);
         (size.min_element() > 0.0).then(|| scaled(place, window.recip()))
     };
-    let found = holes.iter().find(|(_, shows)| shows.0 == Tile::Play);
+    let found = holes
+        .iter()
+        .find(|(_, shows)| shows.0 == Pane::Tile(Tile::Play));
     let found = found.and_then(|(hole, _)| {
         let is_card = |id: &Entity| matches!(sheets.get(*id), Ok(Sheet::Card));
         let card = parents.iter_ancestors(hole).find(is_card)?;

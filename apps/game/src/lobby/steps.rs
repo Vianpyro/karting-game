@@ -6,6 +6,7 @@ use track::{Cup, Release};
 use super::curtain;
 use super::front::{Card, Goal, Way, line, opened};
 use super::hands::Target;
+use super::preview::{Pane, Shows};
 use super::tiles::Leans;
 use super::{Format, shown};
 use crate::cardboard::{Across, Drawing, Kit, Marked};
@@ -105,7 +106,10 @@ pub(super) fn cups(
     });
     let look = Look::of(seen.len(), format);
     cards(kit, place, format, &seen, |card, at| {
-        cup(kit, card, &look, all[at], language);
+        let Goal::Card(Card::Cup(number)) = seen[at] else {
+            return;
+        };
+        cup(kit, card, &look, (number, all[at]), language);
     });
 }
 
@@ -159,7 +163,13 @@ pub(super) fn cards(
     });
 }
 
-fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, language: Language) {
+fn cup(
+    kit: &Kit,
+    card: &mut ChildSpawnerCommands,
+    look: &Look,
+    (number, cup): (usize, &Cup),
+    language: Language,
+) {
     let texts = &language.texts().lobby;
     let tracks: Vec<_> = cup.tracks().collect();
     let body = Node {
@@ -198,9 +208,11 @@ fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, langu
                 };
                 maps.spawn(row).with_children(|row| {
                     for (at, track) in held.iter().enumerate() {
+                        let at = line * across + at;
                         let map = Drawing::Whole(&track.id);
-                        kit.hole(row, share(), map, (), |hole| {
-                            curtain::door(hole, line * across + at, kit.palette());
+                        let shows = Shows(Pane::Track { cup: number, at });
+                        kit.hole(row, share(), map, shows, |hole| {
+                            curtain::door(hole, at, kit.palette());
                         });
                     }
                     // The last map is as wide as the others.

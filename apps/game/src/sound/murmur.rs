@@ -117,6 +117,7 @@ mod tests {
 
     use super::*;
     use crate::lobby::demo::tests::{HOUSE, asked};
+    use crate::lobby::preview::Pane;
     use crate::lobby::{Entrance, Tile};
     use crate::settings::BackgroundSound;
 
@@ -173,7 +174,10 @@ mod tests {
         };
         let show = |app: &mut App, tile| {
             let since = Duration::ZERO;
-            app.insert_resource(Preview::Playing { tile, since });
+            app.insert_resource(Preview::Playing {
+                pane: Pane::Tile(tile),
+                since,
+            });
         };
         let volume = |news: &Receiver<Scene>| last(news).unwrap().volume / gain;
         let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");

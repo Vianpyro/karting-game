@@ -510,7 +510,7 @@ impl Kit<'_> {
                         overflow: Overflow::clip(),
                         ..cover.clone()
                     };
-                    hole.spawn(place)
+                    hole.spawn((Outline, place))
                         .with_child((map, drawing.node(size.x / size.y)));
                 }
                 hole.spawn((cover, BackgroundGradient::from(shade)));
@@ -529,6 +529,10 @@ impl Kit<'_> {
         parent.spawn((node, image, Tiled(3.4)));
     }
 }
+
+/// Holds the map of a hole.
+#[derive(Component)]
+pub(crate) struct Outline;
 
 pub(crate) enum Marked {
     Card,

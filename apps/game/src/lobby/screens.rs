@@ -773,6 +773,26 @@ fn the_maps_of_a_cup_are_uncovered_in_turn_once_they_are_seen() {
 }
 
 #[test]
+fn the_race_of_the_home_has_room_in_every_shape() {
+    for size in [
+        LAPTOP,
+        NARROWEST_WIDE,
+        NARROWEST_SQUARE,
+        SQUARE,
+        TALL,
+        UVec2::new(1190, 1000),
+    ] {
+        let mut app = game(size, Language::French, Theme::Light);
+        crowd(&mut app, GRID_PLACES);
+        show(&mut app, Front::default(), Hand::Keyboard);
+        let play = Goal::Tile(Tile::Play);
+        let found = app.world_mut().run_system_once_with(laid, play).unwrap();
+        let (_, hole) = found.iter().find(|(name, _)| name.is_empty()).unwrap();
+        assert!(hole.height() > 10.0, "{:.1} at {size}", hole.height());
+    }
+}
+
+#[test]
 fn the_mode_shows_the_start_of_a_track_above_its_name() {
     let mut app = choosing(2, WIDE, Card::Mode(0));
     let wanted = [
