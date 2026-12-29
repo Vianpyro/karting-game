@@ -2,7 +2,7 @@
 
 == ADR-0043: Jumps, walls that stop karts, and stages <adr-0043>
 
-*Status:* accepted on 2026-12-29. The stairs were validated the same day, the walls of the house are still to validate. Completes #adr("0040").
+*Status:* accepted and validated on 2026-12-29. Completes #adr("0040").
 
 === Context
 
