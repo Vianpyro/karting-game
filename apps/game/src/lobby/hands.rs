@@ -149,6 +149,7 @@ pub(super) struct Events<'w, 's> {
 /// What happened since the last frame. What it means depends on what the menu shows by then.
 pub(super) enum Event {
     Key(KeyboardInput),
+    Paste,
     Pad(GamepadButtonStateChangedEvent),
     Push(Entity, Option<Way>),
     Point(Option<Goal>),
@@ -195,7 +196,15 @@ impl Events<'_, '_> {
             !(for_tools && is_letter && key.state == ButtonState::Pressed)
         };
         let keys = self.keys.read().filter(is_for_menu);
-        let mut events: Vec<_> = keys.cloned().map(Event::Key).collect();
+        let mut events: Vec<_> = keys
+            .map(|key| {
+                if self.devices.is_paste(key) {
+                    Event::Paste
+                } else {
+                    Event::Key(key.clone())
+                }
+            })
+            .collect();
         events.extend(self.buttons.read().copied().map(Event::Pad));
         for (pad, gamepad) in &self.pads {
             let before = hands.sticks.get(&pad).copied();
@@ -253,6 +262,10 @@ impl Event {
                 }
                 ButtonState::Released => hands.release(Button::Key(key.key_code)),
             },
+            Self::Paste => {
+                hands.hand = Hand::Keyboard;
+                Some(Act::Paste)
+            }
             Self::Pad(event) => {
                 let button = Button::Pad(event.entity, event.button);
                 match event.state {
@@ -553,6 +566,7 @@ mod tests {
         let events = world.run_system_once(read).unwrap();
         let name = |event: &Event| match event {
             Event::Key(_) => "key",
+            Event::Paste => "paste",
             Event::Pad(_) => "pad",
             Event::Push(..) => "push",
             Event::Point(_) => "point",
@@ -588,6 +602,29 @@ mod tests {
         }
         world.write_message(KeyboardFocusLost);
         assert_eq!(read(&mut world), ["point", "down", "up", "lost"]);
+    }
+
+    #[test]
+    fn a_v_pastes_while_the_command_key_is_held() {
+        let command = if cfg!(target_os = "macos") {
+            KeyCode::SuperLeft
+        } else {
+            KeyCode::ControlLeft
+        };
+        let mut world = house();
+        let v = key(KeyCode::KeyV, Key::Character("v".into()));
+        world.write_message(v.clone());
+        assert_eq!(read(&mut world), ["key"]);
+
+        world.resource_mut::<ButtonInput<KeyCode>>().press(command);
+        world.resource_mut::<Messages<KeyboardInput>>().clear();
+        world.write_message(v.clone());
+        world.write_message(KeyboardInput {
+            state: ButtonState::Released,
+            ..v
+        });
+        world.write_message(key(KeyCode::KeyK, Key::Character("k".into())));
+        assert_eq!(read(&mut world), ["paste", "key", "key"]);
     }
 
     #[test]

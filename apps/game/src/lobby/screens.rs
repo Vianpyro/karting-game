@@ -221,9 +221,12 @@ async fn check_room(size: UVec2) {
                 app.update();
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            show(&mut app, Front::default(), Hand::Keyboard);
-            let on = format!("{:?} at {size}, {language:?}", standing(&app));
-            check(&mut app, &on);
+            let online = Front::Tiles(Tile::Online(Entrance::Create));
+            for (front, hand) in [(Front::default(), Hand::Keyboard), (online, Hand::Mouse)] {
+                show(&mut app, front, hand);
+                let on = format!("{:?} at {size}, {language:?}, {hand:?}", standing(&app));
+                check(&mut app, &on);
+            }
         }
     }
 }

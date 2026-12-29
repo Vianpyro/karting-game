@@ -58,6 +58,13 @@ impl Language {
     }
 }
 
+/// As the system of the player pastes.
+const PASTE: &str = if cfg!(target_os = "macos") {
+    "Cmd+V"
+} else {
+    "Ctrl+V"
+};
+
 /// Everything players read, except in the debug mode.
 pub struct Texts {
     pub grid: fn(usize, usize) -> String,
@@ -93,6 +100,8 @@ pub struct LobbyTexts {
     pub refused: fn(EntryRefusal) -> &'static str,
     pub screens: fn(usize) -> String,
     pub leave_room: &'static str,
+    /// Once the code is in the clipboard.
+    pub copied: &'static str,
     pub code: &'static str,
     pub type_code: &'static str,
     pub change: &'static str,
@@ -150,6 +159,9 @@ pub enum Cap {
     E,
     RightCtrl,
     Y,
+    /// Of the mouse, on what the hint is about.
+    Click,
+    Paste,
 }
 
 /// What a key does, in the line at the bottom of the menu.
@@ -166,6 +178,8 @@ pub enum Hint {
     NoServer,
     Settings,
     LeaveRoom,
+    CopyCode,
+    PasteCode,
     Quit,
     Choose,
     Stay,
@@ -278,6 +292,7 @@ static ENGLISH: Texts = Texts {
             _ => format!("{screens} screens"),
         },
         leave_room: "Leave",
+        copied: "Code copied",
         code: "Code of the room",
         type_code: "Type the eight characters. The game enters with the last one.",
         karts: "Karts",
@@ -354,6 +369,8 @@ static ENGLISH: Texts = Texts {
             Cap::E => "E",
             Cap::RightCtrl => "Right Ctrl",
             Cap::Y => "Y",
+            Cap::Click => "Click",
+            Cap::Paste => PASTE,
         },
         hint: |hint| match hint {
             Hint::Play => "Starts a race on this screen",
@@ -367,6 +384,8 @@ static ENGLISH: Texts = Texts {
             Hint::NoServer => "The server cannot be reached",
             Hint::Settings => "Language, picture, sounds and speed",
             Hint::LeaveRoom => "Leaves the room",
+            Hint::CopyCode => "Copies the code",
+            Hint::PasteCode => "Pastes the code",
             Hint::Quit => "Leave the game",
             Hint::Choose => "Choose",
             Hint::Stay => "Stay",
@@ -538,6 +557,7 @@ static FRENCH: Texts = Texts {
             _ => format!("{screens} écrans"),
         },
         leave_room: "Quitter",
+        copied: "Code copié",
         code: "Code du salon",
         type_code: "Tapez les huit caractères. Le jeu entre dès le dernier.",
         karts: "Karts",
@@ -614,6 +634,8 @@ static FRENCH: Texts = Texts {
             Cap::E => "E",
             Cap::RightCtrl => "Ctrl droite",
             Cap::Y => "Y",
+            Cap::Click => "Clic",
+            Cap::Paste => PASTE,
         },
         hint: |hint| match hint {
             Hint::Play => "Lance une course sur cet écran",
@@ -627,6 +649,8 @@ static FRENCH: Texts = Texts {
             Hint::NoServer => "Le serveur est injoignable",
             Hint::Settings => "Langue, image, sons et vitesse",
             Hint::LeaveRoom => "Quitte le salon",
+            Hint::CopyCode => "Copie le code",
+            Hint::PasteCode => "Colle le code",
             Hint::Quit => "Quitter le jeu",
             Hint::Choose => "Choisir",
             Hint::Stay => "Rester",

@@ -98,6 +98,10 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             let change = change.then_some((other, Hint::ChangeRace));
             let mut hints = vec![(press, does)];
             hints.extend(change);
+            let has_code = matches!((tile, room), (Tile::Online(_), Room::Host | Room::Guest));
+            if has_code && hand == Hand::Mouse {
+                hints.push((Cap::Click, Hint::CopyCode));
+            }
             hints.push((back, Hint::Quit));
             hints
         }
@@ -122,7 +126,9 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             Hand::Gamepad(_) | Hand::Phone(_) => {
                 vec![(press, Hint::Add), (other, Hint::Erase), (back, Hint::Back)]
             }
-            Hand::Keyboard | Hand::Mouse => vec![(back, Hint::Back)],
+            Hand::Keyboard | Hand::Mouse => {
+                vec![(Cap::Paste, Hint::PasteCode), (back, Hint::Back)]
+            }
         },
         Front::Leaving { .. } => {
             let mut hints = vec![(press, Hint::Choose), (back, Hint::Stay)];
