@@ -603,7 +603,7 @@ pub(crate) mod tests {
                 format!("{{ at = [{x}, {y}, {z}], width = 10, bank = {bank} }},")
             })
             .collect();
-        Track::parse(&format!("theme = \"test\"\npoints = [{points}]")).unwrap()
+        Track::curved(&format!("theme = \"test\"\npoints = [{points}]")).unwrap()
     }
 
     fn flat() -> Track {

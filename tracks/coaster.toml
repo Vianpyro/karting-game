@@ -1,63 +1,44 @@
 theme = "house"
 
-points = [
-  { at = [0, 0, 0], width = 16 },
-  { at = [0, 0, -28], width = 16 },
+[lap]
+from = { cell = [0, 0], facing = "north" }
+pieces = [
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide", on = { boxes = 5 } },
   # The lift hill winds up to the top.
-  { at = [-13, 3, -58], width = 15, bank = -10 },
-  { at = [-14, 11, -86], width = 15, bank = 10 },
-  { at = [2, 20, -114], width = 15, bank = 8 },
-  # The top of the lift hill, then the drop.
-  { at = [4, 25, -143], width = 15, bank = 2 },
-  { at = [18, 26, -176], width = 16, bank = 18 },
-  { at = [50, 26, -190], width = 16, bank = 22 },
-  { at = [80, 25, -174], width = 16, bank = 18 },
-  { at = [89, 23.5, -146], width = 16, bank = 4 },
-  { at = [90, 4, -108], width = 16 },
-  { at = [91, 1, -92], width = 16 },
+  { shape = { shift = { to = "left", lean = "slight" } }, rise = 4, on = { boost = "middle" } },
+  { shape = { shift = { to = "right", lean = "slight" } }, rise = 4 },
+  { shape = { shift = { to = "right", lean = "slight" } }, rise = 4 },
+  { shape = { turn = { to = "right", size = 3, lean = "strong" } }, rise = 1, width = "wide" },
+  { shape = { turn = { to = "right", size = 3, lean = "strong" } }, width = "wide", on = { boost = "right" } },
+  # The drop.
+  { shape = "straight", rise = -2, width = "wide" },
+  { shape = "straight", rise = -5, width = "wide" },
+  { shape = "straight", rise = -4, width = "wide" },
+  { shape = "straight", rise = -1, width = "wide" },
   # Two humps, where a boosted kart takes off.
-  { at = [92, 6.5, -72], width = 16 },
-  { at = [94, 1, -50], width = 16, bank = 6 },
-  { at = [97, 1, -36], width = 16, bank = 4 },
-  { at = [101, 6.5, -16], width = 16, bank = -4 },
-  { at = [101, 0, 8], width = 16, bank = -4 },
+  { shape = "straight", rise = 3, width = "wide" },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = 3, width = "wide" },
+  { shape = "straight", rise = -3, width = "wide" },
+  { shape = "straight", rise = -1, width = "wide", on = { boxes = 5 } },
   # A climbing spiral, which passes over the road it comes from.
-  { at = [104, 0, 31], width = 15, bank = -14 },
-  { at = [116, 2, 58], width = 15, bank = -26 },
-  { at = [149, 7, 66], width = 15, bank = -32 },
-  { at = [175, 12, 36], width = 15, bank = -32 },
-  { at = [154, 16, 3], width = 15, bank = -26 },
-  { at = [126, 18, -10], width = 14, bank = 8 },
-  { at = [100, 18, -24], width = 14, bank = 6 },
-  { at = [74, 18, -18], width = 14, bank = -14 },
+  { shape = { turn = { to = "left", size = 2, lean = "strong" } }, rise = 2, width = "wide" },
+  { shape = { turn = { to = "left", size = 2, lean = "steep" } }, rise = 4, width = "wide" },
+  { shape = { turn = { to = "left", size = 2, lean = "strong" } }, rise = 3, width = "wide" },
+  { shape = "straight" },
+  { shape = "straight" },
   # Down to the last turn, which leans the most.
-  { at = [52, 16, 8], width = 14, bank = -14 },
-  { at = [45, 13, 34], width = 14 },
-  { at = [46, 2, 66], width = 14 },
-  { at = [46, 1, 94], width = 14, bank = 20 },
-  { at = [39, 1, 111], width = 14, bank = 28 },
-  { at = [23, 1, 118], width = 14, bank = 32 },
-  { at = [7, 1, 111], width = 14, bank = 28 },
-  { at = [1, 1, 94], width = 15, bank = 12 },
+  { shape = { turn = { to = "left", size = 2, lean = "strong" } } },
+  { shape = "straight", rise = -2 },
+  { shape = "straight", rise = -4 },
+  { shape = "straight", rise = -2 },
+  { shape = "straight", rise = -1 },
+  { shape = "straight", on = { boxes = 4 } },
+  { shape = "straight", on = { boost = "left" } },
+  { shape = { turn = { to = "right", size = 2, lean = "steep" } }, width = "wide" },
+  { shape = { turn = { to = "right", size = 2, lean = "steep" } }, width = "wide" },
   # Bends that lead back to the start.
-  { at = [8, 1, 74], width = 14, bank = -12 },
-  { at = [5, 0.5, 52], width = 14, bank = -10 },
-  { at = [-1, 0, 28], width = 16, bank = 4 },
+  { shape = { shift = { to = "left", lean = "slight" } }, cover = "tunnel" },
+  { shape = "straight", width = "wide" },
 ]
-
-item_rows = [
-  { distance = 50, boxes = 5 },
-  { distance = 440, boxes = 5 },
-  { distance = 680, boxes = 4 },
-]
-
-boost_pads = [
-  { distance = 85, offset = 0 },
-  { distance = 325, offset = 4 },
-  { distance = 770, offset = -3 },
-]
-
-# Over the bends that lead back to the start. A road that leans more leaves a gap under the roof.
-[[tunnels]]
-from = 928
-to = 986

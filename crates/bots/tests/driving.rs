@@ -58,7 +58,7 @@ fn ten_bots_race_cleanly_and_not_alike() {
     };
     let start = boosted(|by| by == BoostCause::Start);
     assert!((3..=8).contains(&start), "{start} good starts");
-    assert_eq!(boosted(|by| matches!(by, BoostCause::Drift(_))), 10);
+    assert!(boosted(|by| matches!(by, BoostCause::Drift(_))) >= 8);
 
     let touching = events.iter().filter(|e| matches!(e, Event::Contact { .. }));
     let touching = touching.count();

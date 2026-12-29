@@ -4,18 +4,13 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::definition::{BoostPad, Definition, ItemRow, Point, Tunnel, Visibility, Wall};
+use crate::build::{BoostPad, ItemRow, Tunnel, Visibility, Wall};
 use crate::fork::Fork;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, TUNNEL_SIDE, VERGE};
 
 pub(crate) const SPACING: f32 = 0.5;
-const POINTS: RangeInclusive<usize> = 4..=256;
-const COORDINATE_LIMIT: f32 = 1_000.0;
-pub(crate) const MIN_POINT_GAP: f32 = 1.0;
-const WIDTHS: RangeInclusive<f32> = 6.0..=30.0;
 pub(crate) const LENGTHS: RangeInclusive<f32> = 100.0..=3_000.0;
-const MAX_BANK: f32 = 45.0;
 const MAX_SLOPE: f32 = 35.0;
 /// Between the inner edge of a turn and its centre, so that the verge does not fold.
 const MIN_INNER_RADIUS: f32 = VERGE;
@@ -45,7 +40,9 @@ const HEIGHTS: RangeInclusive<f32> = 0.5..=30.0;
 const OFFSETS: RangeInclusive<f32> = -50.0..=50.0;
 /// Of a tunnel or a wall. Longer than the gap between two samples.
 const SHORTEST: f32 = 1.0;
-/// Seen from above, a banked road is a little narrower than it is.
+/// The roads of two cells side by side are exactly as far apart as they have to be.
+const ROUNDING: f32 = 0.01;
+/// What stands beside a road that turns or leans is measured from its samples.
 const TOLERANCE: f32 = 0.2;
 
 /// How far [`Track::place`] looks on each side of the previous distance.
@@ -55,15 +52,28 @@ pub(crate) const SEARCH: f32 = 10.0;
 pub enum TrackError {
     #[error("unreadable track file: {0}")]
     Syntax(String),
+    #[error("a track has 1 to 256 pieces, not {0}")]
+    PieceCount(usize),
+    #[error("a turn is 1 to 4 cells wide, which piece {0} is not")]
+    TurnSize(usize),
+    #[error("piece {0} leaves the room there is for a track")]
+    OutOfBounds(usize),
+    #[error("the last piece of the lap does not end where the first one starts")]
+    Open,
+    #[cfg(feature = "curves")]
     #[error("a lap has 4 to 256 points and a fork 1 to 64, not {0}")]
     PointCount(usize),
+    #[cfg(feature = "curves")]
     #[error("point {0} is out of bounds")]
     PointOutOfBounds(usize),
+    #[cfg(feature = "curves")]
     #[error("point {0} is too close to the next one")]
     PointsTooClose(usize),
+    #[cfg(feature = "curves")]
     #[error("the width at point {0} is not between 6 and 30 m")]
     Width(usize),
-    #[error("the banking at point {0} exceeds {MAX_BANK} degrees")]
+    #[cfg(feature = "curves")]
+    #[error("the banking at point {0} exceeds 45 degrees")]
     Bank(usize),
     #[error("a lap is 100 to 3000 m long and a fork at most 3000, not {0:.0}")]
     Length(f32),
@@ -196,19 +206,8 @@ pub struct Track {
 }
 
 impl Track {
-    pub fn parse(source: &str) -> Result<Self, TrackError> {
-        let definition: Definition =
-            toml::from_str(source).map_err(|e| TrackError::Syntax(e.message().to_owned()))?;
-        check_points(&definition.points, &POINTS)?;
-        let (first, last) = (
-            definition.points[0],
-            definition.points[definition.points.len() - 1],
-        );
-        if are_too_close(&last, &first) {
-            return Err(TrackError::PointsTooClose(definition.points.len() - 1));
-        }
-
-        let curve = Curve::through(&definition.points);
+    /// A bare lap. Parsing puts the rest on it, in the order of the methods below.
+    pub(crate) fn around(theme: String, curve: &Curve) -> Result<Self, TrackError> {
         let length = curve.length;
         if !LENGTHS.contains(&length) {
             return Err(TrackError::Length(length));
@@ -219,32 +218,81 @@ impl Track {
             let next = |i: usize| road[(i + 1) % count].at - road[(i + count - 1) % count].at;
             orient(&road, next, |i| i as f32 / count as f32 * length)?
         };
-        let mut track = Self {
-            theme: definition.theme,
+        let track = Self {
+            theme,
             samples,
             length,
             item_boxes: Vec::new(),
             boost_pads: Vec::new(),
             forks: Vec::new(),
-            tunnels: definition.tunnels,
-            walls: definition.walls,
+            tunnels: Vec::new(),
+            walls: Vec::new(),
         };
         if let Some(i) = turns_too_tight(&track.samples, 0..count) {
             return Err(TrackError::TurnTooTight(i as f32 * track.spacing()));
         }
         track.check_crossings()?;
-
-        let on_lap = |distance| {
-            (0.0..length)
-                .contains(&distance)
-                .then(|| track.at(distance))
-        };
-        let (boxes, pads) = furnish(&definition.item_rows, &definition.boost_pads, on_lap)?;
-        track.item_boxes = boxes;
-        track.boost_pads = pads;
-        track.add_forks(&definition.forks)?;
-        track.check_buildings()?;
         Ok(track)
+    }
+
+    /// Puts item boxes and boost pads on a road, which are measured from its own start.
+    pub(crate) fn furnish(
+        &mut self,
+        way: Way,
+        rows: &[ItemRow],
+        pads: &[BoostPad],
+    ) -> Result<(), TrackError> {
+        let (boxes, pads) = furnish(rows, pads, |metres| match self.fork(way) {
+            Some(fork) => fork.along(metres),
+            None => (0.0..self.length)
+                .contains(&metres)
+                .then(|| self.at(metres)),
+        })?;
+        self.item_boxes.extend(boxes);
+        self.boost_pads.extend(pads);
+        Ok(())
+    }
+
+    /// What a distance from the start of a road is worth from the start line.
+    pub(crate) fn worth(&self, way: Way, metres: f32) -> f32 {
+        self.fork(way).map_or(metres, |fork| fork.worth_at(metres))
+    }
+
+    pub(crate) fn check_ends(&self, [leaves, joins]: [f32; 2]) -> Result<(), TrackError> {
+        let is_within = leaves > 0.0 && leaves < joins && joins < self.length;
+        if is_within {
+            Ok(())
+        } else {
+            Err(TrackError::ForkEnds)
+        }
+    }
+
+    /// Leaves the lap and joins it again at two distances that [`Self::check_ends`] accepts.
+    pub(crate) fn add_fork(
+        &mut self,
+        ends: [f32; 2],
+        visibility: Visibility,
+        curve: &Curve,
+    ) -> Result<Way, TrackError> {
+        let place = self.forks.len();
+        let wrong = |e| TrackError::Fork(place, Box::new(e));
+        let fork = Fork::new(ends, visibility, curve, self).map_err(wrong)?;
+        if let Some(e) = self.forks.iter().find_map(|other| fork.touches(other)) {
+            return Err(wrong(e));
+        }
+        self.forks.push(fork);
+        Ok(Way::Fork(place as u8))
+    }
+
+    /// Comes last, since nothing may stand on a road.
+    pub(crate) fn build(
+        &mut self,
+        tunnels: Vec<Tunnel>,
+        walls: Vec<Wall>,
+    ) -> Result<(), TrackError> {
+        self.tunnels = tunnels;
+        self.walls = walls;
+        self.check_buildings()
     }
 
     pub fn theme(&self) -> &str {
@@ -260,12 +308,16 @@ impl Track {
         &self.samples
     }
 
-    /// The samples of the lap between two distances from the start line.
-    pub fn stretch(&self, from: f32, to: f32) -> impl Iterator<Item = &Sample> {
-        let along = (0..).map(|i| i as f32 * self.spacing());
-        let within = along.zip(&self.samples);
-        within
-            .filter(move |(distance, _)| (from..=to).contains(distance))
+    /// The samples of a road between two distances from the start line.
+    pub fn stretch(&self, way: Way, from: f32, to: f32) -> impl Iterator<Item = &Sample> {
+        let (samples, worth) = match self.fork(way) {
+            Some(fork) => (&fork.samples, Some(&fork.worth)),
+            None => (&self.samples, None),
+        };
+        let distance = move |i: usize| worth.map_or(i as f32 * self.spacing(), |worth| worth[i]);
+        let along = samples.iter().enumerate();
+        along
+            .filter(move |(i, _)| (from..=to).contains(&distance(*i)))
             .map(|(_, sample)| sample)
     }
 
@@ -390,32 +442,14 @@ impl Track {
         self.length / self.samples.len() as f32
     }
 
-    fn add_forks(&mut self, forks: &[crate::definition::Fork]) -> Result<(), TrackError> {
-        if forks.len() > MOST_FORKS {
-            return Err(TrackError::ForkCount(forks.len()));
-        }
-        for (i, definition) in forks.iter().enumerate() {
-            let wrong = |e| TrackError::Fork(i, Box::new(e));
-            let fork = Fork::new(definition, self).map_err(wrong)?;
-            if let Some(e) = self.forks.iter().find_map(|other| fork.touches(other)) {
-                return Err(wrong(e));
-            }
-            let on_fork = |metres| fork.along(metres);
-            let (boxes, pads) =
-                furnish(&definition.item_rows, &definition.boost_pads, on_fork).map_err(wrong)?;
-            self.item_boxes.extend(boxes);
-            self.boost_pads.extend(pads);
-            self.forks.push(fork);
-        }
-        Ok(())
-    }
-
     fn check_buildings(&self) -> Result<(), TrackError> {
         for tunnel in &self.tunnels {
             let beside = |road: &Sample| road.half_width + VERGE;
             let stands = [-1.0, 1.0].iter().all(|side| {
                 [0.0, TUNNEL_SIDE].iter().all(|out| {
-                    self.is_free(tunnel.from, tunnel.to, |road| side * (beside(road) + out))
+                    self.is_free(tunnel.way, tunnel.from, tunnel.to, |road| {
+                        side * (beside(road) + out)
+                    })
                 })
             });
             if !stands {
@@ -430,7 +464,7 @@ impl Track {
             let faces = [wall.offset - half, wall.offset, wall.offset + half];
             let stands = faces
                 .iter()
-                .all(|offset| self.is_free(wall.from, wall.to, |_| *offset));
+                .all(|offset| self.is_free(wall.way, wall.from, wall.to, |_| *offset));
             if !is_sized || !stands {
                 return Err(TrackError::Wall(wall.from));
             }
@@ -438,17 +472,20 @@ impl Track {
         Ok(())
     }
 
-    /// Whether a line beside the lap touches no road, whatever their heights.
-    fn is_free(&self, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
-        let lap = 0.0..self.length;
+    /// Whether a line beside a road touches none, whatever their heights.
+    fn is_free(&self, way: Way, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
+        let lap = 0.0..=self.length;
         let is_long_enough = from + SHORTEST <= to;
         if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
             return false;
         }
-        self.stretch(from, to).all(|road| {
+        self.stretch(way, from, to).all(|road| {
             let at = road.across(offset(road)).xz();
             let mut roads = self.samples.iter().chain(self.forks().flatten());
-            roads.all(|s| s.position.xz().distance(at) > s.half_width + VERGE - TOLERANCE)
+            roads.all(|s| {
+                let ground = (s.half_width + VERGE) * s.right.xz().length();
+                s.position.xz().distance(at) > ground - TOLERANCE
+            })
         })
     }
 
@@ -468,6 +505,13 @@ impl Track {
         }
         Ok(())
     }
+}
+
+pub(crate) fn check_forks(count: usize) -> Result<(), TrackError> {
+    if count > MOST_FORKS {
+        return Err(TrackError::ForkCount(count));
+    }
+    Ok(())
 }
 
 /// The item boxes and the boost pads of a road, which `at` measures from its start.
@@ -503,7 +547,7 @@ pub(crate) fn clearance(a: &Sample, b: &Sample) -> f32 {
 
 pub(crate) fn are_clear(a: &Sample, b: &Sample) -> bool {
     (a.position.y - b.position.y).abs() >= BRIDGE_CLEARANCE
-        || a.position.xz().distance(b.position.xz()) >= clearance(a, b)
+        || a.position.xz().distance(b.position.xz()) >= clearance(a, b) - ROUNDING
 }
 
 /// The closest of these segments, and how far along it. A segment goes from one position to the
@@ -534,36 +578,6 @@ pub(crate) fn turns_too_tight(samples: &[Sample], mut checked: Range<usize>) -> 
         let (a, b, c) = (flat(i + n - TURN_REACH), flat(i), flat(i + TURN_REACH));
         radius_through(a, b, c) - samples[i].half_width < MIN_INNER_RADIUS
     })
-}
-
-fn are_too_close(a: &Point, b: &Point) -> bool {
-    Vec3::from(a.at).distance(Vec3::from(b.at)) < MIN_POINT_GAP
-}
-
-pub(crate) fn check_points(
-    points: &[Point],
-    count: &RangeInclusive<usize>,
-) -> Result<(), TrackError> {
-    if !count.contains(&points.len()) {
-        return Err(TrackError::PointCount(points.len()));
-    }
-    for (i, point) in points.iter().enumerate() {
-        // `contains` is false for a value that is not a number.
-        let bounds = -COORDINATE_LIMIT..=COORDINATE_LIMIT;
-        if !point.at.iter().all(|c| bounds.contains(c)) {
-            return Err(TrackError::PointOutOfBounds(i));
-        }
-        if !WIDTHS.contains(&point.width) {
-            return Err(TrackError::Width(i));
-        }
-        if !(-MAX_BANK..=MAX_BANK).contains(&point.bank) {
-            return Err(TrackError::Bank(i));
-        }
-    }
-    let too_close = points
-        .windows(2)
-        .position(|pair| are_too_close(&pair[0], &pair[1]));
-    too_close.map_or(Ok(()), |i| Err(TrackError::PointsTooClose(i)))
 }
 
 /// `forward` is the direction of the road at each station, and `along` its distance.

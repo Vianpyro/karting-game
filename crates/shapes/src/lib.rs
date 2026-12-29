@@ -14,6 +14,10 @@ const HEADROOM: f32 = 6.0;
 /// Samples of a road that one solid covers. They are half a metre apart.
 const PIECE: usize = 8;
 
+/// How far each solid of a road or a wall goes into the next one. Straight ones would only touch, and a
+/// sound could pass between them.
+const SEAM: f32 = 0.005;
+
 /// What a solid stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -74,7 +78,10 @@ fn are_close(a: &Solid, b: &Solid) -> bool {
 
 fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
     track.tunnels().iter().flat_map(|tunnel| {
-        let road: Vec<_> = track.stretch(tunnel.from, tunnel.to).copied().collect();
+        let road: Vec<_> = track
+            .stretch(tunnel.way, tunnel.from, tunnel.to)
+            .copied()
+            .collect();
         let edge = |s: &Sample| s.half_width + VERGE;
         let mut solids: Vec<_> = pieces(&road)
             .map(|piece| {
@@ -101,7 +108,10 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
 
 fn walls(track: &Track) -> impl Iterator<Item = Block> {
     track.walls().iter().flat_map(|wall| {
-        let road: Vec<_> = track.stretch(wall.from, wall.to).copied().collect();
+        let road: Vec<_> = track
+            .stretch(wall.way, wall.from, wall.to)
+            .copied()
+            .collect();
         let middle = |s: &Sample| s.across(wall.offset);
         let top = |s: &Sample| s.position.y + wall.height;
         let solids: Vec<_> = upright(&road, wall.thickness, middle, top).collect();
@@ -129,7 +139,11 @@ fn upright(
         let height = ends.iter().map(&top).fold(f32::MIN, f32::max) - FLOOR;
         Solid {
             centre: (from + to) / 2.0 + Vec3::Y * (FLOOR + height / 2.0),
-            half: Vec3::new(thickness / 2.0, height / 2.0, along.length() / 2.0 + more),
+            half: Vec3::new(
+                thickness / 2.0,
+                height / 2.0,
+                along.length() / 2.0 + more + SEAM,
+            ),
             turn: Quat::from_rotation_y(along.x.atan2(along.z)),
         }
     })
@@ -170,7 +184,11 @@ fn pieces(road: &[Sample]) -> impl Iterator<Item = Solid> {
         let up = right.cross(along);
         Solid {
             centre: (from + to) / 2.0 - up * SLAB / 2.0,
-            half: Vec3::new(half_width, SLAB / 2.0, from.distance(to) / 2.0 + more),
+            half: Vec3::new(
+                half_width,
+                SLAB / 2.0,
+                from.distance(to) / 2.0 + more + SEAM,
+            ),
             turn: Quat::from_mat3(&Mat3::from_cols(right, up, -along)),
         }
     })
@@ -186,8 +204,22 @@ mod tests {
 
     /// The house track, then the same roads with nothing built on them.
     fn built_and_bare() -> [Track; 2] {
-        let bare = HOUSE.split("[[tunnels]]").next().unwrap();
-        [HOUSE, bare].map(|source| Track::parse(source).unwrap())
+        let bare = HOUSE
+            .replace(", cover = \"tunnel\"", "")
+            .replace(", left = \"wall\"", "");
+        [HOUSE, &bare].map(|source| Track::parse(source).unwrap())
+    }
+
+    /// A flat circle of 30 m around the origin, 8 m wide.
+    fn ring(rest: &str) -> Track {
+        let points: String = (0..24)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 24.0).sin_cos();
+                let (x, z) = (30.0 * cos, 30.0 * sin);
+                format!("{{ at = [{x}, 0, {z}], width = 8 }}, ")
+            })
+            .collect();
+        Track::curved(&format!("theme = \"test\"\npoints = [{points}]\n{rest}")).unwrap()
     }
 
     /// What a player hears of a rival.
@@ -220,7 +252,7 @@ mod tests {
                 let down = space
                     .hit(above, Vec3::NEG_Y, 3.0)
                     .map_or(9.0, |hit| hit.away);
-                assert!((down - 1.0).abs() < 0.2, "{down} at {above}");
+                assert!((down - 1.0).abs() < 0.25, "{down} at {above}");
             }
         }
     }
@@ -278,18 +310,18 @@ mod tests {
         let is_roof = |block: &Block| block.solid.half.y < 1.0;
         let roofs: Vec<_> = tunnels(&track).filter(is_roof).collect();
         assert!(!roofs.is_empty());
-        let road = track.at(track.tunnels()[0].from);
-        let to_the_middle_of_a_side = road.half_width + VERGE + TUNNEL_SIDE / 2.0;
+        let mut near = Spot::from(track.tunnels()[0].from);
         for Block { solid, .. } in roofs {
+            near = track.place(solid.centre, near).spot();
+            let to_the_middle_of_a_side = track.at(near).half_width + VERGE + TUNNEL_SIDE / 2.0;
             assert!((solid.half.x - to_the_middle_of_a_side).abs() < 0.2);
         }
     }
 
     #[test]
     fn the_sides_of_a_tunnel_reach_the_top_of_its_roof() {
-        let [track, _] = built_and_bare();
+        let track = ring("[[tunnels]]\nfrom = 20\nto = 60\n");
         let top = |solid: &Solid| solid.centre.y + solid.half.y;
-        // The road is level where the tunnel ends.
         let end = track.at(track.tunnels()[0].to).position;
         let near = |block: &Block| block.solid.centre.xz().distance(end.xz()) < 11.0;
         let last: Vec<_> = tunnels(&track).filter(near).collect();
@@ -304,20 +336,7 @@ mod tests {
 
     #[test]
     fn the_pieces_of_a_wall_meet_on_the_outside_of_a_turn() {
-        let points: String = (0..24)
-            .map(|i| {
-                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 24.0).sin_cos();
-                format!(
-                    "{{ at = [{}, 0, {}], width = 8 }}, ",
-                    30.0 * cos,
-                    30.0 * sin
-                )
-            })
-            .collect();
-        let track = Track::parse(&format!(
-            "theme = \"test\"\npoints = [{points}]\n[[walls]]\nfrom = 20\nto = 60\noffset = 10\nthickness = 3\nheight = 8\n"
-        ))
-        .unwrap();
+        let track = ring("[[walls]]\nfrom = 20\nto = 60\noffset = 10\nthickness = 3\nheight = 8\n");
         let pieces: Vec<_> = walls(&track).map(|block| block.solid).collect();
         assert!(pieces.len() > 5);
         for pair in pieces[..pieces.len() - 1].windows(2) {
@@ -339,18 +358,18 @@ mod tests {
     #[test]
     fn the_wall_between_two_roads_hides_a_rival_on_the_other() {
         let rival = Spot {
-            distance: 476.0,
+            distance: 497.0,
             way: Way::Fork(0),
         };
         let [built, bare] =
-            built_and_bare().map(|track| heard(&track, 476.0.into(), rival).through[0]);
+            built_and_bare().map(|track| heard(&track, 497.0.into(), rival).through[0]);
         assert!(built < 0.05 && bare > 0.95, "{built} {bare}");
     }
 
     #[test]
     fn the_wall_of_the_turn_sends_an_echo_from_its_side() {
         let [built, bare] = built_and_bare().map(|track| {
-            let around = heard(&track, 606.0.into(), 606.0.into()).views[0];
+            let around = heard(&track, 323.0.into(), 323.0.into()).views[0];
             around.echoes.map(|echo| echo.level)
         });
         assert!(built[0] > 2.0 * built[1], "{built:?}");

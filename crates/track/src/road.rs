@@ -1,10 +1,9 @@
-//! Turns control points into samples evenly spaced along the road.
+//! Turns the course of a road into samples evenly spaced along the road.
 
 use glam::Vec3;
 
-use crate::definition::Point;
-
 /// Fine enough for the length of a curve to be measured by its chords.
+#[cfg(feature = "curves")]
 const STEPS_PER_SEGMENT: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
@@ -24,16 +23,6 @@ impl Station {
     }
 }
 
-impl From<&Point> for Station {
-    fn from(point: &Point) -> Self {
-        Self {
-            at: Vec3::from(point.at),
-            half_width: point.width / 2.0,
-            bank: point.bank.to_radians(),
-        }
-    }
-}
-
 /// A curve measured along its chords.
 pub(crate) struct Curve {
     stations: Vec<Station>,
@@ -45,22 +34,21 @@ pub(crate) struct Curve {
 impl Curve {
     /// A closed centripetal Catmull-Rom curve, which has no loop or cusp between two points.
     /// Consecutive points must be distinct.
-    pub(crate) fn through(points: &[Point]) -> Self {
+    #[cfg(feature = "curves")]
+    pub(crate) fn through(points: &[Station]) -> Self {
         let n = points.len();
-        let at = |i: usize| Station::from(&points[i % n]);
+        let at = |i: usize| points[i % n];
         let mut stations = Vec::with_capacity(n * STEPS_PER_SEGMENT);
         for i in 0..n {
             let around = [at(i + n - 1).at, at(i + 2).at];
             stations.extend(segment(around, at(i), at(i + 1)));
         }
-        let closing = stations[stations.len() - 1].at.distance(stations[0].at);
-        let mut curve = Self::along(stations);
-        curve.length += closing;
-        curve
+        Self::closed(stations)
     }
 
     /// An open curve through these stations, with the position and direction of the road it
     /// leaves and of the one it joins.
+    #[cfg(feature = "curves")]
     pub(crate) fn between([from, to]: [(Vec3, Vec3); 2], through: Vec<Station>) -> Self {
         let n = through.len();
         let gap = |i: usize| through[i].at.distance(through[i + 1].at);
@@ -77,7 +65,20 @@ impl Curve {
         Self::along(stations)
     }
 
-    fn along(stations: Vec<Station>) -> Self {
+    /// Goes from the last station back to the first one.
+    pub(crate) fn closed(stations: Vec<Station>) -> Self {
+        let closing = stations[stations.len() - 1].at.distance(stations[0].at);
+        let mut curve = Self::along(stations);
+        curve.length += closing;
+        curve
+    }
+
+    /// How far along the curve a station is. The one after the last is its end.
+    pub(crate) fn start_of(&self, station: usize) -> f32 {
+        self.starts.get(station).copied().unwrap_or(self.length)
+    }
+
+    pub(crate) fn along(stations: Vec<Station>) -> Self {
         let mut length = 0.0;
         let mut starts = vec![0.0];
         starts.extend(stations.windows(2).map(|pair| {
@@ -108,6 +109,7 @@ impl Curve {
 }
 
 /// From one station to just before the next, with the points before and after them.
+#[cfg(feature = "curves")]
 fn segment(
     [before, after]: [Vec3; 2],
     from: Station,
@@ -128,6 +130,7 @@ fn segment(
     })
 }
 
+#[cfg(feature = "curves")]
 fn catmull_rom(p: [Vec3; 4], [d0, d1, d2]: [f32; 3], t: f32) -> Vec3 {
     let tangent_1 = ((p[1] - p[0]) / d0 - (p[2] - p[0]) / (d0 + d1) + (p[2] - p[1]) / d1) * d1;
     let tangent_2 = ((p[2] - p[1]) / d1 - (p[3] - p[1]) / (d1 + d2) + (p[3] - p[2]) / d2) * d1;

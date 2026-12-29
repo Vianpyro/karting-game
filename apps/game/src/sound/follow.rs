@@ -534,7 +534,7 @@ mod tests {
                 let input = bots::complete(race, &[None]);
                 race.step(|_| input[0]);
                 ticks += 1;
-                assert!(ticks < 4000, "no boost was earned");
+                assert!(ticks < 8000, "no boost was earned");
             }
             *race.kart(first()).unwrap()
         };

@@ -35,7 +35,8 @@ for member in "${members[@]}"; do
     continue
   fi
   while read -r dependency; do
-    [ -n "$dependency" ] || continue
+    # A crate names itself to turn on a feature in its own tests.
+    [ -n "$dependency" ] && [ "$dependency" != "$member" ] || continue
     if [[ " ${members[*]} " == *" $dependency "* && " ${allowed[$member]} " != *" $dependency "* ]]; then
       fail "$member may not depend on $dependency"
     fi

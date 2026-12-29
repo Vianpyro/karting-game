@@ -195,7 +195,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
                 format!("{{ at = [{x}, 0, {z}], width = {} }},", 2.0 * HALF_WIDTH)
             })
             .collect();
-        let track = Track::parse(&format!("theme = \"test\"\npoints = [{points}]\n{extra}"));
+        let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]\n{extra}"));
         let grid = GridSize::new(karts).unwrap();
         Race::new(Arc::new(track.unwrap()), grid, Tuning::default())
     }

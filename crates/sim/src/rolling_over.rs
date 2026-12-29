@@ -32,7 +32,7 @@ fn plain(karts: usize) -> Race {
             format!("{{ at = [{}, 0, {}], width = 30 }},", 400.0 * x, 400.0 * z)
         })
         .collect();
-    let track = Track::parse(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
+    let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
     let grid = GridSize::new(karts).unwrap();
     let mut race = Race::new(Arc::new(track), grid, Tuning::default());
     while race.clock() < 0.1 {
@@ -334,6 +334,16 @@ proptest! {
             prop_assert!(rising < FASTEST, "{rising}");
         }
     }
+}
+
+/// It hung there for seven seconds, with a driven wheel on the road.
+#[test]
+fn a_kart_caught_on_the_edge_is_put_back() {
+    let axis = Vec3::new(0.136_422_49, -0.635_275_6, -0.935_889_5).normalize();
+    let velocity = Vec3::new(-5.247_088, 20.054_619, -3.243_087);
+    let spin = Vec3::new(0.090_395_67, 0.565_615_7, -2.688_319_7);
+    let turned = Quat::from_axis_angle(axis, 5.171_561_2);
+    assert!(drives_after(velocity, spin, turned, 1.618_763_1).is_some());
 }
 
 #[test]

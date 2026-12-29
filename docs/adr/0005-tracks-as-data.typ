@@ -2,7 +2,7 @@
 
 == ADR-0005: Tracks are data, sampled in one place <adr-0005>
 
-*Status:* proposed.
+*Status:* proposed. Amended by #adr("0040") on what a track file holds.
 
 === Context
 
