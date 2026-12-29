@@ -19,14 +19,13 @@ use bevy::render::storage::ShaderBuffer;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
-use game::ambience::Ambience;
 use game::direct::{self, Direct};
 use game::dress::{BULB, dress};
 use game::engine;
 use game::headlights::Reach;
 use game::matter::{self, Grains, Matter};
 use game::settings::Look;
-use game::sunlight::{self, Casts, Shadows, Toy};
+use game::sunlight::{self, Casts, Placed, Shadows, Toy};
 use game::views::lens;
 
 const SETTLING: Duration = Duration::from_secs(2);
@@ -238,7 +237,7 @@ fn build(
         &mut images,
         &mut buffers,
     );
-    let places = karts.iter().map(|kart| (kart, Ambience::OPEN, 0.0));
+    let places = karts.iter().map(Placed::in_the_open);
     shadows.place(places, Reach::Everything, &mut buffers);
     shadows.seat(0..karts.len());
     commands.spawn(shadows.scenery(&mut toys));
