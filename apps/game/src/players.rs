@@ -226,7 +226,18 @@ pub struct Looking<'w, 's> {
 impl Looking<'_, '_> {
     pub fn standings(&self, player: usize) -> Button {
         match self.players.0.get(player).map(|player| player.control) {
-            Some(Control::Holding { device, .. }) => self.devices.standings(device),
+            Some(Control::Holding { device, .. }) => match (self.devices.standings(device), device)
+            {
+                // Whoever has the keyboard alone uses the keys of both halves.
+                (Button::Up, Device::Keyboard(half)) => {
+                    let other = Device::Keyboard(half.other());
+                    match self.players.holding(other) {
+                        None => self.devices.standings(other),
+                        Some(_) => Button::Up,
+                    }
+                }
+                (button, _) => button,
+            },
             Some(Control::Phone(key)) => {
                 let phones = self.phones.as_ref();
                 phones.map_or(Button::Up, |phones| phones.0.standings(key))

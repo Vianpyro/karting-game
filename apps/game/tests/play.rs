@@ -547,6 +547,20 @@ fn each_player_asks_for_the_standings_on_their_own_device() {
 }
 
 #[test]
+fn whoever_has_the_keyboard_alone_sees_the_standings_with_either_key() {
+    for join in [KeyCode::Space, KeyCode::ShiftRight] {
+        let mut station = Station::new();
+        station.tap(join).tap(KeyCode::Enter).wait(0.1);
+        for key in [KeyCode::Tab, KeyCode::ControlRight] {
+            station.press(key);
+            assert_eq!(station.looking(), [Button::Down], "{join:?} and {key:?}");
+            station.release(key).wait(0.1);
+            assert_eq!(station.looking(), [Button::Up]);
+        }
+    }
+}
+
+#[test]
 fn ten_frames_per_second_keep_the_race_in_real_time() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::Enter);
