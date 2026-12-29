@@ -24,13 +24,14 @@ use crate::on_screen::{OnScreen, Seen};
 use crate::settings::{Look, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::views::Chase;
-use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
+use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
 use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
 mod decor;
+mod interior;
 pub(crate) mod showroom;
 pub(crate) mod speed;
 mod toys;
@@ -250,7 +251,7 @@ impl Plan {
         let track = &track;
         let dress = dress(look);
         let (bulbs, ceiling) = match look {
-            Look::Night => (bulbs(track), ceiling(track)),
+            Look::Night => (bulbs(track), lamps(track)),
             Look::Workshop | Look::Flat => default(),
         };
         let lamps = bulbs.iter().map(|at| Lamp {
@@ -261,13 +262,14 @@ impl Plan {
         let around = Arc::new(around);
 
         // The blocks come first because they hide the road.
-        let mut casters = join(
-            blocks(track)
-                .map(|block| solid(&block, &dress))
-                .chain(decor::objects(track, &dress))
-                .chain([road(track, &dress)]),
+        let mut casters = join(decor::standing(track, &dress).chain([road(track, &dress)]));
+        let room = track.interior().map(|room| interior::walls(room, &dress));
+        let room = room.into_iter().chain(decor::fixed(track, &dress));
+        let mut ground = join(
+            [floor(track, &dress), decor::paint(track, &dress)]
+                .into_iter()
+                .chain(room),
         );
-        let mut ground = join([floor(track, &dress), decor::paint(track, &dress)]);
         if look != Look::Flat {
             around.soak(&mut casters).await;
             around.soak(&mut ground).await;
@@ -620,7 +622,6 @@ pub(crate) fn move_shadows(
 }
 
 const RUBBER: Color = Color::srgb(0.15, 0.14, 0.17);
-const BRASS: Color = Color::srgb(0.95, 0.71, 0.2);
 const GLOW: Color = Color::srgb(1.0, 0.86, 0.5);
 
 /// Lights a shape as a part of a kart, with its origin at this height. It is darker near the ground.
@@ -634,14 +635,6 @@ fn carried(shape: Mesh, number: usize, height: f32) -> Mesh {
         })
         .collect();
     shape.with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, lights)
-}
-
-fn solid(block: &Block, dress: &Dress) -> Mesh {
-    let coat = match block.kind {
-        Kind::Tunnel => dress.tunnel,
-        Kind::Wall => dress.wall,
-    };
-    cuboid(&block.solid, coat)
 }
 
 /// Cut in patches small enough for the light worked out at their corners.
@@ -799,8 +792,15 @@ fn bulbs(track: &Track) -> Vec<Vec3> {
     sides.filter(|at| !on_a_road(*at)).collect()
 }
 
-/// Lamps of the house, high above some parts of the lap.
-fn ceiling(track: &Track) -> Vec<Lamp> {
+/// Those of the room, or else some high above the lap.
+fn lamps(track: &Track) -> Vec<Lamp> {
+    if let Some(room) = track.interior() {
+        let lamp = |light: &track::Light| Lamp {
+            at: light.position(),
+            power: light.power,
+        };
+        return room.lights.iter().map(lamp).collect();
+    }
     const GAP: f32 = 75.0;
     const HEIGHT: f32 = 11.0;
     let count = (track.length() / GAP) as usize;
@@ -1040,8 +1040,16 @@ fn floor(track: &Track, dress: &Dress) -> Mesh {
             (fold(|s| s.position.z) / LONG) as i32,
         )
     };
-    let low = corner(f32::min, f32::INFINITY, -MARGIN);
-    let high = corner(f32::max, f32::NEG_INFINITY, MARGIN);
+    let (low, high) = if let Some(room) = track.interior() {
+        let plank = Vec2::new(WIDE, LONG);
+        let [from, to] = [room.from, room.to].map(|corner| Vec2::from(corner) / plank);
+        (from.floor().as_ivec2(), to.ceil().as_ivec2())
+    } else {
+        (
+            corner(f32::min, f32::INFINITY, -MARGIN),
+            corner(f32::max, f32::NEG_INFINITY, MARGIN),
+        )
+    };
     let mut quads = Quads::default();
     for x in low.x..high.x {
         for z in low.y..high.y {
@@ -1064,11 +1072,28 @@ fn floor(track: &Track, dress: &Dress) -> Mesh {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
 
     use crate::sunlight::{KART_REACH, positions};
+
+    /// Every quad looks where its normals say, or the light would come from behind it.
+    pub(crate) fn check_faces(mesh: &Mesh) {
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("no normals")
+        };
+        let at = positions(mesh);
+        assert!(!at.is_empty());
+        for (corners, normals) in at.chunks(4).zip(normals.chunks(4)) {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| Vec3::from_array(corners[i]));
+            let faces = (b - a).cross(c - a) + (c - a).cross(d - a);
+            let normal = Vec3::from_array(normals[0]);
+            assert!(faces.dot(normal) >= -1e-3, "{a} {normal}");
+        }
+    }
 
     #[test]
     fn each_pad_is_seen_whole_on_its_road() {
@@ -1211,8 +1236,7 @@ mod tests {
         let vertices = |mesh: &Mesh| mesh.count_vertices();
         let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
         let dress = dress(Look::Workshop);
-        let parts: Vec<_> = blocks(&track)
-            .map(|block| solid(&block, &dress))
+        let parts: Vec<_> = decor::standing(&track, &dress)
             .chain([road(&track, &dress)])
             .collect();
         let expected: usize = parts.iter().map(vertices).sum();

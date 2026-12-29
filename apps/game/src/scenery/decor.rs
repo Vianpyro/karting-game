@@ -1,13 +1,15 @@
-//! What dresses a track: the toys on its floor, and the paint.
+//! What dresses a track: toys and furniture, what holds the roads, and the paint.
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use shapes::{FLOOR, Form, Part, Stuff, Turned, parts};
-use track::{Stroke, Surface, Track, Way};
+use shapes::{
+    Block, FLOOR, Form, Kind, Part, Stuff, Turned, blocks, cartons, facing, fittings, parts, pile,
+};
+use track::{Masonry, Stroke, Surface, Tint, Track, Way};
 
 use super::{FORK, KERB, LINE, PATCH, Quads, cuboid};
-use crate::dress::{Coat, Dress, PAPER, TEA};
+use crate::dress::{BRASS, Coat, Dress, PAPER, TAPE, TEA};
 use crate::matter::Matter;
 
 /// Paint lies between these heights above its surface. The flat faces of a road that twists rise by up
@@ -18,12 +20,36 @@ const EDGE: f32 = KERB + LINE + 0.4;
 /// Between two corners of paint along a road, which bends.
 const STEP: f32 = 0.5;
 
-pub(super) fn objects(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> {
-    let parts = track.objects().iter().flat_map(parts);
-    parts.map(|Part { form, stuff }| match form {
-        Form::Straight(solid) => cuboid(&solid, coat(stuff, dress)),
-        Form::Turned(part) => turned(&part, coat(stuff, dress)),
-    })
+/// Everything that is built or laid, but the roads.
+pub(super) fn standing(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> {
+    let built = blocks(track).flat_map(|block| built(&block, dress));
+    let objects = track.objects().iter().flat_map(parts);
+    let piles = track.props().iter().flat_map(pile);
+    let parts = objects.chain(piles).chain(cartons(track));
+    built.chain(parts.map(|part| draw(&part, dress)))
+}
+
+/// What is fixed to the room.
+pub(super) fn fixed(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> {
+    fittings(track).into_iter().map(|part| draw(&part, dress))
+}
+
+fn built(Block { solid, kind }: &Block, dress: &Dress) -> Vec<Mesh> {
+    match kind {
+        Kind::Tunnel => vec![cuboid(solid, dress.tunnel)],
+        Kind::Wall(Masonry::Plaster) => vec![cuboid(solid, dress.wall)],
+        Kind::Wall(made_of) => facing(solid, *made_of)
+            .iter()
+            .map(|part| draw(part, dress))
+            .collect(),
+    }
+}
+
+fn draw(Part { form, stuff }: &Part, dress: &Dress) -> Mesh {
+    match form {
+        Form::Straight(solid) => cuboid(solid, coat(*stuff, dress)),
+        Form::Turned(part) => turned(part, coat(*stuff, dress)),
+    }
 }
 
 fn coat(stuff: Stuff, dress: &Dress) -> Coat {
@@ -34,8 +60,16 @@ fn coat(stuff: Stuff, dress: &Dress) -> Coat {
         Stuff::Card(paint) => (color(paint), Matter::Card),
         Stuff::Thread(paint) => (color(paint), Matter::Felt),
         Stuff::Wood => dress.wood,
+        Stuff::Varnish => dress.varnish,
         Stuff::Paper => (PAPER, Matter::Card),
         Stuff::Tea => (TEA, Matter::Ceramic),
+        Stuff::Cardboard => dress.tunnel,
+        Stuff::Tape => (TAPE, Matter::Plastic),
+        Stuff::Leaf => (color(track::Paint::Green), Matter::Felt),
+        Stuff::Brass => (BRASS, Matter::Metal),
+        Stuff::Glass => dress.glass,
+        Stuff::Glow(Tint::Warm) => dress.glow[0],
+        Stuff::Glow(Tint::Cold) => dress.glow[1],
     }
 }
 
@@ -180,9 +214,8 @@ fn layers(strokes: &[Stroke]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::mesh::VertexAttributeValues;
-
     use crate::dress::dress;
+    use crate::scenery::tests::check_faces;
     use crate::settings::Look;
     use crate::sunlight::positions;
 
@@ -195,23 +228,6 @@ mod tests {
 
     fn line(on: &str, paint: &str, along: &str) -> String {
         format!("[[strokes]]\non = \"{on}\"\npaint = \"{paint}\"\nwidth = 3\nalong = [{along}]\n")
-    }
-
-    /// Every quad looks where its normals say, or the light would come from behind it.
-    fn check_faces(mesh: &Mesh) {
-        let Some(VertexAttributeValues::Float32x3(normals)) =
-            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
-        else {
-            panic!("no normals")
-        };
-        let at = positions(mesh);
-        assert!(!at.is_empty());
-        for (corners, normals) in at.chunks(4).zip(normals.chunks(4)) {
-            let [a, b, c, d] = [0, 1, 2, 3].map(|i| Vec3::from_array(corners[i]));
-            let faces = (b - a).cross(c - a) + (c - a).cross(d - a);
-            let normal = Vec3::from_array(normals[0]);
-            assert!(faces.dot(normal) >= -1e-3, "{a} {normal}");
-        }
     }
 
     #[test]
@@ -229,7 +245,8 @@ mod tests {
             + &line("lap", "red", "[5, -3], [60, 3]");
         let track = stairs(&(all + &paint));
         let dress = dress(Look::Workshop);
-        objects(&track, &dress).for_each(|mesh| check_faces(&mesh));
+        let all = standing(&track, &dress).chain(fixed(&track, &dress));
+        all.for_each(|mesh| check_faces(&mesh));
         check_faces(&super::paint(&track, &dress));
     }
 

@@ -1,5 +1,5 @@
 //! Lays objects beside the lap of a track and prints the rows to add to its file, until the editor does.
-//! Usage: brush TRACK FROM TO SIDE REACH GAP LOW..HIGH KINDS PAINTS SEED
+//! Usage: brush TRACK FROM TO SIDE REACH GAP KINDS PAINTS SEED
 //! FROM and TO are metres along the lap, SIDE is metres beyond the road, negative on the left. KINDS
 //! and PAINTS are separated by commas.
 
@@ -25,16 +25,14 @@ fn named<T: Copy + std::fmt::Debug>(all: &[T], names: &str) -> Result<Vec<T>, Bo
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [file, from, to, side, reach, gap, sizes, kinds, paints, seed] = &args[..] else {
-        return Err("brush TRACK FROM TO SIDE REACH GAP LOW..HIGH KINDS PAINTS SEED".into());
+    let [file, from, to, side, reach, gap, kinds, paints, seed] = &args[..] else {
+        return Err("brush TRACK FROM TO SIDE REACH GAP KINDS PAINTS SEED".into());
     };
     let track = Track::parse(&std::fs::read_to_string(file)?)?;
-    let (low, high) = sizes.split_once("..").ok_or("sizes are LOW..HIGH")?;
     let (kinds, paints) = (named(&ObjectKind::ALL, kinds)?, named(&Paint::ALL, paints)?);
     let brush = Brush {
         kinds: &kinds,
         paints: &paints,
-        sizes: low.parse()?..=high.parse()?,
         reach: reach.parse()?,
         gap: gap.parse()?,
     };
@@ -50,12 +48,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             "[{}, {}, {}, {}]",
             object.at.x, object.at.y, object.turn, object.size
         );
-        let alike = (name(object.kind), name(object.paint));
+        let alike = (name(object.kind), name(object.paint), name(object.pose));
         rows.entry(alike).or_default().push(row);
     }
-    for ((kind, paint), rows) in rows {
+    for ((kind, paint, pose), rows) in rows {
         let rows = rows.join(", ");
-        println!("[[objects]]\nkind = \"{kind}\"\npaint = \"{paint}\"\nat = [{rows}]\n");
+        let look = format!("kind = \"{kind}\"\npaint = \"{paint}\"\npose = \"{pose}\"");
+        println!("[[objects]]\n{look}\nat = [{rows}]\n");
     }
     Ok(())
 }

@@ -1,12 +1,14 @@
 //! What the scenery is made of, once for the eye, the ear and the cameras.
 
-use glam::{Mat3, Quat, Vec3};
+use glam::{Mat3, Quat, Vec3, Vec3Swizzles};
 use sound::Solid;
-use track::{HEADROOM, Sample, TUNNEL_SIDE, Track, VERGE};
+use track::{HEADROOM, Masonry, Sample, TUNNEL_SIDE, Track, VERGE};
 
+mod fittings;
 mod objects;
 
-pub use objects::{Form, Part, Stuff, Turned, parts};
+pub use fittings::{cartons, fittings};
+pub use objects::{Form, Part, Stuff, Turned, facing, parts, pile};
 pub use track::{FLOOR, SLAB};
 
 /// Samples of a road that one solid covers. They are half a metre apart.
@@ -20,7 +22,7 @@ const SEAM: f32 = 0.005;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Tunnel,
-    Wall,
+    Wall(Masonry),
 }
 
 pub struct Block {
@@ -54,7 +56,7 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
             let middle = |s: &Sample| s.across(side * (edge(s) + TUNNEL_SIDE / 2.0));
             // As high as the outer edge of the roof, which leans with the road.
             let top = |s: &Sample| middle(s).y + HEADROOM + SLAB;
-            solids.extend(upright(&road, TUNNEL_SIDE, middle, top));
+            solids.extend(upright(&road, TUNNEL_SIDE, middle, top, |_, _| FLOOR));
         }
         solids.into_iter().map(|solid| Block {
             solid,
@@ -71,20 +73,22 @@ fn walls(track: &Track) -> impl Iterator<Item = Block> {
             .collect();
         let middle = |s: &Sample| wall.beside(s);
         let top = |s: &Sample| s.position.y + wall.height;
-        let solids: Vec<_> = upright(&road, wall.thickness, middle, top).collect();
+        let foot = |at: Vec3, road: f32| track.footing(at.xz(), road);
+        let solids: Vec<_> = upright(&road, wall.thickness, middle, top, foot).collect();
         solids.into_iter().map(|solid| Block {
             solid,
-            kind: Kind::Wall,
+            kind: Kind::Wall(wall.made_of),
         })
     })
 }
 
-/// A wall from the floor, straight up, along a line beside the road.
+/// A wall straight up along a line beside the road, from what `foot` says is under it.
 fn upright(
     road: &[Sample],
     thickness: f32,
     middle: impl Fn(&Sample) -> Vec3,
     top: impl Fn(&Sample) -> f32,
+    foot: impl Fn(Vec3, f32) -> f32,
 ) -> impl Iterator<Item = Solid> {
     runs(road).map(move |run| {
         let ends = [run[0], run[run.len() - 1]];
@@ -93,9 +97,11 @@ fn upright(
         // In a turn, straight pieces would leave a gap on the outside.
         let turn = ends[0].forward.angle_between(ends[1].forward);
         let more = thickness / 2.0 * (turn / 2.0).tan();
-        let height = ends.iter().map(&top).fold(f32::MIN, f32::max) - FLOOR;
+        let middle = (from + to) / 2.0;
+        let foot = foot(middle, ends[0].position.y.min(ends[1].position.y));
+        let height = ends.iter().map(&top).fold(f32::MIN, f32::max) - foot;
         Solid {
-            centre: (from + to) / 2.0 + Vec3::Y * (FLOOR + height / 2.0),
+            centre: middle + Vec3::Y * (foot + height / 2.0),
             half: Vec3::new(
                 thickness / 2.0,
                 height / 2.0,
@@ -118,11 +124,17 @@ pub fn solids(track: &Track) -> Vec<Solid> {
         turn: Quat::IDENTITY,
     };
     let blocks = blocks(track).map(|block| block.solid);
+    let props = track.props().iter().flat_map(pile);
     let objects = track.objects().iter().flat_map(parts);
+    let objects = objects.chain(props).chain(cartons(track));
+    let room = track.interior().map(fittings::shell);
     let objects: Vec<_> = objects
         .flat_map(|part| part.solids().collect::<Vec<_>>())
         .collect();
-    let all = blocks.chain(objects).chain(roads);
+    let all = blocks
+        .chain(objects)
+        .chain(roads)
+        .chain(room.into_iter().flatten());
     all.chain([floor]).collect()
 }
 
@@ -159,8 +171,6 @@ fn pieces(road: &[Sample]) -> impl Iterator<Item = Solid> {
 
 #[cfg(test)]
 mod tests {
-    use glam::Vec3Swizzles;
-
     use super::*;
     use sound::{Acoustics, KARTS, Listener, Space, Whereabouts};
     use track::{Spot, Way};

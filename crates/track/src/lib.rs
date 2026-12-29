@@ -8,13 +8,17 @@ mod catalog;
 mod curves;
 mod decor;
 mod fork;
+mod interior;
+mod props;
 mod road;
 mod track;
 
 pub use barrier::{Barrier, WayOut};
-pub use build::{Tunnel, Wall};
+pub use build::{Masonry, Tunnel, Wall};
 pub use catalog::{Catalog, CatalogError, Cup, CupId, Drafts, Entry, Name, Release, TrackId};
-pub use decor::{Brush, Object, ObjectKind, Paint, Stroke, Surface};
+pub use decor::{Brush, Object, ObjectKind, Paint, Pose, Stroke, Surface};
+pub use interior::{Interior, Light, Opening, OpeningKind, RoomSide, Tint};
+pub use props::{Prop, PropKind};
 pub use track::{Place, Sample, Spot, Strip, Track, TrackError, Way};
 
 /// Places on the start grid of every track.

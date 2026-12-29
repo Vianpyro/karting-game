@@ -9,8 +9,10 @@ use glam::{IVec2, Vec2, Vec3};
 use serde::Deserialize;
 
 use crate::VERGE;
-use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
+use crate::build::{BoostPad, Gap, ItemRow, Masonry, Tunnel, Visibility, Wall};
 use crate::decor::{Objects, Stroke, check_counts};
+use crate::interior::Interior;
+use crate::props::PropKind;
 use crate::road::{Curve, Station};
 use crate::track::{Route, Track, TrackError, Way, check_forks};
 
@@ -39,6 +41,7 @@ struct Definition {
     lap: Lap,
     #[serde(default)]
     forks: Vec<Fork>,
+    room: Option<Interior>,
     #[serde(default)]
     objects: Vec<Objects>,
     #[serde(default)]
@@ -50,6 +53,9 @@ struct Definition {
 #[serde(deny_unknown_fields)]
 struct Lap {
     from: From,
+    /// What holds it up. A road without any floats.
+    #[serde(default)]
+    held_by: Vec<PropKind>,
     pieces: Vec<Piece>,
 }
 
@@ -58,6 +64,8 @@ struct Lap {
 #[serde(deny_unknown_fields)]
 struct Fork {
     from: From,
+    #[serde(default)]
+    held_by: Vec<PropKind>,
     #[serde(default)]
     visibility: Visibility,
     pieces: Vec<Piece>,
@@ -172,6 +180,18 @@ enum Cover {
 #[serde(rename_all = "lowercase")]
 enum Side {
     Wall,
+    Books,
+    Shelf,
+}
+
+impl Side {
+    fn masonry(self) -> Masonry {
+        match self {
+            Self::Wall => Masonry::Plaster,
+            Self::Books => Masonry::Books,
+            Self::Shelf => Masonry::Shelf,
+        }
+    }
 }
 
 /// Between two pieces.
@@ -382,6 +402,10 @@ impl Track {
         }
         check_forks(forks.len())?;
         check_counts(&definition.objects, &definition.strokes)?;
+        definition
+            .room
+            .as_ref()
+            .map_or(Ok(()), Interior::check_size)?;
         let pieces = &definition.lap.pieces;
         let edges = edges(definition.lap.from, pieces)?;
         let (route, ends) = if edges[0] == edges[pieces.len()] {
@@ -409,7 +433,12 @@ impl Track {
                 .map_err(wrong)?;
         }
         track.build(built.tunnels, built.walls, built.gaps)?;
-        track.decorate(definition.objects, definition.strokes)?;
+        track.decorate(definition.room, definition.objects, definition.strokes)?;
+        let roads = (0..).map(Way::Fork).zip(&definition.forks);
+        track.prop(Way::Lap, &definition.lap.held_by);
+        for (way, fork) in roads {
+            track.prop(way, &fork.held_by);
+        }
         Ok(track)
     }
 }
@@ -613,13 +642,18 @@ impl Laid {
             let [from, to] = [run.start, run.end].map(|piece| self.start_of(piece));
             built.gaps.push(track.gap(way, from, to)?);
         }
-        for (side, sign) in [(Hand::Left, -1.0), (Hand::Right, 1.0)] {
+        let sides = [(Hand::Left, -1.0), (Hand::Right, 1.0)];
+        let looks = [Side::Wall, Side::Books, Side::Shelf];
+        for ((side, sign), look) in sides
+            .into_iter()
+            .flat_map(|side| looks.map(|look| (side, look)))
+        {
             let has_wall = |piece: &Piece| {
                 let stands = match side {
                     Hand::Left => piece.left,
                     Hand::Right => piece.right,
                 };
-                stands == Some(Side::Wall)
+                stands == Some(look)
             };
             for run in runs(pieces, has_wall) {
                 let [from, to] = stretch(&run);
@@ -630,6 +664,7 @@ impl Laid {
                     offset: sign * (VERGE + WALL_THICKNESS / 2.0),
                     thickness: WALL_THICKNESS,
                     height: WALL_HEIGHT,
+                    made_of: look.masonry(),
                 });
             }
         }

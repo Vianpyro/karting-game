@@ -8,6 +8,8 @@ use crate::barrier::Barrier;
 use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
 use crate::decor::{Object, Stroke};
 use crate::fork::Fork;
+use crate::interior::Interior;
+use crate::props::Prop;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, HEADROOM, TUNNEL_SIDE, VERGE};
 
@@ -133,8 +135,10 @@ pub enum TrackError {
     StrokeCount(usize),
     #[error("a track has at most 10 km of paint")]
     TooMuchPaint,
-    #[error("the object at {0}, {1} touches a road or a wall, or has a wrong turn or size")]
+    #[error("the object at {0}, {1} touches a road or a wall, has nothing under it, or is wrong")]
     Object(f32, f32),
+    #[error("the room does not hold the track, or something in its walls is wrong")]
+    Room,
     #[error("stroke {0} is off its road or has a wrong width")]
     Stroke(usize),
 }
@@ -260,7 +264,9 @@ pub struct Track {
     walls: Vec<Wall>,
     barriers: Vec<Barrier>,
     gaps: Vec<Gap>,
+    pub(crate) interior: Option<Interior>,
     pub(crate) objects: Vec<Object>,
+    pub(crate) props: Vec<Prop>,
     pub(crate) strokes: Vec<Stroke>,
 }
 
@@ -301,7 +307,9 @@ impl Track {
             walls: Vec::new(),
             barriers: Vec::new(),
             gaps: Vec::new(),
+            interior: None,
             objects: Vec::new(),
+            props: Vec::new(),
             strokes: Vec::new(),
         };
         // No piece is too tight, and only circuits are made of points.

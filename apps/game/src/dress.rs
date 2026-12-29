@@ -24,6 +24,12 @@ pub struct Dress {
     /// In the order of [`track::Paint`].
     pub paints: [Color; 8],
     pub wood: Coat,
+    /// Of furniture.
+    pub varnish: Coat,
+    /// What is seen through the windows.
+    pub glass: Coat,
+    /// Of the lamps of a room, warm then cold.
+    pub glow: [Coat; 2],
     pub tunnel: Coat,
     pub wall: Coat,
     pub boost: Coat,
@@ -44,9 +50,11 @@ pub const HEADLIGHT: Color = shining(7.0, 5.6, 3.6);
 
 pub const PAPER: Color = code(0xefe6d2);
 pub const TEA: Color = code(0x5a3420);
+pub const TAPE: Color = code(0xb08650);
+pub const BRASS: Color = Color::srgb(0.95, 0.71, 0.2);
 
 pub fn dress(look: Look) -> Dress {
-    use Matter::{Bulb, Card, Felt, Plaster, Sugar, Wood};
+    use Matter::{Bulb, Card, Ceramic, Felt, Plaster, Sugar, Wood};
     match look {
         Look::Workshop => Dress {
             light: Light {
@@ -69,6 +77,9 @@ pub fn dress(look: Look) -> Dress {
             ]
             .map(code),
             wood: (code(0xd2a06a), Wood),
+            varnish: (code(0x7d4a2a), Wood),
+            glass: (shining(1.7, 2.0, 2.4), Bulb),
+            glow: [(PAPER, Ceramic); 2],
             tunnel: (code(0xc99a62), Card),
             wall: (code(0xe3d6bc), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
@@ -94,6 +105,9 @@ pub fn dress(look: Look) -> Dress {
             ]
             .map(code),
             wood: (code(0xa9744a), Wood),
+            varnish: (code(0x5e3823), Wood),
+            glass: (code(0x2a3a6b), Bulb),
+            glow: [(BULB, Bulb), (shining(2.6, 3.4, 4.6), Bulb)],
             tunnel: (code(0xa87c50), Card),
             wall: (code(0x8f8aa3), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
@@ -119,6 +133,9 @@ pub fn dress(look: Look) -> Dress {
             ]
             .map(code),
             wood: (code(0xffcf9a), Wood),
+            varnish: (code(0xd98f5a), Wood),
+            glass: (code(0xe6f5ff), Bulb),
+            glow: [(code(0xfff3d0), Bulb), (code(0xe6f5ff), Bulb)],
             tunnel: (code(0xc9b8ff), Card),
             wall: (code(0xfff0c4), Plaster),
             boost: (code(0xffc033), Bulb),

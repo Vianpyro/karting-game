@@ -53,6 +53,17 @@ pub struct Tunnel {
     pub to: f32,
 }
 
+/// What a wall looks like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Masonry {
+    #[default]
+    Plaster,
+    /// Side by side, with their backs towards the road.
+    Books,
+    /// The side of a bookcase.
+    Shelf,
+}
+
 /// Follows a road between two distances from the start line.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +77,8 @@ pub struct Wall {
     pub thickness: f32,
     /// Above the centre of the road.
     pub height: f32,
+    #[serde(skip)]
+    pub made_of: Masonry,
 }
 
 impl Wall {
