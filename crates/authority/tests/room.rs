@@ -292,7 +292,7 @@ fn a_race_that_nobody_started_is_a_race_like_any_other() {
     room.tick();
     let view = room.view(ids[0]).unwrap();
     assert_eq!(view.wait, Wait::Hurrying(30));
-    assert_eq!(view.stations, [[Stance::Preparing], [vote.stance]]);
+    assert_eq!(view.stations, [[Player::default()], [vote]]);
 
     room.receive(ids[0], Players(vec![ready])).unwrap();
     let mut told = Vec::new();

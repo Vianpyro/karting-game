@@ -49,6 +49,15 @@ impl From<Controller> for Control {
     }
 }
 
+impl From<Control> for Controller {
+    fn from(control: Control) -> Self {
+        match control {
+            Control::Holding { device, .. } => Self::Device(device),
+            Control::Phone(key) => Self::Phone(key),
+        }
+    }
+}
+
 impl Control {
     fn is_here(self) -> bool {
         matches!(self, Self::Holding { .. })
@@ -150,6 +159,10 @@ impl LocalPlayers {
     /// The first player who holds a device of this computer, whose choice it remembers.
     pub(crate) fn first_here(&self) -> Option<usize> {
         self.0.iter().position(|player| player.control.is_here())
+    }
+
+    pub(crate) fn controller(&self, player: usize) -> Option<Controller> {
+        self.0.get(player).map(|player| player.control.into())
     }
 
     pub(crate) fn phone(&self, key: PhoneKey) -> Option<usize> {

@@ -1,7 +1,7 @@
 //! What a station and the server say to each other on the reliable stream of a room.
 
 use serde::{Deserialize, Serialize};
-use sim::{Governance, Grid, GridSize, Player, Stance};
+use sim::{Governance, Grid, GridSize, Player};
 use track::CupId;
 
 use crate::invitation::EntryRefusal;
@@ -46,8 +46,8 @@ pub enum StationMessage {
 /// The room as one station sees it, sent whole at each change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomView {
-    /// What the players of each station say, in the order of their numbers.
-    pub stations: Vec<Vec<Stance>>,
+    /// The players of each station, in the order of their numbers.
+    pub stations: Vec<Vec<Player>>,
     /// Places of `stations`.
     pub you: u8,
     pub host: u8,

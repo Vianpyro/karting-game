@@ -19,11 +19,9 @@ use crate::texts::{Language, LobbyTexts, Texts, Wait};
 use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
-const GARAGE: Goal = Goal::Tile(Tile::Garage);
 const RACES: Goal = Goal::Tile(Tile::Races);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
-const SETTINGS: Goal = Goal::Tile(Tile::Settings);
 
 /// A card that leans while one of these is chosen.
 #[derive(Component)]
@@ -61,7 +59,7 @@ pub(super) fn spawn(
     language: Language,
 ) {
     let (direction, play) = match format {
-        Format::Tall => (FlexDirection::Column, 0.66),
+        Format::Tall => (FlexDirection::Column, 0.42),
         Format::Square => (FlexDirection::Row, 1.12),
         Format::Wide => (FlexDirection::Row, 1.7),
     };
@@ -74,7 +72,7 @@ pub(super) fn spawn(
         ..default()
     };
     let online = match format {
-        Format::Tall => 4.6,
+        Format::Tall => 2.1,
         Format::Square | Format::Wide => 1.25,
     };
     let gap = vmin(3.4);
@@ -109,7 +107,7 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY, GARAGE, RACES])),
+            (Target(PLAY), Leans(vec![PLAY, RACES])),
             |card| {
                 self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
@@ -141,17 +139,40 @@ pub(super) fn spawn(
                         kit.mark(card, &[CREATE, JOIN], Marked::Card);
                     });
             });
-            let parts = (Target(SETTINGS), Leans(vec![SETTINGS]));
-            kit.card(column, padded(1.0), parts, |card| {
-                kit.hole(card, share(1.0), None, Shows(Tile::Settings), |_| {});
-                titled(card, texts.settings, small_title(format), None);
-                kit.mark(card, &[SETTINGS], Marked::Card);
+            let row = Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: gap,
+                ..share(1.0)
+            };
+            column.spawn(row).with_children(|row| {
+                for (tile, title) in [
+                    (Tile::Garage, texts.garage),
+                    (Tile::Settings, texts.settings),
+                ] {
+                    let goal = Goal::Tile(tile);
+                    let node = Node {
+                        padding: UiRect::all(vmin(1.6)),
+                        ..share(1.0)
+                    };
+                    let parts = (Target(goal), Leans(vec![goal]));
+                    kit.card(row, node, parts, |card| {
+                        let size = match format {
+                            Format::Square => 2.5,
+                            Format::Tall => 2.9,
+                            Format::Wide => 3.2,
+                        };
+                        kit.hole(card, share(1.0), None, Shows(tile), |hole| {
+                            label(kit, hole, title, size, 1.4);
+                        });
+                        kit.mark(card, &[goal], Marked::Card);
+                    });
+                }
             });
         });
     });
 }
 
-/// Of the two tiles on the side.
+/// Of the tile on the side.
 fn small_title(format: Format) -> f32 {
     match format {
         Format::Wide | Format::Square => 5.4,
@@ -163,7 +184,7 @@ fn title_size(format: Format) -> f32 {
     match format {
         Format::Wide => 7.6,
         Format::Square => 4.4,
-        Format::Tall => 4.4,
+        Format::Tall => 5.0,
     }
 }
 
@@ -182,21 +203,21 @@ fn choice(
     let row = Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
+        // A long name has a line of its own in a narrow tile.
+        flex_wrap: FlexWrap::Wrap,
         column_gap: vmin(1.4),
+        row_gap: vmin(0.8),
         margin: UiRect::top(vmin(1.2)),
         ..default()
     };
     let size = match format {
         Format::Square => 2.7,
-        Format::Tall | Format::Wide => 3.4,
-    };
-    let name = language.of(&offer.cup().name);
-    let race = match format {
-        Format::Square => name.to_owned(),
-        Format::Tall | Format::Wide => format!("{}, {name}", texts.grand_prix),
+        Format::Tall => 2.9,
+        Format::Wide => 3.4,
     };
     card.spawn((Part::Choice, row)).with_children(|row| {
-        row.spawn(kit.text(race, size));
+        let name = kit.text(language.of(&offer.cup().name), size);
+        row.spawn((name, TextLayout::no_wrap()));
         kit.button(row, texts.change, Goal::Change, ());
     });
 }
@@ -236,7 +257,7 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             };
             // The hole is too low for it beside the title.
             if format != Format::Tall {
-                doors(kit, hole, corner, texts);
+                races(kit, hole, corner, texts);
             }
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
@@ -252,14 +273,6 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         margin: UiRect::top(vmin(1.6)),
         ..default()
     };
-    if format == Format::Tall {
-        let above = Node {
-            margin: UiRect::top(vmin(1.6)),
-            justify_content: JustifyContent::FlexEnd,
-            ..default()
-        };
-        doors(kit, card, above, texts);
-    }
     card.spawn(foot).with_children(|foot| {
         let grows = Node {
             flex_grow: 1.0,
@@ -272,26 +285,33 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             Format::Tall | Format::Wide => 3.4,
         };
         foot.spawn((Part::Grid, kit.text("", size), grows));
+        if format == Format::Tall {
+            races(kit, foot, Node::default(), texts);
+        }
         for (label, more) in [("−", -1), ("+", 1)] {
             kit.button(foot, label, Goal::Karts(more), Part::Resize);
         }
     });
 }
 
-/// The buttons that open the garage and the races that are over.
-fn doors(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
-    let row = Node {
-        column_gap: vmin(1.6),
-        ..node
-    };
-    parent.spawn(row).with_children(|row| {
-        for (label, goal) in [(texts.karts, GARAGE), (texts.races, RACES)] {
-            row.spawn(Node::default()).with_children(|place| {
-                kit.button(place, label, goal, ());
-                kit.mark(place, &[goal], Marked::Hole);
-            });
-        }
+/// The button of the races that are over.
+fn races(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
+    parent.spawn(node).with_children(|place| {
+        kit.button(place, texts.races, RACES, ());
+        kit.mark(place, &[RACES], Marked::Hole);
     });
+}
+
+/// At the bottom of a hole.
+fn label(kit: &Kit, hole: &mut ChildSpawnerCommands, title: &str, size: f32, bottom: f32) {
+    let below = Node {
+        top: auto(),
+        bottom: vmin(bottom),
+        justify_content: JustifyContent::Center,
+        ..cardboard::whole()
+    };
+    hole.spawn(below)
+        .with_children(|below| kit.sticker(below, title, size, ()));
 }
 
 fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: [&str; 2]) {
@@ -313,14 +333,7 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
             ..default()
         };
         kit.hole(parent, half, None, (Target(goal), Shows(tile)), |half| {
-            let below = Node {
-                top: auto(),
-                bottom: vmin(bottom),
-                justify_content: JustifyContent::Center,
-                ..cardboard::whole()
-            };
-            half.spawn(below)
-                .with_children(|below| kit.sticker(below, title, size, ()));
+            label(kit, half, title, size, bottom);
             kit.mark(half, &[goal], Marked::Hole);
         });
     }

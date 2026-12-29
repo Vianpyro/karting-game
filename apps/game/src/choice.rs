@@ -104,7 +104,7 @@ pub(crate) fn read_catalogue(app: &mut App) {
     }
 }
 
-fn read(steps: Steps, last: Option<&Choice>) -> Result<Offer, CatalogError> {
+pub(crate) fn read(steps: Steps, last: Option<&Choice>) -> Result<Offer, CatalogError> {
     let catalog = Catalog::of_the_game(steps.drafts())?;
     Ok(Offer::new(catalog, steps, last))
 }

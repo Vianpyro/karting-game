@@ -146,7 +146,7 @@ impl Next<'_> {
         let everyone: Vec<_> = room.stations.iter().flatten().collect();
         let count = everyone
             .iter()
-            .filter(|one| one.readiness() == Readiness::Ready)
+            .filter(|one| one.stance.readiness() == Readiness::Ready)
             .count();
         let is_whole = self.picture.as_deref() == Some(&Picture::Whole);
         let mut here = players.iter().enumerate();
