@@ -55,6 +55,7 @@ pub(super) fn plugin(app: &mut App) {
                 portraits::gather,
                 ask,
                 pose,
+                portraits::frame,
                 choose,
                 film,
                 prepare,

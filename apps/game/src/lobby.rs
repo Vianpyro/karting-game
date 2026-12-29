@@ -97,7 +97,7 @@ pub fn plugin(app: &mut App) {
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
                     (code::tell, leave::tell, releases::tell),
-                    (people::list, portraits::frame),
+                    people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
                 )
                     .after(Follow)
