@@ -10,7 +10,7 @@ mod fork;
 mod road;
 mod track;
 
-pub use barrier::{Barrier, Stretch, WayOut};
+pub use barrier::{Barrier, WayOut};
 pub use build::{Tunnel, Wall};
 pub use catalog::{Catalog, CatalogError, Cup, CupId, Drafts, Entry, Name, Release, TrackId};
 pub use track::{Place, Sample, Spot, Strip, Track, TrackError, Way};

@@ -172,12 +172,12 @@ impl Body {
     pub(crate) fn hit_barriers(&mut self, chassis: &Chassis, track: &Track) -> Option<f32> {
         let mut fastest = None;
         for barrier in track.barriers() {
-            let Some(part) = barrier.near(self.position) else {
+            if !barrier.is_near(self.position) {
                 continue;
-            };
+            }
             let corners = chassis.corners.map(|corner| self.orientation * corner);
             let enters = corners.into_iter().filter_map(|arm| {
-                let WayOut { normal, depth } = part.way_out(self.position + arm)?;
+                let WayOut { normal, depth } = barrier.way_out(self.position + arm)?;
                 Some((arm, normal, depth))
             });
             let Some((arm, normal, depth)) = enters.max_by(|a, b| a.2.total_cmp(&b.2)) else {
@@ -223,16 +223,13 @@ impl Body {
         if into <= 0.0 {
             return;
         }
+        let turn = into * WALL_TURN;
         // Counterclockwise when the wall is to the right.
-        let side = if facing.cross(normal).y < 0.0 {
-            -1.0
+        self.spin.y = if facing.cross(normal).y < 0.0 {
+            self.spin.y.min(-turn)
         } else {
-            1.0
+            self.spin.y.max(turn)
         };
-        let wanted = side * into * WALL_TURN;
-        if (wanted - self.spin.y) * side > 0.0 {
-            self.spin.y = wanted;
-        }
     }
 }
 
@@ -279,6 +276,85 @@ mod tests {
     fn energy(body: &Body) -> f32 {
         let spin = body.orientation.inverse() * body.spin;
         of_the_weight(body).length_squared() + (spin * spin * CHASSIS.inertia).element_sum()
+    }
+
+    fn walled() -> Track {
+        let cell = r#"{ shape = "straight", right = "wall" },"#.repeat(8);
+        let from = r#"{ cell = [0, 0], facing = "north" }"#;
+        Track::parse(&format!(
+            "theme = \"test\"\n[lap]\nfrom = {from}\npieces = [{cell}]"
+        ))
+        .unwrap()
+    }
+
+    /// Slides into the wall on the right with its back first, this far in it.
+    fn against_the_wall(depth: f32) -> (Body, Vec3) {
+        let mut body = Body::at_rest(&walled().at(80.0));
+        body.orientation = Quat::from_rotation_y(0.3) * body.orientation;
+        body.velocity = Vec3::new(6.0, 0.0, -15.0);
+        let arms = CHASSIS.corners.map(|corner| body.orientation * corner);
+        let corner = arms.into_iter().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+        // The road is 6.5 m wide on each side, then the verge.
+        body.position.x = 8.5 + depth - corner.x;
+        (body, corner)
+    }
+
+    #[test]
+    fn a_wall_gives_back_some_speed_and_rubs_the_rest() {
+        let (before, corner) = against_the_wall(0.1);
+        let mut after = before;
+        let hit = after.hit_barriers(CHASSIS, &walled());
+        assert!((hit.unwrap() - 6.0).abs() < 1e-3, "{hit:?}");
+        let moved = after.position - before.position;
+        assert!(moved.distance(Vec3::NEG_X * 0.1) < 1e-3, "{moved}");
+        let centre = before.orientation * CHASSIS.centre_of_gravity;
+        let arm = corner.with_y(centre.y);
+        let push = 6.0 * (1.0 + WALL_REBOUND) / before.yields(arm, Vec3::NEG_X, CHASSIS);
+        let gained = of_the_weight(&after) - of_the_weight(&before);
+        let expected = Vec3::new(-push, 0.0, WALL_RUB * push);
+        assert!(gained.distance(expected) < 1e-3, "{gained} {expected}");
+        assert!(after.spin.with_y(0.0).length() < 1e-3, "{}", after.spin);
+        // Nothing touches it once it is out.
+        assert_eq!(after.hit_barriers(CHASSIS, &walled()), None);
+    }
+
+    #[test]
+    fn a_kart_that_faces_a_wall_is_turned_along_it() {
+        let turned = |towards: f32, spin: f32| {
+            let mut body = Body::at_rest(&walled().at(80.0));
+            body.orientation = Quat::from_rotation_y(towards) * body.orientation;
+            body.spin.y = spin;
+            body.turn_along(Vec3::NEG_X);
+            body.spin.y
+        };
+        // Half towards the wall, forwards then backwards.
+        let half = std::f32::consts::FRAC_PI_6;
+        assert!((turned(-half, 0.0) - WALL_TURN / 2.0).abs() < 1e-3);
+        assert!((turned(half - std::f32::consts::PI, 0.0) + WALL_TURN / 2.0).abs() < 1e-3);
+        assert_eq!(turned(-half, 4.0), 4.0);
+        assert!((turned(-half, -4.0) - WALL_TURN / 2.0).abs() < 1e-3);
+        assert_eq!(turned(half, 0.5), 0.5);
+    }
+
+    #[test]
+    fn a_kart_over_a_jump_leans_back_to_the_road() {
+        let road = walled().at(80.0);
+        let mut body = Body::at_rest(&road);
+        body.orientation = Quat::from_rotation_x(-0.2) * body.orientation;
+        let up = body.orientation * Vec3::Y;
+        // It dives, and turns to a side, which it may go on doing.
+        body.spin = Vec3::X * -1.0 + up * 0.7;
+        let before = body.spin;
+        body.follow_jump(&road);
+        let turning = up * before.dot(up);
+        let wanted = turning + Vec3::X * 0.2_f32.sin() * JUMP_LEAN;
+        let expected = before + (wanted - before) * JUMP_HOLD * STEP;
+        assert!(
+            body.spin.distance(expected) < 1e-3,
+            "{} {expected}",
+            body.spin
+        );
+        assert!(body.spin.x > before.x);
     }
 
     #[test]

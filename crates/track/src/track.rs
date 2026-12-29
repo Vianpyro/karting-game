@@ -264,10 +264,6 @@ impl Track {
                 orient(&road, next, along)?
             }
         };
-        let turns = match route {
-            Route::Circuit => 0..count,
-            Route::Stage => TURN_REACH..count + 1 - TURN_REACH,
-        };
         let track = Self {
             theme,
             route,
@@ -281,7 +277,10 @@ impl Track {
             barriers: Vec::new(),
             gaps: Vec::new(),
         };
-        if let Some(i) = turns_too_tight(&track.samples, turns) {
+        // No piece is too tight, and only circuits are made of points.
+        if route == Route::Circuit
+            && let Some(i) = turns_too_tight(&track.samples, 0..count)
+        {
             return Err(TrackError::TurnTooTight(i as f32 * track.spacing()));
         }
         track.check_crossings()?;

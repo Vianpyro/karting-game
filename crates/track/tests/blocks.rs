@@ -457,6 +457,23 @@ fn a_road_keeps_climbing_up_to_a_jump_and_comes_down_after_it() {
 }
 
 #[test]
+fn a_ramp_in_two_pieces_ends_steeper_than_it_starts() {
+    let climb = |rise: i32| straight(&format!(", rise = {rise}"));
+    let cells = [plain(4), vec![climb(1), climb(3), jump(1, "")], plain(4)].concat();
+    let track = lap(&cells).unwrap();
+    // 0.1 then 0.3 on average, which meet at 0.15.
+    let lip = track.at(119.6).forward;
+    assert!((lip.y / -lip.z - 0.375).abs() < 0.01, "{lip}");
+}
+
+#[test]
+fn a_jump_may_be_two_cells_long() {
+    let track = lap(&[plain(4), vec![jump(2, "")], plain(4)].concat()).unwrap();
+    let ground = [79.0, 81.0, 119.0, 121.0].map(|at: f32| track.has_ground(at.into()));
+    assert_eq!(ground, [true, false, false, true]);
+}
+
+#[test]
 fn a_kart_lost_at_a_jump_gets_its_run_up_back() {
     let track = with_jump();
     let back = |distance: f32| track.way_back(distance.into()).distance;
@@ -466,6 +483,7 @@ fn a_kart_lost_at_a_jump_gets_its_run_up_back() {
         (70.0, 20.0),
         (81.0, 20.0),
         (85.0, 85.0),
+        (5.0, 5.0),
     ] {
         assert!((back(lost) - expected).abs() < 0.01, "{lost}");
     }
@@ -515,17 +533,22 @@ fn refuses_each_invalid_jump() {
     }
     let soon = [plain(1), vec![jump(1, "")], plain(3)].concat();
     assert!(matches!(refused(&soon), TrackError::NoRunUp(at) if (at - 20.0).abs() < 0.1));
-    let on_the_grid = [stadium([&plain(3), &plain(2)]), vec![jump(1, "")]].concat();
-    assert!(matches!(
-        lap(&on_the_grid),
-        Err(TrackError::TouchesItself(..) | TrackError::NoRunUp(_))
-    ));
+    let bends = || vec![turn("right", 2, ""); 2];
+    let end = vec![STRAIGHT.to_owned(), STRAIGHT.to_owned(), jump(1, "")];
+    let on_the_grid = [plain(3), bends(), plain(6), bends(), end].concat();
+    assert!(matches!(lap(&on_the_grid), Err(TrackError::NoRunUp(_))));
     let twice = [plain(3), vec![jump(1, ""); 2], plain(3)].concat();
     assert_eq!(refused(&twice), TrackError::Jump(4));
     let bend = || vec![turn("right", 1, "")];
     let soon = [bend(), vec![jump(1, "")], plain(5), bend()].concat();
     let fork = cut(&fork(MOUTH, "", &soon));
     assert!(matches!(fork, Err(TrackError::Fork(0, e)) if matches!(*e, TrackError::NoRunUp(_))));
+    let into_the_lap = [shorter(&plain(4)), vec![jump(1, "")]].concat();
+    let fork = cut(&self::fork(MOUTH, "", &into_the_lap));
+    assert!(
+        matches!(&fork, Err(TrackError::Fork(0, e)) if matches!(**e, TrackError::NoRunUp(_))),
+        "{fork:?}"
+    );
 }
 
 /// 200 m straight ahead.
@@ -577,6 +600,23 @@ fn nothing_goes_on_beyond_the_ends_of_a_stage() {
 }
 
 #[test]
+fn a_kart_near_an_end_of_a_stage_is_not_placed_at_the_other() {
+    let bend = vec![turn("right", 2, "")];
+    let track = lap(&[plain(4), bend, plain(4)].concat()).unwrap();
+    let from_end = |metres: f32, inside: f32| {
+        let distance = track.length() - metres;
+        (track.at(distance).across(inside), distance)
+    };
+    for ((point, distance), inside) in [(from_end(5.0, 3.0), 3.0), (from_end(5.0, -3.0), -3.0)] {
+        let place = track.place(point, distance);
+        assert!((place.distance - distance).abs() < 0.01, "{place:?}");
+        assert!((place.offset - inside).abs() < 0.01, "{place:?}");
+    }
+    let place = track.place(track.at(4.0).across(3.0), 0.0);
+    assert!((place.distance - 4.0).abs() < 0.01, "{place:?}");
+}
+
+#[test]
 fn a_stage_refuses_what_its_ends_do_not_leave_room_for() {
     let jumps = |before: usize, after: usize| {
         lap(&[plain(before), vec![jump(1, "")], plain(after)].concat())
@@ -606,7 +646,7 @@ fn a_wall_stops_what_comes_from_the_road_and_from_behind() {
     // The road is 6.5 m wide on each side, then the verge.
     let way_out = |x: f32, y: f32, z: f32| {
         let at = Vec3::new(x, y, z);
-        barrier.near(at).and_then(|part| part.way_out(at))
+        barrier.is_near(at).then(|| barrier.way_out(at)).flatten()
     };
     let from_the_road = way_out(8.8, 0.5, -40.0).unwrap();
     assert!((from_the_road.depth - 0.3).abs() < 1e-3);
@@ -620,9 +660,11 @@ fn a_wall_stops_what_comes_from_the_road_and_from_behind() {
     let middle = way_out(10.0, 0.5, -40.0).unwrap();
     assert!((middle.depth - 1.5).abs() < 1e-3 && middle.normal.x.abs() > 0.99);
     // It goes from 20 to 80 m, that is from -10 to -70.
-    let its_end = way_out(10.0, 0.5, -11.8).unwrap();
-    assert!((0.5..1.8).contains(&its_end.depth), "{its_end:?}");
-    assert!(its_end.normal.z > 0.99);
+    for (z, away) in [(-11.0, 1.0), (-69.0, -1.0)] {
+        let its_end = way_out(10.0, 0.5, z).unwrap();
+        assert!((0.5..=1.01).contains(&its_end.depth), "{its_end:?}");
+        assert!(its_end.normal.z * away > 0.99);
+    }
     for (x, y, z) in [
         (8.4, 0.5, -40.0),
         (11.6, 0.5, -40.0),
@@ -631,8 +673,18 @@ fn a_wall_stops_what_comes_from_the_road_and_from_behind() {
     ] {
         assert_eq!(way_out(x, y, z), None, "{x} {y} {z}");
     }
-    let is_near = |x: f32, z: f32| barrier.near(Vec3::new(x, 0.0, z)).is_some();
+    let is_near = |x: f32, z: f32| barrier.is_near(Vec3::new(x, 0.0, z));
     assert!(is_near(6.6, -40.0) && !is_near(6.4, -40.0) && !is_near(10.0, 90.0));
+}
+
+#[test]
+fn a_wall_pushes_square_what_is_in_its_middle() {
+    let walled = straight(r#", right = "wall""#);
+    let from = "cell = [0, 0], facing = \"east\"";
+    let track = Track::parse(&file(from, &vec![walled; 8], "")).unwrap();
+    let at = Vec3::new(40.0, 0.5, 10.0);
+    let out = track.barriers()[0].way_out(at).unwrap();
+    assert!(out.normal.z.abs() > 0.99, "{out:?}");
 }
 
 #[test]
@@ -642,10 +694,7 @@ fn both_sides_of_a_tunnel_stop_karts() {
     assert_eq!(track.barriers().len(), 2);
     for x in [-8.7, 8.7] {
         let at = Vec3::new(x, 1.0, -30.0);
-        let found = track
-            .barriers()
-            .iter()
-            .filter_map(|b| b.near(at)?.way_out(at));
+        let found = track.barriers().iter().filter_map(|b| b.way_out(at));
         let found: Vec<_> = found.collect();
         assert_eq!(found.len(), 1);
         assert!((found[0].depth - 0.2).abs() < 1e-3 && found[0].normal.x * x < 0.0);

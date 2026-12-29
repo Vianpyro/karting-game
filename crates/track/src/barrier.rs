@@ -6,8 +6,6 @@ use crate::track::{COARSE, Sample};
 
 /// No part of a kart is further from its position.
 const REACH: f32 = 2.0;
-/// Segments on each side of the closest one that a kart can touch too.
-const AROUND: usize = 2;
 
 /// Stands on the floor along a line, with round ends.
 #[derive(Clone, Debug)]
@@ -17,13 +15,6 @@ pub struct Barrier {
     half: f32,
     low: Vec2,
     high: Vec2,
-}
-
-/// The part of a barrier that a kart may touch.
-#[derive(Clone, Copy, Debug)]
-pub struct Stretch<'a> {
-    line: &'a [Vec3],
-    half: f32,
 }
 
 /// The quickest way out of a barrier.
@@ -42,14 +33,13 @@ impl Barrier {
     ) -> Option<Self> {
         let half = thickness / 2.0;
         let road: Vec<_> = road.map(middle).collect();
-        let ends = [*road.first()?, *road.last()?].map(|end| end.xz());
-        let is_inside = |at: &&Vec3| ends.iter().all(|end| end.distance(at.xz()) >= half);
+        let last = road.last().copied();
+        let mut line: Vec<_> = road.into_iter().step_by(COARSE).chain(last).collect();
         // The round ends stop where the wall does.
-        let inside: Vec<_> = road.iter().filter(is_inside).copied().collect();
-        let last = inside.len().checked_sub(1)?;
-        let picked = inside.iter().enumerate();
-        let picked = picked.filter(|(i, _)| i.is_multiple_of(COARSE) || *i == last);
-        let line: Vec<_> = picked.map(|(_, at)| *at).collect();
+        for _ in 0..2 {
+            shorten(&mut line, half);
+            line.reverse();
+        }
         let flat = || line.iter().map(|at| at.xz());
         let (low, high) = (
             flat().fold(Vec2::MAX, Vec2::min) - half,
@@ -63,28 +53,12 @@ impl Barrier {
         })
     }
 
-    /// What a kart at this position may touch.
-    pub fn near(&self, position: Vec3) -> Option<Stretch<'_>> {
+    /// Whether a kart at this position may touch it, which is quicker than looking for the way out.
+    pub fn is_near(&self, position: Vec3) -> bool {
         let at = position.xz();
-        if (at + REACH).cmplt(self.low).any() || (at - REACH).cmpgt(self.high).any() {
-            return None;
-        }
-        let whole = Stretch {
-            line: &self.line,
-            half: self.half,
-        };
-        let (closest, on) = whole.closest(at);
-        (on.xz().distance(at) <= self.half + REACH).then(|| {
-            let end = (closest + AROUND + 2).min(self.line.len());
-            Stretch {
-                line: &self.line[closest.saturating_sub(AROUND)..end],
-                half: self.half,
-            }
-        })
+        (at + REACH).cmpge(self.low).all() && (at - REACH).cmple(self.high).all()
     }
-}
 
-impl Stretch<'_> {
     /// None when the point is outside.
     pub fn way_out(&self, point: Vec3) -> Option<WayOut> {
         let (first, on) = self.closest(point.xz());
@@ -123,5 +97,18 @@ impl Stretch<'_> {
             }
         }
         (best.1, best.2)
+    }
+}
+
+/// Takes a length off the start of a line.
+fn shorten(line: &mut Vec<Vec3>, mut by: f32) {
+    while let [first, second, ..] = line[..] {
+        let gap = first.xz().distance(second.xz());
+        if by < gap {
+            line[0] = first.lerp(second, by / gap);
+            return;
+        }
+        by -= gap;
+        line.remove(0);
     }
 }
