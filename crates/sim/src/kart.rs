@@ -309,6 +309,21 @@ impl Kart {
         }
     }
 
+    /// Stops at the walls between where it was and where it is.
+    pub(crate) fn meet_walls(
+        &mut self,
+        before: &Body,
+        Moment { track, chassis, .. }: Moment,
+        report: &mut impl FnMut(KartEvent),
+    ) {
+        if let Some(speed) = self.body.hit_barriers(before, chassis, track) {
+            self.settle();
+            if speed > BUMP {
+                report(KartEvent::Struck(speed));
+            }
+        }
+    }
+
     fn boost(&mut self, seconds: f32, now: Tick) {
         self.boost_until = self.boost_until.max(now.after(seconds));
     }
@@ -469,24 +484,19 @@ impl Kart {
         if flies && input.pedal == Pedal::Brake {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
-        let (from, before) = (self.progress, self.body.position);
+        let (from, before) = (self.progress, self.body);
         let is_jumping = !track.has_ground(from.spot()) || flies && track.is_landing(from.spot());
         // The wheels in front leave the road first, which makes the kart dive.
         if is_jumping && input.acceleration == Acceleration::Automatic {
             self.body.level_with(&footing.road);
         }
         // Wheels that push towards a wall, or that catch the kart when it bounces off, would tip it.
-        let is_near = |barrier: &Barrier| barrier.is_near(before);
+        let is_near = |barrier: &Barrier| barrier.is_near(before.position);
         if self.motion == Motion::Settling && track.barriers().iter().any(is_near) {
             self.body.level_with(&footing.road);
         }
         self.body.move_by(forces.total(), forces.twist, chassis);
-        if let Some(speed) = self.body.hit_barriers(chassis, track) {
-            self.settle();
-            if speed > BUMP {
-                report(KartEvent::Struck(speed));
-            }
-        }
+        self.meet_walls(&before, moment, report);
         let place = track.place(self.body.position, from.spot());
         self.progress.move_to(place.spot(), track);
 
@@ -505,7 +515,7 @@ impl Kart {
                 if matches!(self.motion, Motion::Stranded { .. }) {
                     self.motion = Motion::Rolling;
                 }
-                self.reach_pads(before, moment, report);
+                self.reach_pads(before.position, moment, report);
             }
         }
         if self.progress.laps > from.laps {

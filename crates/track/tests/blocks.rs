@@ -703,6 +703,64 @@ fn a_wall_stops_what_comes_from_the_road_and_from_behind() {
 }
 
 #[test]
+fn what_goes_through_a_wall_in_one_go_comes_back_to_its_side() {
+    let walled = straight(r#", right = "wall""#);
+    let track = along(&[plain(1), vec![walled; 3], plain(2)].concat()).unwrap();
+    let barrier = &track.barriers()[0];
+    // Its middle is 10 m to the right, its top 8 m high, and it goes from -10 to -70 m.
+    let way_back = |from: [f32; 3], to: [f32; 3]| barrier.way_back(from.into(), to.into());
+    let near = |from, to, depth: f32, normal: Vec3| {
+        let out = way_back(from, to).unwrap();
+        assert!((out.depth - depth).abs() < 1e-3, "{out:?}");
+        assert!(out.normal.distance(normal) < 1e-3, "{out:?}");
+    };
+    near([0.0, 0.5, -40.0], [15.0, 0.5, -42.0], 6.5, Vec3::NEG_X);
+    near([15.0, 0.5, -40.0], [9.0, 0.5, -40.0], 2.5, Vec3::X);
+    // It goes down, and meets the wall under its top.
+    near([5.0, 9.0, -40.0], [15.0, 5.0, -40.0], 6.5, Vec3::NEG_X);
+    for (from, to) in [
+        ([0.0, 0.5, -40.0], [9.9, 0.5, -40.0]),
+        ([15.0, 0.5, -40.0], [10.1, 0.5, -40.0]),
+        ([5.0, 11.0, -40.0], [15.0, 7.0, -40.0]),
+        ([0.0, 0.5, -5.0], [15.0, 0.5, -5.0]),
+        ([0.0, 0.5, -75.0], [15.0, 0.5, -75.0]),
+        ([5.0, 0.5, -20.0], [5.0, 0.5, -60.0]),
+    ] {
+        assert_eq!(way_back(from, to), None, "{from:?} {to:?}");
+    }
+    assert!((barrier.half_thickness() - 1.5).abs() < 1e-6);
+    // Its ends are round, so their middles are 1.5 m before.
+    let ends = [-11.5, -68.5].map(|z| Vec3::new(10.0, 8.0, z));
+    for (end, expected) in barrier.ends().into_iter().zip(ends) {
+        assert!(end.distance(expected) < 0.6, "{end}");
+    }
+    let is_beside = |from: f32, to: f32| {
+        barrier.is_beside(Vec3::new(from, 0.0, -40.0), Vec3::new(to, 0.0, -40.0))
+    };
+    assert!(is_beside(0.0, 20.0) && is_beside(20.0, 0.0));
+    assert!(!is_beside(0.0, 6.4) && !is_beside(20.0, 13.6));
+}
+
+#[test]
+fn a_wall_that_climbs_is_as_high_everywhere() {
+    let climbs = straight(r#", rise = 1, right = "wall""#);
+    let falls = straight(r#", rise = -1"#);
+    let track = along(&[plain(2), vec![climbs; 2], vec![falls; 2], plain(2)].concat()).unwrap();
+    let barrier = &track.barriers()[0];
+    for distance in [45.0, 52.0, 60.0, 68.0, 75.0] {
+        let road = track.at(distance);
+        let from = road.across(2.0);
+        let is_stopped = |above: f32| {
+            let height = Vec3::Y * above;
+            barrier
+                .way_back(from + height, road.across(20.0) + height)
+                .is_some()
+        };
+        assert!(is_stopped(7.8) && !is_stopped(8.2), "at {distance} m");
+    }
+}
+
+#[test]
 fn a_wall_pushes_square_what_is_in_its_middle() {
     let walled = straight(r#", right = "wall""#);
     let from = "cell = [0, 0], facing = \"east\"";

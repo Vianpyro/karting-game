@@ -5,6 +5,8 @@ mod chassis;
 mod contact;
 mod entrant;
 mod event;
+#[cfg(test)]
+mod fences;
 mod fingerprint;
 mod kart;
 mod race;

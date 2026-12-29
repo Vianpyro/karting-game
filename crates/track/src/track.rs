@@ -53,7 +53,7 @@ const HALF_BODY: f32 = 1.0;
 const BOXES: RangeInclusive<u8> = 1..=8;
 
 /// Thinner than any road with its verges, which could otherwise hide inside a wall.
-const THICKNESSES: RangeInclusive<f32> = 0.1..=9.0;
+const THICKNESSES: RangeInclusive<f32> = 0.05..=9.0;
 const HEIGHTS: RangeInclusive<f32> = 0.5..=30.0;
 /// Further out, a wall is no longer beside the road.
 const OFFSETS: RangeInclusive<f32> = -50.0..=50.0;
