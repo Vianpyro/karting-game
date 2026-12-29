@@ -55,8 +55,46 @@ impl Barrier {
 
     /// Whether a kart at this position may touch it, which is quicker than looking for the way out.
     pub fn is_near(&self, position: Vec3) -> bool {
-        let at = position.xz();
-        (at + REACH).cmpge(self.low).all() && (at - REACH).cmple(self.high).all()
+        self.is_beside(position, position)
+    }
+
+    /// The same for a kart that goes from one position to another.
+    pub fn is_beside(&self, from: Vec3, to: Vec3) -> bool {
+        let (from, to) = (from.xz(), to.xz());
+        (from.max(to) + REACH).cmpge(self.low).all()
+            && (from.min(to) - REACH).cmple(self.high).all()
+    }
+
+    pub fn half_thickness(&self) -> f32 {
+        self.half
+    }
+
+    /// The middle of its round ends, as high as its top.
+    pub fn ends(&self) -> [Vec3; 2] {
+        [self.line[0], self.line[self.line.len() - 1]]
+    }
+
+    /// The way back to the side of `from`, for what crossed the middle of the barrier to get to `to`.
+    /// None when it did not, or went over the top.
+    pub fn way_back(&self, from: Vec3, to: Vec3) -> Option<WayOut> {
+        let path = to - from;
+        let crossings = self.line.windows(2).filter_map(|pair| {
+            let (start, along) = (pair[0], pair[1] - pair[0]);
+            let (gap, across) = ((start - from).xz(), path.xz().perp_dot(along.xz()));
+            let t = gap.perp_dot(along.xz()) / across;
+            let on = gap.perp_dot(path.xz()) / across;
+            let is_met = (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&on);
+            let is_under = from.y + path.y * t < start.y + along.y * on;
+            (is_met && is_under).then_some((t, start, along))
+        });
+        let (_, start, along) = crossings.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let square = along.cross(Vec3::Y).normalize();
+        let is_behind = (from - start).dot(square) < 0.0;
+        let normal = if is_behind { -square } else { square };
+        Some(WayOut {
+            normal,
+            depth: self.half - (to - start).dot(normal),
+        })
     }
 
     /// None when the point is outside.

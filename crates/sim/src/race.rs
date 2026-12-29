@@ -120,26 +120,36 @@ impl Race {
     /// is not asked, and coasts.
     pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) -> Vec<Event> {
         let mut events = Vec::new();
-        for (index, (kart, tuning)) in self.karts.iter_mut().zip(&self.suited).enumerate() {
+        let now = self.tick;
+        let moment = |id: KartId| Moment {
+            track: &self.track,
+            tuning: &self.suited[id.0],
+            chassis: vehicle_in(&self.grid, id).chassis(),
+            start: START,
+            now,
+        };
+        for (index, kart) in self.karts.iter_mut().enumerate() {
             let id = KartId(index);
-            let moment = Moment {
-                track: &self.track,
-                tuning,
-                chassis: vehicle_in(&self.grid, id).chassis(),
-                start: START,
-                now: self.tick,
-            };
             let input = match kart.finished {
                 Some(_) => DriveInput::default(),
                 None => input(id),
             };
-            kart.step(input, moment, &mut |event| {
+            kart.step(input, moment(id), &mut |event| {
                 events.push(Event::Kart(id, event));
             });
         }
         let vehicle = |id| vehicle_in(&self.grid, id);
         let bounce = self.tuning.bounce;
-        collide(&mut self.karts, vehicle, bounce, self.tick, &mut events);
+        let before: Vec<_> = self.karts.iter().map(|kart| kart.body).collect();
+        collide(&mut self.karts, vehicle, bounce, now, &mut events);
+        for (index, (kart, before)) in self.karts.iter_mut().zip(&before).enumerate() {
+            let id = KartId(index);
+            if kart.body.position != before.position {
+                kart.meet_walls(before, moment(id), &mut |event| {
+                    events.push(Event::Kart(id, event));
+                });
+            }
+        }
         self.tick.0 += 1;
         for (index, kart) in self.karts.iter_mut().enumerate() {
             if kart.finished.is_none() && kart.progress().laps >= LAPS {
