@@ -1,4 +1,5 @@
 use glam::Vec3;
+use input::Acceleration;
 use sim::{KART_RADIUS, Kart, KartId, Motion, Race};
 use track::{Sample, Spot, Track, Way};
 
@@ -13,10 +14,14 @@ const FORESIGHT: f32 = 0.7;
 /// The speed is decided by the turns ahead, each measured over this many metres.
 const TURN: f32 = 8.0;
 const TURNS: usize = 4;
+/// Share of the speed at which a kart takes off from a crest that a fast bot allows itself.
+const CREST: f32 = 0.7;
 /// Room kept between the centre of the kart and the side of the road.
 const MARGIN: f32 = 1.3;
 /// Another kart is avoided from this far.
 const CAUTION: f32 = 14.0;
+/// Or from this many seconds before reaching it, when that is further.
+const WARNING: f32 = 1.3;
 /// And from this far even if it is not slower.
 const NEAR: f32 = 4.0;
 /// Between the middles of two karts side by side. The widest measure 1.92 m over their wheels.
@@ -81,16 +86,25 @@ impl<'a> Road<'a> {
         let grip = turning.drift + turning.tighter / 2.0;
         let mut from = self.here.forward;
         let mut sharpest = f32::EPSILON;
+        let mut crest = f32::EPSILON;
         for turn in 1..=TURNS {
             let to = self.ahead(turn as f32 * TURN).forward;
             sharpest = sharpest.max(angle(from, to).abs() / TURN);
+            crest = crest.max((from.y.asin() - to.y.asin()) / TURN);
             from = to;
         }
+        let top = match self.style.acceleration {
+            Acceleration::Automatic => tuning.top_speed,
+            // Going round another kart takes a steady hand.
+            Acceleration::Manual if self.to_avoid().next().is_some() => tuning.top_speed,
+            Acceleration::Manual => {
+                let flies = (tuning.gravity / crest).sqrt();
+                tuning.open_speed.min(CREST * flies)
+            }
+        };
         // What tips the kart grows with the square of its speed.
         let upright = (turning.upright * self.speed / sharpest).sqrt();
-        (grip / sharpest)
-            .min(upright)
-            .min(tuning.top_speed * self.style.pace)
+        (grip / sharpest).min(upright).min(top * self.style.pace)
     }
 
     fn ahead(&self, metres: f32) -> Sample {
@@ -98,27 +112,34 @@ impl<'a> Road<'a> {
         track.at(way_on(track, self.kart, self.style, metres))
     }
 
-    /// Its lane, or a free one beside the kart that is on it.
-    fn beside_others(&self, lane: f32, room: f32) -> f32 {
+    /// How far ahead and across the road the karts to avoid are.
+    fn to_avoid(&self) -> impl Iterator<Item = (f32, f32)> {
         let me = self.kart.body();
-        let across =
-            |kart: &Kart, road: Sample| (kart.body().position - road.position).dot(road.right);
         let others = self.race.karts().filter(|(id, _)| *id != self.id);
-        let close = others.filter_map(|(_, other)| {
+        others.filter_map(move |(_, other)| {
             let ahead = (other.body().position - me.position).dot(me.facing());
             let closing = self.speed - other.body().speed();
             is_close(ahead, closing).then(|| {
                 let road = self.race.track().at(other.progress().spot());
                 (ahead, across(other, road))
             })
-        });
-        free_lane(lane, across(self.kart, self.here), room, close)
+        })
     }
+
+    /// Its lane, or a free one beside the kart that is on it.
+    fn beside_others(&self, lane: f32, room: f32) -> f32 {
+        free_lane(lane, across(self.kart, self.here), room, self.to_avoid())
+    }
+}
+
+fn across(kart: &Kart, road: Sample) -> f32 {
+    (kart.body().position - road.position).dot(road.right)
 }
 
 /// Whether a kart this far ahead has to be avoided, `closing` being how fast it gets closer.
 fn is_close(ahead: f32, closing: f32) -> bool {
-    (-KART_RADIUS..NEAR).contains(&ahead) || (NEAR..CAUTION).contains(&ahead) && closing > 0.0
+    (-KART_RADIUS..NEAR).contains(&ahead)
+        || (NEAR..CAUTION.max(closing * WARNING)).contains(&ahead) && closing > 0.0
 }
 
 /// The lane to take on a road with this much room on each side. `others` are the distances ahead
@@ -267,6 +288,43 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
     }
 
     #[test]
+    fn a_bold_bot_goes_faster_until_it_has_to_go_round_another_kart() {
+        let mut race = ring(2, "");
+        place(&mut race, 0, 0.0);
+        place(&mut race, 1, 100.0);
+        assert_eq!(road(&race, 1, 0.0, 20.0).fastest(), 0.9 * 38.0);
+        place(&mut race, 0, 112.0);
+        assert_eq!(road(&race, 1, 0.0, 20.0).fastest(), 0.9 * 25.0);
+    }
+
+    #[test]
+    fn a_bold_bot_slows_down_before_it_would_take_off() {
+        let coaster = include_str!("../../../tracks/coaster.toml");
+        let track = Arc::new(Track::parse(coaster).unwrap());
+        let grid = GridSize::new(2).unwrap();
+        let mut race = Race::new(track.clone(), grid, Tuning::default());
+        place(&mut race, 0, 0.0);
+        let climb = |at: f32| {
+            let forward = track.at(at).forward;
+            forward.y.atan2(forward.x.hypot(forward.z))
+        };
+        let mut slowed = 0;
+        for at in (60..track.length() as usize - 60).step_by(7) {
+            let at = at as f32;
+            place(&mut race, 1, at);
+            let crest = (0..4)
+                .map(|i| at + 8.0 * i as f32)
+                .map(|from| (climb(from) - climb(from + 8.0)) / 8.0)
+                .fold(0.0, f32::max);
+            let flat = road(&race, 1, 0.0, 20.0).fastest();
+            let allowed = 0.9 * 0.7 * (28.0 / crest).sqrt();
+            assert!(flat <= allowed * 1.001, "{flat} at {at} m, not {allowed}");
+            slowed += u32::from(is_near(flat, allowed));
+        }
+        assert!(slowed > 5, "{slowed}");
+    }
+
+    #[test]
     fn a_turn_slows_a_kart_before_it_comes() {
         let house = include_str!("../../../tracks/house.toml");
         let track = Arc::new(Track::parse(house).unwrap());
@@ -319,7 +377,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
 
     #[test]
     fn slower_karts_ahead_are_avoided() {
-        let close = |cases: [(f32, f32); 7]| cases.map(|(ahead, closing)| is_close(ahead, closing));
+        let close = |cases: [(f32, f32); 9]| cases.map(|(ahead, closing)| is_close(ahead, closing));
         let cases = [
             (13.0, 1.0),
             (15.0, 1.0),
@@ -328,8 +386,11 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             (5.0, -1.0),
             (-0.5, -1.0),
             (-1.0, 1.0),
+            (25.0, 20.0),
+            (27.0, 20.0),
         ];
-        assert_eq!(close(cases), [true, false, false, true, false, true, false]);
+        let expected = [true, false, false, true, false, true, false, true, false];
+        assert_eq!(close(cases), expected);
     }
 
     #[test]

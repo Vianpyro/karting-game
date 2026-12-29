@@ -1,3 +1,4 @@
+use input::Acceleration;
 use sim::KartId;
 use track::GRID_PLACES;
 
@@ -12,6 +13,8 @@ pub(crate) struct Style {
     pub(crate) kart: u32,
     /// Its line, from -1.0 on the left side of the road to 1.0 on the right.
     pub(crate) lane: f32,
+    /// Every other bot accelerates by hand, so that players of both kinds have someone to race.
+    pub(crate) acceleration: Acceleration,
     /// Share of the top speed it drives at.
     pub(crate) pace: f32,
     /// When it presses drift before the start, 1.0 being the earliest that gives a boost.
@@ -24,6 +27,11 @@ impl Style {
         Self {
             kart,
             lane: between(-0.7, 0.7, 0),
+            acceleration: if kart.is_multiple_of(2) {
+                Acceleration::Automatic
+            } else {
+                Acceleration::Manual
+            },
             pace: between(slowest, 1.0, 1),
             reaction: between(0.3, 1.5, 2),
         }
@@ -82,6 +90,16 @@ mod tests {
             assert!(lanes.iter().filter(|lane| *lane * side > 0.2).count() >= 2);
             assert!(lanes.iter().all(|lane| lane * side <= 0.7));
         }
+    }
+
+    #[test]
+    fn half_of_the_bots_accelerate_by_hand() {
+        let by_hand = |styles: Styles| {
+            let bold = |style: &&Style| style.acceleration == Acceleration::Manual;
+            styles.0.iter().filter(bold).count()
+        };
+        assert_eq!(by_hand(Styles::of_the_grid()), GRID_PLACES / 2);
+        assert_eq!(by_hand(Styles::drawn(7)), GRID_PLACES / 2);
     }
 
     #[test]

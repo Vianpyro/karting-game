@@ -27,12 +27,12 @@ With manual acceleration, the engine pushes as before up to about 23 m/s. It the
 
 A boost adds as much to a fast kart as to one at 25 m/s. Without that, a boost would have braked a kart that was already above 33 m/s.
 
-Bots drive with automatic acceleration. The two new values can be changed during a race with the tuning tools, like the others.
+Every other bot accelerates by hand, so that players of both kinds have someone to race. It aims for the open speed when its way is free. It slows down before a crest that would throw it off the road, and while it goes round another kart. In a drift it holds back as automatic acceleration does, or the kart would roll over. The two new values can be changed during a race with the tuning tools, like the others.
 
 === Consequences
 
 - Driven by bots that never tip in a drift, a race around the house takes 83 to 88 s with manual acceleration, depending on the vehicle. It takes 96 to 101 s with automatic acceleration.
-- A player who measures the accelerator beats the bots more easily.
+- In a race of ten bots around the house, those who accelerate by hand finish about ten seconds before the others.
 - A manual drift can already roll a kart over (#adr("0037")). It does so sooner at these speeds.
 - The version of the rooms and the format of the recordings go up.
 
