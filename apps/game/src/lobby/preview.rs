@@ -1387,6 +1387,7 @@ pub(in crate::lobby) mod tests {
         );
         live_until(&mut app, track(2, 0), |_| {});
         assert!(race_is_on(&app, "# t2\n"));
+        pass(&mut app, TURN);
         live_until(&mut app, track(2, 1), |_| {});
         assert!(race_is_on(&app, "# t3\n"));
 
