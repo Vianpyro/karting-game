@@ -40,7 +40,7 @@ impl Broadcast {
     pub fn follow(&mut self, race: &Race, players: &[KartId], is_clear: impl Clear) {
         let now = race.tick();
         let age = now.since(self.draft.moments[0].race.tick());
-        if !(0..=2 * LIFE as i64).contains(&age) {
+        if !(0..=AHEAD as i64).contains(&age) {
             // The server moved the race.
             self.draft = foresee(race);
         }
@@ -146,6 +146,7 @@ mod tests {
         let players = [kart(3)];
         let (mut shots, mut ages) = (Vec::new(), Vec::new());
         let (mut spent, mut most) = (Duration::ZERO, 0);
+        let mut foreseen = None;
         const WATCHED: u32 = 30 * TICKS_PER_SECOND;
         for tick in 1..=WATCHED {
             step(&mut race);
@@ -155,6 +156,9 @@ mod tests {
             spent += begun.elapsed();
             let grown = broadcast.draft.moments.len().saturating_sub(before);
             most = most.max(grown);
+            if !broadcast.outlook.is_empty() {
+                foreseen.get_or_insert(tick);
+            }
             match broadcast.shot() {
                 None => assert!(tick <= LIFE as u32 + BEAT, "nothing at {tick}"),
                 Some(shot) => {
@@ -168,6 +172,7 @@ mod tests {
         }
         println!("{:?} a tick, {} shots", spent / WATCHED, shots.len());
         assert!(most <= HASTE);
+        assert!(foreseen.is_some_and(|tick| tick <= 62), "{foreseen:?}");
         assert!((4..=13).contains(&shots.len()), "{}", shots.len());
         assert!(ages.into_iter().fold(0.0, f32::max) <= LONGEST + 0.6);
     }
