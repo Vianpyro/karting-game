@@ -160,7 +160,8 @@ fn small_title(format: Format) -> f32 {
 fn title_size(format: Format) -> f32 {
     match format {
         Format::Wide => 7.6,
-        Format::Square | Format::Tall => 5.0,
+        Format::Square => 4.4,
+        Format::Tall => 5.0,
     }
 }
 

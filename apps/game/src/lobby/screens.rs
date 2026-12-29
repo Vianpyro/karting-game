@@ -18,7 +18,7 @@ use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::Panel;
 use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
-use crate::cardboard::{EDGE, Tiled};
+use crate::cardboard::{EDGE, Sheet, Tiled};
 use crate::choice::tests::offer_of;
 use crate::choice::{Offer, Steps};
 use crate::devices::{Device, Half};
@@ -31,6 +31,11 @@ use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
 use crate::versions::Versions;
 use crate::{Screen, engine, menu, race};
+
+const LAPTOP: UVec2 = UVec2::new(1280, 800);
+/// Where a format has the least room, just before the next one.
+const NARROWEST_WIDE: UVec2 = UVec2::new(1200, 800);
+const NARROWEST_SQUARE: UVec2 = UVec2::new(960, 800);
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
     game_with(offer_of(1, Steps::OnlyChoices), size, language, theme)
@@ -150,7 +155,49 @@ fn check_texts(size: UVec2) {
     }
 }
 
+type Held<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Node,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        &'static InheritedVisibility,
+        Option<&'static Text>,
+    ),
+    Without<CalculatedClip>,
+>;
+
+/// What is outside of the card that holds it.
+fn spilt(cards: Query<(Entity, &Sheet)>, children: Query<&Children>, pieces: Held) -> Vec<String> {
+    let mut found = Vec::new();
+    let cards = cards
+        .iter()
+        .filter(|(_, sheet)| matches!(sheet, Sheet::Card));
+    for (card, _) in cards {
+        let (_, held, at, ..) = pieces.get(card).unwrap();
+        let back = at.affine().inverse();
+        let room = Rect::from_center_size(Vec2::ZERO, held.size()).inflate(1.0);
+        let below = children.iter_descendants(card);
+        for (node, held, at, shown, text) in below.filter_map(|id| pieces.get(id).ok()) {
+            // The marks and the edges are around the cards on purpose.
+            if !shown.get() || node.position_type == PositionType::Absolute {
+                continue;
+            }
+            let middle = back.transform_point2(at.translation);
+            let place = Rect::from_center_size(middle, held.size());
+            if room.union(place) != room {
+                let text = text.map(|text| &text.0);
+                found.push(format!("{text:?} at {place:?} in {room:?}"));
+            }
+        }
+    }
+    found
+}
+
 fn check(app: &mut App, on: &str) {
+    let spilt = app.world_mut().run_system_once(spilt).unwrap();
+    assert!(spilt.is_empty(), "out of their card on {on}: {spilt:#?}");
     let texts = app.world_mut().run_system_once(written).unwrap();
     assert!(texts.len() > 10);
     let size = app.world_mut().query::<&Window>().single(app.world());
@@ -275,7 +322,7 @@ fn texts_are_apart_in_a_wide_window() {
 
 #[test]
 fn texts_are_apart_in_a_window_of_a_laptop() {
-    check_texts(UVec2::new(1280, 800));
+    check_texts(LAPTOP);
 }
 
 #[test]
@@ -291,6 +338,41 @@ fn texts_are_apart_in_a_square_window() {
 #[test]
 fn texts_are_apart_in_a_tall_window() {
     check_texts(UVec2::new(576, 1024));
+}
+
+#[test]
+fn texts_are_apart_in_the_narrowest_wide_window() {
+    check_texts(NARROWEST_WIDE);
+}
+
+#[test]
+fn texts_are_apart_in_the_narrowest_old_shape() {
+    check_texts(NARROWEST_SQUARE);
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_the_narrowest_wide_window() {
+    check_steps(NARROWEST_WIDE);
+}
+
+#[test]
+fn the_cards_of_the_steps_are_apart_in_the_narrowest_old_shape() {
+    check_steps(NARROWEST_SQUARE);
+}
+
+#[tokio::test]
+async fn the_texts_of_a_room_are_apart_in_a_window_of_a_laptop() {
+    check_room(LAPTOP).await;
+}
+
+#[tokio::test]
+async fn the_texts_of_a_room_are_apart_in_the_narrowest_wide_window() {
+    check_room(NARROWEST_WIDE).await;
+}
+
+#[tokio::test]
+async fn the_texts_of_a_room_are_apart_in_the_narrowest_old_shape() {
+    check_room(NARROWEST_SQUARE).await;
 }
 
 fn press(app: &mut App, key_code: KeyCode) {

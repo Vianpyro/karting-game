@@ -135,7 +135,12 @@ pub(super) fn spawn(
 }
 
 /// What is offered, with the numbers of those who took it.
-fn window(kit: &Kit, place: &mut ChildSpawnerCommands, pick: Pick) {
+fn window(
+    kit: &Kit,
+    place: &mut ChildSpawnerCommands,
+    pick: Pick,
+    inside: impl FnOnce(&mut ChildSpawnerCommands),
+) {
     let takers = Node {
         top: auto(),
         left: vmin(0.6),
@@ -148,6 +153,7 @@ fn window(kit: &Kit, place: &mut ChildSpawnerCommands, pick: Pick) {
     kit.hole(place, share(), None, Window(pick), |hole| {
         let places = Vec::new();
         hole.spawn((Takers { pick, places }, takers));
+        inside(hole);
     });
 }
 
@@ -158,19 +164,34 @@ fn driver(
     driver: Driver,
     texts: &LobbyTexts,
 ) {
-    window(kit, card, Pick::Driver(driver));
     let size = match format {
         Format::Wide => 2.9,
         Format::Square => 1.9,
         Format::Tall => 2.4,
     };
-    let name = Node {
+    let name = |place: &mut ChildSpawnerCommands, node: Node| {
+        place.spawn(node).with_children(|name| {
+            kit.sticker(name, (texts.driver)(driver), size, ());
+        });
+    };
+    let pick = Pick::Driver(driver);
+    // Below it, the name would leave no room to the driver in a square window.
+    if format == Format::Tall {
+        let corner = Node {
+            position_type: PositionType::Absolute,
+            right: vmin(1.2),
+            bottom: vmin(0.7),
+            ..default()
+        };
+        window(kit, card, pick, |hole| name(hole, corner));
+        return;
+    }
+    window(kit, card, pick, |_| {});
+    let below = Node {
         justify_content: JustifyContent::Center,
         ..default()
     };
-    card.spawn(name).with_children(|name| {
-        kit.sticker(name, (texts.driver)(driver), size, ());
-    });
+    name(card, below);
 }
 
 fn vehicle(
@@ -191,14 +212,14 @@ fn vehicle(
             Format::Square | Format::Wide => FlexDirection::Row,
         },
         column_gap: vmin(1.6),
-        row_gap: vmin(1.4),
+        row_gap: vmin(0.4),
         ..share()
     };
     let words = Node {
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
         row_gap: vmin(match format {
-            Format::Tall => 0.7,
+            Format::Tall => 0.5,
             Format::Square => 0.9,
             Format::Wide => 0.4,
         }),
@@ -206,7 +227,7 @@ fn vehicle(
         ..default()
     };
     card.spawn(body).with_children(|body| {
-        window(kit, body, Pick::Vehicle(vehicle));
+        window(kit, body, Pick::Vehicle(vehicle), |_| {});
         body.spawn(words).with_children(|words| {
             kit.sticker(words, (texts.vehicle)(vehicle), title, ());
             let character = vehicle.character();
