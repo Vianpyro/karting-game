@@ -3,6 +3,7 @@
 import math
 from typing import NamedTuple
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -174,6 +175,17 @@ def text(body, size, coat, depth):
     ob.data.align_x, ob.data.align_y = "CENTER", "CENTER"
     bpy.ops.object.convert(target="MESH")
     return _finish(bpy.context.object, coat)
+
+
+def cut(ob, side):
+    """Keeps the half of a shape towards +Y, or towards -Y when `side` is negative."""
+    whole = bmesh.new()
+    whole.from_mesh(ob.data)
+    everything = [*whole.verts, *whole.edges, *whole.faces]
+    bmesh.ops.bisect_plane(whole, geom=everything, plane_co=(0, 0, 0), plane_no=(0, side, 0), clear_inner=True)
+    whole.to_mesh(ob.data)
+    whole.free()
+    return ob
 
 
 def around(sides=24):

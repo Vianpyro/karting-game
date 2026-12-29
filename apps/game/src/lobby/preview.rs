@@ -1040,10 +1040,13 @@ pub(in crate::lobby) mod tests {
         choose_tile(&mut app, Tile::Settings);
         app.update();
         let closed = snap(&mut app);
+        let shut = poses(app.world_mut());
         let known = pipelines(&app).len();
         pass(&mut app, Duration::from_millis(100));
         let begun = snap(&mut app);
-        assert!(changed(&closed, &begun, inside) > 0.01, "it waits");
+        assert_ne!(poses(app.world_mut()), shut, "it waits");
+        let share = changed(&closed, &begun, inside);
+        assert!(IS_VIRTUAL || share > 0.01, "it is not drawn: {share}");
         pass(&mut app, Duration::from_secs(1));
         let open = snap(&mut app);
         assert!(changed(&closed, &open, inside) > 0.3);
