@@ -809,6 +809,7 @@ mod tests {
     fn a_kart_tells_what_its_wheels_do() {
         let away = DriveInput {
             steer: Steer::new(1.0),
+            acceleration: input::Acceleration::Manual,
             ..AWAY
         };
         let race = alone(1200, away);

@@ -132,6 +132,18 @@ values! {
     /// Share of the steering needed to start a drift.
     drift_start_steer: Share = 0.25, 0.0..=0.95;
 
+    /// A kart that may drift alone does so once steered far for this long.
+    auto_drift: Seconds = 0.25, 0.0..=5.0;
+    /// Share of the steering that counts as far.
+    auto_drift_steer: Share = 0.8, 0.05..=1.0;
+
+    /// Such a drift goes on for this long without steering.
+    auto_drift_release: Seconds = 0.25, 0.0..=2.0;
+    /// How fast it turns, compared with a kart that rolls.
+    auto_drift_turn: Share = 1.2, 0.1..=3.0;
+    /// The grip of the wheels behind in it. With more of it, the kart slides and slows down less.
+    auto_drift_grip: PerSecond = 12.0, 0.1..=60.0;
+
     /// Drift needed for the small boost.
     small_charge: Seconds = 0.9, 0.05..=10.0;
     /// Drift needed for the large boost.

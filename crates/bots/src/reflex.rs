@@ -1,7 +1,7 @@
 //! From what a bot sees to what it does with its hands.
 
 use input::{Button, DriveInput, Pedal, Steer};
-use sim::{Motion, Side, Tuning, Turning};
+use sim::{Drifter, Motion, Side, Tuning, Turning};
 
 /// A bot starts to drift in a turn that takes this share of what its wheels can do.
 const DRIFT_FROM: f32 = 0.75;
@@ -46,7 +46,13 @@ pub(crate) fn steer_and_push(
         (Some(side), _) => side.towards(1.0),
         (None, _) => {
             let upright = sight.turn.clamp(-turning.upright, turning.upright);
-            upright / turning.rolling
+            let fastest = match motion {
+                Motion::Drifting {
+                    by: Drifter::Kart, ..
+                } => turning.alone,
+                _ => turning.rolling,
+            };
+            upright / fastest
         }
     };
     // Slower, a kart that runs wide comes back to its line with less room.
@@ -117,6 +123,7 @@ mod tests {
         Motion::Drifting {
             side,
             charge: Charge::default(),
+            by: Drifter::Player,
         }
     }
 
@@ -125,6 +132,7 @@ mod tests {
         let turning = Turning {
             rolling: 2.0,
             upright: 4.0,
+            alone: 3.0,
             drift: 2.0,
             tighter: 0.5,
             wider: 0.5,
@@ -155,6 +163,17 @@ mod tests {
     }
 
     #[test]
+    fn a_kart_that_drifts_alone_is_steered_less() {
+        let motion = Motion::Drifting {
+            side: Side::Right,
+            charge: Charge::default(),
+            by: Drifter::Kart,
+        };
+        let input = act(Sight { turn: 1.5, ..ROAD }, motion);
+        assert_eq!((input.steer.get(), input.drift), (0.5, Button::Up));
+    }
+
+    #[test]
     fn wheels_turn_as_much_as_needed() {
         for (turn, steer) in [(0.0, 0.0), (1.0, 0.5), (-0.5, -0.25), (3.0, 1.0)] {
             let input = act(Sight { turn, ..ROAD }, Motion::Rolling);
@@ -167,6 +186,7 @@ mod tests {
         let turning = Turning {
             rolling: 2.0,
             upright: 1.0,
+            alone: 3.0,
             drift: 2.0,
             tighter: 0.5,
             wider: 0.5,

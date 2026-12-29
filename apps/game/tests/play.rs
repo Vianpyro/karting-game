@@ -399,11 +399,11 @@ fn a_station_holds_at_most_ten_players() {
 fn a_card_shows_the_key_that_changes_the_acceleration() {
     let mut station = Station::new();
     station.tap(KeyCode::Space);
-    assert!(station.shows("E") && station.shows("gaz auto"));
+    assert!(station.shows("E") && station.shows("conduite auto"));
     station.tap(KeyCode::KeyE);
-    assert!(station.shows("gaz manuel") && !station.shows("gaz auto"));
+    assert!(station.shows("conduite manuelle") && !station.shows("conduite auto"));
     station.tap(KeyCode::ShiftRight);
-    assert!(station.shows("Ctrl droite") && station.shows("gaz auto"));
+    assert!(station.shows("Ctrl droite") && station.shows("conduite auto"));
 }
 
 #[test]
