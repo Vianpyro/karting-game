@@ -136,6 +136,13 @@ pub struct Toy {
     grains: Handle<Image>,
 }
 
+impl Toy {
+    #[cfg(feature = "raytracing")]
+    pub(crate) fn is_only_depth(&self) -> bool {
+        self.writes == Writes::Depth
+    }
+}
+
 /// Written by hand because the derive only knows a [`ShaderBuffer`] as storage, much slower to read
 /// for each pixel than a uniform on NVIDIA cards.
 impl AsBindGroup for Toy {

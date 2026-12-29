@@ -447,8 +447,12 @@ impl Shapes {
             && let Some((handle, mut mesh)) = self.0.pop_front()
         {
             sent += mesh.count_vertices();
-            // Moved there, not copied.
-            mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            // Moved there, not copied. The twins that rays meet are made from the shape.
+            if cfg!(not(feature = "raytracing")) {
+                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            } else {
+                mesh.asset_usage = RenderAssetUsages::default();
+            }
             if let Err(e) = meshes.insert(&handle, mesh) {
                 error!("a shape is missing: {e}");
             }
