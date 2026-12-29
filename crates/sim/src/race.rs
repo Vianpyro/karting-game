@@ -65,7 +65,7 @@ impl GridSize {
     }
 }
 
-/// Its place on the grid at the start.
+/// Its number, which says nothing about where it starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct KartId(pub(crate) usize);
 
@@ -90,9 +90,11 @@ pub struct Race {
 impl Race {
     pub fn new(track: Arc<Track>, grid: impl Into<Grid>, tuning: Tuning) -> Self {
         let grid = grid.into();
-        let karts = track.grid()[..grid.size().0]
+        let spots = track.grid();
+        let karts = grid
+            .places()
             .iter()
-            .map(|spot| Kart::on_grid(spot, &track))
+            .map(|place| Kart::on_grid(&spots[*place], &track))
             .collect();
         Self {
             track,

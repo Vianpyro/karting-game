@@ -20,7 +20,7 @@ use crate::devices::Devices;
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayers};
 use crate::set::Stage;
-use crate::table::Table;
+use crate::table::{Chance, Table};
 
 /// A slower computer slows the race down instead of falling further behind.
 /// Ten frames per second, as in the background, need twelve.
@@ -28,8 +28,13 @@ const TICKS_PER_FRAME: u32 = 15;
 
 pub fn plugin(app: &mut App) {
     choice::read_catalogue(app);
-    let offer = app.world().get_resource::<Offer>();
-    match offer.map(Table::new) {
+    app.init_resource::<Chance>();
+    let world = app.world();
+    let chance = *world.resource::<Chance>();
+    match world
+        .get_resource::<Offer>()
+        .map(|offer| Table::new(offer, chance))
+    {
         Some(Ok(table)) => {
             app.insert_resource(table);
         }

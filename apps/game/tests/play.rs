@@ -18,7 +18,7 @@ use game::phones::{self, Phones};
 use game::players::{Control, LocalPlayers, Looking};
 use game::race::{Driving, Inputs};
 use game::settings::{self, Settings};
-use game::table::{Server, Standing, Table};
+use game::table::{Chance, Server, Standing, Table};
 use game::texts::Language;
 use game::{Screen, lobby, race};
 use input::{Button, Pedal};
@@ -48,6 +48,7 @@ impl Station {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             25,
         )))
+        .insert_resource(Chance(1))
         .init_state::<Screen>()
         .insert_resource(Settings::in_language(Language::French))
         .init_asset::<Font>()
@@ -702,12 +703,8 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
     assert_eq!(phone.seats, [Seat::Waiting]);
     let race = phone.standings.last().unwrap();
     let mut numbers: Vec<_> = race.lines.iter().map(|line| line.number).collect();
-    assert_eq!(numbers[0], 1);
-    assert_eq!(
-        race.lines[0].color,
-        [253, 221, 4],
-        "the yellow of the first kart"
-    );
+    let first = race.lines.iter().find(|line| line.number == 1).unwrap();
+    assert_eq!(first.color, [253, 221, 4], "the yellow of the first kart");
     numbers.sort_unstable();
     assert_eq!(numbers, Vec::from_iter(1..=10));
     assert!(race.lines.iter().all(|line| line.time.is_none()));

@@ -284,6 +284,7 @@ pub(crate) mod tests {
     use crate::settings::{Detail, Previews, SeenSounds, Theme};
     use crate::sunlight::Toy;
     use crate::sunlight::tests::smooth;
+    use crate::table::Chance;
     use crate::{Screen, board, engine, hud, input_display, lobby, race, seen_sounds, views};
 
     const PATIENCE: Duration = Duration::from_secs(180);
@@ -298,7 +299,7 @@ pub(crate) mod tests {
         world.init_resource::<Settings>();
         world.init_resource::<Stage>();
         world.insert_resource(grains);
-        world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap());
+        world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap());
         look(&mut world, Look::Flat);
         world
     }
@@ -577,6 +578,7 @@ pub(crate) mod tests {
         let mut app = studio(engine::plugins());
         app.init_state::<Screen>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+            .insert_resource(Chance(1))
             .add_plugins((
                 race::plugin,
                 views::plugin,

@@ -157,7 +157,7 @@ impl Departure {
 
 #[cfg(test)]
 mod tests {
-    use authority::Courses;
+    use authority::{Courses, Lots};
     use track::{Catalog, Drafts};
 
     use super::*;
@@ -182,7 +182,7 @@ mod tests {
         let (sender, place) = watch::channel(Place::Newest { elders: vec![] });
         let mut departure = Departure::new(RoomCode::new([1; 5]), place);
         let courses = Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap();
-        let room = Room::new(&courses);
+        let room = Room::new(&courses, Lots::new(1));
         assert!(!departure.is_near() && !departure.has_left(&room).await);
         sender.send_replace(Place::Leaving { newest: closed });
         assert!(departure.is_near() && !departure.has_left(&room).await);

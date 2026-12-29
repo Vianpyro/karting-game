@@ -156,10 +156,11 @@ mod tests {
     use crate::choice::tests::offer_of;
     use crate::devices::{Device, Half};
     use crate::race;
+    use crate::table::Chance;
 
     /// A race of this station against bots, which also drive for its players.
     fn station(players: usize, karts: isize) -> World {
-        let mut table = Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap();
+        let mut table = Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap();
         table.bring(vec![Player::default(); players]);
         table.refresh();
         table.resize(karts - 10);

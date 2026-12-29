@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use authority::{Courses, Room};
+use authority::{Courses, Lots, Room};
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
@@ -37,7 +37,7 @@ fn crew(players: u8) -> Vec<Player> {
 }
 
 fn room(players: &[u8]) -> (Room, Vec<StationId>) {
-    let mut room = Room::new(&courses());
+    let mut room = Room::new(&courses(), Lots::new(1));
     let ids = (0..).zip(players).map(|(i, count)| {
         let id = room.enter(key(i)).unwrap();
         room.receive(id, Players(crew(*count))).unwrap();
@@ -219,7 +219,16 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     // Those that start behind the player push it a little before they go round.
     let moving = speeds.iter().filter(|speed| **speed > 5.0).count();
     assert!(speeds[1] > 15.0 && moving >= 4, "{speeds:?}");
-    let distances: Vec<_> = seen.karts().map(|(_, k)| k.progress().distance).collect();
+    let grid = race(&room, ids[0]).grid;
+    let starts = grid
+        .places()
+        .iter()
+        .map(|place| seen.track().grid()[*place].position);
+    let karts = seen.karts().map(|(_, k)| k.body().position);
+    let distances: Vec<_> = karts
+        .zip(starts)
+        .map(|(k, start)| k.distance(start))
+        .collect();
     assert!(
         distances[0] < distances[1] / 2.0,
         "a player is obeyed: {distances:?}"
@@ -235,7 +244,7 @@ fn a_room_goes_on_elsewhere_with_its_host_its_grid_and_its_cup() {
     let keys: Vec<_> = old.stations().collect();
     assert_eq!(keys, [key(0), key(1)]);
 
-    let mut new = Room::moved(&courses(), old.cup(), old.grid(), &keys).unwrap();
+    let mut new = Room::moved(&courses(), Lots::new(1), old.cup(), old.grid(), &keys).unwrap();
     assert!(new.is_in_lobby());
     let second = new.enter(key(1)).unwrap();
     let first = new.enter(key(0)).unwrap();

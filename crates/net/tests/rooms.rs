@@ -90,7 +90,8 @@ async fn drive(stations: &mut [(&Online, Prediction)], seconds: f32) {
 
 fn distances(prediction: &Prediction) -> Vec<f32> {
     let track = prediction.race().track();
-    let from = |grid: usize| track.grid()[grid].position;
+    let places = prediction.race().entrants().places();
+    let from = |kart: usize| track.grid()[places[kart]].position;
     let karts = prediction.race().karts().map(|(_, kart)| *kart);
     let moved = karts.enumerate();
     moved

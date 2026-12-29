@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use authority::{Courses, Room};
+use authority::{Courses, Lots, Room};
 use input::{DriveInput, Pedal, Steer};
 use prediction::{Prediction, Progress};
 use protocol::pairing::StationKey;
@@ -127,8 +127,8 @@ impl World {
 
     /// Bots fill the grid up to this size.
     fn with_bots(players: &[u8], grid: usize, quality: Quality) -> Self {
-        let mut room =
-            Room::new(&Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap());
+        let courses = Courses::of(&Catalog::of_the_game(Drafts::Left).unwrap()).unwrap();
+        let mut room = Room::new(&courses, Lots::new(1));
         let ids: Vec<_> = players
             .iter()
             .enumerate()

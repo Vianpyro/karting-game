@@ -1,9 +1,10 @@
 //! Where this station plays: a room of its own, or one of the server. The rules are the same.
 
 use std::error::Error;
+use std::hash::{BuildHasher, RandomState};
 use std::ops::Range;
 
-use authority::{Courses, Room, StationId};
+use authority::{Courses, Lots, Room, StationId};
 use bevy::prelude::*;
 use input::DriveInput;
 use net::station::StationError;
@@ -24,6 +25,16 @@ const KEY: StationKey = StationKey::new([0; 16]);
 /// The address of the server, when there is one.
 #[derive(Clone, Debug, Resource)]
 pub struct Server(pub String);
+
+/// Where the draws of the races at home start. Only tests choose it.
+#[derive(Clone, Copy, Debug, Resource)]
+pub struct Chance(pub u64);
+
+impl Default for Chance {
+    fn default() -> Self {
+        Self(RandomState::new().hash_one(()))
+    }
+}
 
 #[derive(Resource)]
 pub struct Table {
@@ -50,9 +61,9 @@ pub enum Standing {
 }
 
 impl Table {
-    pub fn new(offer: &Offer) -> Result<Self, Box<dyn Error>> {
+    pub fn new(offer: &Offer, chance: Chance) -> Result<Self, Box<dyn Error>> {
         let courses = Courses::of(offer.catalog())?;
-        let mut home = Home::with(&courses)?;
+        let mut home = Home::with(&courses, chance)?;
         home.tell(StationMessage::Cup(offer.cup().id.clone()));
         Ok(Self {
             view: home.room.view(home.station),
@@ -253,8 +264,8 @@ pub(crate) fn players(view: &RoomView) -> usize {
 }
 
 impl Home {
-    fn with(courses: &Courses) -> Result<Self, Box<dyn Error>> {
-        let mut room = Room::new(courses);
+    fn with(courses: &Courses, chance: Chance) -> Result<Self, Box<dyn Error>> {
+        let mut room = Room::new(courses, Lots::new(chance.0));
         let station = room.enter(KEY)?;
         Ok(Self { room, station })
     }
@@ -295,7 +306,7 @@ mod tests {
     #[test]
     fn another_cup_keeps_the_grid_and_waits_for_the_next_race() {
         let offer = offer_of(3, Steps::OnlyChoices);
-        let mut table = Table::new(&offer).unwrap();
+        let mut table = Table::new(&offer, Chance(1)).unwrap();
         let ids: Vec<_> = offer.cups().map(|cup| cup.id.clone()).collect();
         let sources: Vec<_> = offer.cups().map(|cup| &cup.first().source).collect();
         assert_eq!((table.cup(), table.track()), (&ids[0], sources[0].as_str()));

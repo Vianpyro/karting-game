@@ -5,7 +5,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use authority::{Courses, Room};
+use authority::{Courses, Lots, Room};
 use input::{DriveInput, Pedal, Steer};
 use prediction::Prediction;
 use protocol::pairing::StationKey;
@@ -73,7 +73,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Plays a race where this many players share a station, and bots drive the other karts.
 fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Error>> {
     let ticks = SECONDS * TICKS_PER_SECOND as usize;
-    let mut room = Room::new(&Courses::of(&Catalog::of_the_game(Drafts::Left)?)?);
+    let courses = Courses::of(&Catalog::of_the_game(Drafts::Left)?)?;
+    let mut room = Room::new(&courses, Lots::new(1));
     let station = room.enter(StationKey::new([0; 16]))?;
     let crew = vec![Player::default(); players.into()];
     room.receive(station, StationMessage::Players(crew))?;

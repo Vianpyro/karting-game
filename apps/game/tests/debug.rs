@@ -27,7 +27,7 @@ use game::devices::{Device, Half};
 use game::players::LocalPlayers;
 use game::race::Driving;
 use game::settings;
-use game::table::{Server, Standing, Table};
+use game::table::{Chance, Server, Standing, Table};
 use game::{Screen, race};
 use net::testing::start_server;
 use protocol::invitation::RoomRequest;
@@ -54,6 +54,7 @@ impl Station {
                 25,
             )))
             .insert_resource(Folders::under(&folder))
+            .insert_resource(Chance(1))
             .init_state::<Screen>()
             .add_plugins((settings::plugin, race::plugin, control::plugin));
         // Before anything is written where the player keeps their own files.

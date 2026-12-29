@@ -335,6 +335,7 @@ mod tests {
     use crate::choice::tests::offer_of;
     use crate::lobby::Draft;
     use crate::settings::Row;
+    use crate::table::Chance;
 
     const LOBBY: Status = Status {
         doing: Doing::Lobby,
@@ -618,7 +619,7 @@ mod tests {
             let (line, wanted) = mpsc::channel();
             let (door, joins) = mpsc::channel();
             let mut app = App::new();
-            app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap())
+            app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap())
                 .insert_resource(server.clone());
             show_on(&mut app, line, joins);
             app.add_systems(
@@ -692,7 +693,7 @@ mod tests {
     fn the_status_follows_the_game_and_the_settings() {
         let (line, wanted) = mpsc::channel();
         let mut app = App::new();
-        app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices)).unwrap())
+        app.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap())
             .insert_resource(Settings::in_language(Language::English));
         show_on(&mut app, line, mpsc::channel().1);
         let mut next = |change: fn(&mut World)| {
