@@ -26,7 +26,7 @@ use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_se
 use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{Ask, PhoneKey, Seat, Token};
 use protocol::room::StageView;
-use sim::{Governance, Readiness, Stance, Vehicle, Wish};
+use sim::{Governance, Kart, Readiness, Stance, Vehicle, Wish};
 
 const TICK: Duration = Duration::from_nanos(8_333_333);
 
@@ -887,13 +887,13 @@ async fn a_split_screen_and_another_computer_race_together() {
     assert_eq!(both.each_ref().map(|s| s.driving().views()), [0..2, 2..3]);
     assert!(both[0].driving().recording().is_none());
     let gone = |s: &[&mut Station]| {
-        let moving = |s: &Station| s.driving().race().clock() > 1.5;
+        // Karts that bump into each other at the start take longer.
+        let fast = |(_, kart): (_, &Kart)| kart.body().speed() > 5.0;
+        let moving = |s: &Station| s.driving().race().karts().all(fast);
         s.iter().all(|s| moving(s))
     };
     Station::play_until(&mut both, "the start", gone).await;
     for station in &both {
-        let mut karts = station.driving().race().karts();
-        assert!(karts.all(|(_, kart)| kart.body().speed() > 5.0));
         assert!(!station.driving().is_waiting());
     }
 
