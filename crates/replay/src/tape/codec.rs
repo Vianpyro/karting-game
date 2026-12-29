@@ -95,6 +95,9 @@ impl Tape {
         let mut race = tape.race();
         for _ in 0..states {
             let tick = reader.tick()?;
+            if tick > LAST {
+                return Err(DecodeError::Invalid("length of the race"));
+            }
             if tape
                 .states
                 .last()

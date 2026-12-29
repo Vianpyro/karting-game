@@ -5,7 +5,10 @@ use std::sync::{Arc, LazyLock};
 use input::DriveInput;
 use proptest::prelude::*;
 use replay::{DecodeError, Label, Playback, Setup, Standing, Tape};
-use sim::{Driver, Entrant, Event, Grid, GridSize, KartEvent, Motion, Race, Tick, Tuning, Vehicle};
+use sim::{
+    Driver, Entrant, Event, Grid, GridSize, KartEvent, Motion, Race, TICKS_PER_SECOND, Tick,
+    Tuning, Vehicle,
+};
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -466,12 +469,30 @@ proptest! {
             tape.label(label.track, 0);
             let mut playback = Playback::new(Arc::new(tape));
             playback.seek(Tick::new(320));
-            while !playback.is_over() {
+            for _ in 0..100 {
                 playback.step();
             }
         }
         prop_assert!(Tape::decode(&SHORT[..cut]).is_err());
     }
+}
+
+#[test]
+fn a_file_longer_than_half_an_hour_is_refused() {
+    let half_an_hour = 30 * 60 * TICKS_PER_SECOND;
+    let ending_at = |tick: u32| {
+        let mut bytes = SHORT.clone();
+        let (tape, _) = Tape::decode(&bytes).unwrap();
+        let last = tape.last().count().to_le_bytes();
+        let at = bytes.windows(4).rposition(|four| four == last).unwrap();
+        bytes[at..at + 4].copy_from_slice(&tick.to_le_bytes());
+        Tape::decode(&bytes).map(|(tape, _)| tape.last())
+    };
+    assert_eq!(ending_at(half_an_hour).unwrap(), Tick::new(half_an_hour));
+    assert_eq!(
+        ending_at(half_an_hour + 1).err(),
+        Some(DecodeError::Invalid("length of the race"))
+    );
 }
 
 #[test]
