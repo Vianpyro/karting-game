@@ -28,7 +28,7 @@ impl Cells {
     fn size(self, format: Format) -> [f32; 3] {
         match (self, format) {
             (Self::Room, Format::Square | Format::Tall) => [2.9, 4.4, 3.2],
-            (Self::Room, _) => [4.3, 6.0, 4.2],
+            (Self::Room, _) => [4.0, 5.6, 3.4],
             (_, Format::Tall) => [4.4, 6.6, 4.6],
             (_, Format::Square) => [7.6, 10.4, 6.6],
             (Self::Typing, Format::Wide) => [12.0, 15.0, 10.0],
@@ -41,6 +41,7 @@ pub(super) fn cells(kit: &Kit, parent: &mut ChildSpawnerCommands, cells: Cells, 
     let [width, height, size] = cells.size(format);
     let gap = if cells == Cells::Room { 0.4 } else { 1.0 };
     let row = Node {
+        max_width: percent(100),
         column_gap: vmin(gap),
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
@@ -48,6 +49,8 @@ pub(super) fn cells(kit: &Kit, parent: &mut ChildSpawnerCommands, cells: Cells, 
     };
     let cell = Node {
         width: vmin(width),
+        // Cells stay of one size when they shrink, whatever their letters.
+        min_width: vmin(0),
         height: vmin(height),
         border: UiRect::all(vmin(0.4)),
         border_radius: BorderRadius::all(vmin(0.8)),
