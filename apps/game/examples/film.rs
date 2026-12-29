@@ -26,6 +26,7 @@ use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{Detail, Headlights, InputDisplay, SeenSounds, Settings, SoundShapes, Theme};
+use game::table::Table;
 use game::{
     Screen, board, debug, engine, hud, input_display, lobby, race, seen_sounds, spectate, views,
 };
@@ -196,6 +197,10 @@ fn main() {
             .resource_mut::<LocalPlayers>()
             .join(Device::Gamepad(stand_in), sim::Wish::default());
     }
+    // Several players would have to vote.
+    app.world_mut()
+        .resource_mut::<Table>()
+        .govern(sim::Governance::Host);
     app.world_mut()
         .resource_mut::<NextState<Screen>>()
         .set(Screen::Race);
