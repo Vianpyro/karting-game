@@ -16,12 +16,14 @@ use track::{GRID_PLACES, Spot, Track, VERGE, Way};
 
 use crate::ambience::{Ambience, Lamp, Surroundings};
 use crate::chart::{Chart, Map};
+use crate::clearance::Clearance;
 use crate::dress::{BULB, Coat, Dress, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
 use crate::on_screen::{OnScreen, Seen};
 use crate::settings::{Look, Settings};
-use crate::sunlight::{self, Casts, Shadows};
+use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
+use crate::views::Chase;
 use shapes::{Block, FLOOR, Kind, SLAB, blocks, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
@@ -194,7 +196,7 @@ pub(crate) struct SparkPaints {
 #[derive(Resource)]
 pub(crate) struct KartPaints {
     solid: MeshMaterial3d<sunlight::Toy>,
-    /// While others pass through the kart.
+    /// While others pass through the kart, or a camera is close to it.
     sieve: MeshMaterial3d<sunlight::Toy>,
 }
 
@@ -237,6 +239,7 @@ pub(crate) struct Plan {
     riders: Vec<(Rider, Mesh)>,
     showpiece: Showpiece,
     places: Places,
+    clearance: Clearance,
     chart: Chart,
     map: Image,
 }
@@ -289,6 +292,7 @@ impl Plan {
                 .collect(),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
+            clearance: Clearance::new(track),
         }
     }
 
@@ -309,6 +313,7 @@ impl Plan {
         } = stock;
         commands.insert_resource(ClearColor(self.distance));
         commands.insert_resource(self.places);
+        commands.insert_resource(self.clearance);
         commands.insert_resource(Map {
             chart: self.chart,
             picture: images.add(self.map),
@@ -533,11 +538,13 @@ pub(crate) fn move_karts(
     }
 }
 
-/// A kart that waits on the road is seen through.
+/// A kart that waits on the road is seen through, and so is one that hides the road from a camera
+/// just behind it.
 pub(crate) fn paint_karts(
     on_screen: OnScreen,
     paints: Res<KartPaints>,
-    models: Query<(Entity, &Model)>,
+    cameras: Query<(&Chase, &Transform)>,
+    models: Query<(Entity, &Model, &Transform)>,
     riders: Query<(Entity, &Rider)>,
     parts: Query<&Children>,
     mut painted: Query<&mut MeshMaterial3d<sunlight::Toy>>,
@@ -545,22 +552,37 @@ pub(crate) fn paint_karts(
     let Some(seen) = on_screen.seen() else { return };
     let race = seen.race();
     for (id, kart) in race.karts() {
-        let paint = match kart.motion() {
-            Motion::Respawning { .. } => &paints.sieve,
-            _ => &paints.solid,
-        };
         let place = id.index();
         let models = models
             .iter()
-            .filter(|(_, m)| m.place == place && m.is_in(race));
+            .filter(|(_, m, _)| m.place == place && m.is_in(race));
+        let is_close = models.clone().any(|(.., at)| {
+            let middle = at.transform_point(KART_MIDDLE);
+            cameras
+                .iter()
+                .any(|(chase, eye)| chase.is_behind() && eye.translation.distance(middle) < WHOLE)
+        });
+        let paint = if is_close || cover(kart.motion()) < 1.0 {
+            &paints.sieve
+        } else {
+            &paints.solid
+        };
         let riders = riders.iter().filter(|(_, r)| r.place == place);
-        for kart in models.map(|(e, _)| e).chain(riders.map(|(e, _)| e)) {
+        for kart in models.map(|(e, ..)| e).chain(riders.map(|(e, _)| e)) {
             for part in iter::once(kart).chain(parts.iter_descendants(kart)) {
                 if let Ok(mut material) = painted.get_mut(part) {
                     material.set_if_neq(paint.clone());
                 }
             }
         }
+    }
+}
+
+/// How much of a kart is seen from afar.
+fn cover(motion: Motion) -> f32 {
+    match motion {
+        Motion::Respawning { .. } => 0.5,
+        _ => 1.0,
     }
 }
 
@@ -585,11 +607,12 @@ pub(crate) fn move_shadows(
     let karts = race.karts().filter_map(|(id, kart)| {
         let mut models = models.iter();
         let (_, at) = models.find(|(model, _)| model.place == id.index() && model.is_in(race))?;
-        Some((
+        Some(Placed {
             at,
-            places.of(kart.progress().spot(), length, at.translation),
-            glow(kart.protection_left(race.tick())),
-        ))
+            ambience: places.of(kart.progress().spot(), length, at.translation),
+            glow: glow(kart.protection_left(race.tick())),
+            cover: cover(kart.motion()),
+        })
     });
     shadows.place(karts, reach(&settings, &dimmer), &mut buffers);
 }
@@ -979,7 +1002,7 @@ mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
 
-    use crate::sunlight::{KART_MIDDLE, KART_REACH, positions};
+    use crate::sunlight::{KART_REACH, positions};
 
     #[test]
     fn each_pad_is_seen_whole_on_its_road() {

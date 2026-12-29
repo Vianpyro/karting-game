@@ -61,6 +61,30 @@ const BEAM_REACH: f32 = 18.0;
 const BEAM_START: f32 = 0.25;
 const BEAM_SPREAD: f32 = 0.5;
 
+/// From the middle of a kart to a camera that sees it whole, through a sieve too. As in toy.wesl.
+pub(crate) const WHOLE: f32 = 3.5;
+
+/// A kart in this frame.
+pub struct Placed<'a> {
+    pub at: &'a Transform,
+    pub ambience: Ambience,
+    pub glow: f32,
+    /// The share of its pixels that a sieve leaves, seen from afar.
+    pub cover: f32,
+}
+
+impl<'a> Placed<'a> {
+    /// Solid, without anything around it.
+    pub fn in_the_open(at: &'a Transform) -> Self {
+        Self {
+            at,
+            ambience: Ambience::OPEN,
+            glow: 0.0,
+            cover: 1.0,
+        }
+    }
+}
+
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "sun.wesl");
     embedded_asset!(app, "casters.wesl");
@@ -97,7 +121,7 @@ pub struct Light {
 pub enum Writes {
     Depth,
     Colors(Look),
-    /// Every other pixel only.
+    /// Only some pixels of a kart, as [`Placed::cover`] and the distance of the camera tell.
     Sieve(Look),
 }
 
@@ -362,7 +386,7 @@ impl Shadows {
         self.toy.clone()
     }
 
-    /// For the karts that others pass through.
+    /// For the karts that are seen through.
     pub(crate) fn sieve(&self) -> Toy {
         let writes = match self.toy.writes {
             Writes::Colors(look) | Writes::Sieve(look) => Writes::Sieve(look),
@@ -387,10 +411,10 @@ impl Shadows {
         )
     }
 
-    /// Tells where the karts are in this frame, what reaches them there and how much they glow.
+    /// Tells the graphics card about the karts, in the order of their places.
     pub fn place<'a>(
         &self,
-        karts: impl Iterator<Item = (&'a Transform, Ambience, f32)>,
+        karts: impl Iterator<Item = Placed<'a>>,
         headlights: Reach,
         buffers: &mut Assets<ShaderBuffer>,
     ) {
@@ -406,16 +430,15 @@ impl Shadows {
         cells.fill(0);
         let places = places.as_chunks_mut::<MATRIX>().0.iter_mut();
         let beams = beams.as_chunks_mut::<MATRIX>().0.iter_mut();
-        for (index, ((place, beam), (kart, ambience, glow))) in
-            places.zip(beams).zip(karts).enumerate()
-        {
-            let sun_from_kart = self.sun_from_world * kart.to_matrix();
+        for (index, ((place, beam), kart)) in places.zip(beams).zip(karts).enumerate() {
+            let sun_from_kart = self.sun_from_world * kart.at.to_matrix();
             let sun_from_middle = sun_from_kart * Mat4::from_translation(KART_MIDDLE);
             *place = words(sun_from_middle);
             // The last row of a place is of no use otherwise.
-            place[3] = ambience.open.to_bits();
-            place[7] = ambience.lamps.to_bits();
-            place[11] = glow.to_bits();
+            place[3] = kart.ambience.open.to_bits();
+            place[7] = kart.ambience.lamps.to_bits();
+            place[11] = kart.glow.to_bits();
+            place[15] = kart.cover.to_bits();
             let mut touch = |row: usize, columns: RangeInclusive<usize>, bit: usize| {
                 for cell in &mut cells[row * CELLS..][columns] {
                     *cell |= 1 << bit;
@@ -427,7 +450,7 @@ impl Shadows {
                 touch(row, low.x..=high.x, index);
             }
             if headlights != Reach::Nothing {
-                *beam = words(beam_from_world(kart));
+                *beam = words(beam_from_world(kart.at));
                 for (row, columns) in lit_rows(self.map_from_sun * sun_from_kart) {
                     touch(row, columns, GRID_PLACES + index);
                 }
@@ -780,8 +803,11 @@ pub(crate) mod tests {
                 &mut buffers,
             );
             let karts = [(2.0, 1.0), (-2.0, -2.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
-            let karts = karts.iter().map(|kart| (kart, Ambience::OPEN, 0.0));
-            shadows.place(karts, headlights, &mut buffers);
+            shadows.place(
+                karts.iter().map(Placed::in_the_open),
+                headlights,
+                &mut buffers,
+            );
             shadows.seat(0..2);
             commands.spawn(shadows.scenery(&mut toys));
             commands.spawn((
@@ -838,6 +864,62 @@ pub(crate) mod tests {
         check_shadows(|world| ground_under_two_karts(world, Look::Workshop, Reach::Nothing));
     }
 
+    /// The share of a kart that is seen from this far above its middle, on the middle of the picture.
+    fn seen_from(away: f32, cover: f32) -> f32 {
+        let shot = shoot(Way::Direct, move |world| {
+            let build = move |mut commands: Commands,
+                              mut meshes: ResMut<Assets<Mesh>>,
+                              mut toys: ResMut<Assets<Toy>>,
+                              mut images: ResMut<Assets<Image>>,
+                              mut buffers: ResMut<Assets<ShaderBuffer>>| {
+                let mut kart = Mesh::from(Plane3d::default().mesh().size(40.0, 40.0));
+                let count = kart.count_vertices();
+                let bulb = f32::from(Matter::Bulb as u8);
+                kart.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0, 1.0, 1.0, bulb]; count]);
+                kart.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[1.0_f32, -1.0]; count]);
+                let shadows = Shadows::new(
+                    Casts::new(Look::Flat, LIGHT, kart.clone(), Vec::new()),
+                    images.add(smooth()),
+                    |mesh| meshes.add(mesh),
+                    &mut images,
+                    &mut buffers,
+                );
+                let at = Transform::from_translation(-KART_MIDDLE);
+                let kart_there = Placed {
+                    cover,
+                    ..Placed::in_the_open(&at)
+                };
+                shadows.place([kart_there].into_iter(), Reach::Nothing, &mut buffers);
+                commands.insert_resource(ClearColor(Color::BLACK));
+                commands.spawn((
+                    Mesh3d(meshes.add(kart)),
+                    MeshMaterial3d(toys.add(shadows.sieve())),
+                ));
+                commands.spawn((
+                    lens(),
+                    Direct,
+                    Transform::from_xyz(0.0, away, 0.0).looking_at(Vec3::ZERO, Vec3::NEG_Z),
+                ));
+                commands.insert_resource(shadows);
+            };
+            world.run_system_once(build).unwrap();
+        });
+        let greens = shot
+            .pixels
+            .chunks(4)
+            .map(|pixel| f32::from(pixel[1]) / 255.0);
+        greens.sum::<f32>() / (shot.pixels.len() / 4) as f32
+    }
+
+    #[test]
+    fn a_kart_fades_as_the_camera_comes_closer() {
+        let seen = [0.8, 1.5, 2.2, 2.9, WHOLE].map(|away| seen_from(away, 1.0));
+        assert_eq!((seen[0], seen[4]), (0.0, 1.0), "{seen:?}");
+        assert!(seen.is_sorted_by(|a, b| a < b), "{seen:?}");
+        let waits = seen_from(WHOLE, 0.5);
+        assert!((waits - 0.5).abs() < 0.01, "{waits}");
+    }
+
     #[test]
     fn plain_colours_keep_the_shadows() {
         check_shadows(|world| ground_under_two_karts(world, Look::Flat, Reach::Nothing));
@@ -886,8 +968,11 @@ pub(crate) mod tests {
             &mut buffers,
         );
         let karts = [(6.0, 5.0), (-4.0, 1.0)].map(|(x, z)| Transform::from_xyz(x, 0.5, z));
-        let placed = karts.iter().map(|kart| (kart, Ambience::OPEN, 0.0));
-        shadows.place(placed, Reach::Road, &mut buffers);
+        shadows.place(
+            karts.iter().map(Placed::in_the_open),
+            Reach::Road,
+            &mut buffers,
+        );
 
         let mut buffer = buffers.get_mut(&shadows.toy.sun).unwrap();
         let data = buffer.cast_slice_mut::<u32>().unwrap();

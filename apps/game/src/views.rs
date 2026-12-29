@@ -12,6 +12,7 @@ use track::Track;
 
 use crate::Screen;
 use crate::board::Boards;
+use crate::clearance::Clearance;
 use crate::direct::{self, Direct};
 use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
@@ -31,6 +32,8 @@ const AHEAD: f32 = 4.0;
 const SWING: f32 = 5.0;
 /// How much of the slope of the road the camera takes. The rest shows how steep it is.
 const LEAN: f32 = 0.75;
+/// How quickly it goes back to its place once nothing is in the way, per second.
+const RETURN: f32 = 3.0;
 /// Below this speed the direction of the movement says nothing.
 const MOVING: f32 = 4.0;
 
@@ -127,6 +130,8 @@ pub(crate) struct Chase {
     slope: Option<f32>,
     /// From 0 to 1, how much of a boost the field of view shows.
     rush: f32,
+    /// How far it is on the way from the kart to its place, from 0 to 1.
+    share: f32,
 }
 
 impl Chase {
@@ -141,6 +146,16 @@ impl Chase {
         self.from == from && self.kart == kart
     }
 
+    pub(crate) fn is_behind(&self) -> bool {
+        self.from == Self::BEHIND
+    }
+
+    /// Closer to the kart at once when something would hide it, then back little by little.
+    fn keep_in_sight(&mut self, free: f32, settled: f32) -> f32 {
+        self.share = free.min(self.share + (1.0 - self.share) * settled);
+        self.share
+    }
+
     pub(crate) fn from(view: director::View, kart: KartId, body: &Body) -> Self {
         Self {
             kart,
@@ -148,6 +163,7 @@ impl Chase {
             heading: body.heading(),
             slope: None,
             rush: 0.0,
+            share: 1.0,
         }
     }
 }
@@ -282,19 +298,22 @@ fn slope(track: &Track, kart: &Kart, position: Vec3, forward: Vec3) -> f32 {
     (-up.dot(forward)).atan2(up.y)
 }
 
-/// Behind a kart that goes `forward` over the ground, on a road that climbs by `slope`.
-fn chase(position: Vec3, forward: Vec3, slope: f32) -> Transform {
+/// Behind a kart that goes `forward` over the ground, on a road that climbs by `slope`. `share` tells
+/// how much of the way there is free, from the kart to this place.
+fn chase(position: Vec3, forward: Vec3, slope: f32, share: impl FnOnce(Vec3) -> f32) -> Transform {
     let turn = Quat::from_axis_angle(forward.cross(Vec3::Y), slope * LEAN);
     let eye = Chase::BEHIND.eye(position, forward);
     let eye = position + turn * (eye - position);
-    let aim = director::middle(position) + turn * forward * AHEAD;
-    Transform::from_translation(eye).looking_at(aim, Vec3::Y)
+    let middle = director::middle(position);
+    let aim = middle + turn * forward * AHEAD;
+    Transform::from_translation(middle.lerp(eye, share(eye))).looking_at(aim, Vec3::Y)
 }
 
 fn follow(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    clearance: Option<Res<Clearance>>,
     mut views: Query<(&mut Chase, &mut Transform, &mut Projection)>,
 ) {
     let Some(seen) = on_screen.seen() else { return };
@@ -314,7 +333,7 @@ fn follow(
         let forward = Vec3::new(view.heading.sin(), 0.0, -view.heading.cos());
         let eye = view.from.eye(body.position, forward);
         let middle = director::middle(body.position);
-        if view.from != Chase::BEHIND {
+        if !view.is_behind() {
             *at = Transform::from_translation(eye).looking_at(middle, Vec3::Y);
             if let Projection::Perspective(lens) = &mut *projection {
                 let across = view.from.field(eye.distance(middle));
@@ -326,7 +345,10 @@ fn follow(
         let before = view.slope.unwrap_or(wanted);
         let slope = before + (wanted - before) * settle(SWING);
         view.slope = Some(slope);
-        *at = chase(body.position, forward, slope);
+        *at = chase(body.position, forward, slope, |eye| {
+            let free = clearance.as_ref().map_or(1.0, |c| c.share(middle, eye));
+            view.keep_in_sight(free, settle(RETURN))
+        });
         if let Projection::Perspective(lens) = &mut *projection {
             let rush = if kart.is_boosted(now) { 1.0 } else { 0.0 };
             view.rush += (rush - view.rush) * settle(4.0);
@@ -356,6 +378,8 @@ mod tests {
             (from_centre.abs() - solid.half).max_element() < 0.3
         };
         let settled = 1.0 - (-SWING / 60.0).exp();
+        let clearance = Clearance::new(&track);
+        let mut pulled = 0;
         let (mut slope, mut lowest, mut steepest) = (0.0, f32::MAX, 0.0_f32);
         while race.clock() < 45.0 {
             let inputs = bots::complete(&race, &[]);
@@ -366,14 +390,72 @@ mod tests {
             let wanted = super::slope(&track, kart, body.position, forward);
             slope += (wanted - slope) * settled;
             steepest = steepest.min(wanted);
-            let at = chase(body.position, forward, slope);
+            let middle = director::middle(body.position);
+            let at = chase(body.position, forward, slope, |eye| {
+                let share = clearance.share(middle, eye);
+                pulled += u32::from(share < 1.0);
+                share
+            });
             let spot = kart.progress().spot();
             lowest = lowest.min(track.place(at.translation, spot).height);
             let hidden = solids.iter().any(|solid| is_inside(at.translation, solid));
             assert!(!hidden, "in a wall at {} m", spot.distance);
         }
+        assert!(pulled < 60, "it came closer in {pulled} ticks");
         assert!(steepest < -0.45, "{steepest}");
         assert!(lowest > 1.2, "{lowest}");
+    }
+
+    /// Wherever it is on the road, and whichever way it faces.
+    #[test]
+    fn nothing_hides_a_kart_from_its_camera() {
+        for source in [
+            include_str!("../../../tracks/house.toml"),
+            include_str!("../../../tracks/coaster.toml"),
+        ] {
+            let track = Track::parse(source).unwrap();
+            let clearance = Clearance::new(&track);
+            let space = sound::Space::new(shapes::solids(&track));
+            let mut closest = f32::MAX;
+            for road in track.samples().iter().step_by(4) {
+                for (side, turn) in [-0.9, 0.0, 0.9]
+                    .into_iter()
+                    .flat_map(|side| (0..8).map(move |turn| (side, turn)))
+                {
+                    let position = road.across(side * road.half_width);
+                    let turn = Quat::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_4);
+                    let forward = turn * road.forward.with_y(0.0).normalize();
+                    let climb = (-road.up().dot(forward)).atan2(road.up().y);
+                    let middle = director::middle(position);
+                    let eye = chase(position, forward, climb, |eye| clearance.share(middle, eye));
+                    let eye = eye.translation;
+                    assert!(space.is_clear(middle, eye), "{position} {forward}");
+                    closest = closest.min(eye.distance(middle));
+                }
+            }
+            assert!(closest < 4.0, "no wall was in the way: {closest}");
+        }
+    }
+
+    #[test]
+    fn the_camera_comes_closer_at_once_and_goes_back_little_by_little() {
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let mut camera = Chase::behind(
+            GridSize::new(1).unwrap().karts().next().unwrap(),
+            Race::new(
+                Arc::new(track),
+                GridSize::new(1).unwrap(),
+                Tuning::default(),
+            )
+            .karts()
+            .next()
+            .unwrap()
+            .1
+            .body(),
+        );
+        assert_eq!(camera.keep_in_sight(0.2, 0.1), 0.2);
+        assert!((camera.keep_in_sight(1.0, 0.1) - 0.28).abs() < 1e-6);
+        assert_eq!(camera.keep_in_sight(0.25, 0.1), 0.25, "never past the wall");
     }
 
     #[test]
@@ -384,8 +466,9 @@ mod tests {
         let (_, kart) = race.karts().next().unwrap();
         let (position, forward) = (kart.body().position, kart.body().facing());
         assert!(slope(&track, kart, position, forward).abs() < 0.05);
-        let climbing = chase(position, forward, 0.5);
+        let climbing = chase(position, forward, 0.5, |_| 1.0);
+        let flat = chase(position, forward, 0.0, |_| 1.0);
         assert!(climbing.right().y.abs() < 1e-5, "it never rolls");
-        assert!(climbing.forward().y > chase(position, forward, 0.0).forward().y + 0.3);
+        assert!(climbing.forward().y > flat.forward().y + 0.3);
     }
 }

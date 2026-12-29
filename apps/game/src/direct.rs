@@ -414,7 +414,7 @@ pub(crate) mod tests {
             .disable::<PipelinedRenderingPlugin>()
     }
 
-    pub(crate) fn shoot(way: Way, scene: fn(&mut World)) -> Shot {
+    pub(crate) fn shoot(way: Way, scene: impl FnOnce(&mut World)) -> Shot {
         let mut app = studio(match way {
             Way::Bevy => DefaultPlugins.build(),
             Way::Unmarked | Way::Direct => engine::plugins(),

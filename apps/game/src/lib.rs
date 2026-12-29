@@ -5,6 +5,7 @@ pub mod board;
 mod cardboard;
 mod chart;
 pub mod choice;
+mod clearance;
 mod cutout;
 pub mod debug;
 pub mod devices;
