@@ -2,7 +2,7 @@
 
 == ADR-0021: Forks leave the lap and join it again <adr-0021>
 
-*Status:* proposed.
+*Status:* proposed. Amended by #adr("0040") on what a track file holds.
 
 === Context
 

@@ -26,7 +26,7 @@ pub(crate) fn ring(
         })
         .collect();
     let source = format!("theme = \"test\"\n{extra}\npoints = [{points}]");
-    Arc::new(Track::parse(&source).unwrap())
+    Arc::new(Track::curved(&source).unwrap())
 }
 
 pub(crate) fn race(track: &Arc<Track>, karts: usize) -> Race {

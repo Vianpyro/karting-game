@@ -9,6 +9,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Roads of any shape, for tests only.
+curves = []
+
 [dependencies]
 glam.workspace = true
 serde.workspace = true
@@ -16,4 +20,5 @@ thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+track = { path = ".", features = ["curves"] }
 proptest.workspace = true

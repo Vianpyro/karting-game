@@ -32,7 +32,7 @@ fn plain(karts: usize) -> Race {
             format!("{{ at = [{}, 0, {}], width = 30 }},", 400.0 * x, 400.0 * z)
         })
         .collect();
-    let track = Track::parse(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
+    let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
     let grid = GridSize::new(karts).unwrap();
     let mut race = Race::new(Arc::new(track), grid, Tuning::default());
     while race.clock() < 0.1 {
@@ -128,20 +128,22 @@ fn a_kart_that_lands_on_its_wheels_drives_on() {
 
 #[test]
 fn a_kart_is_stranded_by_its_body_on_the_ground_and_no_wheel_that_drives() {
-    let after = |lifted: f32, height: f32| {
+    let after = |input: DriveInput, lifted: f32, height: f32| {
         let mut race = plain(1);
         change(&mut race, 0, |kart| {
             kart.body.position.y += height;
             kart.body.orientation *= Quat::from_rotation_x(lifted);
         });
-        race.step(|_| GO);
+        race.step(|_| input);
         race.karts[0].motion()
     };
-    // On its four wheels, so low that it scrapes.
-    assert_eq!(after(0.0, -0.27), Motion::Rolling);
-    // On its wheels in front, clear of the road.
-    assert_eq!(after(-0.2, 0.15), Motion::Rolling);
-    assert!(matches!(after(3.0, 1.1), Motion::Stranded { .. }));
+    for input in [GO, DriveInput::default()] {
+        // On its four wheels, so low that it scrapes.
+        assert_eq!(after(input, 0.0, -0.27), Motion::Rolling);
+        // On its wheels in front, clear of the road.
+        assert_eq!(after(input, -0.2, 0.15), Motion::Rolling);
+        assert!(matches!(after(input, 3.0, 1.1), Motion::Stranded { .. }));
+    }
 }
 
 #[test]
@@ -334,6 +336,17 @@ proptest! {
             prop_assert!(rising < FASTEST, "{rising}");
         }
     }
+}
+
+/// It hung there for more than five seconds, with a driven wheel on the road.
+#[test]
+fn a_kart_caught_on_the_edge_is_put_back() {
+    let axis = Vec3::new(0.136_422_49, -0.635_275_6, -0.935_889_5).normalize();
+    let velocity = Vec3::new(-5.247_088, 20.054_619, -3.243_087);
+    let spin = Vec3::new(0.090_395_67, 0.565_615_7, -2.688_319_7);
+    let turned = Quat::from_axis_angle(axis, 5.171_561_2);
+    let after = drives_after(velocity, spin, turned, 1.618_763_1);
+    assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
 }
 
 #[test]

@@ -13,3 +13,6 @@ workspace = true
 glam.workspace = true
 sound.workspace = true
 track.workspace = true
+
+[dev-dependencies]
+track = { workspace = true, features = ["curves"] }

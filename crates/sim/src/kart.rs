@@ -15,6 +15,9 @@ use crate::wheels::{self, Demand, Footing, Forces, Reach, Turning};
 const LONGEST_WAIT: f32 = 20.0;
 /// A kart has settled when it slides less than this, in metres per second.
 const SETTLED: f32 = 1.0;
+/// A kart that rubs the ground and goes slower than this despite its engine is caught on something,
+/// in metres per second.
+const HANGING: f32 = 1.0;
 const MOST_LAPS: u32 = 10_000;
 /// How far from a length of 1 an orientation may be.
 const ROUNDING: f32 = 1e-3;
@@ -394,7 +397,9 @@ impl Kart {
                 self.motion = Motion::Rolling;
                 report(KartEvent::Landed);
             }
-            if scrapes && !forces.drives(chassis) {
+            // One that hangs on the edge of a road may still have a driven wheel on it.
+            let hangs = input.pedal == Pedal::Accelerate && self.body.velocity.length() < HANGING;
+            if scrapes && (hangs || !forces.drives(chassis)) {
                 self.strand(moment, report);
             } else {
                 if matches!(self.motion, Motion::Stranded { .. }) {

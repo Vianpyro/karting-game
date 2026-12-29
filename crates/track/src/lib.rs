@@ -1,13 +1,16 @@
 //! Tracks described by data. A [`Track`] that exists is one the karts can race on.
 
+mod blocks;
+mod build;
 mod catalog;
-mod definition;
+#[cfg(feature = "curves")]
+mod curves;
 mod fork;
 mod road;
 mod track;
 
+pub use build::{Tunnel, Wall};
 pub use catalog::{Catalog, CatalogError, Cup, CupId, Drafts, Entry, Name, Release, TrackId};
-pub use definition::{Tunnel, Wall};
 pub use track::{Place, Sample, Spot, Track, TrackError, Way};
 
 /// Places on the start grid of every track.

@@ -31,12 +31,12 @@ fn ring(radius: f32, rest: &str) -> String {
 }
 
 fn refused(source: &str) -> TrackError {
-    Track::parse(source).expect_err("this track is invalid")
+    Track::curved(source).expect_err("this track is invalid")
 }
 
 #[test]
 fn a_circle_has_the_length_of_a_circle() {
-    let track = Track::parse(&ring(50.0, EXTRAS)).unwrap();
+    let track = Track::curved(&ring(50.0, EXTRAS)).unwrap();
     assert!(
         (track.length() - TAU * 50.0).abs() < 0.5,
         "{}",
@@ -59,7 +59,7 @@ fn a_circle_has_the_length_of_a_circle() {
 
 #[test]
 fn item_boxes_share_the_width_of_the_road() {
-    let track = Track::parse(&ring(50.0, EXTRAS)).unwrap();
+    let track = Track::curved(&ring(50.0, EXTRAS)).unwrap();
     let offsets: Vec<f32> = track
         .item_boxes()
         .iter()
@@ -74,7 +74,7 @@ fn item_boxes_share_the_width_of_the_road() {
 
 #[test]
 fn banking_lowers_the_right_side() {
-    let track = Track::parse(&file(&circle(50.0, 12), 10.0, 20.0, "")).unwrap();
+    let track = Track::curved(&file(&circle(50.0, 12), 10.0, 20.0, "")).unwrap();
     let road = track.at(40.0);
     assert!((road.right.y + 20f32.to_radians().sin()).abs() < 1e-3);
     assert!(road.up().y > 0.9);
@@ -84,7 +84,7 @@ fn banking_lowers_the_right_side() {
 
 #[test]
 fn a_lap_wraps_at_the_start_line() {
-    let track = Track::parse(&ring(50.0, "")).unwrap();
+    let track = Track::curved(&ring(50.0, "")).unwrap();
     let (before, after) = (track.at(-1.0), track.at(track.length() - 1.0));
     assert!(before.position.distance(after.position) < 1e-3);
     assert!(
@@ -98,14 +98,14 @@ fn a_lap_wraps_at_the_start_line() {
 
 #[test]
 fn a_point_across_the_infield_does_not_gain_a_lap() {
-    let track = Track::parse(&ring(50.0, "")).unwrap();
+    let track = Track::curved(&ring(50.0, "")).unwrap();
     let opposite = track.at(track.length() / 2.0).position;
     assert!(track.place(opposite, 20.0).distance < 30.1);
 }
 
 #[test]
 fn the_grid_is_two_columns_behind_the_line() {
-    let track = Track::parse(&ring(50.0, "")).unwrap();
+    let track = Track::curved(&ring(50.0, "")).unwrap();
     assert_eq!(track.grid().len(), GRID_PLACES);
     let first = track.place(track.grid()[0].position, 0.0);
     assert!((track.length() - first.distance - 3.0).abs() < 0.05);
@@ -133,7 +133,7 @@ fn crossing(base: f32, height: f32) -> String {
 
 #[test]
 fn a_road_may_pass_over_itself_only_with_clearance() {
-    let bridge = Track::parse(&crossing(10.0, 8.0)).unwrap();
+    let bridge = Track::curved(&crossing(10.0, 8.0)).unwrap();
     let quarter = bridge.length() / 4.0;
     let (low, high) = (bridge.at(quarter), bridge.at(3.0 * quarter));
     assert!(high.position.y - low.position.y > 4.0);
@@ -142,7 +142,7 @@ fn a_road_may_pass_over_itself_only_with_clearance() {
     let above = bridge.place(low.position, 3.0 * quarter - 2.0).distance;
     assert!((below - quarter).abs() < 1.0 && (above - 3.0 * quarter).abs() < 11.0);
 
-    assert!(Track::parse(&crossing(10.0, 5.5)).is_ok());
+    assert!(Track::curved(&crossing(10.0, 5.5)).is_ok());
     let TrackError::TouchesItself(first, second) = refused(&crossing(10.0, 3.9)) else {
         panic!("the bridge is too low");
     };
@@ -172,7 +172,7 @@ fn side_by_side(gap: f32) -> String {
 
 #[test]
 fn two_roads_side_by_side_need_room() {
-    let apart = Track::parse(&side_by_side(16.0));
+    let apart = Track::curved(&side_by_side(16.0));
     assert!(apart.is_ok(), "{:?}", apart.err());
     assert!(matches!(
         refused(&side_by_side(15.5)),
@@ -182,7 +182,7 @@ fn two_roads_side_by_side_need_room() {
 
 #[test]
 fn the_tightest_turns_do_not_touch_themselves() {
-    let track = Track::parse(&file(&circle(18.0, 24), 30.0, 0.0, ""));
+    let track = Track::curved(&file(&circle(18.0, 24), 30.0, 0.0, ""));
     assert!(track.is_ok(), "{:?}", track.err());
 }
 
@@ -196,7 +196,7 @@ fn width_and_banking_change_smoothly_between_points() {
             format!("  {{ at = {p:?}, width = {width:?}, bank = {bank:?} }},\n")
         })
         .collect();
-    let track = Track::parse(&format!("theme = \"test\"\npoints = [\n{points}]\n")).unwrap();
+    let track = Track::curved(&format!("theme = \"test\"\npoints = [\n{points}]\n")).unwrap();
     let segment = track.length() / 12.0;
     let bank = |road: track::Sample| (-road.right.y).asin().to_degrees();
     for (at, half_width, degrees) in [
@@ -229,7 +229,7 @@ fn width_and_banking_change_smoothly_between_points() {
 
 #[test]
 fn a_place_is_searched_ten_metres_each_way() {
-    let track = Track::parse(&ring(50.0, "")).unwrap();
+    let track = Track::curved(&ring(50.0, "")).unwrap();
     for near in [0.0, 1.0, 100.0, track.length() - 1.0] {
         for away in [-9.0, -4.0, 0.0, 0.2, 4.0, 9.0] {
             let expected = (near + away).rem_euclid(track.length());
@@ -375,7 +375,7 @@ fn followed(track: &Track, road: &[track::Sample], from: Spot, across: f32) -> V
 #[test]
 fn a_fork_leaves_the_lap_and_joins_it_again() {
     let rest = "item_rows = [{ distance = 60, boxes = 2 }]\nboost_pads = [{ distance = 70, offset = 1 }]\n";
-    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, rest))).unwrap();
+    let track = Track::curved(&stadium(&fork(20.0, 160.0, &BYPASS, rest))).unwrap();
     let road: Vec<_> = track.forks().next().unwrap().to_vec();
     assert_eq!(track.forks().count(), 1);
     assert!(track.has(Way::Lap) && track.has(Way::Fork(0)) && !track.has(Way::Fork(1)));
@@ -407,7 +407,7 @@ fn a_fork_leaves_the_lap_and_joins_it_again() {
 
 #[test]
 fn a_point_changes_road_only_where_they_meet() {
-    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
+    let track = Track::curved(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
     let road: Vec<_> = track.forks().next().unwrap().to_vec();
     let way = Way::Fork(0);
 
@@ -453,7 +453,7 @@ fn a_point_changes_road_only_where_they_meet() {
 
 #[test]
 fn a_place_on_a_fork_is_searched_ten_metres_each_way() {
-    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
+    let track = Track::curved(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
     let way = Way::Fork(0);
     let road = track.forks().next().unwrap();
     let places = followed(&track, road, 20.0.into(), 0.0);
@@ -522,7 +522,7 @@ fn a_track_may_have_several_forks() {
     let other = [[-66.0, 0.0, 130.0], [-66.0, 0.0, 80.0]];
     let bypass = fork(20.0, 160.0, &BYPASS, "");
     let forks = bypass + &fork(340.0, 500.0, &other, "");
-    let track = Track::parse(&stadium(&forks)).unwrap();
+    let track = Track::curved(&stadium(&forks)).unwrap();
     assert_eq!(track.forks().count(), 2);
     let openings: Vec<_> = track.openings().collect();
     for ((way, [leaves, joins]), (fork, start, end)) in
@@ -540,7 +540,7 @@ fn a_track_may_have_several_forks() {
 #[test]
 fn only_a_fork_that_says_so_is_hidden() {
     let hidden = |rest: &str| {
-        let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, rest)));
+        let track = Track::curved(&stadium(&fork(20.0, 160.0, &BYPASS, rest)));
         track.map(|track| [Way::Lap, Way::Fork(0), Way::Fork(1)].map(|way| track.is_hidden(way)))
     };
     assert_eq!(hidden(""), Ok([false; 3]));
@@ -557,7 +557,7 @@ fn only_a_fork_that_says_so_is_hidden() {
 fn both_ends_of_a_fork_are_alike() {
     let odd = [[66.0, 3.0, 60.0], [70.0, 3.0, 90.0], [66.0, 3.0, 120.0]];
     for points in [&BYPASS[..], &odd] {
-        let track = Track::parse(&stadium(&fork(20.0, 160.0, points, ""))).unwrap();
+        let track = Track::curved(&stadium(&fork(20.0, 160.0, points, ""))).unwrap();
         let road = track.forks().next().unwrap();
         for (from, to) in road.iter().zip(road.iter().rev()) {
             let mirrored = to.position.with_z(180.0 - to.position.z);
@@ -574,7 +574,7 @@ fn what_is_on_a_fork_is_within_its_length() {
     let flat = BYPASS.map(|[x, _, z]| [x, 0.0, z]);
     let row = |distance: f32| {
         let rest = format!("item_rows = [{{ distance = {distance:?}, boxes = 1 }}]\n");
-        Track::parse(&stadium(&fork(20.0, 160.0, &flat, &rest)))
+        Track::curved(&stadium(&fork(20.0, 160.0, &flat, &rest)))
     };
     let track = row(0.0).unwrap();
     let road = track.forks().next().unwrap();
@@ -590,7 +590,7 @@ fn what_is_on_a_fork_is_within_its_length() {
 
 #[test]
 fn a_fork_rises_once_it_is_clear_of_the_ground_of_the_lap() {
-    let track = Track::parse(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
+    let track = Track::curved(&stadium(&fork(20.0, 160.0, &BYPASS, ""))).unwrap();
     let road = track.forks().next().unwrap();
     for from_end in [road.to_vec(), road.iter().rev().copied().collect()] {
         let risen = from_end.iter().find(|s| s.position.y > 1e-3).unwrap();
@@ -607,7 +607,7 @@ fn a_fork_may_leave_close_to_the_line_or_turn_back() {
         (12.0, 60.0, 185.0, &[[38.0, 0.0, 100.0], [38.0, 0.0, 150.0]]),
         (40.0, 20.0, 190.0, &hairpin()),
     ] {
-        let track = Track::parse(&stadium_of(radius, &fork(leaves, joins, points, "")));
+        let track = Track::curved(&stadium_of(radius, &fork(leaves, joins, points, "")));
         assert!(track.is_ok(), "{leaves}: {:?}", track.err());
     }
 }
@@ -616,7 +616,7 @@ fn a_fork_may_leave_close_to_the_line_or_turn_back() {
 fn a_fork_lies_on_a_banked_lap_where_they_meet() {
     let banked = |points: &str| points.replace("bank = 0", "bank = 15");
     let source = banked(&stadium("")) + &fork(20.0, 160.0, &BYPASS, "");
-    let track = Track::parse(&source).unwrap();
+    let track = Track::curved(&source).unwrap();
     let road = track.forks().next().unwrap();
     let mut near = Spot::from(20.0);
     let mut shared = 0;
@@ -626,7 +626,7 @@ fn a_fork_lies_on_a_banked_lap_where_they_meet() {
         }
         for side in [-1.0, 0.0, 1.0] {
             let point = road[i].across(side * road[i].half_width);
-            let on_lap = Track::parse(&banked(&stadium("")))
+            let on_lap = Track::curved(&banked(&stadium("")))
                 .unwrap()
                 .place(point, near);
             let ground = track.at(on_lap.distance).half_width + VERGE;
@@ -748,7 +748,7 @@ fn loops() -> impl Strategy<Value = String> {
 proptest! {
     #[test]
     fn accepted_tracks_keep_their_promises(source in loops(), at in 0.0f32..1.0, across in -1.0f32..1.0) {
-        let track = Track::parse(&source);
+        let track = Track::curved(&source);
         prop_assume!(track.is_ok());
         let track = track.unwrap();
 
@@ -774,7 +774,7 @@ proptest! {
 }
 
 fn built(rest: &str) -> Result<Track, TrackError> {
-    Track::parse(&format!("{}{rest}", ring(50.0, "")))
+    Track::curved(&format!("{}{rest}", ring(50.0, "")))
 }
 
 #[test]
@@ -829,16 +829,17 @@ fn a_wall_stands_beside_the_road_and_has_a_size() {
 }
 
 #[test]
-fn nothing_is_built_on_a_fork() {
-    let house = include_str!("../../../tracks/house.toml");
-    let bare = house.split("[[tunnels]]").next().unwrap();
-    let tunnel = Track::parse(&format!("{bare}\n[[tunnels]]\nfrom = 400\nto = 440\n"));
-    assert_eq!(tunnel.unwrap_err(), TrackError::Tunnel(400.0));
-    let size = "thickness = 3\nheight = 8\n";
-    let wall = Track::parse(&format!(
-        "{bare}\n[[walls]]\nfrom = 454\nto = 500\noffset = 20\n{size}"
-    ));
-    assert_eq!(wall.unwrap_err(), TrackError::Wall(454.0));
+fn nothing_is_built_where_a_fork_leaves() {
+    let bypass = fork(20.0, 160.0, &BYPASS, "");
+    let tunnel = |from: f32, to: f32| {
+        let tunnel = format!("[[tunnels]]\nfrom = {from:?}\nto = {to:?}\n");
+        Track::curved(&stadium(&(bypass.clone() + &tunnel)))
+    };
+    assert_eq!(tunnel(22.0, 40.0).unwrap_err(), TrackError::Tunnel(22.0));
+    assert!(tunnel(80.0, 100.0).is_ok());
+    let wall = "[[walls]]\nfrom = 80\nto = 100\noffset = -26\nthickness = 3\nheight = 8\n";
+    let wall = Track::curved(&stadium(&(bypass + wall)));
+    assert_eq!(wall.unwrap_err(), TrackError::Wall(80.0));
 }
 
 #[test]
@@ -854,7 +855,7 @@ fn a_tunnel_keeps_clear_of_the_road_on_either_side() {
             })
             .collect();
         let lap = file(&circle(100.0, 24), 10.0, 0.0, "");
-        Track::parse(&format!(
+        Track::curved(&format!(
             "{lap}[[tunnels]]\nfrom = 130\nto = 170\n[[forks]]\nleaves = 40\njoins = 260\npoints = [{points}]\n"
         ))
     };

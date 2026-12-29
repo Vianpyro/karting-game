@@ -175,7 +175,11 @@ fn of_the_weight(race: &Race) -> Vec3 {
 
 #[test]
 fn forces_are_those_that_move_the_kart() {
-    let mut race = race(&house(), 1);
+    // A kart that slides off the road rubs its body, which is a blow and not a force.
+    let hills = ring(80.0, 24.0, "", |i| {
+        (i as f32 / 48.0 * std::f32::consts::TAU).sin() * 3.0
+    });
+    let mut race = race(&hills, 1);
     let id = only(&race);
     assert_eq!(race.forces(id, DriveInput::default()), None, "on the grid");
     run(&mut race, 3.5, drive);

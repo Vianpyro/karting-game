@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3Swizzles};
 
-use crate::definition::{self, Visibility};
+use crate::build::Visibility;
 use crate::road::{Curve, Station};
 use crate::track::{
     BRIDGE_CLEARANCE, COARSE, Place, SPACING, Sample, Track, TrackError, Way, are_clear, clearance,
@@ -13,7 +13,6 @@ use crate::track::{
 };
 use crate::{VERGE, track};
 
-pub(crate) const POINTS: RangeInclusive<usize> = 1..=64;
 /// The lap may come a little closer than the point of it that is level with the fork.
 const MARGIN: f32 = 0.5;
 /// Over which a road that is clear of the lap goes from its surface to its own height and banking.
@@ -24,34 +23,21 @@ pub(crate) struct Fork {
     pub(crate) samples: Vec<Sample>,
     pub(crate) visibility: Visibility,
     /// What each sample is worth along the lap. Always increases.
-    worth: Vec<f32>,
+    pub(crate) worth: Vec<f32>,
     /// The first and the last sample whose ground is clear of the lap.
     clear: [usize; 2],
     spacing: f32,
 }
 
 impl Fork {
-    pub(crate) fn new(from: &definition::Fork, lap: &Track) -> Result<Self, TrackError> {
-        let (leaves, joins) = (from.leaves, from.joins);
-        let within = leaves > 0.0 && leaves < joins && joins < lap.length();
-        if !within {
-            return Err(TrackError::ForkEnds);
-        }
+    /// `curve` starts and ends on the lap, at the distances of `ends`.
+    pub(crate) fn new(
+        [leaves, joins]: [f32; 2],
+        visibility: Visibility,
+        curve: &Curve,
+        lap: &Track,
+    ) -> Result<Self, TrackError> {
         let ends = [lap.at(leaves), lap.at(joins)];
-        track::check_points(&from.points, &POINTS)?;
-        let mut stations: Vec<_> = from.points.iter().map(Station::from).collect();
-        let end = |index: usize, beside: Station| Station {
-            at: ends[index].position,
-            bank: (-ends[index].right.y).asin(),
-            ..beside
-        };
-        stations.insert(0, end(0, stations[0]));
-        stations.push(end(1, stations[stations.len() - 1]));
-        let too_close = |pair: &[Station]| pair[0].at.distance(pair[1].at) < track::MIN_POINT_GAP;
-        if let Some(i) = stations.windows(2).position(too_close) {
-            return Err(TrackError::PointsTooClose(i));
-        }
-        let curve = Curve::between(ends.map(|end| (end.position, end.forward)), stations);
         if curve.length > *track::LENGTHS.end() {
             return Err(TrackError::Length(curve.length));
         }
@@ -111,7 +97,7 @@ impl Fork {
 
         let fork = Self {
             samples,
-            visibility: from.visibility,
+            visibility,
             worth,
             clear: [first, last],
             spacing,
@@ -127,6 +113,10 @@ impl Fork {
             let position = metres / self.spacing;
             self.between(position as usize, position.fract())
         })
+    }
+
+    pub(crate) fn worth_at(&self, metres: f32) -> f32 {
+        self.worth[(metres / self.spacing).round() as usize]
     }
 
     pub(crate) fn at(&self, distance: f32) -> Sample {
