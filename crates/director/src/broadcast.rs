@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use input::Acceleration;
 use sim::{KartId, Race, Tick};
 
 use crate::demo::Demo;
@@ -36,8 +37,14 @@ impl Broadcast {
         self.cutting.as_ref().map(|cutting| cutting.shot)
     }
 
-    /// Follows each tick of the race. The players who still race are filmed first, then the bots.
-    pub fn follow(&mut self, race: &Race, players: &[KartId], is_clear: impl Clear) {
+    /// Follows each tick of the race. The players who still race are filmed first, a little more when
+    /// they accelerate by hand, then the bots.
+    pub fn follow(
+        &mut self,
+        race: &Race,
+        players: &[(KartId, Acceleration)],
+        is_clear: impl Clear,
+    ) {
         let now = race.tick();
         let age = now.since(self.draft.moments[0].race.tick());
         if !(0..=AHEAD as i64).contains(&age) {
@@ -75,17 +82,22 @@ fn foresee(race: &Race) -> Future {
 }
 
 /// Whoever finishes is still filmed for a moment.
-fn subjects(race: &Race, players: &[KartId]) -> Subjects {
-    let mut racing = [false; ANYONE.len()];
+fn subjects(race: &Race, players: &[(KartId, Acceleration)]) -> Subjects {
+    let mut racing = [0.0; ANYONE.len()];
     for (id, kart) in race.karts() {
         let finished = kart.finished();
-        racing[id.index()] = finished.is_none_or(|at| race.tick().seconds_since(at) < LINGER);
+        let is_racing = finished.is_none_or(|at| race.tick().seconds_since(at) < LINGER);
+        racing[id.index()] = f32::from(is_racing);
     }
-    let mut playing = [false; ANYONE.len()];
-    for kart in players {
-        playing[kart.index()] = racing[kart.index()];
+    let mut playing = [0.0; ANYONE.len()];
+    for (kart, acceleration) in players {
+        let favour = match acceleration {
+            Acceleration::Automatic => 1.0,
+            Acceleration::Manual => BY_HAND,
+        };
+        playing[kart.index()] = favour * racing[kart.index()];
     }
-    let some = |subjects: Subjects| subjects.contains(&true).then_some(subjects);
+    let some = |subjects: Subjects| subjects.iter().any(|one| *one > 0.0).then_some(subjects);
     some(playing).or(some(racing)).unwrap_or(ANYONE)
 }
 
@@ -119,9 +131,12 @@ mod tests {
     #[test]
     fn players_are_filmed_until_they_finish_then_the_bots() {
         let mut race = race(4, 10);
-        let players = [kart(1), kart(2)];
-        assert_eq!(subjects(&race, &players)[..4], [false, true, true, false]);
-        assert_eq!(subjects(&race, &[])[..4], [true; 4]);
+        let players = [
+            (kart(1), Acceleration::Automatic),
+            (kart(2), Acceleration::Manual),
+        ];
+        assert_eq!(subjects(&race, &players)[..4], [0.0, 1.0, BY_HAND, 0.0]);
+        assert_eq!(subjects(&race, &[])[..4], [1.0; 4]);
         let mut left = Vec::new();
         while race.karts().any(|(_, kart)| kart.finished().is_none()) {
             step(&mut race);
@@ -132,18 +147,22 @@ mod tests {
         }
         (0..3 * TICKS_PER_SECOND).for_each(|_| step(&mut race));
         assert_eq!(subjects(&race, &players), ANYONE);
-        let only_players = |now: &Subjects| !now[0] && !now[3];
+        let only_players = |now: &Subjects| now[0] + now[3] == 0.0;
         let bots_begin = left.iter().position(|now| !only_players(now));
         let (before, after) = left.split_at(bots_begin.unwrap_or(left.len()));
         assert!(before.len() > 1, "one of them finishes first");
-        assert!(after.iter().all(|now| !now[1] && !now[2] || *now == ANYONE));
+        assert!(
+            after
+                .iter()
+                .all(|now| now[1] + now[2] == 0.0 || *now == ANYONE)
+        );
     }
 
     #[test]
     fn a_race_is_filmed_after_half_a_second_and_without_a_long_tick() {
         let mut race = race(10, 8);
         let mut broadcast = Broadcast::new(&race);
-        let players = [kart(3)];
+        let players = [(kart(3), Acceleration::Automatic)];
         let (mut shots, mut ages) = (Vec::new(), Vec::new());
         let (mut spent, mut most) = (Duration::ZERO, 0);
         let mut foreseen = None;

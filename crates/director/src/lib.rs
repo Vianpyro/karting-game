@@ -66,10 +66,10 @@ struct Cutting {
     shot: Shot,
 }
 
-/// Whether each kart may be the one that a shot follows.
-type Subjects = [bool; GRID_PLACES];
+/// How many times its worth a shot counts when it follows each kart. No shot follows one at 0.0.
+type Subjects = Each;
 
-const ANYONE: Subjects = [true; GRID_PLACES];
+const ANYONE: Subjects = [1.0; GRID_PLACES];
 
 /// Whether nothing stands between two points. The second one may be inside something.
 pub trait Clear: Fn(Vec3, Vec3) -> bool {}
@@ -155,10 +155,10 @@ impl Cutting {
         is_clear: &impl Clear,
     ) {
         let prospects = Prospects::of(moments, &self.memory);
-        let worth = prospects.worth(self.shot.view, self.shot.kart, is_clear);
+        let worth = prospects.following(self.shot.view, self.shot.kart, subjects, is_clear);
         let bar = if worth.is_lost() {
             Some(0.0)
-        } else if subjects[self.shot.kart.index()] {
+        } else if subjects[self.shot.kart.index()] > 0.0 {
             price.map(|price| worth.total * price)
         } else {
             price.map(|_| 0.0)

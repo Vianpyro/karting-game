@@ -1,7 +1,7 @@
 //! The state of one kart, in words.
 
 use input::{Button, DriveInput, Pedal};
-use sim::{Boost, Kart, KartId, Motion, Race, Side, TICKS_PER_SECOND};
+use sim::{Boost, Drifter, Kart, KartId, Motion, Race, Side, TICKS_PER_SECOND};
 use track::VERGE;
 use track::Way;
 
@@ -18,8 +18,12 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
         ),
         Motion::Rolling => "roule".into(),
         Motion::Settling => "sort d'un dérapage".into(),
-        Motion::Drifting { side, charge } => format!(
-            "dérape à {} depuis {:.2} s, {}",
+        Motion::Drifting { side, charge, by } => format!(
+            "dérape{} à {} depuis {:.2} s, {}",
+            match by {
+                Drifter::Player => "",
+                Drifter::Kart => " tout seul",
+            },
             match side {
                 Side::Left => "gauche",
                 Side::Right => "droite",

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use glam::{Quat, Vec3};
 use input::{DriveInput, Steer};
 use sim::{
-    Body, Boost, BoostCause, Charge, Event, Grid, GridSize, Kart, KartEvent, KartId, Motion,
-    Progress, Side, Snapshot, Tick,
+    Body, Boost, BoostCause, Charge, Drifter, Event, Grid, GridSize, Kart, KartEvent, KartId,
+    Motion, Progress, Side, Snapshot, Tick,
 };
 use track::{Track, Way};
 
@@ -16,8 +16,8 @@ use super::{LAST, Label, Standing, Still, Tape};
 use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
 
 const MAGIC: [u8; 4] = *b"TAPE";
-/// The second one adds the walls that karts hit.
-const FORMAT: u16 = 2;
+/// The second one adds the walls that karts hit, the third one the karts that drift alone.
+const FORMAT: u16 = 3;
 /// Of the name of a track.
 const LONGEST_NAME: usize = 64;
 
@@ -158,6 +158,8 @@ fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
         motion,
         progress,
         boost_until,
+        // Nothing is simulated from a tape.
+        steered: _,
         protected_until,
         finished,
     } = kart;
@@ -174,9 +176,11 @@ fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
     let (kind, more) = match motion {
         Motion::OnGrid { pressed } => (0, pressed.map_or(NEVER, Tick::count)),
         Motion::Rolling => (1, 0),
-        Motion::Drifting { side, charge } => match side {
-            Side::Left => (2, charge.0),
-            Side::Right => (3, charge.0),
+        Motion::Drifting { side, charge, by } => match (by, side) {
+            (Drifter::Player, Side::Left) => (2, charge.0),
+            (Drifter::Player, Side::Right) => (3, charge.0),
+            (Drifter::Kart, Side::Left) => (8, charge.0),
+            (Drifter::Kart, Side::Right) => (9, charge.0),
         },
         Motion::Settling => (4, 0),
         // Where it left the road only matters to what comes next.
@@ -314,26 +318,26 @@ impl<'a> Reader<'a> {
                 fork => Way::Fork(fork - 1),
             },
         };
-        let charge = Charge(more.count());
+        let drifting = |by, side| Motion::Drifting {
+            side,
+            charge: Charge(more.count()),
+            by,
+        };
         let motion = match kind {
             0 => Motion::OnGrid {
                 pressed: Some(more).filter(|tick| tick.count() != NEVER),
             },
             1 => Motion::Rolling,
-            2 => Motion::Drifting {
-                side: Side::Left,
-                charge,
-            },
-            3 => Motion::Drifting {
-                side: Side::Right,
-                charge,
-            },
+            2 => drifting(Drifter::Player, Side::Left),
+            3 => drifting(Drifter::Player, Side::Right),
             4 => Motion::Settling,
             5 => Motion::Airborne {
                 left: progress.spot(),
             },
             6 => Motion::Stranded { since: more },
             7 => Motion::Respawning { until: more },
+            8 => drifting(Drifter::Kart, Side::Left),
+            9 => drifting(Drifter::Kart, Side::Right),
             _ => return Err(DecodeError::Invalid("motion")),
         };
         let mut left = || -> Result<Tick, DecodeError> {
@@ -345,6 +349,7 @@ impl<'a> Reader<'a> {
             motion,
             progress,
             boost_until: left()?,
+            steered: None,
             protected_until: left()?,
             finished: self.some_tick()?,
         })

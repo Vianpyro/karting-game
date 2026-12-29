@@ -10,7 +10,7 @@ use crate::pairing::Pass;
 
 /// Part of the path a station asks, so that a server refuses a game it no longer speaks to. It
 /// covers the messages of the room and of the race too.
-pub const VERSION: u8 = 12;
+pub const VERSION: u8 = 13;
 
 const CODE_BYTES: usize = 5;
 const CODE_DIGITS: usize = 8;

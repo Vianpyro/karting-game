@@ -67,23 +67,28 @@ fn a_kart_that_steers_into_a_wall_slides_along_it() {
             for _ in 0..ticks(1.0) {
                 step(&mut race, go(0.0));
             }
-            let mut struck = 0.0_f32;
+            let (mut struck, mut drifts) = (0.0_f32, 0);
             for _ in 0..ticks(5.0) {
                 for event in step(&mut race, go(sign * steer)) {
                     match event {
                         KartEvent::Struck(speed) => struck = struck.max(speed),
-                        KartEvent::Lap(_) => {}
+                        KartEvent::DriftStarted(_) => drifts += 1,
+                        KartEvent::Lap(_) | KartEvent::DriftEnded(None) => {}
                         event => panic!("{side} {steer}: {event:?}"),
                     }
                 }
                 let kart = first(&race);
                 assert!(kart.body().position.x * sign < 8.5, "{side} {steer}");
                 assert!(
-                    matches!(kart.motion(), Motion::Rolling | Motion::Settling),
+                    matches!(
+                        kart.motion(),
+                        Motion::Rolling | Motion::Settling | Motion::Drifting { .. }
+                    ),
                     "{side} {steer}"
                 );
             }
             assert!(struck > 1.0, "{side} {steer}: {struck}");
+            assert_eq!(drifts, u32::from(steer > 0.8), "{side} {steer}");
             let speed = first(&race).body().velocity.dot(track.at(0.0).forward);
             assert!(speed > 5.0, "{side} {steer}: {speed}");
         }

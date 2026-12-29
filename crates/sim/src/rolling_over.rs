@@ -182,6 +182,7 @@ const TALL: [Vehicle; 2] = [Vehicle::Soapbox, Vehicle::Tractor];
 fn turning_at_top_speed_tips_only_tall_karts_with_a_boost() {
     let right = DriveInput {
         steer: Steer::new(1.0),
+        acceleration: Acceleration::Manual,
         ..GO
     };
     for vehicle in Vehicle::ALL {

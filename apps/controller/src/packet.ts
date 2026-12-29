@@ -15,7 +15,7 @@ export type Packet = {
   /** From -1, full left, to 1, full right. */
   steer: number;
   pedal: keyof typeof PEDALS;
-  /** Who holds the accelerator. By hand, a drift may tip the kart. */
+  /** Whether the kart accelerates and drifts alone. By hand, a drift may tip it. */
   acceleration: "automatic" | "manual";
   drift: "up" | "down";
   itemUses: number;

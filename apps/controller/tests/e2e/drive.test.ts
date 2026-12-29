@@ -25,7 +25,7 @@ test("a finger steers while another drifts", async ({ page, station }) => {
   await touch("pointermove", 1, 100, 400);
   await expect.poll(() => station.inputs.at(-1)).toBe("1.00 Accelerate Up");
 
-  const drift = await page.getByText("Drift").boundingBox();
+  const drift = await page.locator("[data-button=drift]").boundingBox();
   if (!drift) throw new Error("the drift button shows");
   await touch("pointerdown", 2, drift.x + drift.width / 2, drift.y + drift.height / 2);
   await expect.poll(() => station.inputs.at(-1)).toBe("1.00 Accelerate Down");

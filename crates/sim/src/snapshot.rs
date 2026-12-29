@@ -72,6 +72,7 @@ mod tests {
         let drift = |charge| Motion::Drifting {
             side: Side::Left,
             charge: Charge::held(charge),
+            by: crate::Drifter::Player,
         };
         let possible: [(u32, Change); 10] = [
             (1 << 31, &|_| {}),
