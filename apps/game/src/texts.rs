@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::{Driver, LAPS, Quality, Readiness, Vehicle};
+use sim::{Driver, Governance, LAPS, Quality, Readiness, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -91,6 +91,7 @@ pub struct LobbyTexts {
     /// On the same tile, in a room.
     pub start: &'static str,
     /// On this tile for a guest, and beside each player who said it.
+    pub vote: &'static str,
     pub ready: &'static str,
     pub countdown: fn(u8) -> String,
     pub warming_up: &'static str,
@@ -181,6 +182,7 @@ pub enum Cap {
 pub enum Hint {
     Play,
     PlayTogether,
+    Vote,
     Ready,
     Download,
     ChangeRace,
@@ -222,6 +224,7 @@ pub struct MenuTexts {
     pub sound_shapes: fn(SoundShapes) -> &'static str,
     pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
+    pub governance: fn(Governance) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
     pub system_card: &'static str,
@@ -232,6 +235,7 @@ pub struct MenuTexts {
 #[derive(Clone, Copy)]
 pub enum Wait {
     ForEveryone,
+    ForTheHost,
     ForTheNextRace,
 }
 
@@ -283,6 +287,7 @@ static ENGLISH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Play here",
         start: "Start the race",
+        vote: "Vote for it",
         ready: "Ready",
         countdown: |seconds| format!("Starts in {seconds}"),
         warming_up: "Warming up the engines",
@@ -295,6 +300,7 @@ static ENGLISH: Texts = Texts {
         entering: "Entering the room…",
         wait: |wait| match wait {
             Wait::ForEveryone => "The race starts once everyone is ready",
+            Wait::ForTheHost => "The host chooses the races and starts them",
             Wait::ForTheNextRace => "A race is being run. You play in the next one",
         },
         refused: |reason| match reason {
@@ -400,6 +406,7 @@ static ENGLISH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Starts a race on this screen",
             Hint::PlayTogether => "Starts the race for the whole room",
+            Hint::Vote => "Votes for this track",
             Hint::Download => "Opens the page of the new version",
             Hint::Ready => "Tells that you are ready, or takes it back",
             Hint::ChangeRace => "Change",
@@ -440,6 +447,7 @@ static ENGLISH: Texts = Texts {
             Row::SoundShapes => "Shapes of these dots",
             Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
+            Row::Governance => "Who chooses the races",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
             Row::Frames(Moment::Background) => "Frames in the background",
@@ -506,6 +514,10 @@ static ENGLISH: Texts = Texts {
             DiscordStatus::Shown => "Shown",
             DiscordStatus::Hidden => "Hidden",
         },
+        governance: |governance| match governance {
+            Governance::Together => "Everyone, by voting",
+            Governance::Host => "The host",
+        },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} per second", hertz.get()),
             Rate::Screen => "As the screen".into(),
@@ -562,6 +574,7 @@ static FRENCH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Jouer ici",
         start: "Lancer la course",
+        vote: "Voter",
         ready: "Prêt",
         countdown: |seconds| format!("Départ dans {seconds}"),
         warming_up: "Les moteurs chauffent",
@@ -574,6 +587,7 @@ static FRENCH: Texts = Texts {
         entering: "Connexion au salon…",
         wait: |wait| match wait {
             Wait::ForEveryone => "La course part quand tout le monde est prêt",
+            Wait::ForTheHost => "L'hôte choisit les courses et les lance",
             Wait::ForTheNextRace => "Une course est en cours. Vous jouerez la prochaine",
         },
         refused: |reason| match reason {
@@ -679,6 +693,7 @@ static FRENCH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Lance une course sur cet écran",
             Hint::PlayTogether => "Lance la course pour tout le salon",
+            Hint::Vote => "Vote pour cette piste",
             Hint::Download => "Ouvre la page de la nouvelle version",
             Hint::Ready => "Vous êtes prêt, ou plus tout à fait",
             Hint::ChangeRace => "Changer",
@@ -719,6 +734,7 @@ static FRENCH: Texts = Texts {
             Row::SoundShapes => "Formes de ces points",
             Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
+            Row::Governance => "Qui choisit les courses",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
             Row::Frames(Moment::Background) => "Images en arrière-plan",
@@ -784,6 +800,10 @@ static FRENCH: Texts = Texts {
         discord: |status| match status {
             DiscordStatus::Shown => "Affiché",
             DiscordStatus::Hidden => "Masqué",
+        },
+        governance: |governance| match governance {
+            Governance::Together => "Tous, en votant",
+            Governance::Host => "L'hôte",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} par seconde", hertz.get()),

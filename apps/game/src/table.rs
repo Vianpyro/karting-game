@@ -13,8 +13,8 @@ use prediction::{Prediction, Progress};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
-use protocol::room::{RaceView, RoomView, StageView, StationMessage};
-use sim::{GridSize, Player};
+use protocol::room::{RaceView, RoomView, StageView, StationMessage, Wait};
+use sim::{Governance, GridSize, Player};
 use track::{CupId, GRID_PLACES};
 
 use crate::choice::Offer;
@@ -74,7 +74,7 @@ impl Table {
         })
     }
 
-    /// Races on this cup from the next race on, at home and in the room this station decides for.
+    /// Races on this cup from the next race on, wherever this station decides without a vote.
     pub(crate) fn choose(&mut self, cup: &CupId) {
         self.home.tell(StationMessage::Cup(cup.clone()));
         if let Some(online) = &self.away {
@@ -86,7 +86,7 @@ impl Table {
     /// The cup of the next race.
     pub(crate) fn cup(&self) -> &CupId {
         let known = self.view.as_ref().map(|view| &view.cup);
-        known.unwrap_or(self.home.room.cup())
+        known.unwrap_or(self.home.room.next().cup())
     }
 
     /// Goes to a room of the server.
@@ -99,7 +99,8 @@ impl Table {
 
     pub fn go_home(&mut self) {
         self.away = None;
-        self.home.tell(StationMessage::BackToLobby);
+        self.left = None;
+        self.home.tell(StationMessage::Leave);
         self.refresh();
     }
 
@@ -127,6 +128,50 @@ impl Table {
 
     pub fn is_host(&self) -> bool {
         self.view.as_ref().is_some_and(|view| view.you == view.host)
+    }
+
+    /// Whether this station chooses the next race without a vote: its host decides, or nobody else
+    /// plays in the room.
+    pub(crate) fn decides(&self) -> bool {
+        let view = self.view.as_ref();
+        view.is_some_and(|view| self.decides_with(view.crews().nth(view.you.into()).unwrap_or(0)))
+    }
+
+    /// The same with this many players here, before the room knows them.
+    pub(crate) fn decides_with(&self, here: usize) -> bool {
+        let Some(view) = &self.view else {
+            return false;
+        };
+        let others = players(view) - view.crews().nth(view.you.into()).unwrap_or(0);
+        match view.governance {
+            Governance::Host => self.is_host(),
+            Governance::Together => others == 0 && here <= 1,
+        }
+    }
+
+    /// Whether another station chooses for this one.
+    pub(crate) fn is_led(&self) -> bool {
+        let view = self.view.as_ref();
+        view.is_some_and(|view| view.governance == Governance::Host) && !self.is_host()
+    }
+
+    /// Whether the cup of the next race is already known to everyone.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.is_led() || self.is_home() && self.decides() || self.is_drawn()
+    }
+
+    pub(crate) fn is_drawn(&self) -> bool {
+        let view = self.view.as_ref();
+        view.is_some_and(|view| matches!(view.wait, Wait::Drawing { .. }))
+    }
+
+    /// Chooses who decides, at home and in the room of which this station is the host.
+    pub fn govern(&mut self, governance: Governance) {
+        self.home.tell(StationMessage::Govern(governance));
+        if let Some(online) = &self.away {
+            online.govern(governance);
+        }
+        self.refresh();
     }
 
     /// The race this station takes part in.
@@ -169,9 +214,9 @@ impl Table {
         }
     }
 
-    /// Adds karts to the next race, or removes some. Without effect unless this station decides.
+    /// Adds karts to the next race, or removes some. Without effect when another station decides.
     pub fn resize(&mut self, more: isize) {
-        let Some(view) = self.view.as_ref().filter(|_| self.is_host()) else {
+        let Some(view) = self.view.as_ref().filter(|_| !self.is_led()) else {
             return;
         };
         let karts = view.grid.get().saturating_add_signed(more);
@@ -184,25 +229,37 @@ impl Table {
         }
     }
 
-    /// Without effect unless this station decides, and no race is under way.
+    /// Starts on the cup of the next race. Without effect unless this station decides, and no race is
+    /// under way.
     pub fn start(&mut self) {
+        let cup = self.cup().clone();
+        self.start_on(&cup);
+    }
+
+    pub(crate) fn start_on(&mut self, cup: &CupId) {
+        let cup = cup.clone();
         match &self.away {
-            Some(online) => online.start(),
-            None => self.home.tell(StationMessage::Start),
+            Some(online) => online.start(cup),
+            None => self.home.tell(StationMessage::Start(cup)),
         }
     }
 
-    /// Goes out of the race. The others go on without a station that is not the host.
+    /// Goes out of the race, and stays in the room. The others go on, unless this station decides for
+    /// them.
     pub fn leave_race(&mut self) {
         let Some(race) = self.race().map(|race| race.id) else {
             return;
         };
         match &self.away {
-            Some(online) if self.is_host() => {
-                online.back_to_lobby();
+            Some(online) => {
+                if self.decides() {
+                    online.back_to_lobby();
+                } else {
+                    online.leave_race();
+                }
                 self.left = Some(race);
             }
-            _ => self.go_home(),
+            None => self.go_home(),
         }
     }
 

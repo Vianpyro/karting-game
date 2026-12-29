@@ -1,7 +1,7 @@
 //! What a station and the server say to each other on the reliable stream of a room.
 
 use serde::{Deserialize, Serialize};
-use sim::{Grid, GridSize, Player, Readiness};
+use sim::{Governance, Grid, GridSize, Player, Stance};
 use track::CupId;
 
 use crate::invitation::EntryRefusal;
@@ -27,14 +27,19 @@ pub enum ServerMessage {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StationMessage {
-    /// Those of this station.
+    /// Those of this station, with their votes.
     Players(Vec<Player>),
-    /// Only the host is listened to, here and below. Bots drive the karts that no player has.
+    /// Bots drive the karts that no player has.
     Grid(GridSize),
-    /// Where the next race is.
+    /// Goes out of the race, which goes on without this station.
+    Leave,
+    /// Only the host is listened to.
+    Govern(Governance),
+    /// Where the next race is. Without a vote, here and below: only whoever plays alone is listened
+    /// to, or the host who decides.
     Cup(CupId),
-    /// Also races again once a race is over.
-    Start,
+    /// Starts there. Also races again once a race is over.
+    Start(CupId),
     BackToLobby,
 }
 
@@ -42,17 +47,41 @@ pub enum StationMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomView {
     /// What the players of each station say, in the order of their numbers.
-    pub stations: Vec<Vec<Readiness>>,
+    pub stations: Vec<Vec<Stance>>,
     /// Places of `stations`.
     pub you: u8,
     pub host: u8,
     /// The karts of the next race.
     pub grid: GridSize,
-    /// Of the next race.
+    /// Of the next race. A vote may still change it, until it is drawn.
     pub cup: CupId,
+    pub governance: Governance,
     pub stage: StageView,
-    /// The seconds left before the next race, once everyone is ready for it.
-    pub countdown: Option<u8>,
+    pub wait: Wait,
+}
+
+/// What comes before the next race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Wait {
+    #[default]
+    Gathering,
+    /// The seconds left to those who are not ready.
+    Hurrying(u8),
+    /// The race is drawn, and nothing changes it any more.
+    Drawing {
+        seconds: u8,
+        /// The number of the player whose vote was drawn, if anyone voted.
+        vote: Option<u8>,
+    },
+}
+
+impl Wait {
+    pub fn seconds(self) -> Option<u8> {
+        match self {
+            Self::Gathering => None,
+            Self::Hurrying(seconds) | Self::Drawing { seconds, .. } => Some(seconds),
+        }
+    }
 }
 
 impl RoomView {

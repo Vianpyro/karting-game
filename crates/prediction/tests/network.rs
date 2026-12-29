@@ -10,7 +10,7 @@ use protocol::pairing::StationKey;
 use protocol::race::{MAX_DATAGRAM, decode, encode};
 use protocol::room::{StageView, StationMessage};
 use session::StationId;
-use sim::{GridSize, Kart, Player, Race, Tuning, Vehicle, Wish};
+use sim::{Governance, GridSize, Kart, Player, Race, Tuning, Vehicle, Wish};
 use track::{Catalog, Drafts, Track};
 
 /// Steps of the test clock per second, several for each tick.
@@ -150,7 +150,10 @@ impl World {
             .collect();
         let grid = GridSize::new(grid).unwrap();
         room.receive(ids[0], StationMessage::Grid(grid)).unwrap();
-        room.receive(ids[0], StationMessage::Start).unwrap();
+        let host = StationMessage::Govern(Governance::Host);
+        room.receive(ids[0], host).unwrap();
+        let cup = room.next().cup().clone();
+        room.receive(ids[0], StationMessage::Start(cup)).unwrap();
         let stations = ids.into_iter().enumerate().map(|(i, id)| Station {
             id,
             prediction: prediction(&room, id),

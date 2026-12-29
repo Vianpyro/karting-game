@@ -26,6 +26,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowCloseRequested};
 use protocol::invitation::{RoomCode, RoomRequest};
 use protocol::pairing;
+use protocol::room::Wait;
 use sound::Touch;
 
 use crate::Screen;
@@ -180,7 +181,10 @@ fn count_aloud(
     mut before: Local<Option<u8>>,
     mut touched: MessageWriter<Touched>,
 ) {
-    let now = table.view().and_then(|view| view.countdown);
+    let now = table.view().and_then(|view| match view.wait {
+        Wait::Drawing { seconds, .. } => Some(seconds),
+        Wait::Gathering | Wait::Hurrying(_) => None,
+    });
     if now != *before && now.is_some() {
         touched.write(Touched(Touch::Move));
     }
@@ -262,6 +266,7 @@ impl Station<'_, '_> {
         let around = Around {
             room: self.room(),
             offered: offered(&self.offer),
+            votes: votes(&self.table, &self.players),
             columns: self.format.columns(),
             has_update: self.versions.update().is_some(),
             now,
@@ -316,12 +321,18 @@ impl Station<'_, '_> {
                     self.table.go_home();
                 }
                 let choice = Some(self.offer.choice());
-                if self.table.is_host() && self.settings.last != choice {
+                if self.settings.last != choice {
                     self.settings.last = choice;
                 }
                 self.players.need_one(by, self.settings.mine);
                 self.table.bring(self.players.players());
-                self.table.start();
+                self.table.refresh();
+                let cup = &self.offer.cup().id;
+                if !votes(&self.table, &self.players) {
+                    self.table.start_on(cup);
+                } else if let Some(player) = garage::player_of(&self.players, by) {
+                    self.players.vote(player, cup);
+                }
             }
             Order::Choose(cup, then) => {
                 self.offer.choose(cup);
@@ -356,6 +367,7 @@ impl Station<'_, '_> {
             }
             Order::Create => {
                 self.go(RoomRequest::Create);
+                self.table.govern(self.settings.governance);
                 self.table.choose(&self.offer.cup().id);
             }
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
@@ -380,11 +392,16 @@ impl Station<'_, '_> {
 #[derive(SystemParam)]
 struct Place<'w> {
     table: Res<'w, Table>,
+    players: Res<'w, LocalPlayers>,
     server: Option<Res<'w, Server>>,
     offer: Res<'w, Offer>,
 }
 
 impl Place<'_> {
+    fn votes(&self) -> bool {
+        votes(&self.table, &self.players)
+    }
+
     fn can_change(&self) -> bool {
         can_change(self.room(), offered(&self.offer))
     }
@@ -403,13 +420,18 @@ fn offered(offer: &Offer) -> Offered {
     }
 }
 
+/// Whether a race has to be voted for. A room that does not answer yet is asked to start.
+fn votes(table: &Table, players: &LocalPlayers) -> bool {
+    table.view().is_some() && !table.decides_with(players.len())
+}
+
 fn room(table: &Table, server: Option<&Server>) -> Room {
     match (table.standing(), server) {
         (Standing::Home, None) => Room::Stranded,
         (Standing::Home, Some(_)) => Room::Home,
         (Standing::Refused(_), _) => Room::Refused,
-        (Standing::Connecting | Standing::In(_), _) if table.is_host() => Room::Host,
-        (Standing::Connecting | Standing::In(_), _) => Room::Guest,
+        (Standing::Connecting | Standing::In(_), _) if table.is_led() => Room::Guest,
+        (Standing::Connecting | Standing::In(_), _) => Room::Member,
     }
 }
 
@@ -553,10 +575,9 @@ fn open(mut commands: Commands) {
     commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, camera));
 }
 
-/// A guest sees where the host goes, and finds its own choice again at home.
+/// Shows where the host goes, or what was drawn.
 fn follow(table: Res<Table>, mut offer: ResMut<Offer>) {
-    let decides_there = table.is_host() && !table.is_home();
-    if !decides_there && offer.cup().id != *table.cup() {
+    if table.is_settled() && offer.cup().id != *table.cup() {
         offer.follow(table.cup());
     }
 }

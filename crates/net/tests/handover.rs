@@ -10,7 +10,7 @@ use net::testing::{FakeFront, FakePhone, connect, open_far_station, open_station
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, VERSION};
 use protocol::pairing::PhoneKey;
 use protocol::room::{RoomView, StageView};
-use sim::{GridSize, Player, Readiness};
+use sim::{Governance, GridSize, Player, Stance};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -81,6 +81,15 @@ fn code(online: &Online) -> RoomCode {
     }
 }
 
+/// The host decides, and starts where the room is.
+fn start(host: &Online) {
+    let Link::Open { room, .. } = host.link() else {
+        panic!("the room is open");
+    };
+    host.govern(Governance::Host);
+    host.start(room.cup);
+}
+
 fn is_race(room: &RoomView) -> bool {
     matches!(room.stage, StageView::Race(_))
 }
@@ -94,20 +103,23 @@ async fn a_waiting_room_moves_with_its_code_and_its_host() {
     let join = RoomRequest::Join { code: code(&host) };
     let friend = enter(&front.server, join, 2);
     host.resize(GridSize::new(4).unwrap());
-    room(&friend, "the grid", |r| r.grid.get() == 4).await;
+    host.govern(Governance::Host);
+    let kept = |r: &RoomView| r.grid.get() == 4 && r.governance == Governance::Host;
+    room(&friend, "the grid", kept).await;
 
     let new = replace(&front, &old).await;
     told(&old, "the room to leave", |s| s["rooms"] == 0).await;
     assert_eq!(status(&new).await["rooms"], 1);
     let view = room(&friend, "both", |r| r.crews().eq([1, 2])).await;
-    assert_eq!((view.host, view.you, view.grid.get()), (0, 1, 4));
+    assert_eq!((view.host, view.you), (0, 1));
+    assert!(kept(&view));
     assert_eq!(
         RoomRequest::Join {
             code: code(&friend)
         },
         join
     );
-    host.start();
+    start(&host);
     room(&friend, "the race", is_race).await;
     let late = enter(&front.server, join, 1);
     room(&late, "the new server", |r| r.stations.len() == 3).await;
@@ -119,7 +131,7 @@ async fn a_race_ends_where_it_started() {
     let old = first(&front).await;
     let host = enter(&front.server, RoomRequest::Create, 1);
     room(&host, "the room", |r| r.crews().eq([1])).await;
-    host.start();
+    start(&host);
     room(&host, "the race", is_race).await;
     let join = RoomRequest::Join { code: code(&host) };
 
@@ -137,7 +149,7 @@ async fn a_race_ends_where_it_started() {
     host.back_to_lobby();
     told(&old, "the room to leave", |s| s["rooms"] == 0).await;
     room(&late, "the lobby", |r| !is_race(r) && r.crews().eq([1, 1])).await;
-    host.start();
+    start(&host);
     room(&late, "the next race", is_race).await;
     assert_eq!(status(&new).await["rooms"], 2);
 }
@@ -150,7 +162,7 @@ async fn a_room_that_moves_starts_its_race_on_the_new_server() {
     room(&host, "the room", |r| r.crews().eq([1])).await;
     let new = replace(&front, &old).await;
     host.bring(vec![Player {
-        readiness: Readiness::Ready,
+        stance: Stance::Ready,
         ..Player::default()
     }]);
     room(&host, "the race", is_race).await;

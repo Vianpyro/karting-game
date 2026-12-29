@@ -7,7 +7,7 @@ use track::{Catalog, Cup, CupId, Track, TrackError};
 pub struct Course {
     pub(crate) cup: CupId,
     /// The track file.
-    pub(crate) source: Arc<str>,
+    source: Arc<str>,
     pub(crate) track: Arc<Track>,
 }
 
@@ -28,6 +28,10 @@ impl Course {
         })
     }
 
+    pub fn cup(&self) -> &CupId {
+        &self.cup
+    }
+
     pub fn source(&self) -> &str {
         &self.source
     }
@@ -42,12 +46,15 @@ impl Courses {
         })
     }
 
-    pub(crate) fn first(&self) -> &Course {
+    pub fn first(&self) -> &Course {
         &self.first
     }
 
     pub fn find(&self, cup: &CupId) -> Option<&Course> {
-        let mut all = std::iter::once(&self.first).chain(&*self.others);
-        all.find(|course| course.cup == *cup)
+        self.all().find(|course| course.cup == *cup)
+    }
+
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Course> {
+        std::iter::once(&self.first).chain(&*self.others)
     }
 }

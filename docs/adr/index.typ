@@ -52,6 +52,7 @@
   [#adr("0041", body: "0041")], [The number of a kart does not say where it starts], [Accepted, to validate],
   [#adr("0042", body: "0042")], [Whoever has finished watches the others], [Accepted, to validate],
   [#adr("0044", body: "0044")], [Manual acceleration has no speed limit], [Accepted, to validate],
+  [#adr("0045", body: "0045")], [The players choose the race together], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -97,3 +98,4 @@
 #include "0041-random-grid.typ"
 #include "0042-spectators.typ"
 #include "0044-open-speed.typ"
+#include "0045-votes.typ"

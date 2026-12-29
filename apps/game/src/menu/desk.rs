@@ -64,7 +64,7 @@ pub(crate) enum Page {
     Sound,
 }
 
-const GAME: [Row; 12] = [
+const GAME: [Row; 13] = [
     Row::Language,
     Row::Theme,
     Row::Detail,
@@ -73,6 +73,7 @@ const GAME: [Row; 12] = [
     Row::SeenSounds,
     Row::SoundShapes,
     Row::Previews,
+    Row::Governance,
     Row::Discord,
     Row::Frames(Moment::Menus),
     Row::Frames(Moment::Race),
@@ -112,6 +113,7 @@ impl Page {
             | Row::SeenSounds
             | Row::SoundShapes
             | Row::Previews
+            | Row::Governance
             | Row::Discord
             | Row::Frames(_) => Self::Game,
             Row::Card | Row::BackgroundSound | Row::Preset | Row::Volume | Row::Layer(_) => {

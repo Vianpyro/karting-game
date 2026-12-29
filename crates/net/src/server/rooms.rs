@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use authority::{Courses, Lots, Room};
+use authority::{Courses, Lots, Room, Terms};
 use protocol::invitation::{EntryRefusal, RoomCode, RoomReply, RoomRequest, Ticket};
 use protocol::pairing::{Pass, ServerNumber};
 use tokio::sync::{mpsc, watch};
@@ -106,7 +106,12 @@ impl Rooms {
         let Ok(lots) = lots() else {
             return false;
         };
-        Room::moved(&self.courses, lots, &moved.cup, moved.grid, &moved.stations)
+        let terms = Terms {
+            cup: moved.cup.clone(),
+            grid: moved.grid,
+            governance: moved.governance,
+        };
+        Room::moved(&self.courses, lots, &terms, &moved.stations)
             .is_some_and(|room| self.open(moved.code, room).is_ok())
     }
 

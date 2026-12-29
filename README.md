@@ -35,7 +35,7 @@ The lobby then shows a QR code. Phones reach the game directly over the local ne
 
 The same server runs the races. Stations reach it over UDP on port 53281, which the router and the firewall have to let in. `KARTING_PLAY` gives them another address, such as `play.karts.example:53281`. The server looks that name up for the phones, so it needs a DNS that gives its public address. It also asks `github.com` for the newest release, to tell the games that are late.
 
-With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. The Karts button opens the shelves where each player takes a kart, then a driver, and Select on a gamepad opens them from anywhere in the menu. Each PC may bring several players, up to ten in the room, and the race starts once every player is ready, or when the one that opened the room says so.
+With `KARTING_SERVER` set, the menu can create a room and shows its code, or join the room of a friend with theirs. F2 and F4 do the same from the keyboard. The Karts button opens the shelves where each player takes a kart, then a driver, and Select on a gamepad opens them from anywhere in the menu. Each PC may bring several players, up to ten in the room, and the race starts once every player has voted for a cup or is ready. In the settings, the one that opened the room can decide alone instead.
 
 ### A server of your own
 

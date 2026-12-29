@@ -706,6 +706,7 @@ mod tests {
         assert_eq!(next(|_| {}), []);
         let racing = next(|world| {
             let mut table = world.resource_mut::<Table>();
+            table.govern(sim::Governance::Host);
             table.bring(vec![sim::Player::default(); 2]);
             table.start();
             table.refresh();

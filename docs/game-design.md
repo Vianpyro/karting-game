@@ -31,7 +31,7 @@ A player opens the game and chooses to play here or online.
 
 Each copy of the game then adds its local players, from one to ten. Each one picks a device by pressing a button on it, or by scanning the QR code on the screen with their phone. One press is still enough to race alone. When nobody has joined, whoever presses Enter or Start plays, with the half of the keyboard whose keys were used last in the menu, or the left one. The whole menu is reached with any device. A phone becomes a remote while its screen is in the menu, with arrows, OK, back and a button for the next page, and it can start the race unless that screen is a guest in a room.
 
-Each player says that they are ready with their own device, by pressing drift again or with a button on the phone, and a green tick appears on their card. Once everyone is ready, the race starts after three seconds, unless somebody takes it back. The first player can start it without waiting. Holding drift for one second leaves the game (ADR-0038).
+Each player says that they are ready with their own device, by pressing drift again or with a button on the phone, and a green tick appears on their card. Voting for a cup makes ready too, and the card then shows the cup. Once everyone is ready, one vote is drawn, each with the same odds, and the race starts three seconds later. When half of the players are ready, the others have thirty seconds left. The settings let the host decide alone, for a stream for example, and the votes are then only shown. Whoever plays alone starts at once. Holding drift for one second leaves the game (ADR-0038, ADR-0045).
 
 | Situation | Copies of the game | Views | Devices |
 |---|---|---|---|
@@ -42,7 +42,7 @@ Each player says that they are ready with their own device, by pressing drift ag
 
 A race is chosen in two steps, the mode then the cup. A step with a single choice is skipped, so today the game starts its only cup at once. The game remembers the last race started on the computer and offers it first (ADR-0030).
 
-The first player of the room chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. That player also chooses the cup, between two races as well. The cup runs its tracks in order, and the next race starts when that player says so. After the podium, everyone returns to the lobby without joining again.
+Any player chooses the size of the grid, from the number of players up to ten. Bots fill the remaining places. The players vote for the next cup in the menu, or for the same one again on their results. Leaving a race takes out one computer, and the others go on. The cup runs its tracks in order. After the podium, everyone returns to the lobby without joining again.
 
 The menu is made of cardboard tiles. The largest one starts a race here, with buttons for the size of the grid. The one beside it creates a room or joins one, then shows the code of the room and leaves it. The last one opens the settings. The first two show a race of bots in still pictures, and the race plays in the tile that is chosen, unless the settings say otherwise. In the one of the settings, a kart opens its bonnet on a toy engine (ADR-0031). When a race starts, the first tile grows until it is the whole screen, while the countdown has already begun. The QR code and the players stay on the right of every screen, and the line at the bottom says what the keys do, for the device used last.
 

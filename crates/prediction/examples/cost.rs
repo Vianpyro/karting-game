@@ -11,7 +11,7 @@ use prediction::Prediction;
 use protocol::pairing::StationKey;
 use protocol::race::MAX_LEAD;
 use protocol::room::{StageView, StationMessage};
-use sim::{GridSize, Player, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Governance, GridSize, Player, Race, TICKS_PER_SECOND, Tuning};
 use track::{Catalog, Drafts, Track};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
@@ -78,7 +78,9 @@ fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Err
     let station = room.enter(StationKey::new([0; 16]))?;
     let crew = vec![Player::default(); players.into()];
     room.receive(station, StationMessage::Players(crew))?;
-    room.receive(station, StationMessage::Start)?;
+    room.receive(station, StationMessage::Govern(Governance::Host))?;
+    let cup = room.next().cup().clone();
+    room.receive(station, StationMessage::Start(cup))?;
     let Some(StageView::Race(view)) = room.view(station).map(|view| view.stage) else {
         return Err("the race is on".into());
     };

@@ -173,8 +173,9 @@ pub(crate) enum Room {
     /// Here, without a server to go to.
     Stranded,
     Home,
-    /// On the server, and this station decides.
-    Host,
+    /// On the server, where this station has its say.
+    Member,
+    /// On the server, where another station decides.
     Guest,
     /// The server said no, which the tile of the room tells until a race starts here or it is left.
     Refused,
@@ -201,6 +202,8 @@ pub(crate) struct Offered {
 pub(crate) struct Around {
     pub(crate) room: Room,
     pub(crate) offered: Offered,
+    /// Whether a press on a race votes for it, instead of starting it.
+    pub(crate) votes: bool,
     pub(crate) columns: Columns,
     /// Whether players can get a newer release.
     pub(crate) has_update: bool,
@@ -511,11 +514,15 @@ impl Front {
 
     fn start(&mut self, around: Around) -> Reply {
         *self = Self::Tiles(Tile::Play);
-        // Another station starts the race, unless everyone is ready.
         if around.room == Room::Guest {
             return Reply::ask(Order::Ready, Touch::Press);
         }
-        Reply::ask(Order::Start, Touch::Start)
+        let touch = if around.votes {
+            Touch::Press
+        } else {
+            Touch::Start
+        };
+        Reply::ask(Order::Start, touch)
     }
 
     fn go(&mut self, front: Self, touch: Touch) -> Reply {
@@ -534,7 +541,7 @@ impl Front {
                 self.go(Self::Tiles(other), Touch::Move)
             }
             Act::Point(Goal::Code) => self.on_tiles(tile, Act::Point(Goal::Tile(IN_ROOM)), around),
-            Act::Click(Goal::Code) if matches!(around.room, Room::Host | Room::Guest) => {
+            Act::Click(Goal::Code) if matches!(around.room, Room::Member | Room::Guest) => {
                 *self = Self::Tiles(IN_ROOM);
                 Reply::ask(Order::CopyCode, Touch::Press)
             }
@@ -589,7 +596,7 @@ impl Front {
             (Tile::Online(Entrance::Join), Room::Home) => {
                 self.go(Self::Code(Draft::default()), Touch::Press)
             }
-            (Tile::Online(_), Room::Host | Room::Guest | Room::Refused) => {
+            (Tile::Online(_), Room::Member | Room::Guest | Room::Refused) => {
                 Reply::ask(Order::LeaveRoom, Touch::Back)
             }
         }
@@ -804,6 +811,7 @@ mod tests {
         Around {
             room,
             offered: ONE,
+            votes: false,
             columns: Columns::Two,
             has_update: false,
             now: Duration::from_secs(5),
@@ -907,9 +915,9 @@ mod tests {
                 assert_eq!(reply.touch.is_some(), from != to);
             }
         }
-        let (front, _) = after(CREATE, &[Act::Move(Right)], Room::Host);
+        let (front, _) = after(CREATE, &[Act::Move(Right)], Room::Member);
         assert_eq!(front, CREATE, "a room is one tile");
-        assert_eq!(after(JOIN, &[Act::Move(Left)], Room::Host).0, PLAY);
+        assert_eq!(after(JOIN, &[Act::Move(Left)], Room::Member).0, PLAY);
     }
 
     #[test]
@@ -952,7 +960,7 @@ mod tests {
         for room in [
             Room::Stranded,
             Room::Home,
-            Room::Host,
+            Room::Member,
             Room::Guest,
             Room::Refused,
         ] {
@@ -998,17 +1006,25 @@ mod tests {
 
     #[test]
     fn each_tile_does_what_it_says() {
-        use Room::{Guest, Home, Host, Stranded};
+        use Room::{Guest, Home, Member, Stranded};
         let press = |front, room| after(front, &[Act::Press], room);
-        for room in [Home, Host, Stranded] {
+        for room in [Home, Member, Stranded] {
             assert_eq!(press(PLAY, room), (PLAY, Some(Order::Start)));
         }
         assert_eq!(press(PLAY, Guest), (PLAY, Some(Order::Ready)));
+        for (votes, touch) in [(true, Touch::Press), (false, Touch::Start)] {
+            let around = Around {
+                votes,
+                ..around(Member)
+            };
+            let reply = Front::default().act(Act::Press, around);
+            assert_eq!(reply, Reply::ask(Order::Start, touch));
+        }
         assert_eq!(press(CREATE, Home), (PLAY, Some(Order::Create)));
         assert_eq!(press(JOIN, Home), (Front::Code(Draft::default()), None));
         for front in [CREATE, JOIN] {
             assert_eq!(press(front.clone(), Stranded), (front.clone(), None));
-            for room in [Host, Guest] {
+            for room in [Member, Guest] {
                 let left = (front.clone(), Some(Order::LeaveRoom));
                 assert_eq!(press(front.clone(), room), left);
             }
@@ -1066,13 +1082,13 @@ mod tests {
     #[test]
     fn the_code_of_a_room_is_copied_without_leaving_it() {
         let click = [Act::Click(Goal::Code)];
-        for room in [Room::Host, Room::Guest] {
+        for room in [Room::Member, Room::Guest] {
             assert_eq!(after(PLAY, &click, room), (CREATE, Some(Order::CopyCode)));
         }
         assert_eq!(after(PLAY, &click, Room::Home), (PLAY, None));
         let point = [Act::Point(Goal::Code)];
-        assert_eq!(after(PLAY, &point, Room::Host), (CREATE, None));
-        assert_eq!(after(CREATE, &point, Room::Host), (CREATE, None));
+        assert_eq!(after(PLAY, &point, Room::Member), (CREATE, None));
+        assert_eq!(after(CREATE, &point, Room::Member), (CREATE, None));
     }
 
     #[test]
@@ -1293,14 +1309,14 @@ mod tests {
             (Room::Stranded, true),
             (Room::Home, true),
             (Room::Refused, true),
-            (Room::Host, true),
+            (Room::Member, true),
             (Room::Guest, false),
         ] {
             around.room = room;
             let changed = walk(PLAY, &[Act::Page], around).0;
             assert_eq!(changed != [PLAY], can, "{room:?}");
         }
-        around.room = Room::Host;
+        around.room = Room::Member;
         let started = (vec![PLAY], Some(Order::Start));
         assert_eq!(walk(PLAY, &[Act::Press], around), started);
     }

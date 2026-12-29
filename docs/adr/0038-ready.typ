@@ -2,7 +2,7 @@
 
 == ADR-0038: The race starts once everyone is ready <adr-0038>
 
-*Status:* accepted on 2026-12-28, to validate.
+*Status:* accepted on 2026-12-28, to validate. #adr("0045") supersedes the start by the host and the countdown that stops.
 
 === Context
 

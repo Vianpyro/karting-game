@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use protocol::invitation::EntryRefusal;
 use protocol::room::{RoomView, StageView};
+use sim::Governance;
 
 use super::front::{Goal, Room};
 use super::hands::Target;
@@ -389,18 +390,19 @@ pub(super) fn tell(
                 .is_some_and(|stage| stage.holds_back(&place.table)),
             Part::Halves => matches!(room, Room::Stranded | Room::Home),
             Part::NoServer => room == Room::Stranded,
-            Part::Room => matches!(room, Room::Host | Room::Guest | Room::Refused),
+            Part::Room => matches!(room, Room::Member | Room::Guest | Room::Refused),
             Part::Choice => place.can_change(),
             Part::Resize => !matches!(room, Room::Guest | Room::Refused),
             _ => continue,
         }));
     }
-    let countdown = place.table.view().and_then(|view| view.countdown);
+    let countdown = place.table.view().and_then(|view| view.wait.seconds());
     let title = match (countdown, room) {
         (Some(seconds), _) => (texts.countdown)(seconds),
-        (None, Room::Stranded | Room::Home | Room::Refused) => texts.play.into(),
-        (None, Room::Host) => texts.start.into(),
         (None, Room::Guest) => texts.ready.into(),
+        (None, _) if place.votes() => texts.vote.into(),
+        (None, Room::Stranded | Room::Home | Room::Refused) => texts.play.into(),
+        (None, Room::Member) => texts.start.into(),
     };
     for (_, mut sticker) in titles.iter_mut().filter(|(part, _)| **part == Part::Title) {
         if sticker.0 != title {
@@ -460,6 +462,7 @@ fn standing(table: &Table, versions: &Versions, texts: &Texts) -> &'static str {
                 stage: StageView::Race(_),
                 ..
             }) => Wait::ForTheNextRace,
+            Some(view) if view.governance == Governance::Host => Wait::ForTheHost,
             _ => Wait::ForEveryone,
         }),
         Standing::Refused(EntryRefusal::Version) => (texts.late)(versions.late()),

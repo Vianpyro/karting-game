@@ -26,7 +26,7 @@ use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_se
 use protocol::invitation::{EntryRefusal, RoomCode};
 use protocol::pairing::{Ask, PhoneKey, Seat, Token};
 use protocol::room::StageView;
-use sim::{Readiness, Vehicle, Wish};
+use sim::{Governance, Kart, Readiness, Stance, Vehicle, Wish};
 
 const TICK: Duration = Duration::from_nanos(8_333_333);
 
@@ -272,7 +272,9 @@ fn the_drift_button_joins_tells_who_is_ready_and_leaves_when_held() {
     assert_eq!(station.devices(), [LEFT, RIGHT], "holding it joins too");
     let ready = |station: &Station| {
         let players = station.0.world().resource::<LocalPlayers>().players();
-        let ready = players.iter().map(|p| p.readiness == Readiness::Ready);
+        let ready = players
+            .iter()
+            .map(|p| p.stance.readiness() == Readiness::Ready);
         ready.collect::<Vec<_>>()
     };
     station.tap(KeyCode::Space);
@@ -297,16 +299,52 @@ fn a_race_starts_by_itself_once_everyone_is_ready() {
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     station.tap(KeyCode::Space).wait(4.0);
     assert_eq!(station.screen(), Screen::Lobby);
-    station.tap(KeyCode::ShiftRight).wait(1.5);
-    assert!(station.shows("Départ dans 2"));
-    station.tap(KeyCode::Space).wait(4.0);
+    station
+        .tap(KeyCode::Space)
+        .tap(KeyCode::ShiftRight)
+        .wait(4.0);
     assert_eq!(station.screen(), Screen::Lobby, "one took it back");
-    station.tap(KeyCode::Space).wait(3.5);
+    station.tap(KeyCode::Space).wait(1.5);
+    assert!(station.shows("Départ dans 2"));
+    station.tap(KeyCode::Space).wait(2.0);
     assert_eq!(station.screen(), Screen::Race);
     assert_eq!(station.devices(), [LEFT, RIGHT]);
 
     station.tap(KeyCode::Escape).wait(4.0);
     assert_eq!(station.screen(), Screen::Lobby, "they say it again");
+}
+
+#[test]
+fn the_host_may_decide_for_everyone() {
+    let mut station = Station::new();
+    let host_decides = |station: &mut Station| {
+        let world = station.0.world_mut();
+        world.resource_mut::<Settings>().governance = Governance::Host;
+        station.0.update();
+        station.table().view().unwrap().governance
+    };
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    assert_eq!(host_decides(&mut station), Governance::Host);
+    station.tap(KeyCode::Enter);
+    assert_eq!(station.screen(), Screen::Race, "without a vote");
+
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::Space);
+    station.wait(0.5);
+    assert_eq!(host_decides(&mut station), Governance::Together, "drawn");
+    station.wait(3.0);
+    assert_eq!(station.screen(), Screen::Race);
+    assert_eq!(host_decides(&mut station), Governance::Host, "afterwards");
+}
+
+#[test]
+fn a_vote_is_shown_beside_who_votes() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    let before = station.count("La maison");
+    station.tap(KeyCode::Enter);
+    assert!(station.count("La maison") > before);
+    assert!(!station.shows("Prêt"));
 }
 
 #[test]
@@ -403,6 +441,8 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     station.tap(KeyCode::ControlRight).tap(KeyCode::Enter);
+    assert_eq!(station.screen(), Screen::Lobby, "it is a vote");
+    station.tap(KeyCode::Space).wait(3.5);
     assert_eq!(station.screen(), Screen::Race);
     let modes: Vec<_> = station
         .0
@@ -675,7 +715,7 @@ async fn a_phone_drives_its_kart() {
     station.wait(0.1);
     phone.run(MOMENT).await;
     assert_eq!(readiness(&phone), Some(Readiness::Ready));
-    station.tap(KeyCode::Space).tap(KeyCode::Enter);
+    station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(3.5);
     assert_eq!(station.screen(), Screen::Race);
     phone.send(1, 0);
     phone.run(MOMENT).await;
@@ -722,7 +762,7 @@ async fn a_phone_that_comes_during_a_race_waits_for_the_next_one() {
 fn a_race_at_home_is_never_corrected() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
-    station.tap(KeyCode::Enter);
+    station.tap(KeyCode::Enter).tap(KeyCode::Space).wait(3.5);
     let before = station.driving().tick();
     for frame in 0..400 {
         if frame % 50 == 0 {
@@ -784,7 +824,7 @@ fn stations(station: &Station) -> Vec<usize> {
 }
 
 #[tokio::test]
-async fn only_the_first_screen_of_a_room_plays_by_starting() {
+async fn whoever_plays_alone_in_a_room_starts_at_once() {
     let [mut tv, mut computer] = online().await;
     let code = open_room(&mut tv).await;
     computer.write_code(&code.to_string());
@@ -792,17 +832,19 @@ async fn only_the_first_screen_of_a_room_plays_by_starting() {
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s).len() == 2);
     Station::play_until(&mut both, "both in the room", together).await;
     both[1].tap(KeyCode::Enter);
-    assert_eq!(both[1].devices(), [LEFT], "ready at once");
-    let ready = |s: &[&mut Station]| {
-        let view = s[0].table().view().unwrap();
-        view.stations == [vec![], vec![Readiness::Ready]]
-    };
-    Station::play_until(&mut both, "the second one to be ready", ready).await;
-    assert_eq!(both[0].screen(), Screen::Lobby);
-    both[0].tap(KeyCode::Enter);
-    let racing = |s: &[&mut Station]| s[0].screen() == Screen::Race;
+    let racing = |s: &[&mut Station]| s[1].screen() == Screen::Race;
     Station::play_until(&mut both, "the race", racing).await;
+    assert_eq!(both[1].devices(), [LEFT]);
+    assert_eq!(both[0].screen(), Screen::Lobby);
+
+    both[0].tap(KeyCode::Enter);
     assert_eq!(both[0].devices(), [LEFT]);
+    let voted = |s: &[&mut Station]| {
+        let view = s[1].table().view().unwrap();
+        view.stations[0] == [Stance::Voted(view.cup.clone())]
+    };
+    Station::play_until(&mut both, "a vote for the next race", voted).await;
+    assert_eq!(both[0].screen(), Screen::Lobby);
 }
 
 #[tokio::test]
@@ -821,20 +863,20 @@ async fn a_split_screen_and_another_computer_race_together() {
     assert_eq!(both[1].table().places(), 2..10);
     let rule = "La course part quand tout le monde est prêt";
     assert!(both[0].shows(rule) && both[0].shows("2 écrans"));
-    assert!(both[1].shows(rule) && both[1].shows("Prêt"));
+    assert!(both[1].shows(rule) && both[1].shows("Voter"));
     assert_eq!(both[0].count("Autre écran"), 1);
     assert_eq!(both[1].count("Autre écran"), 2);
     assert_eq!(both[1].count("Clavier gauche"), 1);
 
     both[1].tap(KeyCode::Enter);
-    assert_eq!(both[1].screen(), Screen::Lobby, "only the first decides");
+    assert_eq!(both[1].screen(), Screen::Lobby, "it is a vote");
     both[1].0.init_resource::<Entered>();
     both[1]
         .0
         .add_systems(OnEnter(Screen::Race), |mut entered: ResMut<Entered>| {
             entered.0 += 1
         });
-    both[0].tap(KeyCode::Enter);
+    both[0].tap(KeyCode::Enter).tap(KeyCode::Space);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
     Station::play_until(&mut both, "the race", racing).await;
     let changed = |s: &[&mut Station]| s.iter().all(|s| s.tick_length() != TICK);
@@ -845,17 +887,19 @@ async fn a_split_screen_and_another_computer_race_together() {
     assert_eq!(both.each_ref().map(|s| s.driving().views()), [0..2, 2..3]);
     assert!(both[0].driving().recording().is_none());
     let gone = |s: &[&mut Station]| {
-        let moving = |s: &Station| s.driving().race().clock() > 1.5;
+        // Karts that bump into each other at the start take longer.
+        let fast = |(_, kart): (_, &Kart)| kart.body().speed() > 5.0;
+        let moving = |s: &Station| s.driving().race().karts().all(fast);
         s.iter().all(|s| moving(s))
     };
     Station::play_until(&mut both, "the start", gone).await;
     for station in &both {
-        let mut karts = station.driving().race().karts();
-        assert!(karts.all(|(_, kart)| kart.body().speed() > 5.0));
         assert!(!station.driving().is_waiting());
     }
 
     both[0].tap(KeyCode::Escape);
+    assert_eq!(both[1].screen(), Screen::Race, "it goes on");
+    both[1].tap(KeyCode::Escape);
     let lobby = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Lobby);
     Station::play_until(&mut both, "the lobby", lobby).await;
     assert_eq!(both[1].0.world().resource::<Entered>().0, 1);
@@ -871,7 +915,7 @@ async fn a_split_screen_and_another_computer_race_together() {
 }
 
 #[tokio::test]
-async fn leaving_a_race_of_another_station_goes_home() {
+async fn leaving_a_race_keeps_the_station_in_the_room() {
     let [mut host, mut guest] = online().await;
     host.tap(KeyCode::Space);
     let code = open_room(&mut host).await;
@@ -880,17 +924,22 @@ async fn leaving_a_race_of_another_station_goes_home() {
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s) == [1, 1]);
     Station::play_until(&mut both, "both in the room", together).await;
     both[1].karts("-");
-    both[0].karts("-");
     let smaller = |s: &[&mut Station]| s.iter().all(|s| karts(s) == Some(9));
     Station::play_until(&mut both, "one kart less", smaller).await;
     assert!(both[0].shows("9 karts, dont 7 bots"));
     assert!(both[1].shows("9 karts, dont 7 bots"));
     both[0].tap(KeyCode::Enter);
+    both[1].tap(KeyCode::Enter);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
     Station::play_until(&mut both, "the race", racing).await;
     both[1].tap(KeyCode::Escape).wait(0.1);
     assert_eq!(both[1].screen(), Screen::Lobby);
-    assert_eq!(both[1].table().standing(), Standing::Home);
+    let left = |s: &[&mut Station]| {
+        matches!(s[1].table().standing(), Standing::In(_)) && stations(s[0]) == [1, 1]
+    };
+    Station::play_until(&mut both, "the room", left).await;
+    both[1].wait(0.5);
+    assert_eq!(both[1].screen(), Screen::Lobby);
     assert_eq!(both[0].screen(), Screen::Race);
 }
 
@@ -957,6 +1006,7 @@ async fn who_arrives_during_a_race_plays_the_next_one() {
     };
     Station::play_until(&mut both, "the end of the race", over).await;
     both[0].tap(KeyCode::Enter);
+    both[1].tap(KeyCode::Space);
     let racing = |s: &[&mut Station]| s.iter().all(|s| s.screen() == Screen::Race);
     Station::play_until(&mut both, "the next race", racing).await;
     assert_eq!(both[1].driving().views(), 1..2);
@@ -1032,7 +1082,7 @@ fn the_size_of_the_grid_is_chosen_in_the_lobby() {
     );
     station.click(pad, GamepadButton::LeftTrigger2);
     assert_eq!(karts(&station), Some(2));
-    station.tap(KeyCode::Enter);
+    station.tap(KeyCode::Enter).tap(KeyCode::Space).wait(3.5);
     assert_eq!(station.driving().race().karts().count(), 2);
 }
 

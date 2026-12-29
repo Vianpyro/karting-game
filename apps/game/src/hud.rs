@@ -135,18 +135,18 @@ impl Next<'_> {
         let Some(room) = table.view() else {
             return String::new();
         };
-        if let Some(seconds) = room.countdown {
+        if let Some(seconds) = room.wait.seconds() {
             return (texts.lobby.countdown)(seconds);
         }
         let everyone: Vec<_> = room.stations.iter().flatten().collect();
         let count = everyone
             .iter()
-            .filter(|one| ***one == Readiness::Ready)
+            .filter(|one| one.readiness() == Readiness::Ready)
             .count();
         let is_whole = self.picture.as_deref() == Some(&Picture::Whole);
         let mut here = players.iter().enumerate();
         let waits = here.any(|(player, one)| {
-            (is_whole || player == rank) && one.readiness == Readiness::Preparing
+            (is_whole || player == rank) && one.stance.readiness() == Readiness::Preparing
         });
         let own = if waits {
             Readiness::Preparing

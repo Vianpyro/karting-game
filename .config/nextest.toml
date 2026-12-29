@@ -13,3 +13,8 @@ slow-timeout = { period = "480s", terminate-after = 1 }
 [[profile.default.overrides]]
 filter = "package(director)"
 slow-timeout = { period = "120s", terminate-after = 1 }
+
+# They build the scenery two or three times, which takes 25 seconds on a slow runner.
+[[profile.default.overrides]]
+filter = "package(game) & test(/^set::tests::(a_race_begun_without_a_set|a_set_serves_until)/)"
+slow-timeout = { period = "120s", terminate-after = 1 }
