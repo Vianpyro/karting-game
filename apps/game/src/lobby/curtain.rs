@@ -1,12 +1,13 @@
 //! What closes the holes of the menu until their pictures are there. Each one opens in its own way.
 
+use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 use bevy::prelude::*;
 
 use super::{Entrance, Tile};
 use crate::cardboard::whole;
-use crate::paint::{INK, PAPER};
+use crate::paint::{INK, PAPER, Palette};
 use crate::settings::{Previews, Settings};
 
 const OPENS: Duration = Duration::from_millis(600);
@@ -15,6 +16,8 @@ const AJAR: f32 = 0.16;
 const PARTS: Duration = Duration::from_millis(220);
 const STOPS: Duration = Duration::from_millis(80);
 const RADIUS: f32 = 0.8;
+/// From a door to the next one.
+const BETWEEN: Duration = Duration::from_millis(90);
 
 pub(super) const FOLDS: [Color; 4] = [
     Color::srgb_u8(150, 28, 30),
@@ -26,6 +29,14 @@ pub(super) const FRINGE: Color = Color::srgb_u8(236, 184, 72);
 pub(super) const SLATS: [Color; 2] = [Color::srgb_u8(134, 146, 160), Color::srgb_u8(116, 128, 143)];
 pub(super) const HANDLE: Color = Color::srgb_u8(74, 84, 98);
 pub(super) const TOOLBOX: Color = Color::srgb_u8(46, 128, 122);
+
+/// What a curtain waits for.
+#[derive(Clone, Copy, Component, Debug, PartialEq)]
+pub(super) enum Until {
+    Taken,
+    /// Someone looks at it, then this long.
+    Seen(Duration),
+}
 
 #[derive(Component)]
 pub(super) enum Curtain {
@@ -48,7 +59,7 @@ pub(super) fn stroke(age: Duration, lasts: Duration) -> f32 {
     done * done * (3.0 - 2.0 * done)
 }
 
-/// A part of a curtain, named after the side it leaves by.
+/// A part of a curtain, named after the side it leaves by, or the door of a box.
 #[derive(Clone, Copy, Component, Debug)]
 #[require(UiTransform)]
 pub(super) enum Leaf {
@@ -56,6 +67,8 @@ pub(super) enum Leaf {
     Right,
     Top,
     Bottom,
+    /// Turns on its left side.
+    Door,
 }
 
 impl Leaf {
@@ -66,7 +79,7 @@ impl Leaf {
                 let rest = stroke(age.saturating_sub(PARTS + STOPS), OPENS);
                 AJAR * stroke(age, PARTS) + (1.0 - AJAR) * rest
             }
-            Self::Top | Self::Bottom => stroke(age, OPENS),
+            Self::Top | Self::Bottom | Self::Door => stroke(age, OPENS),
         };
         (open < 1.0).then_some(open)
     }
@@ -76,6 +89,7 @@ impl Leaf {
         let width = match self {
             Self::Left | Self::Right => 1.0 - 0.6 * open,
             Self::Top | Self::Bottom => 1.0,
+            Self::Door => (open * FRAC_PI_2).cos(),
         };
         // Its inner edge goes from the middle of the hole to its side.
         let aside = 100.0 * (open - 0.5 * (1.0 - width));
@@ -84,6 +98,7 @@ impl Leaf {
             Self::Right => (aside, 0.0),
             Self::Top => (0.0, -100.0 * open),
             Self::Bottom => (0.0, 100.0 * open),
+            Self::Door => (-50.0 * (1.0 - width), 0.0),
         };
         UiTransform {
             translation: Val2::percent(x, y),
@@ -99,12 +114,46 @@ pub(super) fn close(hole: &mut ChildSpawnerCommands, tile: Tile) {
         overflow: Overflow::clip(),
         ..whole()
     };
-    hole.spawn((Curtain::Closed, place, ZIndex(-1)))
+    hole.spawn((Curtain::Closed, Until::Taken, place, ZIndex(-1)))
         .with_children(|curtain| match tile {
             Tile::Play | Tile::Races | Tile::Update => cloth(curtain),
             Tile::Settings => toolbox(curtain),
             Tile::Garage | Tile::Online(Entrance::Create) => shutter(curtain),
             Tile::Online(Entrance::Join) => flag(curtain),
+        });
+}
+
+/// A door cut in the card, over the map of a track. They open one after the other.
+pub(super) fn door(hole: &mut ChildSpawnerCommands, at: usize, palette: Palette) {
+    let place = Node {
+        overflow: Overflow::clip(),
+        ..whole()
+    };
+    let door = Node {
+        border: UiRect::all(vmin(0.3)),
+        border_radius: BorderRadius::all(vmin(RADIUS)),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::FlexEnd,
+        padding: UiRect::right(vmin(1.2)),
+        ..whole()
+    };
+    let knob = Node {
+        width: vmin(1.8),
+        height: vmin(1.8),
+        border_radius: BorderRadius::all(vmin(0.9)),
+        ..default()
+    };
+    let until = Until::Seen(BETWEEN * at as u32);
+    hole.spawn((Curtain::Closed, until, place))
+        .with_children(|curtain| {
+            curtain
+                .spawn((
+                    Leaf::Door,
+                    door,
+                    BackgroundColor(palette.card),
+                    BorderColor::all(palette.cut),
+                ))
+                .with_child((knob, BackgroundColor(palette.cut)));
         });
 }
 
@@ -246,12 +295,22 @@ pub(super) fn open(
     mut commands: Commands,
     (time, settings): (Res<Time<Real>>, Res<Settings>),
     stills: Res<super::preview::Stills>,
-    mut curtains: Query<(Entity, &mut Curtain, &Children)>,
+    mut curtains: Query<(
+        Entity,
+        &mut Curtain,
+        &Until,
+        &InheritedVisibility,
+        &Children,
+    )>,
     mut leaves: Query<(&Leaf, &mut UiTransform)>,
 ) {
-    for (id, mut curtain, inside) in &mut curtains {
-        if matches!(*curtain, Curtain::Closed) && stills.are_taken() {
-            let since = time.elapsed();
+    for (id, mut curtain, until, shown, inside) in &mut curtains {
+        let (is_ready, later) = match until {
+            Until::Taken => (stills.are_taken(), Duration::ZERO),
+            Until::Seen(later) => (shown.get(), *later),
+        };
+        if matches!(*curtain, Curtain::Closed) && is_ready {
+            let since = time.elapsed() + later;
             *curtain = Curtain::Opening { since };
         }
         let is_moving = settings.previews == Previews::Moving;
@@ -281,7 +340,7 @@ mod tests {
     fn sides(leaf: Leaf, open: f32) -> [f32; 2] {
         let place = leaf.moved(open);
         let (at, scale) = match leaf {
-            Leaf::Left | Leaf::Right => (place.translation.x, place.scale.x),
+            Leaf::Left | Leaf::Right | Leaf::Door => (place.translation.x, place.scale.x),
             Leaf::Top | Leaf::Bottom => (place.translation.y, place.scale.y),
         };
         let Val::Percent(at) = at else {
@@ -292,11 +351,11 @@ mod tests {
 
     #[test]
     fn a_curtain_goes_from_closed_to_out_of_the_hole() {
-        for leaf in [Leaf::Left, Leaf::Right, Leaf::Top, Leaf::Bottom] {
+        for leaf in [Leaf::Left, Leaf::Right, Leaf::Top, Leaf::Bottom, Leaf::Door] {
             assert_eq!(sides(leaf, 0.0), [0.0, 1.0], "{leaf:?}");
             let [first, last] = sides(leaf, 1.0);
             let is_out = match leaf {
-                Leaf::Left | Leaf::Top => last < 1e-5,
+                Leaf::Left | Leaf::Top | Leaf::Door => last < 1e-5,
                 Leaf::Right | Leaf::Bottom => first > 1.0 - 1e-5,
             };
             assert!(is_out, "{leaf:?}: from {first} to {last}");
@@ -304,6 +363,8 @@ mod tests {
         let [outer, inner] = sides(Leaf::Left, 0.5);
         assert!((inner - 0.5).abs() < 1e-5);
         assert!(inner - outer < 0.8, "its folds do not gather");
+        let [hinge, edge] = sides(Leaf::Door, 0.5);
+        assert!(hinge.abs() < 1e-5 && (edge - 0.5_f32.sqrt()).abs() < 1e-5);
     }
 
     #[test]
@@ -318,8 +379,8 @@ mod tests {
     }
 
     #[test]
-    fn a_shutter_and_a_flag_leave_in_one_smooth_stroke() {
-        for leaf in [Leaf::Top, Leaf::Bottom] {
+    fn a_shutter_a_flag_and_a_door_leave_in_one_smooth_stroke() {
+        for leaf in [Leaf::Top, Leaf::Bottom, Leaf::Door] {
             let open = |age| leaf.progress(Duration::from_millis(age));
             assert_eq!([0, 300, 600].map(open), [Some(0.0), Some(0.5), None]);
             assert!(open(60).is_some_and(|open| open < 0.05));

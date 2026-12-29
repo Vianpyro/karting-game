@@ -399,6 +399,7 @@ mod tests {
 
     use super::*;
     use crate::lobby::Tile;
+    use crate::lobby::preview::Pane;
 
     const CLOSED: Moment = Moment { age: 0.0, run: 0.0 };
 
@@ -693,7 +694,7 @@ mod tests {
             world.init_resource::<Moment>();
             world.insert_resource(Time::new_with(Real::default()));
             world.insert_resource(Preview::Playing {
-                tile: Tile::Settings,
+                pane: Pane::Tile(Tile::Settings),
                 since: Duration::ZERO,
             });
             let resolution = WindowResolution::new(2 * height, height);

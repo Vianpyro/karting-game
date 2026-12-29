@@ -61,8 +61,7 @@ pub fn plugin(app: &mut App) {
         Update,
         Build.after(bevy::dev_tools::render_debug::update_overlay),
     );
-    // The maps of its tracks are drawn from the start.
-    choice::read_catalogue(app);
+    choice::read_catalogue(app.world_mut());
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
         .add_plugins((growth::plugin, versions::plugin))
         .init_resource::<LocalPlayers>()
@@ -101,7 +100,7 @@ pub fn plugin(app: &mut App) {
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
                     (code::tell, leave::tell, releases::tell, album::tell),
-                    (people::list, portraits::frame),
+                    people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
                 )
                     .after(Follow)

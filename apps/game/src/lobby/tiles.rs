@@ -8,7 +8,7 @@ use sim::Governance;
 
 use super::front::{Goal, Room};
 use super::hands::Target;
-use super::preview::Shows;
+use super::preview::{Pane, Shows};
 use super::{Copied, Entrance, Format, Place, Tile, code, offered, shown};
 use crate::cardboard::{self, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
@@ -59,7 +59,7 @@ pub(super) fn spawn(
     language: Language,
 ) {
     let (direction, play) = match format {
-        Format::Tall => (FlexDirection::Column, 0.42),
+        Format::Tall => (FlexDirection::Column, 0.82),
         Format::Square => (FlexDirection::Row, 1.12),
         Format::Wide => (FlexDirection::Row, 1.7),
     };
@@ -72,10 +72,13 @@ pub(super) fn spawn(
         ..default()
     };
     let online = match format {
-        Format::Tall => 2.1,
+        Format::Tall => 2.5,
         Format::Square | Format::Wide => 1.25,
     };
-    let gap = vmin(3.4);
+    let gap = match format {
+        Format::Tall => vmin(2.4),
+        Format::Square | Format::Wide => vmin(3.4),
+    };
     let home = Node {
         flex_direction: direction,
         column_gap: gap,
@@ -156,13 +159,13 @@ pub(super) fn spawn(
                     };
                     let parts = (Target(goal), Leans(vec![goal]));
                     kit.card(row, node, parts, |card| {
-                        let size = match format {
-                            Format::Square => 2.5,
-                            Format::Tall => 2.9,
-                            Format::Wide => 3.2,
+                        let (size, bottom) = match format {
+                            Format::Square => (2.5, 1.4),
+                            Format::Tall => (2.9, 0.7),
+                            Format::Wide => (3.2, 1.4),
                         };
-                        kit.hole(card, share(1.0), None, Shows(tile), |hole| {
-                            label(kit, hole, title, size, 1.4);
+                        kit.hole(card, share(1.0), None, Shows(Pane::Tile(tile)), |hole| {
+                            label(kit, hole, title, size, bottom);
                         });
                         kit.mark(card, &[goal], Marked::Card);
                     });
@@ -240,7 +243,7 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         card,
         hole,
         None,
-        (Part::Opening, Shows(Tile::Play)),
+        (Part::Opening, Shows(Pane::Tile(Tile::Play))),
         |hole| {
             // Above the button in the corner.
             let below = Node {
@@ -255,10 +258,7 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
                 bottom: vmin(1.2),
                 ..default()
             };
-            // The hole is too low for it beside the title.
-            if format != Format::Tall {
-                races(kit, hole, corner, texts);
-            }
+            races(kit, hole, corner, texts);
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
         },
@@ -285,9 +285,6 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
             Format::Tall | Format::Wide => 3.4,
         };
         foot.spawn((Part::Grid, kit.text("", size), grows));
-        if format == Format::Tall {
-            races(kit, foot, Node::default(), texts);
-        }
         for (label, more) in [("−", -1), ("+", 1)] {
             kit.button(foot, label, Goal::Karts(more), Part::Resize);
         }
@@ -332,10 +329,16 @@ fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: 
             flex_basis: vmin(0),
             ..default()
         };
-        kit.hole(parent, half, None, (Target(goal), Shows(tile)), |half| {
-            label(kit, half, title, size, bottom);
-            kit.mark(half, &[goal], Marked::Hole);
-        });
+        kit.hole(
+            parent,
+            half,
+            None,
+            (Target(goal), Shows(Pane::Tile(tile))),
+            |half| {
+                label(kit, half, title, size, bottom);
+                kit.mark(half, &[goal], Marked::Hole);
+            },
+        );
     }
 }
 

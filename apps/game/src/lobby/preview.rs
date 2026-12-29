@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use bevy::camera::{RenderTarget, Viewport};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::UiGlobalTransform;
@@ -15,9 +16,10 @@ use sim::{Body, GridSize, KartId};
 use super::curtain;
 use super::demo::{Demo, Running, Seeds};
 use super::portraits::{self, Album, Gathered, Party};
-use super::{Build, Entrance, Front, Tile, shown};
+use super::{Build, Card, Entrance, Front, Tile, shown};
 use crate::Screen;
-use crate::cardboard::{self, Sheet};
+use crate::cardboard::{self, Outline, Sheet};
+use crate::choice::Offer;
 use crate::cutout::{Cut, Cutout, Faded};
 use crate::direct::Direct;
 use crate::engine::Pictures;
@@ -25,12 +27,14 @@ use crate::pace::Attention;
 use crate::race::Follow;
 use crate::scenery::showroom::Visitor;
 use crate::scenery::turntable::Turntable;
-use crate::set::Stage;
+use crate::set::{Aimed, Stage};
 use crate::settings::{Focus, Previews, Settings};
 use crate::views::{Arrange, Chase, lens};
 
 /// While the picture of a tile gives way to its race, which already plays.
 const FADE: Duration = Duration::from_millis(250);
+/// The tracks of a cup are shown in turn, each one for this long.
+const TURN: Duration = Duration::from_secs(8);
 /// Pictures drawn in a row with nothing missing, before one is kept.
 const POSES: u32 = 3;
 /// Around a card, for its shadow.
@@ -40,6 +44,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Preview>()
         .init_resource::<Stills>()
         .init_resource::<Demo>()
+        .init_resource::<Aimed>()
         .init_resource::<Opening>()
         .init_resource::<Seeds>()
         .init_resource::<Gathered>()
@@ -50,12 +55,13 @@ pub(super) fn plugin(app: &mut App) {
                 portraits::gather,
                 ask,
                 pose,
+                portraits::frame,
                 choose,
                 film,
                 prepare,
                 hang,
+                fade,
                 cut,
-                curtain::open,
             )
                 .chain()
                 .after(Build)
@@ -65,13 +71,31 @@ pub(super) fn plugin(app: &mut App) {
                 .run_if(resource_exists::<Stage>)
                 .run_if(resource_exists::<Assets<Cutout>>),
         )
+        .add_systems(
+            Update,
+            curtain::open
+                .after(cut)
+                .before(Arrange)
+                .run_if(in_state(Screen::Lobby)),
+        )
         .add_systems(FixedUpdate, play.run_if(in_state(Screen::Lobby)))
         .add_systems(OnExit(Screen::Lobby), close);
 }
 
-/// A hole through which the race is seen, on this tile.
+/// What a hole belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Tile(Tile),
+    /// Shows its outline, then a race on it. Both are numbered from 0.
+    Track {
+        cup: usize,
+        at: usize,
+    },
+}
+
+/// A hole through which the race is seen.
 #[derive(Component)]
-pub(super) struct Shows(pub(super) Tile);
+pub(super) struct Shows(pub(super) Pane);
 
 /// The picture of the race. It is stretched when the window changes, until there is a new one.
 #[derive(Component)]
@@ -91,11 +115,12 @@ pub(crate) enum Subject {
 }
 
 impl Subject {
-    fn of(tile: Tile) -> Self {
-        match tile {
-            Tile::Play | Tile::Races | Tile::Online(_) | Tile::Update => Self::Race,
-            Tile::Garage => Self::Party,
-            Tile::Settings => Self::Engine,
+    fn of(pane: Pane) -> Self {
+        match pane {
+            Pane::Tile(Tile::Play | Tile::Races | Tile::Online(_) | Tile::Update)
+            | Pane::Track { .. } => Self::Race,
+            Pane::Tile(Tile::Garage) => Self::Party,
+            Pane::Tile(Tile::Settings) => Self::Engine,
         }
     }
 }
@@ -117,54 +142,75 @@ pub(crate) enum Preview {
     #[default]
     Still,
     Playing {
-        tile: Tile,
+        pane: Pane,
+        since: Duration,
+    },
+    /// The outline of a track comes back over its race.
+    Leaving {
+        pane: Pane,
         since: Duration,
     },
 }
 
+/// When a fade began, for one that goes back from where it is.
+fn turned(since: Duration, now: Duration) -> Duration {
+    let left = FADE.saturating_sub(now.saturating_sub(since));
+    now.saturating_sub(left)
+}
+
 impl Preview {
-    fn next(self, chosen: Option<Tile>, is_ready: bool, now: Duration) -> Self {
-        match (self, chosen) {
-            (Self::Playing { tile, .. }, Some(chosen)) if tile == chosen && is_ready => self,
-            (_, Some(tile)) if is_ready => Self::Playing { tile, since: now },
-            _ => Self::Still,
+    /// `ready` is what is chosen, once it can be shown.
+    fn next(self, ready: Option<Pane>, now: Duration) -> Self {
+        match self {
+            Self::Playing { pane, .. } if ready == Some(pane) => self,
+            Self::Playing {
+                pane: pane @ Pane::Track { .. },
+                since,
+            } => Self::Leaving {
+                pane,
+                since: turned(since, now),
+            },
+            Self::Leaving { pane, since } if ready == Some(pane) => Self::Playing {
+                pane,
+                since: turned(since, now),
+            },
+            Self::Leaving { since, .. } if now.saturating_sub(since) < FADE => self,
+            _ => ready.map_or(Self::Still, |pane| Self::Playing { pane, since: now }),
         }
     }
 
-    fn tile(self) -> Option<Tile> {
+    fn pane(self) -> Option<Pane> {
         match self {
-            Self::Playing { tile, .. } => Some(tile),
+            Self::Playing { pane, .. } | Self::Leaving { pane, .. } => Some(pane),
             Self::Still => None,
         }
     }
 
-    /// How much of the picture of a tile is still seen over its race, from 1 to 0.
-    fn cover(self, over: Tile, now: Duration) -> f32 {
+    /// How much of the picture of a hole is still seen over its race, from 1 to 0.
+    fn cover(self, over: Pane, now: Duration) -> f32 {
+        let done = self.age(now).div_duration_f32(FADE).min(1.0);
+        let done = done * done * (3.0 - 2.0 * done);
         match self {
-            Self::Playing { tile, .. } if tile == over => {
-                let done = self.age(now).div_duration_f32(FADE).min(1.0);
-                1.0 - done * done * (3.0 - 2.0 * done)
-            }
+            Self::Playing { pane, .. } if pane == over => 1.0 - done,
+            Self::Leaving { pane, .. } if pane == over => done,
             _ => 1.0,
         }
     }
 
     pub(crate) fn subject(self) -> Option<Subject> {
-        self.tile().map(Subject::of)
+        self.pane().map(Subject::of)
     }
 
     fn since(self) -> Option<Duration> {
         match self {
-            Self::Playing { since, .. } => Some(since),
+            Self::Playing { since, .. } | Self::Leaving { since, .. } => Some(since),
             Self::Still => None,
         }
     }
 
     pub(crate) fn age(self, now: Duration) -> Duration {
-        match self {
-            Self::Playing { since, .. } => now.saturating_sub(since),
-            Self::Still => Duration::ZERO,
-        }
+        self.since()
+            .map_or(Duration::ZERO, |since| now.saturating_sub(since))
     }
 }
 
@@ -238,8 +284,9 @@ impl Stills {
     }
 }
 
-fn close(mut preview: ResMut<Preview>, mut stills: ResMut<Stills>) {
+fn close(mut preview: ResMut<Preview>, mut stills: ResMut<Stills>, mut aimed: ResMut<Aimed>) {
     *preview = Preview::Still;
+    *aimed = Aimed::default();
     if stills.subject().is_some() {
         *stills = Stills::Missing;
     }
@@ -352,9 +399,18 @@ impl Studio<'_, '_, '_> {
     }
 }
 
+/// What there is to take pictures of.
+#[derive(SystemParam)]
+struct Backstage<'w> {
+    stage: Res<'w, Stage>,
+    aimed: Res<'w, Aimed>,
+    demo: Res<'w, Demo>,
+    pictures: Option<Res<'w, Pictures>>,
+}
+
 fn pose(
     mut commands: Commands,
-    (stage, demo, pictures): (Res<Stage>, Res<Demo>, Option<Res<Pictures>>),
+    backstage: Backstage,
     window: Single<&Window, With<PrimaryWindow>>,
     holes: Query<(&Shows, &ComputedNode)>,
     mut cameras: Query<(Entity, &Photographer, &mut Camera)>,
@@ -365,6 +421,12 @@ fn pose(
     ),
     (gathered, mut album, time): (Res<Gathered>, ResMut<Album>, Res<Time<Real>>),
 ) {
+    let Backstage {
+        stage,
+        aimed,
+        demo,
+        pictures,
+    } = backstage;
     let scene = stage.ready().map(|(set, _)| Scene {
         set,
         window: window.physical_size(),
@@ -374,11 +436,18 @@ fn pose(
             commands.entity(camera).despawn();
         }
     };
+    // The pictures of the home wait for its track to come back.
+    if aimed.0.is_some() && stills.are_taken() {
+        return;
+    }
     if stills.scene().is_some() && stills.scene() != scene {
         pack(&mut commands);
         *stills = Stills::Missing;
     }
-    let sizes = holes.iter().map(|(Shows(tile), node)| (*tile, node.size()));
+    let sizes = holes.iter().filter_map(|(Shows(pane), node)| match pane {
+        Pane::Tile(tile) => Some((*tile, node.size())),
+        Pane::Track { .. } => None,
+    });
     let sizes = sizes.map(|(tile, size)| (tile, size.as_uvec2()));
     let mut sizes = sizes.filter(|(_, size)| size.min_element() > 0);
     let mut hang = |picture| {
@@ -419,7 +488,7 @@ fn pose(
                 images: &mut images,
             };
             let shoot = |(tile, size)| {
-                let subject = Subject::of(tile);
+                let subject = Subject::of(Pane::Tile(tile));
                 let eye = posing(running, tile)?;
                 let picture = studio.shoot(size, subject, subject == Subject::Race, eye);
                 Some((tile, hang(picture)))
@@ -479,29 +548,75 @@ fn pose(
 fn choose(
     (front, settings, time): (Res<Front>, Res<Settings>, Res<Time<Real>>),
     attention: Attention,
-    stills: Res<Stills>,
+    (stills, stage, offer): (Res<Stills>, Res<Stage>, Res<Offer>),
     holes: Query<(&Shows, &InheritedVisibility)>,
     mut demo: ResMut<Demo>,
-    mut preview: ResMut<Preview>,
+    (mut preview, mut aimed): (ResMut<Preview>, ResMut<Aimed>),
+    mut last: Local<(usize, usize)>,
 ) {
-    let is_seen = |tile: &Tile| {
+    let now = time.elapsed();
+    let is_seen = |pane: &Pane| {
         let mut holes = holes.iter();
-        holes.any(|(shows, seen)| shows.0 == *tile && seen.get())
+        holes.any(|(shows, seen)| shows.0 == *pane && seen.get())
     };
-    let previews = match attention.focus() {
-        Focus::Here => settings.previews,
-        // Few frames are drawn there, and a race would jerk.
-        Focus::Elsewhere => Previews::Still,
+    let track = |pane| match pane {
+        Pane::Track { cup, at } => offer.cups().nth(cup)?.tracks().nth(at),
+        Pane::Tile(_) => None,
     };
-    let chosen = match (&*front, previews) {
+    let is_there = |pane: &Pane| {
+        let set = stage.ready().map(|(_, track)| track);
+        let driven = demo.running().map(|running| &**running.source());
+        stills.are_taken()
+            && driven.is_some()
+            && match track(*pane) {
+                Some(track) => [set, driven] == [Some(track.source.as_str()); 2],
+                None => aimed.0.is_none(),
+            }
+    };
+    let chosen = match (&*front, settings.previews) {
         // Its button lies on the race.
-        (Front::Tiles(Tile::Races), Previews::Moving) => Some(Tile::Play).filter(is_seen),
-        (Front::Tiles(tile), Previews::Moving) => Some(*tile).filter(is_seen),
+        (Front::Tiles(Tile::Races), Previews::Moving) => Some(Pane::Tile(Tile::Play)),
+        (Front::Tiles(tile), Previews::Moving) => Some(Pane::Tile(*tile)),
+        (
+            Front::Choosing {
+                card: Card::Cup(cup),
+                ..
+            },
+            Previews::Moving,
+        ) => {
+            let at = if last.0 == *cup { last.1 } else { 0 };
+            let shown = Pane::Track { cup: *cup, at };
+            let is_over = matches!(*preview, Preview::Playing { pane, .. } if pane == shown)
+                && preview.age(now) >= TURN;
+            let count = offer.cups().nth(*cup).map_or(1, |cup| cup.tracks().count());
+            *last = (*cup, if is_over { (at + 1) % count } else { at });
+            Some(Pane::Track {
+                cup: *cup,
+                at: last.1,
+            })
+        }
         _ => None,
     };
-    let is_ready = stills.are_taken() && demo.running().is_some();
-    let next = preview.next(chosen, is_ready, time.elapsed());
-    if next.tile() != preview.tile()
+    let ready = chosen
+        // Few frames are drawn without the focus, and a race would jerk.
+        .filter(|_| attention.focus() == Focus::Here)
+        .filter(is_seen)
+        .filter(is_there);
+    // Nothing fades over a set that is gone.
+    let before = match preview.pane() {
+        Some(pane @ Pane::Track { .. }) if !(is_seen(&pane) && is_there(&pane)) => Preview::Still,
+        _ => *preview,
+    };
+    let next = before.next(ready, now);
+    let wanted = match next.pane() {
+        Some(pane @ Pane::Track { .. }) => track(pane),
+        _ => chosen.and_then(track),
+    };
+    let wanted = wanted.map(|track| track.source.as_str());
+    if aimed.0.as_deref() != wanted {
+        aimed.0 = wanted.map(Into::into);
+    }
+    if next.pane() != preview.pane()
         && next.subject() == Some(Subject::Race)
         && let Some(running) = demo.running_mut()
     {
@@ -539,8 +654,8 @@ pub(super) fn film(
     mut camera: Query<(Entity, &mut Onlooker, &mut Camera)>,
     mut opening: ResMut<Opening>,
 ) {
-    let found = preview.tile().and_then(|tile| {
-        let (hole, _, node, at) = holes.iter().find(|(_, shows, ..)| shows.0 == tile)?;
+    let found = preview.pane().and_then(|pane| {
+        let (hole, _, node, at) = holes.iter().find(|(_, shows, ..)| shows.0 == pane)?;
         let place = around(node, at, window.physical_size());
         (!place.is_empty()).then_some((hole, place))
     });
@@ -597,8 +712,8 @@ pub(super) fn film(
     )));
 }
 
-/// Puts a picture in each new hole, below a curtain if it is not taken yet, and a paper on each
-/// sheet that has one.
+/// Puts a picture in each new hole of a tile, below a curtain if it is not taken yet, and a paper on
+/// each sheet that has a hole.
 fn prepare(
     mut commands: Commands,
     stills: Res<Stills>,
@@ -608,23 +723,25 @@ fn prepare(
     mut cutouts: ResMut<Assets<Cutout>>,
 ) {
     let mut covered = Vec::new();
-    for (hole, Shows(tile)) in &holes {
-        let picture = Node {
-            border_radius: BorderRadius::all(vmin(0.8)),
-            ..cardboard::whole()
-        };
-        let picture = (
-            Picture,
-            picture,
-            MaterialNode::<Faded>::default(),
-            Visibility::Hidden,
-        );
-        commands.entity(hole).with_children(|hole| {
-            hole.spawn((picture, ZIndex(-2)));
-            if !stills.are_taken() {
-                curtain::close(hole, *tile);
-            }
-        });
+    for (hole, Shows(pane)) in &holes {
+        if let Pane::Tile(tile) = pane {
+            let picture = Node {
+                border_radius: BorderRadius::all(vmin(0.8)),
+                ..cardboard::whole()
+            };
+            let picture = (
+                Picture,
+                picture,
+                MaterialNode::<Faded>::default(),
+                Visibility::Hidden,
+            );
+            commands.entity(hole).with_children(|hole| {
+                hole.spawn((picture, ZIndex(-2)));
+                if !stills.are_taken() {
+                    curtain::close(hole, *tile);
+                }
+            });
+        }
         for above in parents.iter_ancestors(hole) {
             let Ok(sheet) = sheets.get(above) else {
                 continue;
@@ -661,7 +778,10 @@ fn hang(
     mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor)>,
     mut pictures: Query<(&mut MaterialNode<Faded>, &mut Visibility), With<Picture>>,
 ) {
-    for (hole, Shows(tile), inside, mut bottom) in &mut holes {
+    for (hole, Shows(pane), inside, mut bottom) in &mut holes {
+        let Pane::Tile(tile) = pane else {
+            continue;
+        };
         let is_open = opening.is_through(hole);
         bottom.set_if_neq(BackgroundColor(if is_open {
             Color::NONE
@@ -676,7 +796,7 @@ fn hang(
             if let Some(still) = stills.of(*tile) {
                 picture.set_if_neq(MaterialNode(still.clone()));
             }
-            let cover = preview.cover(*tile, time.elapsed());
+            let cover = preview.cover(*pane, time.elapsed());
             let hung = faded.get(&picture.0).map(|faded| faded.cover);
             if hung.is_some_and(|hung| hung != cover)
                 && let Some(mut faded) = faded.get_mut(&picture.0)
@@ -684,6 +804,43 @@ fn hang(
                 faded.cover = cover;
             }
             visibility.set_if_neq(shown(hung.is_some() && (!is_open || cover > 0.0)));
+        }
+    }
+}
+
+/// Fades the outline of a track, with the bottom of its hole.
+fn fade(
+    (preview, opening, settings): (Res<Preview>, Res<Opening>, Res<Settings>),
+    time: Res<Time<Real>>,
+    mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor), Without<Outline>>,
+    mut outlines: Query<(&Children, &mut BackgroundColor), With<Outline>>,
+    mut maps: Query<&mut ImageNode>,
+) {
+    let cut = settings.theme().palette().cut;
+    for (hole, Shows(pane), inside, mut bottom) in &mut holes {
+        if matches!(pane, Pane::Tile(_)) {
+            continue;
+        }
+        let (cover, below) = if opening.is_through(hole) {
+            (preview.cover(*pane, time.elapsed()), Color::NONE)
+        } else {
+            (1.0, cut)
+        };
+        bottom.set_if_neq(BackgroundColor(below));
+        let mut outlines = outlines.iter_many_mut(inside);
+        while let Some(found) = outlines.fetch_next() {
+            let Ok((map, mut ground)) = found else {
+                continue;
+            };
+            ground.set_if_neq(BackgroundColor(cut.with_alpha(cover)));
+            let mut maps = maps.iter_many_mut(map);
+            while let Some(found) = maps.fetch_next() {
+                if let Ok(mut map) = found
+                    && map.color.alpha() != cover
+                {
+                    map.color.set_alpha(cover);
+                }
+            }
         }
     }
 }
@@ -784,7 +941,11 @@ pub(in crate::lobby) mod tests {
 
     fn curtains(app: &mut App) -> usize {
         let world = app.world_mut();
-        world.query::<&curtain::Curtain>().iter(world).count()
+        world
+            .query::<&curtain::Until>()
+            .iter(world)
+            .filter(|until| **until == curtain::Until::Taken)
+            .count()
     }
 
     fn pictures(app: &mut App) -> Vec<Visibility> {
@@ -812,11 +973,15 @@ pub(in crate::lobby) mod tests {
     }
 
     fn begun(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
+        begun_with(offer_of(1, Steps::OnlyChoices), theme, settings)
+    }
+
+    fn begun_with(offer: Offer, theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
         let mut app = studio_of(SIZE, engine::plugins());
         let mut chosen = Settings::in_language(Language::French).in_theme(theme);
         settings(&mut chosen);
         app.init_state::<Screen>()
-            .insert_resource(offer_of(1, Steps::OnlyChoices))
+            .insert_resource(offer)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
             .insert_resource(chosen)
             .insert_resource(Seeds(3))
@@ -856,7 +1021,9 @@ pub(in crate::lobby) mod tests {
         let world = app.world_mut();
         let mut holes = world.query::<(&Shows, &ComputedNode, &UiGlobalTransform)>();
         let mut holes = holes.iter(world);
-        let (_, node, at) = holes.find(|(shows, ..)| shows.0 == tile).unwrap();
+        let (_, node, at) = holes
+            .find(|(shows, ..)| shows.0 == Pane::Tile(tile))
+            .unwrap();
         around(node, at, SIZE)
     }
 
@@ -945,7 +1112,7 @@ pub(in crate::lobby) mod tests {
         update_until(&mut app, |stills| stills.subject().is_some());
         app.update();
         assert!(
-            app.world().resource::<Preview>().tile().is_none(),
+            app.world().resource::<Preview>().pane().is_none(),
             "it does not wait for its picture"
         );
         assert_eq!(orders::<Photographer>(&mut app), [-2; 4]);
@@ -985,7 +1152,10 @@ pub(in crate::lobby) mod tests {
         let open = holes
             .iter(world)
             .filter(|(_, color)| color.0 == Color::NONE);
-        assert_eq!(open.map(|(shows, _)| shows.0).collect::<Vec<_>>(), [tile]);
+        assert_eq!(
+            open.map(|(shows, _)| shows.0).collect::<Vec<_>>(),
+            [Pane::Tile(tile)]
+        );
     }
 
     #[test]
@@ -1015,7 +1185,7 @@ pub(in crate::lobby) mod tests {
         let mut holes = world.query::<(Entity, &Shows)>();
         let (hole, _) = holes
             .iter(world)
-            .find(|(_, shows)| shows.0 == Tile::Play)
+            .find(|(_, shows)| shows.0 == Pane::Tile(Tile::Play))
             .unwrap();
         let mut parents = world.query::<&ChildOf>();
         let below: Vec<_> = parents.query(world).iter_ancestors(hole).collect();
@@ -1084,7 +1254,7 @@ pub(in crate::lobby) mod tests {
         let at = Duration::from_millis;
         let join = Tile::Online(Entrance::Join);
         let playing = |tile, since| Preview::Playing {
-            tile,
+            pane: Pane::Tile(tile),
             since: at(since),
         };
         for (before, chosen, is_ready, after) in [
@@ -1101,7 +1271,8 @@ pub(in crate::lobby) mod tests {
             (playing(join, 100), None, true, Preview::Still),
         ] {
             let what = format!("{before:?} with {chosen:?}");
-            assert_eq!(before.next(chosen, is_ready, at(900)), after, "{what}");
+            let ready = chosen.map(Pane::Tile).filter(|_| is_ready);
+            assert_eq!(before.next(ready, at(900)), after, "{what}");
         }
     }
 
@@ -1109,14 +1280,122 @@ pub(in crate::lobby) mod tests {
     fn the_picture_of_a_tile_fades_over_its_race() {
         let at = Duration::from_millis;
         let preview = Preview::Playing {
-            tile: Tile::Play,
+            pane: Pane::Tile(Tile::Play),
             since: at(1000),
         };
-        let cover = |now| preview.cover(Tile::Play, at(now));
+        let cover = |now| preview.cover(Pane::Tile(Tile::Play), at(now));
         assert_eq!([1000, 1125, 1250, 9000].map(cover), [1.0, 0.5, 0.0, 0.0]);
         assert!(cover(1050) > 0.85 && cover(1200) < 0.15);
-        assert_eq!(preview.cover(Tile::Settings, at(9000)), 1.0);
-        assert_eq!(Preview::Still.cover(Tile::Play, at(9000)), 1.0);
+        assert_eq!(preview.cover(Pane::Tile(Tile::Settings), at(9000)), 1.0);
+        assert_eq!(Preview::Still.cover(Pane::Tile(Tile::Play), at(9000)), 1.0);
+    }
+
+    #[test]
+    fn the_outline_of_a_track_fades_both_ways() {
+        let at = Duration::from_millis;
+        let [track, other] = [0, 1].map(|cup| Pane::Track { cup, at: 0 });
+        let playing = Preview::Playing {
+            pane: track,
+            since: at(1000),
+        };
+        let leaving = playing.next(None, at(1050));
+        let shown = playing.cover(track, at(1050));
+        assert!(
+            (leaving.cover(track, at(1050)) - shown).abs() < 1e-5,
+            "it jumps"
+        );
+        assert_eq!(leaving.cover(other, at(1050)), 1.0);
+        assert_eq!(leaving.next(Some(track), at(1050)), playing);
+        assert_eq!(leaving.next(Some(other), at(1099)), leaving);
+        let next = leaving.next(Some(other), at(1100));
+        let since = at(1100);
+        assert_eq!(next, Preview::Playing { pane: other, since });
+        assert_eq!(leaving.next(None, at(1100)), Preview::Still);
+        let whole = playing.next(None, at(5000));
+        assert_eq!(
+            [5000, 5250].map(|now| whole.cover(track, at(now))),
+            [0.0, 1.0]
+        );
+    }
+
+    /// How much of the outline of each track is seen, by the hole that holds it.
+    fn outlines(app: &mut App) -> Vec<(Pane, f32)> {
+        let world = app.world_mut();
+        let mut holes = world.query::<(&Shows, &Children)>();
+        let mut outlines = world.query_filtered::<&BackgroundColor, With<Outline>>();
+        let holes = holes.iter(world).filter_map(|(shows, inside)| {
+            let mut found = outlines.iter_many(world, inside);
+            Some((shows.0, found.next()?.ok()?.0.alpha()))
+        });
+        holes.collect()
+    }
+
+    fn aim(app: &mut App, cup: usize) {
+        *app.world_mut().resource_mut::<Front>() = Front::Choosing {
+            card: Card::Cup(cup),
+            then: super::super::Then::Tiles,
+        };
+    }
+
+    /// Lets the menu live until this is shown, and checks each frame on the way.
+    fn live_until(app: &mut App, pane: Pane, check: impl Fn(&mut App)) {
+        let start = Instant::now();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        while app.world().resource::<Preview>().pane() != Some(pane) {
+            assert!(start.elapsed() < LIMIT, "{pane:?} is never shown");
+            app.update();
+            check(app);
+        }
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_card_shows_its_tracks_in_turn_over_their_outlines() {
+        let mut app = begun_with(offer_of(3, Steps::OnlyChoices), Theme::Light, |_| {});
+        update_until(&mut app, Stills::are_taken);
+        for _ in 0..20 {
+            app.update();
+        }
+        let track = |cup, at| Pane::Track { cup, at };
+        let race_is_on = |app: &App, name: &str| {
+            let demo = app.world().resource::<Demo>();
+            demo.running().unwrap().source().starts_with(name)
+        };
+        aim(&mut app, 1);
+        live_until(&mut app, track(1, 0), |app| {
+            assert!(
+                outlines(app).iter().all(|(_, seen)| *seen > 0.8),
+                "nothing is seen"
+            );
+        });
+        pass(&mut app, LONG);
+        assert!(race_is_on(&app, "# t1\n"));
+        let faded = outlines(&mut app)
+            .into_iter()
+            .filter(|(_, seen)| *seen < 1.0);
+        assert_eq!(faded.collect::<Vec<_>>(), [(track(1, 0), 0.0)]);
+
+        aim(&mut app, 2);
+        app.update();
+        assert!(matches!(
+            app.world().resource::<Preview>(),
+            Preview::Leaving { .. }
+        ));
+        assert!(
+            race_is_on(&app, "# t1\n"),
+            "it leaves before its outline is back"
+        );
+        live_until(&mut app, track(2, 0), |_| {});
+        assert!(race_is_on(&app, "# t2\n"));
+        pass(&mut app, TURN);
+        live_until(&mut app, track(2, 1), |_| {});
+        assert!(race_is_on(&app, "# t3\n"));
+
+        choose_tile(&mut app, Tile::Play);
+        live_until(&mut app, Pane::Tile(Tile::Play), |app| {
+            assert_eq!(curtains(app), 0, "the home closes again");
+        });
+        assert!(race_is_on(&app, "# t0\n"));
     }
 
     fn check_one_hole_opens(theme: Theme) {
@@ -1129,7 +1408,7 @@ pub(in crate::lobby) mod tests {
         let share = changed(&whole, &still, |_| true);
         assert!(share < 7e-3, "the paper is not the card: {share}");
         pass(&mut app, Duration::from_secs(1));
-        assert!(app.world().resource::<Preview>().tile().is_some());
+        assert!(app.world().resource::<Preview>().pane().is_some());
         let first = snap(&mut app);
         pass(&mut app, Duration::from_secs(1));
         let second = snap(&mut app);
@@ -1146,8 +1425,8 @@ pub(in crate::lobby) mod tests {
         choose_tile(&mut app, join);
         app.update();
         let seen = snap(&mut app);
-        let playing = app.world().resource::<Preview>().tile();
-        assert_eq!(playing, Some(join), "it waits");
+        let playing = app.world().resource::<Preview>().pane();
+        assert_eq!(playing, Some(Pane::Tile(join)), "it waits");
         let joined = hole(&mut app, join);
         pass(&mut app, Duration::from_secs(1));
         let last = snap(&mut app);
@@ -1304,8 +1583,8 @@ pub(in crate::lobby) mod tests {
     fn new_pictures_are_taken_once_players_have_settled() {
         let mut app = menu_of(Theme::Light, |_| {});
         pass(&mut app, Duration::from_secs(1));
-        let playing = |app: &App| app.world().resource::<Preview>().tile();
-        assert_eq!(playing(&app), Some(Tile::Play));
+        let playing = |app: &App| app.world().resource::<Preview>().pane();
+        assert_eq!(playing(&app), Some(Pane::Tile(Tile::Play)));
         let alone = portraits(&app);
         assert!(matches!(alone[..], [(0, _)]), "{alone:?}");
 
@@ -1331,7 +1610,7 @@ pub(in crate::lobby) mod tests {
         taken.sort_unstable();
         assert_eq!(shown, taken);
         pass(&mut app, Duration::from_millis(100));
-        assert_eq!(playing(&app), Some(Tile::Play));
+        assert_eq!(playing(&app), Some(Pane::Tile(Tile::Play)));
         pass(&mut app, Duration::from_secs(1));
         assert_eq!(portraits(&app), both, "they are taken for nothing");
     }
@@ -1380,7 +1659,7 @@ pub(in crate::lobby) mod tests {
         let mut holes = world.query::<(&Shows, &Children)>();
         let (_, inside) = holes
             .iter(world)
-            .find(|(shows, _)| shows.0 == tile)
+            .find(|(shows, _)| shows.0 == Pane::Tile(tile))
             .unwrap();
         let mut curtains = inside.iter();
         let curtain = curtains.find(|id| world.get::<curtain::Curtain>(*id).is_some());
@@ -1518,7 +1797,12 @@ pub(in crate::lobby) mod tests {
         let world = app.world_mut();
         let mut holes = world.query::<(&Shows, &ComputedNode)>();
         let mut holes = holes.iter(world);
-        holes.find(|(shows, _)| shows.0 == tile).unwrap().1.size().y
+        holes
+            .find(|(shows, _)| shows.0 == Pane::Tile(tile))
+            .unwrap()
+            .1
+            .size()
+            .y
     }
 
     #[test]

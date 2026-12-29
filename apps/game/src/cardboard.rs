@@ -15,7 +15,7 @@ use bevy::window::PrimaryWindow;
 use track::{Cup, Track, TrackId};
 
 use crate::chart::Chart;
-use crate::choice::Offer;
+use crate::choice::{Offer, read_catalogue};
 use crate::cutout;
 use crate::lobby::{Goal, Target};
 use crate::menu::{Desk, is_seen};
@@ -97,6 +97,8 @@ fn hang_maps(supplies: Res<Supplies>, mut hung: Local<usize>, mut images: ResMut
 
 impl FromWorld for Supplies {
     fn from_world(world: &mut World) -> Self {
+        // Whichever plugin comes first, its tracks are drawn from the start.
+        read_catalogue(world);
         let tracks: Vec<_> = match world.get_resource::<Offer>() {
             Some(offer) => offer.cups().flat_map(Cup::tracks).cloned().collect(),
             None => Vec::new(),
@@ -508,7 +510,7 @@ impl Kit<'_> {
                         overflow: Overflow::clip(),
                         ..cover.clone()
                     };
-                    hole.spawn(place)
+                    hole.spawn((Outline, place))
                         .with_child((map, drawing.node(size.x / size.y)));
                 }
                 hole.spawn((cover, BackgroundGradient::from(shade)));
@@ -527,6 +529,10 @@ impl Kit<'_> {
         parent.spawn((node, image, Tiled(3.4)));
     }
 }
+
+/// Holds the map of a hole.
+#[derive(Component)]
+pub(crate) struct Outline;
 
 pub(crate) enum Marked {
     Card,
@@ -602,6 +608,20 @@ mod tests {
         assert_eq!(lift.follow(true, Pace::Eased, 0.1), up);
         assert_ne!(lift.follow(false, Pace::Eased, 0.03), flat);
         assert_eq!(lift.follow(false, Pace::AtOnce, 0.0), flat);
+    }
+
+    #[test]
+    fn every_track_has_a_map_whichever_plugin_comes_first() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        let supplies = Supplies::from_world(&mut world);
+        let tracks = world.resource::<Offer>().cups().flat_map(Cup::tracks);
+        assert!(!supplies.maps.is_empty());
+        assert!(
+            tracks
+                .map(|track| &track.id)
+                .eq(supplies.maps.iter().map(|map| &map.track))
+        );
     }
 
     #[test]

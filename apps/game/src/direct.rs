@@ -381,9 +381,8 @@ pub(crate) mod tests {
         }
     }
 
-    fn draw(app: &mut App) {
-        app.update();
-        let device = app.world().resource::<RenderDevice>();
+    /// Without a window to wait for, frames pile up in memory on a slow renderer.
+    fn wait(device: Res<RenderDevice>) {
         device
             .poll(PollType::wait_indefinitely())
             .expect("the frame is drawn");
@@ -456,9 +455,12 @@ pub(crate) mod tests {
             .add_systems(ExtractSchedule, open_window.before(extract_cameras))
             .add_systems(
                 Render,
-                fill_window
-                    .in_set(RenderSystems::PrepareViews)
-                    .before(prepare_windows),
+                (
+                    fill_window
+                        .in_set(RenderSystems::PrepareViews)
+                        .before(prepare_windows),
+                    wait.in_set(RenderSystems::PostCleanup),
+                ),
             );
         // The format of most windows, while Bevy draws in another one.
         let mut shown =
@@ -476,14 +478,14 @@ pub(crate) mod tests {
         let mut quiet = 0;
         while quiet < QUIET {
             assert!(start.elapsed() < PATIENCE, "a shader does not load");
-            draw(app);
+            app.update();
             let pipelines = app.sub_app(RenderApp).world().resource::<PipelineCache>();
             let is_waiting = pipelines.waiting_pipelines().next().is_some();
             quiet = if is_waiting { 0 } else { quiet + 1 };
         }
         app.insert_resource(Started);
         for _ in 0..TURNS {
-            draw(app);
+            app.update();
         }
         let pixels = snap(app);
         let times = app.world().resource::<DiagnosticsStore>();
@@ -511,7 +513,7 @@ pub(crate) mod tests {
         let reader = reader.id();
         while app.world().resource::<Read>().0.is_empty() {
             assert!(start.elapsed() < PATIENCE, "the picture is not read back");
-            draw(app);
+            app.update();
         }
         app.world_mut().despawn(reader);
         app.world().resource::<Read>().0.clone()

@@ -29,7 +29,7 @@ use crate::table::{Chance, Table};
 const TICKS_PER_FRAME: u32 = 15;
 
 pub fn plugin(app: &mut App) {
-    choice::read_catalogue(app);
+    choice::read_catalogue(app.world_mut());
     app.init_resource::<Chance>();
     let world = app.world();
     let chance = *world.resource::<Chance>();

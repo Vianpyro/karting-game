@@ -16,12 +16,13 @@ use protocol::pairing::{Ask, Menu, PhoneKey};
 use sim::{Driver, Vehicle};
 use track::GRID_PLACES;
 
+use super::curtain::Leaf;
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::{Panel, People};
 use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
 use crate::cardboard::{EDGE, Sheet, Tiled};
-use crate::choice::tests::offer_of;
+use crate::choice::tests::{offer_named, offer_of};
 use crate::choice::{Offer, Steps, read};
 use crate::devices::{Device, Half};
 use crate::direct::tests::{develop, snap, studio_of};
@@ -244,7 +245,9 @@ fn check_steps(size: UVec2) {
         (6, Language::French),
         (7, Language::English),
     ];
-    let others = others.map(|(cups, language)| (offer_of(cups, Steps::All), language));
+    let longest = the_longest(Steps::All).cup().name.clone();
+    let name = |_| [longest.en.clone(), longest.fr.clone()];
+    let others = others.map(|(cups, language)| (offer_named(cups, Steps::All, name), language));
     for (offer, language) in the_game.into_iter().chain(others) {
         let cups = offer.cups().count();
         let mut app = game_with(offer, size, language, Theme::Light);
@@ -740,41 +743,33 @@ const SQUARE: UVec2 = UVec2::new(1000, 1000);
 const TALL: UVec2 = UVec2::new(900, 1600);
 
 #[test]
-fn a_cup_shows_its_name_above_its_maps_or_beside_them() {
+fn a_cup_shows_its_name_above_its_maps() {
     let mut app = choosing(2, WIDE, Card::Cup(1));
     let above = [
         ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
-        ("1 piste", [2.4, 8.7, 0.0, 0.0]),
-        ("En chantier", [12.4, 8.8, 0.0, 0.0]),
-        ("", [2.4, 13.5, 28.7, 20.7]),
-        ("", [32.1, 13.5, 28.7, 20.7]),
-        ("", [2.4, 35.2, 28.7, 20.7]),
-        ("", [32.1, 35.2, 28.7, 20.7]),
+        ("1 piste", [19.4, 3.4, 0.0, 0.0]),
+        ("En chantier", [30.0, 3.6, 0.0, 0.0]),
+        ("", [2.4, 9.1, 58.4, 46.9]),
     ];
     check_card(&mut app, Card::Cup(1), &above);
     let mut app = choosing(4, WIDE, Card::Cup(1));
-    let beside = [
+    let low = [
         ("Coupe 1", [2.4, 2.4, 0.0, 0.0]),
-        ("1 piste", [2.4, 8.1, 0.0, 0.0]),
-        ("En chantier", [3.7, 12.1, 0.0, 0.0]),
-        ("", [20.8, 2.4, 19.5, 10.4]),
-        ("", [41.3, 2.4, 19.5, 10.4]),
-        ("", [20.8, 13.9, 19.5, 10.4]),
-        ("", [41.3, 13.9, 19.5, 10.4]),
+        ("1 piste", [17.7, 3.1, 0.0, 0.0]),
+        ("En chantier", [28.3, 3.3, 0.0, 0.0]),
+        ("", [2.4, 8.5, 58.4, 15.8]),
     ];
-    check_card(&mut app, Card::Cup(1), &beside);
+    check_card(&mut app, Card::Cup(1), &low);
 }
 
 #[test]
-fn a_cup_has_holes_for_the_maps_to_come() {
+fn a_cup_has_a_hole_for_each_track() {
     let mut app = choosing(6, TALL, Card::Cup(2));
     let tall = [
         ("Coupe 2", [2.4, 2.4, 0.0, 0.0]),
-        ("2 pistes", [2.4, 6.9, 0.0, 0.0]),
-        ("", [2.4, 11.6, 9.2, 13.6]),
-        ("", [12.7, 11.6, 9.2, 13.6]),
-        ("", [2.4, 26.1, 9.2, 13.6]),
-        ("", [12.7, 26.1, 9.2, 13.6]),
+        ("2 pistes", [2.4, 6.4, 0.0, 0.0]),
+        ("", [2.4, 11.1, 9.2, 28.5]),
+        ("", [12.7, 11.1, 9.2, 28.5]),
     ];
     check_card(&mut app, Card::Cup(2), &tall);
     let maps = app
@@ -784,6 +779,63 @@ fn a_cup_has_holes_for_the_maps_to_come() {
         panic!("a map for each track");
     };
     assert_ne!(first, second);
+}
+
+fn doors(
+    targets: Query<(Entity, &Target)>,
+    children: Query<&Children>,
+    doors: Query<&UiTransform, With<Leaf>>,
+) -> Vec<f32> {
+    let (card, _) = targets
+        .iter()
+        .find(|(_, target)| target.0 == Goal::Card(Card::Cup(2)))
+        .unwrap();
+    let below = children.iter_descendants(card);
+    below
+        .filter_map(|id| Some(doors.get(id).ok()?.scale.x))
+        .collect()
+}
+
+#[test]
+fn the_maps_of_a_cup_are_uncovered_in_turn_once_they_are_seen() {
+    let mut app = choosing(6, WIDE, Card::Mode(0));
+    // The other screens are built one after the other.
+    (0..20).for_each(|_| app.update());
+    let after = |app: &mut App, millis| {
+        let step = Duration::from_millis(millis);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        app.update();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.world_mut().run_system_once(doors).unwrap()
+    };
+    assert_eq!(after(&mut app, 2000), [1.0, 1.0]);
+    let card = Card::Cup(0);
+    let then = Then::Tiles;
+    show(&mut app, Front::Choosing { card, then }, Hand::Keyboard);
+    let halfway = after(&mut app, 300);
+    assert!(halfway[0] < halfway[1] && halfway[1] < 1.0, "{halfway:?}");
+    assert_eq!(after(&mut app, 350).len(), 1);
+    assert!(after(&mut app, 100).is_empty());
+}
+
+#[test]
+fn the_race_of_the_home_has_room_in_every_shape() {
+    for size in [
+        LAPTOP,
+        NARROWEST_WIDE,
+        NARROWEST_SQUARE,
+        SQUARE,
+        TALL,
+        UVec2::new(1190, 1000),
+    ] {
+        let mut app = game(size, Language::French, Theme::Light);
+        crowd(&mut app, GRID_PLACES);
+        show(&mut app, Front::default(), Hand::Keyboard);
+        let play = Goal::Tile(Tile::Play);
+        let found = app.world_mut().run_system_once_with(laid, play).unwrap();
+        let (_, hole) = found.iter().find(|(name, _)| name.is_empty()).unwrap();
+        assert!(hole.height() > 10.0, "{:.1} at {size}", hole.height());
+    }
 }
 
 #[test]

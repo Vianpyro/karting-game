@@ -3,36 +3,52 @@
 use bevy::prelude::*;
 use track::{Cup, Release};
 
+use super::curtain;
 use super::front::{Card, Goal, Way, line, opened};
 use super::hands::Target;
+use super::preview::{Pane, Shows};
 use super::tiles::Leans;
 use super::{Format, shown};
 use crate::cardboard::{Across, Drawing, Kit, Marked};
 use crate::choice::Offer;
 use crate::texts::{Language, LobbyTexts};
 
-/// Maps a cup shows at least, the empty ones included. A full cup has this many.
-const MAPS: usize = 4;
-
 pub(super) struct Look {
     /// Of the name of a card.
     pub(super) title: f32,
-    /// Whether the name stands beside the maps, instead of above.
-    beside: FlexDirection,
+    /// Those of a longer name are on two lines.
+    letters: usize,
+    /// Maps side by side.
+    across: usize,
 }
 
 impl Look {
     pub(super) fn of(cards: usize, format: Format) -> Self {
-        let (title, beside) = match (format, cards) {
-            (Format::Wide, ..=2) => (4.3, FlexDirection::Column),
-            (Format::Wide, 3 | 4) => (3.8, FlexDirection::Row),
-            (Format::Wide, _) => (3.0, FlexDirection::Column),
-            (Format::Square, ..=2) => (2.9, FlexDirection::Column),
-            (Format::Square, _) => (2.8, FlexDirection::Column),
-            (Format::Tall, ..=3) => (3.8, FlexDirection::Column),
-            (Format::Tall, _) => (2.8, FlexDirection::Column),
+        let (title, letters, across) = match (format, cards) {
+            (Format::Wide, ..=2) => (4.3, 24, 2),
+            (Format::Wide, 3 | 4) => (3.8, 24, 4),
+            (Format::Wide, _) => (3.0, 13, 4),
+            (Format::Square, ..=2) => (2.9, 24, 2),
+            (Format::Square, _) => (2.8, 13, 2),
+            (Format::Tall, ..=3) => (3.8, 24, 2),
+            (Format::Tall, _) => (2.8, 13, 2),
         };
-        Self { title, beside }
+        Self {
+            title,
+            letters,
+            across,
+        }
+    }
+
+    fn lines(&self, name: &str) -> String {
+        let middle = name.len() / 2;
+        let spaces = name.match_indices(' ').map(|(at, _)| at);
+        match spaces.min_by_key(|at| at.abs_diff(middle)) {
+            Some(at) if name.chars().count() > self.letters => {
+                format!("{}\n{}", &name[..at], &name[at + 1..])
+            }
+            _ => name.to_owned(),
+        }
     }
 }
 
@@ -90,7 +106,10 @@ pub(super) fn cups(
     });
     let look = Look::of(seen.len(), format);
     cards(kit, place, format, &seen, |card, at| {
-        cup(kit, card, &look, all[at], language);
+        let Goal::Card(Card::Cup(number)) = seen[at] else {
+            return;
+        };
+        cup(kit, card, &look, (number, all[at]), language);
     });
 }
 
@@ -144,22 +163,25 @@ pub(super) fn cards(
     });
 }
 
-fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, language: Language) {
+fn cup(
+    kit: &Kit,
+    card: &mut ChildSpawnerCommands,
+    look: &Look,
+    (number, cup): (usize, &Cup),
+    language: Language,
+) {
     let texts = &language.texts().lobby;
     let tracks: Vec<_> = cup.tracks().collect();
     let body = Node {
-        flex_direction: look.beside,
-        column_gap: vmin(2),
+        flex_direction: FlexDirection::Column,
         row_gap: vmin(1.4),
         ..share()
     };
     let words = Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: vmin(1),
-        width: match look.beside {
-            FlexDirection::Row => percent(28),
-            _ => auto(),
-        },
+        align_items: AlignItems::Center,
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: vmin(2),
+        row_gap: vmin(0.6),
         ..default()
     };
     let maps = Node {
@@ -167,34 +189,35 @@ fn cup(kit: &Kit, card: &mut ChildSpawnerCommands, look: &Look, cup: &Cup, langu
         row_gap: vmin(1),
         ..share()
     };
-    let slots = tracks.len().max(MAPS);
     card.spawn(body).with_children(|body| {
         body.spawn(words).with_children(|words| {
-            kit.sticker(words, language.of(&cup.name), look.title, ());
-            let about = Node {
-                column_gap: vmin(1.4),
-                row_gap: vmin(0.6),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            };
-            words.spawn(about).with_children(|about| {
-                let count = (texts.tracks)(tracks.len());
-                about.spawn((kit.text(count, 2.6), TextLayout::no_wrap()));
-                if cup.release == Release::Draft {
-                    kit.key(about, texts.draft, 2.6);
-                }
-            });
+            let name = look.lines(language.of(&cup.name));
+            kit.sticker(words, &name, look.title, ());
+            let count = (texts.tracks)(tracks.len());
+            words.spawn((kit.text(count, 2.6), TextLayout::no_wrap()));
+            if cup.release == Release::Draft {
+                kit.key(words, texts.draft, 2.6);
+            }
         });
         body.spawn(maps).with_children(|maps| {
-            for from in (0..slots).step_by(2) {
+            let across = look.across.min(tracks.len()).max(1);
+            for (line, held) in tracks.chunks(across).enumerate() {
                 let row = Node {
                     column_gap: vmin(1),
                     ..share()
                 };
                 maps.spawn(row).with_children(|row| {
-                    for at in [from, from + 1] {
-                        let drawing = tracks.get(at).map(|track| Drawing::Whole(&track.id));
-                        kit.hole(row, share(), drawing, (), |_| {});
+                    for (at, track) in held.iter().enumerate() {
+                        let at = line * across + at;
+                        let map = Drawing::Whole(&track.id);
+                        let shows = Shows(Pane::Track { cup: number, at });
+                        kit.hole(row, share(), map, shows, |hole| {
+                            curtain::door(hole, at, kit.palette());
+                        });
+                    }
+                    // The last map is as wide as the others.
+                    for _ in held.len()..across {
+                        row.spawn(share());
                     }
                 });
             }
