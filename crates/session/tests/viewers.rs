@@ -5,6 +5,7 @@ mod common;
 use common::{advance, crew, grid, hosted};
 use session::NextPlayers::{Keep, Rotate};
 use session::{MAX_VIEWERS, Refusal, Session, Stage, StationId};
+use sim::Stance;
 use track::GRID_PLACES;
 
 fn friend(session: &mut Session, players: usize) -> StationId {
@@ -256,6 +257,14 @@ fn the_streamer_takes_the_room_back() {
     assert_eq!(session.host(), Some(streamer));
     assert_eq!(waiting(&session), viewers[2..]);
     session.open_queue(streamer).unwrap();
+}
+
+#[test]
+fn a_viewer_holds_nobody_up() {
+    let (session, _, viewers) = stream(2, 1);
+    let players = session.players(viewers[0], &(1..2));
+    let stances: Vec<_> = players.iter().map(|player| &player.stance).collect();
+    assert_eq!(stances, [&Stance::Ready]);
 }
 
 #[test]

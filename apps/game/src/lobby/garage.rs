@@ -1,6 +1,9 @@
 //! Where each player takes a vehicle and a driver, from two shelves. The first one shows what the
 //! vehicles are good at.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -10,7 +13,8 @@ use track::{GRID_PLACES, Track};
 use super::demo::Demo;
 use super::front::{Goal, Pick, Rack, Way, line};
 use super::hands::Target;
-use super::preview::Stills;
+use super::portraits::Album;
+use super::preview::{Preview, Stills, Subject, film as film_tiles};
 use super::steps::{cards, share};
 use super::{Format, Front, people};
 use crate::Screen;
@@ -21,7 +25,7 @@ use crate::dress::dress;
 use crate::paint::INK;
 use crate::players::{Controller, LocalPlayers};
 use crate::scenery::turntable::{Framing, Turntable};
-use crate::settings::{Previews, Settings};
+use crate::settings::{Look, Previews, Settings};
 use crate::table::Table;
 use crate::texts::LobbyTexts;
 use crate::views::{Arrange, lens};
@@ -43,6 +47,7 @@ pub(super) fn plugin(app: &mut App) {
                 .chain()
                 .after(super::act)
                 .after(super::Build)
+                .after(film_tiles)
                 .before(Arrange)
                 .run_if(in_state(Screen::Lobby))
                 .run_if(resource_exists::<Table>),
@@ -52,15 +57,15 @@ pub(super) fn plugin(app: &mut App) {
         });
 }
 
-/// The karts behind the cards, at rest. Each one shows what a card offers, as the first player who
-/// took it has it.
+/// Karts at rest in the light. Each one shows what a card offers, as the first player who took it has
+/// it, or what a player has.
 #[derive(Default, Resource)]
 pub(crate) enum Shelf {
     #[default]
     Closed,
     Open {
         race: Box<Race>,
-        /// The place and the entrant of each card.
+        /// The places that are filmed, and their entrants.
         stands: Vec<(usize, Entrant)>,
     },
 }
@@ -389,30 +394,45 @@ fn line_up(at_rest: &Race, stands: &[(usize, Entrant)], spots: &[f32]) -> Race {
     race
 }
 
+/// Where karts are in the light, on this track with this look. Finding it takes longer than a frame.
+type Lit = (Arc<str>, Look, Vec<f32>);
+
 fn stock(
-    front: Res<Front>,
-    demo: Res<Demo>,
-    stills: Res<Stills>,
+    (front, demo): (Res<Front>, Res<Demo>),
+    (preview, stills, album): (Res<Preview>, Res<Stills>, Res<Album>),
     (players, table): (Res<LocalPlayers>, Res<Table>),
     settings: Res<Settings>,
     mut shelf: ResMut<Shelf>,
+    mut lit: Local<Option<Lit>>,
 ) {
-    // The pictures of the tiles are taken with other karts.
-    let running = demo.running().filter(|_| stills.are_taken());
-    let (Some(running), Front::Garage(rack)) = (running, &*front) else {
+    let is_party = [preview.subject(), stills.subject()].contains(&Some(Subject::Party));
+    let now = match &*front {
+        _ if is_party => Some(album.party.all.clone()),
+        Front::Garage(rack) if stills.are_taken() => {
+            Some(stands(*rack, &players.entrants(table.places())))
+        }
+        _ => None,
+    };
+    let (Some(running), Some(now)) = (demo.running(), now) else {
         if let Shelf::Open { .. } = *shelf {
             *shelf = Shelf::Closed;
         }
         return;
     };
-    let now = stands(*rack, &players.entrants(table.places()));
     let is_known = matches!(&*shelf, Shelf::Open { stands, .. } if *stands == now);
     if !is_known {
         let at_rest = running.at_rest();
-        let sun = dress(settings.look()).light.from;
-        let spots = spots(at_rest.track(), sun, |from, to| running.is_clear(from, to));
+        let (source, look) = (running.source(), settings.look());
+        let known = lit
+            .take()
+            .filter(|(track, seen, _)| track == source && *seen == look);
+        let (.., spots) = lit.insert(known.unwrap_or_else(|| {
+            let sun = dress(look).light.from;
+            let spots = spots(at_rest.track(), sun, |from, to| running.is_clear(from, to));
+            (source.clone(), look, spots)
+        }));
         *shelf = Shelf::Open {
-            race: Box::new(line_up(at_rest, &now, &spots)),
+            race: Box::new(line_up(at_rest, &now, spots)),
             stands: now,
         };
     }
@@ -422,22 +442,29 @@ fn stock(
 fn film(
     mut commands: Commands,
     (front, shelf): (Res<Front>, Res<Shelf>),
-    settings: Res<Settings>,
+    (stills, settings): (Res<Stills>, Res<Settings>),
     windows: Query<(Entity, &Window, &ComputedNode)>,
-    mut portraits: Query<(Entity, &Portrait, &mut Turntable)>,
+    mut portraits: Query<(Entity, &Portrait, &mut Turntable, &mut Camera)>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let seen = match (&*front, &*shelf) {
         (Front::Garage(rack), Shelf::Open { stands, .. }) => Some((*rack, stands)),
         _ => None,
     };
-    for (camera, portrait, _) in &portraits {
+    // The players pose there for a moment, and the windows keep what they show.
+    let is_lent = stills.subject() == Some(Subject::Party);
+    for (id, portrait, _, camera) in &mut portraits {
+        camera
+            .map_unchanged(|camera| &mut camera.is_active)
+            .set_if_neq(!is_lent);
         if seen.is_none_or(|(rack, _)| portrait.pick.rack() != rack) {
-            commands.entity(camera).despawn();
+            commands.entity(id).despawn();
         }
     }
-    let Some((rack, stands)) = seen else { return };
-    let turns = settings.previews == Previews::Moving;
+    let Some((rack, stands)) = seen.filter(|_| !is_lent) else {
+        return;
+    };
+    let turns = (settings.previews == Previews::Moving).then_some(Duration::ZERO);
     for (window, Window(pick), node) in &windows {
         let size = node.size().as_uvec2();
         let stand = stands.iter().find(|(_, one)| rack.pick_of(*one) == *pick);
@@ -453,8 +480,8 @@ fn film(
             },
             turns,
         };
-        let known = portraits.iter_mut().find(|(_, one, _)| one.pick == *pick);
-        if let Some((camera, portrait, mut turntable)) = known {
+        let known = portraits.iter_mut().find(|(_, one, ..)| one.pick == *pick);
+        if let Some((camera, portrait, mut turntable, _)) = known {
             if portrait.size == size {
                 turntable.set_if_neq(wanted);
                 continue;
@@ -545,7 +572,7 @@ mod tests {
     use super::*;
     use crate::devices::Half;
     use crate::direct::tests::develop;
-    use crate::settings::{Look, Theme};
+    use crate::settings::Theme;
     use bevy::ui::UiGlobalTransform;
 
     const LEFT: Device = Device::Keyboard(Half::Left);

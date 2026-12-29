@@ -42,7 +42,7 @@ pub enum Front {
 pub enum Tile {
     #[default]
     Play,
-    /// The button on the first tile, which opens the garage.
+    /// Where players choose what they drive and who they are.
     Garage,
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
@@ -225,6 +225,8 @@ pub(crate) enum Goal {
     Leaf(Way),
     Rack(Rack),
     Pick(Pick),
+    /// The portrait of a player of this screen, by their rank here.
+    Portrait(usize),
     Row(Row),
     Page(Page),
     Stay,
@@ -273,6 +275,8 @@ pub(crate) enum Order {
     Turn(Row, i8),
     /// Whoever has no player yet gets one, who chooses there.
     EnterGarage,
+    /// The mouse chooses there for this player of the screen.
+    Dress(usize),
     /// The player of this device takes what is beside theirs on this shelf, or this one.
     Browse(Rack, Way),
     Take(Pick),
@@ -330,19 +334,21 @@ impl Tile {
             _ => {}
         }
         match (around.columns, self, way) {
-            (_, Self::Play, Down) | (Columns::One, Self::Online(_), Up) => Some(Self::Garage),
-            (_, Self::Garage, Up) | (Columns::Two, Self::Online(_) | Self::Settings, Left) => {
-                Some(Self::Play)
+            (Columns::Two, Self::Play, Right) | (Columns::One, Self::Play, Down) => {
+                Some(Self::Online(Create))
             }
-            (Columns::Two, Self::Play | Self::Garage, Right)
-            | (Columns::One, Self::Garage, Down) => Some(Self::Online(Create)),
+            (Columns::Two, Self::Online(_) | Self::Garage, Left)
+            | (Columns::One, Self::Online(_), Up) => Some(Self::Play),
             (Columns::Two, Self::Online(_), Up) if around.has_update => Some(Self::Update),
             (Columns::One, Self::Update, Down) | (Columns::Two, Self::Update, Left) => {
                 Some(Self::Play)
             }
             (Columns::Two, Self::Update, Down) => Some(Self::Online(Create)),
-            (_, Self::Online(_), Down) => Some(Self::Settings),
-            (_, Self::Settings, Up) => Some(Self::Online(Create)),
+            (_, Self::Online(Join), Down) if has_halves => Some(Self::Settings),
+            (_, Self::Online(_), Down) | (_, Self::Settings, Left) => Some(Self::Garage),
+            (_, Self::Garage, Right) => Some(Self::Settings),
+            (_, Self::Settings, Up) if has_halves => Some(Self::Online(Join)),
+            (_, Self::Garage | Self::Settings, Up) => Some(Self::Online(Create)),
             _ => None,
         }
     }
@@ -454,6 +460,10 @@ impl Front {
         match act {
             Act::Start => return self.start(around),
             Act::Ready => return Reply::ask(Order::Ready, Touch::Press),
+            Act::Click(Goal::Portrait(player)) => {
+                *self = Self::Garage(Rack::Vehicles);
+                return Reply::ask(Order::Dress(player), Touch::Press);
+            }
             _ => {}
         }
         match self {
@@ -531,7 +541,6 @@ impl Front {
     }
 
     fn on_tiles(&mut self, tile: Tile, act: Act, around: Around) -> Reply {
-        let is_on_the_race = matches!(tile, Tile::Play | Tile::Garage);
         match act {
             Act::Move(way) => match tile.beside(way, around) {
                 Some(tile) => self.go(Self::Tiles(tile), Touch::Move),
@@ -554,8 +563,8 @@ impl Front {
                 *self = Self::Tiles(Tile::Play);
                 resize(more, around)
             }
-            Act::Karts(more) if is_on_the_race => resize(more, around),
-            Act::Page | Act::Erase if is_on_the_race => self.change(around),
+            Act::Karts(more) if tile == Tile::Play => resize(more, around),
+            Act::Page | Act::Erase if tile == Tile::Play => self.change(around),
             Act::Click(Goal::Change) => self.change(around),
             Act::Create if around.room == Room::Home => {
                 self.press(Tile::Online(Entrance::Create), around)
@@ -880,31 +889,32 @@ mod tests {
             (CREATE, Right, JOIN),
             (JOIN, Left, CREATE),
             (CREATE, Left, PLAY),
-            (CREATE, Down, SETTINGS),
-            (JOIN, Down, SETTINGS),
-            (SETTINGS, Up, CREATE),
-            (SETTINGS, Left, PLAY),
-            (PLAY, Down, GARAGE),
-            (GARAGE, Up, PLAY),
-            (GARAGE, Right, CREATE),
+            (PLAY, Down, PLAY),
+            (GARAGE, Up, CREATE),
+            (GARAGE, Left, PLAY),
             (GARAGE, Down, GARAGE),
             (SETTINGS, Right, SETTINGS),
         ];
         let narrow = [
-            (PLAY, Down, GARAGE),
-            (GARAGE, Down, CREATE),
-            (GARAGE, Up, PLAY),
-            (GARAGE, Right, GARAGE),
+            (PLAY, Down, CREATE),
+            (CREATE, Up, PLAY),
             (CREATE, Right, JOIN),
             (JOIN, Left, CREATE),
-            (CREATE, Up, GARAGE),
-            (JOIN, Down, SETTINGS),
-            (SETTINGS, Up, CREATE),
+            (GARAGE, Left, GARAGE),
+            (SETTINGS, Down, SETTINGS),
             (PLAY, Right, PLAY),
             (CREATE, Left, CREATE),
         ];
+        let both = [
+            (CREATE, Down, GARAGE),
+            (JOIN, Down, SETTINGS),
+            (GARAGE, Up, CREATE),
+            (GARAGE, Right, SETTINGS),
+            (SETTINGS, Up, JOIN),
+            (SETTINGS, Left, GARAGE),
+        ];
         for (columns, moves) in [(Columns::Two, &wide[..]), (Columns::One, &narrow[..])] {
-            for (from, way, to) in moves {
+            for (from, way, to) in moves.iter().chain(&both) {
                 let mut front = from.clone();
                 let around = Around {
                     columns,
@@ -917,6 +927,9 @@ mod tests {
         }
         let (front, _) = after(CREATE, &[Act::Move(Right)], Room::Member);
         assert_eq!(front, CREATE, "a room is one tile");
+        for (from, way, to) in [(SETTINGS, Up, CREATE), (JOIN, Down, GARAGE)] {
+            assert_eq!(after(from, &[Act::Move(way)], Room::Member).0, to);
+        }
         assert_eq!(after(JOIN, &[Act::Move(Left)], Room::Member).0, PLAY);
     }
 
@@ -972,6 +985,11 @@ mod tests {
             ] {
                 assert_eq!(after(front, &[act], room), entered, "{act:?}");
             }
+        }
+        for front in [PLAY, Front::Garage(Rack::Drivers), SETTINGS] {
+            let dressed = after(front, &[Act::Click(Goal::Portrait(1))], Room::Home);
+            let inside = Front::Garage(Rack::Vehicles);
+            assert_eq!(dressed, (inside, Some(Order::Dress(1))));
         }
         for rack in Rack::ALL {
             let here = Front::Garage(rack);
@@ -1072,7 +1090,7 @@ mod tests {
         let karts = |front, room| after(front, &[Act::Karts(1)], room).1;
         assert_eq!(karts(PLAY, Room::Home), Some(Order::Karts(1)));
         assert_eq!(karts(PLAY, Room::Guest), None);
-        assert_eq!(karts(GARAGE, Room::Home), Some(Order::Karts(1)));
+        assert_eq!(karts(GARAGE, Room::Home), None);
         assert_eq!(karts(CREATE, Room::Home), None);
         let click = Act::Click(Goal::Karts(-1));
         let clicked = after(SETTINGS, &[click], Room::Home);

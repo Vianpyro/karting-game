@@ -1,13 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 use protocol::room::{RoomView, StageView, Wait};
-use sim::{Governance, GridSize, Stance};
+use sim::{Governance, GridSize, Player};
 
 #[test]
 fn a_crew_is_the_players_of_a_station() {
     let cup = serde_json::from_str("\"house\"").unwrap();
     let view = RoomView {
-        stations: vec![vec![Stance::Ready; 3], vec![], vec![Stance::Preparing]],
+        stations: vec![vec![Player::default(); 3], vec![], vec![Player::default()]],
         you: 0,
         host: 0,
         grid: GridSize::new(4).unwrap(),

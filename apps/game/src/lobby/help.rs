@@ -88,7 +88,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Play, _) if place.votes() => Hint::Vote,
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Member) => Hint::PlayTogether,
-                (Tile::Garage, _) => Hint::Karts,
+                (Tile::Garage, _) => Hint::Garage,
                 (Tile::Update, _) => Hint::Download,
                 (Tile::Settings, _) => Hint::Settings,
                 (Tile::Online(_), Room::Stranded) => Hint::NoServer,
@@ -96,7 +96,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Member | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            let change = matches!(tile, Tile::Play | Tile::Garage) && place.can_change();
+            let change = *tile == Tile::Play && place.can_change();
             let change = change.then_some((other, Hint::ChangeRace));
             let mut hints = vec![(press, does)];
             hints.extend(change);

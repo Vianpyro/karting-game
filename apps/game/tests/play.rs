@@ -419,7 +419,8 @@ fn only_the_first_player_of_a_computer_finds_their_kart_again() {
     };
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     assert_eq!(wishes(&station), [Wish::default(); 2]);
-    station.tap(KeyCode::ArrowDown).tap(KeyCode::Enter);
+    station.tap(KeyCode::ArrowRight).tap(KeyCode::ArrowDown);
+    station.tap(KeyCode::Enter);
     assert!(matches!(station.front(), Front::Garage(_)));
     station.tap(KeyCode::KeyD).tap(KeyCode::ArrowDown);
     let chosen = wishes(&station);
@@ -841,7 +842,8 @@ async fn whoever_plays_alone_in_a_room_starts_at_once() {
     assert_eq!(both[0].devices(), [LEFT]);
     let voted = |s: &[&mut Station]| {
         let view = s[1].table().view().unwrap();
-        view.stations[0] == [Stance::Voted(view.cup.clone())]
+        let vote = Stance::Voted(view.cup.clone());
+        view.stations[0].iter().any(|player| player.stance == vote)
     };
     Station::play_until(&mut both, "a vote for the next race", voted).await;
     assert_eq!(both[0].screen(), Screen::Lobby);
