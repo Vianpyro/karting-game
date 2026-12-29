@@ -110,7 +110,7 @@ fn walls(track: &Track) -> impl Iterator<Item = Block> {
             .stretch(wall.way, wall.from, wall.to)
             .copied()
             .collect();
-        let middle = |s: &Sample| s.across(wall.offset);
+        let middle = |s: &Sample| wall.beside(s);
         let top = |s: &Sample| s.position.y + wall.height;
         let solids: Vec<_> = upright(&road, wall.thickness, middle, top).collect();
         solids.into_iter().map(|solid| Block {
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn the_pieces_of_a_wall_meet_on_the_outside_of_a_turn() {
-        let track = ring("[[walls]]\nfrom = 20\nto = 60\noffset = 10\nthickness = 3\nheight = 8\n");
+        let track = ring("[[walls]]\nfrom = 20\nto = 60\noffset = 6\nthickness = 3\nheight = 8\n");
         let pieces: Vec<_> = walls(&track).map(|block| block.solid).collect();
         assert!(pieces.len() > 5);
         for pair in pieces[..pieces.len() - 1].windows(2) {
@@ -380,7 +380,7 @@ mod tests {
         let wall = track.walls().iter().find(is_on_fork).unwrap();
         let ends = [wall.from, wall.to].map(|distance| {
             let way = wall.way;
-            track.at(Spot { distance, way }).across(wall.offset)
+            wall.beside(&track.at(Spot { distance, way }))
         });
         let pieces: Vec<_> = walls(&track)
             .map(|block| block.solid)

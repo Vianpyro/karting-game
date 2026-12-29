@@ -2,9 +2,10 @@
 
 use std::ops::Range;
 
+use glam::Vec3;
 use serde::Deserialize;
 
-use crate::track::Way;
+use crate::track::{Sample, Way};
 
 /// Whether the map tells players about a road.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -60,9 +61,16 @@ pub struct Wall {
     pub way: Way,
     pub from: f32,
     pub to: f32,
-    /// Of its middle, to the right of the centre of the road.
+    /// Of its middle, beyond the side of the road. Negative on the left side.
     pub offset: f32,
     pub thickness: f32,
     /// Above the centre of the road.
     pub height: f32,
+}
+
+impl Wall {
+    /// Its middle beside this part of the road, on the surface of the road carried on.
+    pub fn beside(&self, road: &Sample) -> Vec3 {
+        road.across(road.half_width.copysign(self.offset) + self.offset)
+    }
 }

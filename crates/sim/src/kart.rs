@@ -1,7 +1,7 @@
 use glam::Vec3;
 use input::{Acceleration, Button, DriveInput, Pedal};
 use serde::{Deserialize, Serialize};
-use track::{Sample, Spot, Track, Way};
+use track::{Barrier, Sample, Spot, Track, Way};
 
 use crate::body::Body;
 use crate::chassis::Chassis;
@@ -214,7 +214,10 @@ impl Kart {
 
     /// At rest on the middle of the road, or before the jump that is there.
     pub(crate) fn place(&mut self, distance: f32, track: &Track) {
-        let spot = track.way_back(track.within(distance).into());
+        let mut spot = track.within(distance).into();
+        if !track.has_ground(spot) {
+            spot = track.way_back(spot);
+        }
         self.body = Body::at_rest(&track.at(spot));
         self.progress = Progress {
             laps: self.progress.laps.max(0),
@@ -396,14 +399,22 @@ impl Kart {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
         let (from, before) = (self.progress, self.body.position);
-        if !track.has_ground(from.spot()) || flies && track.is_landing(from.spot()) {
-            self.body.follow_jump(&footing.road);
+        let is_jumping = !track.has_ground(from.spot()) || flies && track.is_landing(from.spot());
+        // The wheels in front leave the road first, which makes the kart dive.
+        if is_jumping && input.acceleration == Acceleration::Automatic {
+            self.body.level_with(&footing.road);
+        }
+        // Wheels that push towards a wall, or that catch the kart when it bounces off, would tip it.
+        let is_near = |barrier: &Barrier| barrier.is_near(before);
+        if self.motion == Motion::Settling && track.barriers().iter().any(is_near) {
+            self.body.level_with(&footing.road);
         }
         self.body.move_by(forces.total(), forces.twist, chassis);
-        if let Some(speed) = self.body.hit_barriers(chassis, track)
-            && speed > BUMP
-        {
-            report(KartEvent::Struck(speed));
+        if let Some(speed) = self.body.hit_barriers(chassis, track) {
+            self.settle();
+            if speed > BUMP {
+                report(KartEvent::Struck(speed));
+            }
         }
         let place = track.place(self.body.position, from.spot());
         self.progress.move_to(place.spot(), track);

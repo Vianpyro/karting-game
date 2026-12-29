@@ -22,10 +22,10 @@ const WALL_REBOUND: f32 = 0.3;
 const WALL_RUB: f32 = 0.15;
 /// How fast a kart that faces a wall is turned along it, in radians per second.
 const WALL_TURN: f32 = 2.5;
-/// How fast a kart over a jump corrects its lean, for each second.
-const JUMP_LEAN: f32 = 6.0;
+/// How fast a kart that is helped corrects its lean, for each second.
+const LEVEL_LEAN: f32 = 6.0;
 /// How quickly it stops turning otherwise, for each second.
-const JUMP_HOLD: f32 = 12.0;
+const LEVEL_HOLD: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Body {
@@ -205,14 +205,13 @@ impl Body {
         fastest
     }
 
-    /// Leans towards the slope of the road over a jump. The wheels in front leave it first, which would
-    /// make the kart dive.
-    pub(crate) fn follow_jump(&mut self, road: &Sample) {
+    /// Leans towards the slope of the road.
+    pub(crate) fn level_with(&mut self, road: &Sample) {
         let up = self.orientation * Vec3::Y;
         let lean = up.cross(road.up());
         let turning = up * self.spin.dot(up);
-        let wanted = turning + lean * JUMP_LEAN;
-        self.spin += (wanted - self.spin) * JUMP_HOLD * STEP;
+        let wanted = turning + lean * LEVEL_LEAN;
+        self.spin += (wanted - self.spin) * LEVEL_HOLD * STEP;
     }
 
     /// Turns a kart that faces a wall towards the way it is already closest to, so that it can
@@ -337,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kart_over_a_jump_leans_back_to_the_road() {
+    fn a_kart_that_is_helped_leans_back_to_the_road() {
         let road = walled().at(80.0);
         let mut body = Body::at_rest(&road);
         body.orientation = Quat::from_rotation_x(-0.2) * body.orientation;
@@ -345,10 +344,10 @@ mod tests {
         // It dives, and turns to a side, which it may go on doing.
         body.spin = Vec3::X * -1.0 + up * 0.7;
         let before = body.spin;
-        body.follow_jump(&road);
+        body.level_with(&road);
         let turning = up * before.dot(up);
-        let wanted = turning + Vec3::X * 0.2_f32.sin() * JUMP_LEAN;
-        let expected = before + (wanted - before) * JUMP_HOLD * STEP;
+        let wanted = turning + Vec3::X * 0.2_f32.sin() * LEVEL_LEAN;
+        let expected = before + (wanted - before) * LEVEL_HOLD * STEP;
         assert!(
             body.spin.distance(expected) < 1e-3,
             "{} {expected}",

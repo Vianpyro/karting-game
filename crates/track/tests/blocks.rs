@@ -250,11 +250,14 @@ fn what_stands_beside_neighbours_has_no_gap() {
     let [left, right] = track.walls() else {
         panic!("{:?}", track.walls());
     };
-    assert_eq!((left.offset, right.offset), (-10.0, 10.0));
+    assert_eq!((left.offset, right.offset), (-3.5, 3.5));
     for wall in [left, right] {
         assert!(is_close(wall.from, 80.0) && is_close(wall.to, 120.0));
         assert_eq!(wall.way, Way::Lap);
-        assert!(wall.offset.abs() - wall.thickness / 2.0 >= 6.5 + VERGE);
+        let middle = wall
+            .beside(&track.at(100.0))
+            .distance(track.at(100.0).position);
+        assert!(is_close(middle, 6.5 + VERGE + 1.5));
     }
 }
 
@@ -383,9 +386,9 @@ fn jump(cells: u8, rest: &str) -> String {
     format!("{{ shape = {{ jump = {{ cells = {cells} }} }}{rest} }}")
 }
 
-/// Ten cells, the jump being from 60 to 80 m.
+/// Twelve cells, the jump being from 100 to 120 m.
 fn with_jump() -> Track {
-    along(&[plain(3), vec![jump(1, "")], plain(6)].concat()).expect("a valid lap")
+    along(&[plain(5), vec![jump(1, "")], plain(6)].concat()).expect("a valid lap")
 }
 
 #[test]
@@ -394,11 +397,11 @@ fn a_jump_has_no_road() {
     let has_ground = |distance: f32| track.has_ground(distance.into());
     for (distance, expected) in [
         (0.0, true),
-        (59.0, true),
-        (61.0, false),
-        (79.0, false),
-        (81.0, true),
-        (61.0 + track.length(), false),
+        (99.0, true),
+        (101.0, false),
+        (119.0, false),
+        (121.0, true),
+        (101.0 + track.length(), false),
         (-5.0, true),
     ] {
         assert_eq!(has_ground(distance), expected, "{distance}");
@@ -409,25 +412,25 @@ fn a_jump_has_no_road() {
     };
     assert_eq!((before.first, before.way), (0, Way::Lap));
     let edge = before.samples[before.samples.len() - 1].position;
-    assert!(edge.distance(track.at(60.0).position) < 0.3, "{edge}");
+    assert!(edge.distance(track.at(100.0).position) < 0.3, "{edge}");
     assert_eq!(after.samples[0], track.samples()[after.first]);
-    assert!(after.samples[0].position.distance(track.at(80.0).position) < 0.3);
+    assert!(after.samples[0].position.distance(track.at(120.0).position) < 0.3);
     assert_eq!(after.first + after.samples.len(), track.samples().len());
 }
 
 #[test]
 fn a_road_keeps_climbing_up_to_a_jump_and_comes_down_after_it() {
     let climb = |rise: i32| straight(&format!(", rise = {rise}"));
-    let cells = [plain(2), vec![climb(2), jump(1, ""), climb(-2)], plain(5)].concat();
+    let cells = [plain(4), vec![climb(2), jump(1, ""), climb(-2)], plain(5)].concat();
     let track = along(&cells).unwrap();
     let slope = |distance: f32| track.at(distance).forward.y;
     // Of 4 m over 20, and steeper at its end.
-    assert!(slope(40.5).abs() < 0.03);
-    assert!(slope(59.5) > 0.25, "{}", slope(59.5));
+    assert!(slope(80.5).abs() < 0.03);
+    assert!(slope(99.5) > 0.25, "{}", slope(99.5));
     let gap = track
         .samples()
         .iter()
-        .filter(|s| s.position.x < 1.0 && (s.position.z + 60.0).abs() < 0.3);
+        .filter(|s| s.position.x < 1.0 && (s.position.z + 100.0).abs() < 0.3);
     assert!(gap.clone().count() > 0);
     assert!(
         gap.into_iter()
@@ -436,12 +439,12 @@ fn a_road_keeps_climbing_up_to_a_jump_and_comes_down_after_it() {
     let landing = track
         .samples()
         .iter()
-        .find(|s| s.position.z < -70.6)
+        .find(|s| s.position.z < -110.6)
         .unwrap();
     assert!(landing.forward.y < -0.25, "{landing:?}");
     // Between two jumps, a piece is straight.
     let cells = [
-        plain(3),
+        plain(5),
         vec![jump(1, ""), climb(1), jump(1, "")],
         vec![climb(-1)],
         plain(4),
@@ -460,10 +463,10 @@ fn a_road_keeps_climbing_up_to_a_jump_and_comes_down_after_it() {
 #[test]
 fn a_ramp_in_two_pieces_ends_steeper_than_it_starts() {
     let climb = |rise: i32| straight(&format!(", rise = {rise}"));
-    let cells = [plain(4), vec![climb(1), climb(3), jump(1, "")], plain(4)].concat();
+    let cells = [plain(5), vec![climb(1), climb(3), jump(1, "")], plain(4)].concat();
     let track = lap(&cells).unwrap();
     // 0.1 then 0.3 on average, which meet at 0.15.
-    let lip = track.at(119.6).forward;
+    let lip = track.at(139.6).forward;
     assert!((lip.y / -lip.z - 0.375).abs() < 0.01, "{lip}");
 }
 
@@ -472,18 +475,21 @@ fn a_kart_lands_after_a_jump_and_not_before() {
     let landing = |track: &Track, at: [f32; 5]| at.map(|at| track.is_landing(at.into()));
     let expected = [false, false, true, true, false];
     let track = with_jump();
-    assert_eq!(landing(&track, [59.0, 79.0, 81.0, 159.0, 161.0]), expected);
+    assert_eq!(
+        landing(&track, [99.0, 119.0, 121.0, 199.0, 201.0]),
+        expected
+    );
     let next = track.length();
-    let after = [59.0, 79.0, 81.0, 159.0, 161.0].map(|at| at + next);
+    let after = [99.0, 119.0, 121.0, 199.0, 201.0].map(|at| at + next);
     assert_eq!(landing(&track, after), expected);
-    let stage = lap(&[plain(4), vec![jump(1, "")], plain(8)].concat()).unwrap();
-    assert_eq!(landing(&stage, [1.0, 99.0, 101.0, 179.0, 181.0]), expected);
+    let stage = lap(&[plain(6), vec![jump(1, "")], plain(8)].concat()).unwrap();
+    assert_eq!(landing(&stage, [1.0, 139.0, 141.0, 219.0, 221.0]), expected);
 }
 
 #[test]
 fn a_jump_may_be_two_cells_long() {
-    let track = lap(&[plain(4), vec![jump(2, "")], plain(4)].concat()).unwrap();
-    let ground = [79.0, 81.0, 119.0, 121.0].map(|at: f32| track.has_ground(at.into()));
+    let track = lap(&[plain(6), vec![jump(2, "")], plain(4)].concat()).unwrap();
+    let ground = [119.0, 121.0, 159.0, 161.0].map(|at: f32| track.has_ground(at.into()));
     assert_eq!(ground, [true, false, false, true]);
 }
 
@@ -492,30 +498,34 @@ fn a_kart_lost_at_a_jump_gets_its_run_up_back() {
     let track = with_jump();
     let back = |distance: f32| track.way_back(distance.into()).distance;
     for (lost, expected) in [
-        (30.0, 30.0),
-        (59.0, 20.0),
-        (70.0, 20.0),
-        (81.0, 20.0),
-        (85.0, 85.0),
         (5.0, 5.0),
+        (20.0, 20.0),
+        (30.0, 20.0),
+        (99.0, 20.0),
+        (110.0, 20.0),
+        (121.0, 20.0),
+        (125.0, 125.0),
     ] {
         assert!((back(lost) - expected).abs() < 0.01, "{lost}");
+        let is_back = (lost - expected).abs() > 0.01;
+        assert_eq!(track.is_run_up(lost.into()), is_back, "{lost}");
+        assert_eq!(track.is_run_up((lost + track.length()).into()), is_back);
     }
     // The run-up of the second one is cut by the first.
     let cells = [
-        plain(3),
+        plain(5),
         vec![jump(1, "")],
         plain(1),
         vec![jump(1, "")],
         plain(4),
     ];
     let track = along(&cells.concat()).unwrap();
-    assert!((track.way_back(110.0.into()).distance - 20.0).abs() < 0.01);
+    assert!((track.way_back(150.0.into()).distance - 20.0).abs() < 0.01);
 }
 
 #[test]
 fn a_fork_may_have_a_jump() {
-    let middle = [plain(1), vec![jump(1, "")], plain(2)].concat();
+    let middle = [plain(2), vec![jump(1, "")], plain(1)].concat();
     let track = cut(&fork(MOUTH, "", &shorter(&middle))).unwrap();
     let way = Way::Fork(0);
     let strips = track.strips().filter(|strip| strip.way == way);
@@ -535,7 +545,8 @@ fn a_fork_may_have_a_jump() {
     let back = track.way_back(gaps[0]);
     assert_eq!(back.way, way);
     let gone = track.at(back).position.distance(track.at(gaps[0]).position);
-    assert!((30.0..42.0).contains(&gone), "{gone}");
+    // Some of it is in the bend.
+    assert!((60.0..80.0).contains(&gone), "{gone}");
 }
 
 #[test]
@@ -635,8 +646,8 @@ fn a_stage_refuses_what_its_ends_do_not_leave_room_for() {
     let jumps = |before: usize, after: usize| {
         lap(&[plain(before), vec![jump(1, "")], plain(after)].concat())
     };
-    assert!(jumps(4, 4).is_ok());
-    assert!(matches!(jumps(3, 6), Err(TrackError::NoRunUp(_))));
+    assert!(jumps(6, 4).is_ok());
+    assert!(matches!(jumps(5, 6), Err(TrackError::NoRunUp(_))));
     assert!(matches!(jumps(6, 3), Err(TrackError::NoRunUp(_))));
     let turns = [plain(2), vec![turn("right", 4, ""); 2], plain(5)].concat();
     let fork_from = |cell: i32, pieces: usize| {
@@ -772,5 +783,34 @@ proptest! {
         let place = track.place(road.across(across * road.half_width), distance + 3.0);
         prop_assert!((place.offset - across * road.half_width).abs() < 0.3, "{place:?}");
         prop_assert!(place.height.abs() < 0.3, "{place:?}");
+    }
+}
+
+#[test]
+fn no_wheel_fits_between_a_road_and_what_stands_beside_it() {
+    let sources = [
+        include_str!("../../../tracks/house.toml"),
+        include_str!("../../../tracks/coaster.toml"),
+        include_str!("../../../tracks/stairs.toml"),
+    ];
+    for track in sources.map(|source| Track::parse(source).unwrap()) {
+        let walls = track.walls().iter().map(|wall| {
+            let side = wall.offset.signum();
+            (wall.way, wall.from, wall.to, side)
+        });
+        let tunnels = track.tunnels().iter();
+        let sides = tunnels.flat_map(|t| [-1.0, 1.0].map(|side| (t.way, t.from, t.to, side)));
+        for (way, from, to, side) in walls.chain(sides) {
+            // The ends are round.
+            for road in track.stretch(way, from + 1.5, to - 1.5) {
+                let edge = side * (road.half_width + VERGE);
+                let is_blocked = |out: f32| {
+                    let point = road.across(edge + side * out) + Vec3::Y * 0.2;
+                    track.barriers().iter().any(|b| b.way_out(point).is_some())
+                };
+                assert!(is_blocked(0.1), "a gap beside {}", road.position);
+                assert!(!is_blocked(-0.2), "on the road at {}", road.position);
+            }
+        }
     }
 }

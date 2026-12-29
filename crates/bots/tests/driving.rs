@@ -129,6 +129,25 @@ fn ten_bots_go_down_the_stairs() {
 }
 
 #[test]
+fn a_bot_that_accelerates_by_hand_lands_on_its_wheels() {
+    let mut race = race(STAIRS, 2);
+    let mut braked = 0;
+    while race.karts().any(|(_, kart)| kart.finished().is_none()) {
+        let inputs = bots::complete(&race, &[]);
+        let (_, bold) = race.karts().nth(1).unwrap();
+        let body = bold.body();
+        let up = body.orientation * glam::Vec3::Y;
+        let road = race.track().at(bold.progress().spot());
+        assert!(up.dot(road.up()) > 0.8, "{:?}", bold.progress());
+        let flies = matches!(bold.motion(), Motion::Airborne { .. });
+        braked += u32::from(flies && inputs[1].pedal == Pedal::Brake);
+        race.step(|kart| inputs[kart.index()]);
+        assert!(race.clock() < 60.0);
+    }
+    assert!(braked > 30, "{braked}");
+}
+
+#[test]
 fn bots_go_by_both_roads_of_a_fork() {
     let mut race = race(HOUSE, 10);
     let (events, turnings) = whole_race(&mut race);

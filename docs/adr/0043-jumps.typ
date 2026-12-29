@@ -24,11 +24,11 @@ The owner wants the pieces of #adr("0040") to include jumps, walls that karts hi
 
 === Decision
 
-A jump is a piece of one or two cells without road, and nothing lies on it. The road before it keeps climbing up to its edge, and the road after it starts with its own slope. It needs 40 m of road before it. A kart that misses it starts again there, not at the edge.
+A jump is a piece of one or two cells without road, and nothing lies on it. The road before it keeps climbing up to its edge, and the road after it starts with its own slope. It needs 80 m of road before it. A kart that is lost at the jump, or anywhere in those 80 m, starts again at their beginning. That is what it takes from rest to reach the top speed of automatic acceleration, whatever the jump.
 
-Over a jump, a kart leans towards the slope of the missing road, and goes on doing so while it bounces during the next 80 m. The wheels in front leave the edge first, and a kart that was left alone dived and rolled over on landing.
+The wheels in front leave the edge first, so a kart dives and rolls over on landing if nothing is done. With automatic acceleration, it leans by itself towards the slope of the missing road, and goes on doing so while it bounces during the next 80 m. With manual acceleration, the driver balances it: the brake in the air stops the kart from turning, and it takes no other key.
 
-Walls and the sides of tunnels stop karts on both sides. A kart bounces off them at the height of its weight, so that it does not tip, and loses speed along them in proportion to the shock. One that faces a wall is turned along it, since it could otherwise stay there for ever.
+Walls and the sides of tunnels follow the side of the road, however wide it is. They stop karts on both sides. A kart bounces off them at the height of its weight, so that it does not tip, and loses speed along them in proportion to the shock. One that faces a wall is turned along it, since it could otherwise stay there for ever. While it settles beside a wall, it is held level, or its wheels would push its bottom towards the wall and roll it over.
 
 A lap whose last piece does not end where the first one starts is a stage. Its start line is 40 m after the beginning of the road and its finish 80 m before the end, since a finished kart coasts and the fastest ones need that much to stop. The way between the two is cut in three equal parts that count as laps.
 
@@ -36,12 +36,13 @@ A lap whose last piece does not end where the first one starts is a stage. Its s
 
 - At 25 m/s and with the gravity of the game, a jump of one cell needs a ramp and a landing at least one level lower, or a boost. A jump of two cells needs a ramp, a boost, and a landing eight levels lower. The file format does not check this: only a race between bots tells whether a track can be finished.
 - Manual acceleration (#adr("0044")) takes karts to jumps at more than 40 m/s, from which they fly 50 m past the edge. A landing needs three pieces downhill and two flat ones before the next turn. On a flat road, a kart lost a third of its speed.
-- Bots slow down before crests, but not before jumps.
+- The jumps of the stairs take 21 to 23 m/s. After a whole run-up, a kart leaves them at 24.4 m/s with automatic acceleration and at 25 or more by hand. With half of the run-up it barely makes it, and with a quarter it falls.
+- Bots slow down before crests, but not before jumps. During the run-up they drive at full speed and change lanes slowly, since braking to go back to their line made them fall. Those that accelerate by hand balance their kart with the brake, as a player does.
 - The walls of the house now stop karts. Its lap times with bots do not change.
 - The version of the rooms and the format of the recordings go up, since the same inputs lead elsewhere.
 - A lap that was left open by mistake is no longer an error. It is a stage, and is refused only when it is shorter than 140 m or touches itself.
 - "The stairs" is a stage with three jumps. It stays a draft until the owner has driven it.
 
 #validation("V-0043")[
-  The owner drives the stairs and the walls of the house, and finds that they feel right. Ten bots go down the stairs without a fall. No kart stays against a wall while it accelerates.
+  The owner drives the stairs in both modes of acceleration and the walls of the house, and finds that they feel right. Bots miss less than one jump in a hundred. No kart is caught or rolled over by a wall, at any angle and speed.
 ]

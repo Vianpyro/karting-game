@@ -616,13 +616,11 @@ impl Laid {
             };
             for run in runs(pieces, has_wall) {
                 let [from, to] = stretch(&run);
-                let road = track.stretch(way, from, to);
-                let widest = road.map(|s| s.half_width).fold(0.0, f32::max);
                 built.walls.push(Wall {
                     way,
                     from,
                     to,
-                    offset: sign * (widest + VERGE + WALL_THICKNESS / 2.0),
+                    offset: sign * (VERGE + WALL_THICKNESS / 2.0),
                     thickness: WALL_THICKNESS,
                     height: WALL_HEIGHT,
                 });

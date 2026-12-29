@@ -39,10 +39,10 @@ const BEYOND: f32 = 80.0;
 /// Leaves some road between its two lines.
 const SHORTEST_STAGE: f32 = 140.0;
 /// What a kart needs to be fast enough for a jump.
-const RUN_UP: f32 = 40.0;
+const RUN_UP: f32 = 80.0;
 /// A kart comes down from a jump, bounces included, within this distance after it.
 const LANDING: f32 = 80.0;
-/// Closer than this to a jump, before or after it, a kart does not stand wholly on the road.
+/// Closer than this after a jump, a kart does not stand wholly on the road.
 const LIP: f32 = 2.0;
 /// Between the end of a stage and a kart that is put back, or between a jump and the end of its fork.
 const END: f32 = 10.0;
@@ -81,7 +81,7 @@ pub enum TrackError {
         "a jump is 1 or 2 cells long, with nothing on it and road on both sides, which piece {0} is not"
     )]
     Jump(usize),
-    #[error("the jump at {0:.0} m has less than 40 m of road before it, or not enough after it")]
+    #[error("the jump at {0:.0} m has less than 80 m of road before it, or not enough after it")]
     NoRunUp(f32),
     #[cfg(feature = "curves")]
     #[error("a lap has 4 to 256 points and a fork 1 to 64, not {0}")]
@@ -395,7 +395,7 @@ impl Track {
         let walls = self.walls.iter().filter_map(|wall| {
             let road = self.stretch(wall.way, wall.from, wall.to);
             Barrier::along(road, wall.thickness, |s| {
-                s.across(wall.offset).with_y(s.position.y + wall.height)
+                wall.beside(s).with_y(s.position.y + wall.height)
             })
         });
         let sides = self.tunnels.iter().flat_map(|tunnel| {
@@ -464,6 +464,25 @@ impl Track {
         })
     }
 
+    /// Whether what a kart does here decides if it clears a jump.
+    pub fn is_run_up(&self, spot: Spot) -> bool {
+        self.jump_after(self.within_way(spot)).is_some()
+    }
+
+    fn jump_after(&self, spot: Spot) -> Option<&Gap> {
+        let leads = |gap: &&Gap| {
+            gap.way == spot.way && (gap.run_up.next_up()..gap.to + LIP).contains(&spot.distance)
+        };
+        self.gaps.iter().find(leads)
+    }
+
+    fn within_way(&self, mut spot: Spot) -> Spot {
+        if spot.way == Way::Lap {
+            spot.distance = self.within(spot.distance);
+        }
+        spot
+    }
+
     /// Whether there is a road to drive on, rather than a jump or the end of a stage.
     pub fn has_ground(&self, Spot { distance, way }: Spot) -> bool {
         let is_beyond = way == Way::Lap
@@ -477,12 +496,9 @@ impl Track {
         !is_beyond && !gaps.any(|gap| gap.from < distance && distance < gap.to)
     }
 
-    /// Where a kart that was lost at a spot can start again. It needs a run-up before a jump.
+    /// Where a kart that was lost at a spot can start again. It needs a whole run-up before a jump.
     pub fn way_back(&self, mut spot: Spot) -> Spot {
-        let blocks = |gap: &&Gap, spot: Spot| {
-            gap.way == spot.way && (gap.from - LIP..gap.to + LIP).contains(&spot.distance)
-        };
-        while let Some(gap) = self.gaps.iter().find(|gap| blocks(gap, spot)) {
+        while let Some(gap) = self.jump_after(spot) {
             spot.distance = gap.run_up;
         }
         if spot.way == Way::Lap && self.route == Route::Stage {
@@ -679,7 +695,7 @@ impl Track {
             let stands = [-1.0, 1.0].iter().all(|side| {
                 [0.0, TUNNEL_SIDE].iter().all(|out| {
                     self.is_free(tunnel.way, tunnel.from, tunnel.to, |road| {
-                        side * (beside(road) + out)
+                        road.across(side * (beside(road) + out))
                     })
                 })
             });
@@ -692,10 +708,11 @@ impl Track {
                 && HEIGHTS.contains(&wall.height)
                 && OFFSETS.contains(&wall.offset);
             let half = wall.thickness / 2.0;
-            let faces = [wall.offset - half, wall.offset, wall.offset + half];
-            let stands = faces
-                .iter()
-                .all(|offset| self.is_free(wall.way, wall.from, wall.to, |_| *offset));
+            let stands = [-half, 0.0, half].iter().all(|out| {
+                self.is_free(wall.way, wall.from, wall.to, |road| {
+                    wall.beside(road) + road.right * out
+                })
+            });
             if !is_sized || !stands {
                 return Err(TrackError::Wall(wall.from));
             }
@@ -704,18 +721,20 @@ impl Track {
     }
 
     /// Whether a line beside a road touches none, whatever their heights.
-    fn is_free(&self, way: Way, from: f32, to: f32, offset: impl Fn(&Sample) -> f32) -> bool {
+    fn is_free(&self, way: Way, from: f32, to: f32, line: impl Fn(&Sample) -> Vec3) -> bool {
         let lap = 0.0..=self.length;
         let is_long_enough = from + SHORTEST <= to;
         if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
             return false;
         }
         self.stretch(way, from, to).all(|road| {
-            let at = road.across(offset(road)).xz();
+            let at = line(road).xz();
             let mut roads = self.samples.iter().chain(self.forks().flatten());
             roads.all(|s| {
-                let ground = (s.half_width + VERGE) * s.right.xz().length();
-                s.position.xz().distance(at) > ground - TOLERANCE
+                let from = at - s.position.xz();
+                let (across, level) = s.right.xz().normalize_and_length();
+                let ground = (s.half_width + VERGE) * level;
+                from.perp_dot(across).abs() > SPACING || from.dot(across).abs() > ground - TOLERANCE
             })
         })
     }

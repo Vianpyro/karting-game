@@ -78,7 +78,10 @@ fn a_kart_that_steers_into_a_wall_slides_along_it() {
                 }
                 let kart = first(&race);
                 assert!(kart.body().position.x * sign < 8.5, "{side} {steer}");
-                assert_eq!(kart.motion(), Motion::Rolling, "{side} {steer}");
+                assert!(
+                    matches!(kart.motion(), Motion::Rolling | Motion::Settling),
+                    "{side} {steer}"
+                );
             }
             assert!(struck > 1.0, "{side} {steer}: {struck}");
             let speed = first(&race).body().velocity.dot(track.at(0.0).forward);
@@ -109,7 +112,7 @@ fn a_wall_costs_more_when_it_is_hit_harder() {
 
 /// A ramp of 6 m, a jump to a road 4 m lower, then one more slope down.
 fn over_a_jump() -> Arc<Track> {
-    let (before, after) = (cells(3, ""), cells(3, ""));
+    let (before, after) = (cells(5, ""), cells(3, ""));
     let (up, down) = (
         cells(1, ", rise = 3"),
         format!("{}{}", cells(1, ", rise = -1"), cells(1, "")),
@@ -121,27 +124,27 @@ fn over_a_jump() -> Arc<Track> {
 fn a_fast_kart_clears_a_jump() {
     let mut race = ready(&over_a_jump(), 10.0);
     let mut events = Vec::new();
-    while first(&race).progress().distance < 150.0 && race.clock() < 15.0 {
+    while first(&race).progress().distance < 190.0 && race.clock() < 15.0 {
         let input = pilot(first(&race), race.track(), 0.0);
         events.extend(step(&mut race, input));
         let up = first(&race).body().orientation * Vec3::Y;
         assert!(up.y > 0.8, "{up}");
         // The bounces of the landing do not make it dive.
         let spot = first(&race).progress().distance;
-        if spot > 105.0 && matches!(first(&race).motion(), Motion::Airborne { .. }) {
+        if spot > 145.0 && matches!(first(&race).motion(), Motion::Airborne { .. }) {
             let dive = up.dot(race.track().at(spot).forward);
             assert!(dive < 0.2, "{dive} at {spot} m");
         }
     }
     assert!(events.contains(&KartEvent::LeftGround), "{events:?}");
     assert!(!events.iter().any(is_lost), "{events:?}");
-    assert!(first(&race).progress().distance >= 150.0);
+    assert!(first(&race).progress().distance >= 190.0);
 }
 
 #[test]
 fn a_kart_that_misses_a_jump_gets_a_run_up_and_makes_it() {
     let track = over_a_jump();
-    let mut race = ready(&track, 74.0);
+    let mut race = ready(&track, 114.0);
     let mut events = Vec::new();
     while !events.iter().any(is_lost) && race.clock() < 10.0 {
         let input = pilot(first(&race), race.track(), 0.0);
@@ -158,12 +161,12 @@ fn a_kart_that_misses_a_jump_gets_a_run_up_and_makes_it() {
         "{back}"
     );
     let mut events = Vec::new();
-    while first(&race).progress().distance < 150.0 && race.clock() < 20.0 {
+    while first(&race).progress().distance < 190.0 && race.clock() < 20.0 {
         let input = pilot(first(&race), race.track(), 0.0);
         events.extend(step(&mut race, input));
     }
     assert!(!events.iter().any(is_lost), "{events:?}");
-    assert!(first(&race).progress().distance >= 150.0);
+    assert!(first(&race).progress().distance >= 190.0);
 }
 
 #[test]

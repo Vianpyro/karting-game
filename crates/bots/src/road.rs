@@ -16,6 +16,10 @@ const TURN: f32 = 8.0;
 const TURNS: usize = 4;
 /// Share of the speed at which a kart takes off from a crest that a fast bot allows itself.
 const CREST: f32 = 0.7;
+/// How far aside a bot aims at most on its way to a jump, in metres.
+const GENTLE: f32 = 0.7;
+/// A kart in the air leans like the road when the sine between them is below this.
+const LEVEL: f32 = 0.08;
 /// Room kept between the centre of the kart and the side of the road.
 const MARGIN: f32 = 1.3;
 /// Another kart is avoided from this far.
@@ -63,7 +67,12 @@ impl<'a> Road<'a> {
         let reach = (self.speed * AIM).max(NEAREST_AIM);
         let road = self.ahead(reach);
         let room = (road.half_width - MARGIN).max(0.0);
-        let lane = self.beside_others(self.style.lane * room, room);
+        let mut lane = self.beside_others(self.style.lane * room, room);
+        if self.is_jumping() {
+            // Going there at once would cost the speed that the jump takes.
+            let here = across(self.kart, self.here);
+            lane = lane.clamp(here - GENTLE, here + GENTLE).clamp(-room, room);
+        }
         let aim = road.across(lane) - self.kart.body().position;
         // A drifting kart does not go where it faces.
         let heading = match self.kart.motion() {
@@ -109,7 +118,25 @@ impl<'a> Road<'a> {
         };
         // What tips the kart grows with the square of its speed.
         let upright = (turning.upright * self.speed / sharpest).sqrt();
-        (grip / sharpest).min(upright).min(top * self.style.pace)
+        let pace = if self.is_jumping() {
+            1.0
+        } else {
+            self.style.pace
+        };
+        (grip / sharpest).min(upright).min(top * pace)
+    }
+
+    fn is_jumping(&self) -> bool {
+        let spot = self.kart.progress().spot();
+        self.race.track().is_run_up(spot)
+    }
+
+    /// Whether a kart in the air turns away from the slope that it will land on, or already follows it.
+    pub(crate) fn is_balanced_by_braking(&self) -> bool {
+        let body = self.kart.body();
+        let up = body.orientation * Vec3::Y;
+        let lean = up.cross(self.ahead(self.speed * AIM).up());
+        lean.length() < LEVEL || body.spin.dot(lean) < 0.0
     }
 
     fn ahead(&self, metres: f32) -> Sample {
@@ -337,7 +364,14 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let mut race = Race::new(track, grid, Tuning::default());
         place(&mut race, 0, 0.0);
         place(&mut race, 1, 95.0);
-        assert_eq!(road(&race, 1, 0.0, 25.0).fastest(), 0.9 * 38.0);
+        assert_eq!(road(&race, 1, 0.0, 25.0).fastest(), 38.0);
+        let turn = |race: &Race, lane: f32| road(race, 1, lane, 25.0).turn_to_line();
+        // It is in the middle, and goes to neither side at once.
+        assert!(turn(&race, 1.0) > 0.0);
+        assert_eq!(turn(&race, 0.5), turn(&race, 1.0));
+        assert_eq!(turn(&race, -0.5), turn(&race, -1.0));
+        place(&mut race, 1, 300.0);
+        assert!(turn(&race, 0.5) < turn(&race, 1.0));
     }
 
     #[test]
