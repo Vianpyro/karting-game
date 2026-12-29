@@ -95,7 +95,7 @@ fn screens() -> [(Front, Hand); 10] {
 }
 
 /// The most that the side of the menu has to hold.
-fn crowd(app: &mut App) {
+fn crowd(app: &mut App, votes: usize) {
     let world = app.world_mut();
     let pads: Vec<_> = (0..8).map(|_| world.spawn_empty().id()).collect();
     let longest = world.resource::<Offer>().cup().id.clone();
@@ -108,7 +108,7 @@ fn crowd(app: &mut App) {
         players.join(device, sim::Wish::default());
         players.change_acceleration(device);
     }
-    (0..GRID_PLACES).for_each(|player| players.vote(player, &longest));
+    (0..votes).for_each(|player| players.vote(player, &longest));
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
     let code = Node {
         width: vmin(25),
@@ -154,7 +154,7 @@ fn written(texts: Written) -> Vec<(String, Entity, Rect)> {
 fn check_texts(size: UVec2) {
     for language in [Language::French, Language::English] {
         let mut app = game(size, language, Theme::Light);
-        crowd(&mut app);
+        crowd(&mut app, GRID_PLACES);
         for (front, hand) in screens() {
             show(&mut app, front.clone(), hand);
             check(&mut app, &format!("{front:?} at {size}, {language:?}"));
@@ -242,7 +242,7 @@ fn check_steps(size: UVec2) {
     for (offer, language) in the_game.into_iter().chain(others) {
         let cups = offer.cups().count();
         let mut app = game_with(offer, size, language, Theme::Light);
-        crowd(&mut app);
+        crowd(&mut app, GRID_PLACES);
         let last = Card::Cup(cups - 1);
         let steps = [Card::Mode(0), Card::Cup(0), last].map(|card| Front::Choosing {
             card,
@@ -284,7 +284,8 @@ async fn check_room(size: UVec2) {
     for language in [Language::French, Language::English] {
         let mut app = game(size, language, Theme::Light);
         app.insert_resource(Server(server.clone()));
-        crowd(&mut app);
+        // A server starts the race once half of the players are ready.
+        crowd(&mut app, GRID_PLACES / 2 - 1);
         let unknown = RoomRequest::Join {
             code: "0000-0000".parse().unwrap(),
         };
