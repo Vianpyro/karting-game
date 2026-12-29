@@ -116,8 +116,7 @@ impl Fork {
     }
 
     pub(crate) fn worth_at(&self, metres: f32) -> f32 {
-        let last = self.worth.len() - 1;
-        self.worth[((metres / self.spacing).round() as usize).min(last)]
+        self.worth[(metres / self.spacing).round() as usize]
     }
 
     pub(crate) fn at(&self, distance: f32) -> Sample {

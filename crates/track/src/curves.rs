@@ -106,7 +106,6 @@ impl Fork {
         let mut stations: Vec<_> = self.points.iter().map(Station::from).collect();
         let end = |index: usize, beside: Station| Station {
             at: ends[index].position,
-            bank: (-ends[index].right.y).asin(),
             ..beside
         };
         stations.insert(0, end(0, stations[0]));

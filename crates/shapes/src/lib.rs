@@ -356,6 +356,26 @@ mod tests {
     }
 
     #[test]
+    fn a_straight_wall_has_no_slit() {
+        let [track, _] = built_and_bare();
+        let is_on_fork = |wall: &&track::Wall| wall.way != Way::Lap;
+        let wall = track.walls().iter().find(is_on_fork).unwrap();
+        let ends = [wall.from, wall.to].map(|distance| {
+            let way = wall.way;
+            track.at(Spot { distance, way }).across(wall.offset)
+        });
+        let pieces: Vec<_> = walls(&track)
+            .map(|block| block.solid)
+            .filter(|s| (s.centre.x - ends[0].x).abs() < 0.1)
+            .collect();
+        assert!(pieces.len() > 5);
+        for pair in pieces.windows(2) {
+            let apart = pair[0].centre.xz().distance(pair[1].centre.xz());
+            assert!(pair[0].half.z + pair[1].half.z > apart + 0.005);
+        }
+    }
+
+    #[test]
     fn the_wall_between_two_roads_hides_a_rival_on_the_other() {
         let rival = Spot {
             distance: 497.0,

@@ -286,7 +286,7 @@ impl Shape {
                 let radius = 2 * i32::from(size) - 1;
                 IVec2::new(radius, to.sign() * radius)
             }
-            Self::Shift { to, .. } => SHIFT * IVec2::new(1, to.sign()),
+            Self::Shift { to, .. } => IVec2::new(SHIFT.x, to.sign() * SHIFT.y),
         }
     }
 
@@ -441,7 +441,7 @@ fn climb_at(pieces: &[Piece], edge: usize, ends: Ends) -> f32 {
     ) {
         ([Some(before), Some(after)], _) => {
             // The harmonic mean keeps the height between those of the two ends.
-            if before * after > 0.0 {
+            if before.min(after) > 0.0 || before.max(after) < 0.0 {
                 2.0 * before * after / (before + after)
             } else {
                 0.0
