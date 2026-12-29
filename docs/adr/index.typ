@@ -46,6 +46,8 @@
   [#adr("0035", body: "0035")], [Karts and drivers are put together in the game], [Accepted, to validate],
   [#adr("0036", body: "0036")], [Vehicles share the same number of points], [Accepted, to validate, amended by #adr("0037", body: "0037")],
   [#adr("0037", body: "0037")], [A kart is moved by its four wheels], [Accepted, to validate],
+  [#adr("0038", body: "0038")], [The race starts once everyone is ready], [Accepted, to validate],
+  [#adr("0039", body: "0039")], [The server tells the games which release is the newest], [Accepted],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -85,3 +87,5 @@
 #include "0035-karts-and-drivers.typ"
 #include "0036-characters.typ"
 #include "0037-wheels.typ"
+#include "0038-ready.typ"
+#include "0039-versions.typ"

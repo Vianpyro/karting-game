@@ -21,14 +21,12 @@ use crate::race::{Driving, Follow, lap_of};
 use crate::settings::{DiscordStatus, Settings};
 use crate::table::{Server, Standing, Table, players};
 use crate::texts::Language;
+use crate::versions::DOWNLOAD;
 
 /// Of the public application that gives the name and the pictures.
 pub(crate) const APPLICATION: &str = "1586493058403274882";
 /// The name of the picture in that application.
 const LOGO: &str = "logo";
-/// For a friend without the game. Discord refuses a button beside an invitation, but not a link.
-const DOWNLOAD: &str = "https://github.com/Vianpyro/karting-game/releases/latest";
-
 /// Said by Discord when the player accepts an invitation.
 const JOIN: &str = "ACTIVITY_JOIN";
 
@@ -282,6 +280,7 @@ fn show(
     let texts = status.language.texts();
     let mut activity = Activity::new()
         .details((texts.presence)(status.doing))
+        // For a friend without the game. A button is refused beside an invitation, but not a link.
         .details_url(DOWNLOAD)
         .timestamps(Timestamps::new().start(since))
         .assets(Assets::new().large_image(LOGO).large_url(DOWNLOAD));
@@ -648,7 +647,7 @@ mod tests {
         host.0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 1]);
+            .bring(vec![sim::Player::default(); 1]);
         let first = invitation(&mut host, 1).await;
 
         *friend.0.world_mut().resource_mut() = Front::Code(Draft::default());
@@ -659,7 +658,7 @@ mod tests {
             .0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 2]);
+            .bring(vec![sim::Player::default(); 2]);
         let same = invitation(&mut friend, 3).await;
         assert_eq!(same.code, first.code);
         assert_ne!(same.party, first.party, "each computer has its own secret");
@@ -673,7 +672,7 @@ mod tests {
             .0
             .world_mut()
             .resource_mut::<Table>()
-            .bring(vec![sim::Wish::default(); 9]);
+            .bring(vec![sim::Player::default(); 9]);
         for _ in 0..500 {
             friend.0.update();
             let table = friend.0.world().resource::<Table>();
@@ -706,7 +705,7 @@ mod tests {
         assert_eq!(next(|_| {}), []);
         let racing = next(|world| {
             let mut table = world.resource_mut::<Table>();
-            table.bring(vec![sim::Wish::default(); 2]);
+            table.bring(vec![sim::Player::default(); 2]);
             table.start();
             table.refresh();
             let driving = Driving::live(table.race().unwrap(), false).unwrap();

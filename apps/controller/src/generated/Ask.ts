@@ -3,4 +3,4 @@
 /**
  * What a phone asks of an open menu, on the same channel.
  */
-export type Ask = "start" | "left" | "right" | "up" | "down" | "press" | "back" | "page";
+export type Ask = "start" | "left" | "right" | "up" | "down" | "press" | "back" | "page" | "ready";

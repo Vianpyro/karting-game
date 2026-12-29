@@ -12,6 +12,7 @@ mod help;
 mod leave;
 mod people;
 pub(crate) mod preview;
+mod releases;
 #[cfg(test)]
 mod screens;
 mod steps;
@@ -41,7 +42,8 @@ use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
-use front::{Act, Around, Columns, LEAF, Offered, Order, Room, can_change};
+use crate::versions::{self, DOWNLOAD, Versions};
+use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room, can_change};
 pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
 pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
@@ -57,7 +59,7 @@ pub fn plugin(app: &mut App) {
     // The maps of its tracks are drawn from the start.
     choice::read_catalogue(app);
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
-        .add_plugins(growth::plugin)
+        .add_plugins((growth::plugin, versions::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -91,8 +93,8 @@ pub fn plugin(app: &mut App) {
                     .in_set(Build),
                 (
                     (raise, lift, mark, help::tell).chain(),
-                    (tiles::tell, tiles::shape, tiles::tell_room),
-                    (code::tell, leave::tell),
+                    (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
+                    (code::tell, leave::tell, releases::tell),
                     people::list,
                     people::invite.run_if(resource_exists::<Phones>),
                 )
@@ -172,17 +174,49 @@ fn measure(window: Query<&Window, With<PrimaryWindow>>, mut format: ResMut<Forma
     }
 }
 
+/// Whoever chooses a kart hears that the race is about to start.
+fn count_aloud(
+    table: Res<Table>,
+    mut before: Local<Option<u8>>,
+    mut touched: MessageWriter<Touched>,
+) {
+    let now = table.view().and_then(|view| view.countdown);
+    if now != *before && now.is_some() {
+        touched.write(Touched(Touch::Move));
+    }
+    *before = now;
+}
+
 fn join(
     devices: Devices,
     front: Res<Front>,
     settings: Res<Settings>,
+    time: Res<Time<Real>>,
     mut players: ResMut<LocalPlayers>,
+    mut touched: MessageWriter<Touched>,
+    mut held: Local<Vec<(Device, Duration)>>,
 ) {
+    let now = time.elapsed();
+    held.retain(|(device, since)| {
+        let is_leaving = now.saturating_sub(*since) >= HOLD;
+        if is_leaving {
+            players.leave(*device);
+            touched.write(Touched(Touch::Back));
+        }
+        devices.is_held(*device) && !is_leaving
+    });
     // The keyboard then writes a code.
     let is_free =
         |device: &Device| !matches!((device, &*front), (Device::Keyboard(_), Front::Code(_)));
     for device in devices.joining().into_iter().filter(is_free) {
-        players.toggle(device, settings.mine);
+        match players.holding(device) {
+            Some(player) => {
+                players.change_mind(player);
+                held.push((device, now));
+            }
+            None => players.join(device, settings.mine),
+        }
+        touched.write(Touched(Touch::Press));
     }
     for device in devices.changing_option().into_iter().filter(is_free) {
         players.change_acceleration(device);
@@ -205,6 +239,7 @@ struct Station<'w, 's> {
     closing: MessageWriter<'w, WindowCloseRequested>,
     clipboard: Option<ResMut<'w, Clipboard>>,
     copied: ResMut<'w, Copied>,
+    versions: Res<'w, Versions>,
     time: Res<'w, Time<Real>>,
 }
 
@@ -228,6 +263,7 @@ impl Station<'_, '_> {
             room: self.room(),
             offered: offered(&self.offer),
             columns: self.format.columns(),
+            has_update: self.versions.update().is_some(),
             now,
         };
         let reply = shown.act(act, around);
@@ -284,7 +320,7 @@ impl Station<'_, '_> {
                     self.settings.last = choice;
                 }
                 self.players.need_one(by, self.settings.mine);
-                self.table.bring(self.players.wishes());
+                self.table.bring(self.players.players());
                 self.table.start();
             }
             Order::Choose(cup, then) => {
@@ -299,6 +335,12 @@ impl Station<'_, '_> {
                 self.table.refresh();
             }
             Order::Turn(row, by) => self.settings.turn(row, by, self.cards.all()),
+            Order::Ready => {
+                self.players.need_one(by, self.settings.mine);
+                if let Some(player) = garage::player_of(&self.players, by) {
+                    self.players.change_mind(player);
+                }
+            }
             Order::EnterGarage => self.players.need_one(by, self.settings.mine),
             Order::Browse(rack, way) => {
                 let chooser = garage::chooser(&self.players, by);
@@ -319,6 +361,11 @@ impl Station<'_, '_> {
             Order::Enter(code) => self.go(RoomRequest::Join { code }),
             Order::CopyCode => self.copy_code(),
             Order::LeaveRoom => self.table.go_home(),
+            Order::Download => {
+                if let Err(e) = open::that_detached(DOWNLOAD) {
+                    error!("no browser opens {DOWNLOAD}: {e}");
+                }
+            }
             // The same way out as the button of the window.
             Order::Quit => {
                 let closed = self.window.iter();
@@ -571,8 +618,8 @@ fn write(
         ground,
     );
     let size = match *format {
-        Format::Tall => 6.6,
-        Format::Square | Format::Wide => 9.0,
+        Format::Tall | Format::Square => 6.6,
+        Format::Wide => 9.0,
     };
     commands.spawn(part).with_children(|menu| {
         menu.spawn((
@@ -581,6 +628,7 @@ fn write(
             title,
         ));
         menu.spawn((Zone(View::all(offered(&offer))), zone));
+        releases::spawn(menu);
         people::spawn(&kit, menu, texts);
         help::spawn(menu);
         kit.band(menu);

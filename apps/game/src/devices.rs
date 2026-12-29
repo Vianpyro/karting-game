@@ -183,6 +183,17 @@ impl Devices<'_, '_> {
         )
     }
 
+    /// Whether the drift button of this device is still down.
+    pub(crate) fn is_held(&self, device: Device) -> bool {
+        match device {
+            Device::Keyboard(half) => self.keys.pressed(half.keys().drift),
+            Device::Gamepad(pad) => {
+                let pad = self.pads.get(pad);
+                pad.is_ok_and(|(_, pad)| pad.any_pressed(PAD_DRIFT))
+            }
+        }
+    }
+
     pub fn changing_option(&self) -> Vec<Device> {
         self.pressing(
             |half| half.keys().option,

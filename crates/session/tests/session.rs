@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use common::{HOUSE, advance, crew, grid, session};
 use proptest::prelude::*;
-use session::{MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
-use sim::{GridSize, Wish};
+use session::{COUNTDOWN, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId};
+use sim::Readiness::{Preparing, Ready};
+use sim::{GridSize, Player, Readiness, TICKS_PER_SECOND, Wish};
 use track::{GRID_PLACES, Track};
 
 #[test]
@@ -167,6 +168,76 @@ fn a_race_is_over_a_while_after_the_first_finish() {
     assert!(!session.racing_mut().unwrap().is_over());
 }
 
+fn say(readiness: &[Readiness]) -> Vec<Player> {
+    let players = readiness.iter().map(|readiness| Player {
+        readiness: *readiness,
+        ..Player::default()
+    });
+    players.collect()
+}
+
+fn wait(session: &mut Session, ticks: u32) {
+    (0..ticks).for_each(|_| session.count_down());
+}
+
+#[test]
+fn a_race_starts_a_while_after_everyone_is_ready() {
+    let mut session = session();
+    let [first, second, _idle] = [(); 3].map(|()| session.join().unwrap());
+    wait(&mut session, 1);
+    assert_eq!(session.countdown(), None, "nobody plays");
+    session.bring(first, say(&[Ready, Ready]));
+    session.bring(second, say(&[Preparing]));
+    wait(&mut session, 2 * COUNTDOWN);
+    assert_eq!(session.countdown(), None);
+
+    session.bring(second, say(&[Ready]));
+    wait(&mut session, 3 * TICKS_PER_SECOND);
+    assert_eq!(session.countdown(), Some(1));
+    session.bring(first, say(&[Ready, Preparing]));
+    wait(&mut session, 1);
+    assert_eq!(session.countdown(), None, "a player took it back");
+
+    session.bring(first, say(&[Ready, Ready]));
+    wait(&mut session, COUNTDOWN);
+    session.join().unwrap();
+    wait(&mut session, 1);
+    assert_eq!(session.countdown(), Some(COUNTDOWN), "someone came");
+    assert!(session.racing_mut().is_none());
+    wait(&mut session, COUNTDOWN);
+    assert_eq!(session.racing_mut().unwrap().karts_of(second), 2..3);
+    assert_eq!(session.countdown(), None);
+    assert_eq!(session.readiness(first, &(0..2)), [Preparing; 2]);
+}
+
+#[test]
+fn a_race_that_is_on_ends_before_the_next_one() {
+    let mut session = session();
+    let host = session.join().unwrap();
+    session.bring(host, say(&[Ready]));
+    session.start(host, NextPlayers::Rotate).unwrap();
+    session.bring(host, say(&[Ready]));
+    wait(&mut session, 2 * COUNTDOWN);
+    assert_eq!(session.countdown(), None);
+    let racing = session.racing_mut().unwrap();
+    while !racing.is_over() {
+        advance(racing, 1);
+    }
+    wait(&mut session, COUNTDOWN + 1);
+    assert!(!session.racing_mut().unwrap().is_over());
+}
+
+#[test]
+fn whoever_has_no_place_holds_nobody_up() {
+    let mut session = session();
+    let [first, second] = [(); 2].map(|()| session.join().unwrap());
+    session.bring(first, say(&[Ready; 10]));
+    session.bring(second, say(&[Preparing]));
+    wait(&mut session, 1);
+    assert_eq!(session.countdown(), Some(COUNTDOWN));
+    assert_eq!(session.readiness(second, &(10..10)), []);
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Action {
     Join,
@@ -276,6 +347,14 @@ fn players_race_with_what_they_chose() {
         driver: Some(driver),
         ..kart(vehicle)
     };
+    let brought = |crew: Vec<Wish>| {
+        let players = crew.into_iter();
+        let players = players.map(|wish| Player {
+            wish,
+            ..Player::default()
+        });
+        players.collect::<Vec<_>>()
+    };
     let mut session = session();
     let crews = [
         vec![driven(Racer, Wizard), kart(Tractor)],
@@ -284,7 +363,7 @@ fn players_race_with_what_they_chose() {
     ];
     let [host, idle, other] = crews.map(|crew| {
         let station = session.join().unwrap();
-        session.bring(station, crew);
+        session.bring(station, brought(crew));
         station
     });
     session.resize(host, grid(4)).unwrap();
@@ -303,9 +382,9 @@ fn players_race_with_what_they_chose() {
     while !racing.is_over() {
         advance(racing, 3);
     }
-    session.bring(host, vec![kart(Soapbox)]);
+    session.bring(host, brought(vec![kart(Soapbox)]));
     session.lose(idle);
-    session.bring(other, vec![driven(Tractor, Chef)]);
+    session.bring(other, brought(vec![driven(Tractor, Chef)]));
     session.start(host, NextPlayers::Rotate).unwrap();
     let race = session.racing_mut().unwrap().race();
     let expected = [kart(Soapbox).at(0), driven(Tractor, Chef).at(1)];

@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [features]
-server = ["dep:authority", "dep:axum", "dep:futures-util", "dep:rcgen", "dep:session", "dep:sim", "dep:tokio-tungstenite", "dep:tower-http", "dep:track"]
+server = ["dep:authority", "dep:axum", "dep:futures-util", "dep:rcgen", "dep:reqwest", "dep:semver", "dep:session", "dep:sim", "dep:tokio-tungstenite", "dep:tower-http", "dep:track"]
 station = ["dep:futures-util", "dep:if-addrs", "dep:sim", "dep:str0m", "dep:tokio-tungstenite", "dep:track"]
 # The rig of the tests, for this crate and the game.
 testing = ["server", "station", "tokio/time"]
@@ -25,7 +25,9 @@ input.workspace = true
 protocol.workspace = true
 quinn.workspace = true
 rcgen = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
 rustls.workspace = true
+semver = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 session = { workspace = true, optional = true }

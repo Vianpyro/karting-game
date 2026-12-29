@@ -4,9 +4,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use input::Button;
 use protocol::pairing::{PhoneKey, Seat};
-use sim::{Entrant, Wish};
+use sim::{Entrant, Player, Readiness, Wish};
 use track::GRID_PLACES;
 
+use crate::Screen;
 use crate::devices::{Acceleration, Device, Devices};
 use crate::lobby::Pick;
 use crate::paint::PLAYERS;
@@ -17,6 +18,7 @@ use crate::texts::LobbyTexts;
 pub struct LocalPlayer {
     pub control: Control,
     pub wish: Wish,
+    pub readiness: Readiness,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,20 +80,37 @@ pub(crate) fn color(kart: usize) -> [u8; 3] {
 pub struct LocalPlayers(Vec<LocalPlayer>);
 
 impl LocalPlayers {
-    /// The player of this device joins, or leaves if they were there. A full station ignores them.
-    /// The first one gets back what this computer remembers.
-    pub fn toggle(&mut self, device: Device, remembered: Wish) {
-        if let Some(place) = self.0.iter().position(|p| p.holds(device)) {
-            self.0.remove(place);
-        } else {
-            self.join(Controller::Device(device).into(), remembered);
+    /// A full station ignores whoever comes. The first one gets back what this computer remembers.
+    pub fn join(&mut self, device: Device, remembered: Wish) {
+        self.add(Controller::Device(device).into(), remembered);
+    }
+
+    pub(crate) fn leave(&mut self, device: Device) {
+        self.0.retain(|player| !player.holds(device));
+    }
+
+    pub(crate) fn holding(&self, device: Device) -> Option<usize> {
+        self.0.iter().position(|player| player.holds(device))
+    }
+
+    /// This player is ready, or takes it back.
+    pub(crate) fn change_mind(&mut self, player: usize) {
+        if let Some(player) = self.0.get_mut(player) {
+            player.readiness = player.readiness.other();
+        }
+    }
+
+    /// Everyone has to say it again before the next race.
+    pub(crate) fn prepare(&mut self) {
+        for player in &mut self.0 {
+            player.readiness = Readiness::Preparing;
         }
     }
 
     /// Whoever acts plays when nobody else does.
     pub(crate) fn need_one(&mut self, controller: Controller, remembered: Wish) {
         if self.is_empty() {
-            self.join(controller.into(), remembered);
+            self.add(controller.into(), remembered);
         }
     }
 
@@ -101,12 +120,12 @@ impl LocalPlayers {
             .retain(|p| !matches!(&p.control, Control::Phone(key) if !connected.contains(key)));
         for key in connected {
             if self.phone(*key).is_none() {
-                self.join(Controller::Phone(*key).into(), Wish::default());
+                self.add(Controller::Phone(*key).into(), Wish::default());
             }
         }
     }
 
-    fn join(&mut self, control: Control, remembered: Wish) {
+    fn add(&mut self, control: Control, remembered: Wish) {
         if self.0.len() < GRID_PLACES {
             let is_first = control.is_here() && self.first_here().is_none();
             let wish = if is_first {
@@ -114,7 +133,11 @@ impl LocalPlayers {
             } else {
                 Wish::default()
             };
-            self.0.push(LocalPlayer { control, wish });
+            self.0.push(LocalPlayer {
+                control,
+                wish,
+                readiness: Readiness::default(),
+            });
         }
     }
 
@@ -144,12 +167,15 @@ impl LocalPlayers {
         }
     }
 
-    /// What a phone shows of its place, among those its station has in the room.
-    pub fn seat(&self, phone: PhoneKey, mut places: Range<usize>) -> Seat {
-        let place = self.phone(phone).and_then(|place| places.nth(place));
-        place.map_or(Seat::Waiting, |place| Seat::Playing {
+    /// What a phone shows of its place, among those its station has in the room. Its player may say
+    /// that they are ready in the lobby.
+    pub fn seat(&self, phone: PhoneKey, mut places: Range<usize>, screen: Screen) -> Seat {
+        let seated = |player: usize| Some((places.nth(player)?, self.0.get(player)?));
+        let seated = self.phone(phone).and_then(seated);
+        seated.map_or(Seat::Waiting, |(place, player)| Seat::Playing {
             number: place as u8 + 1,
             color: color(place),
+            readiness: (screen == Screen::Lobby).then_some(player.readiness),
         })
     }
 
@@ -167,8 +193,13 @@ impl LocalPlayers {
         }
     }
 
-    pub fn wishes(&self) -> Vec<Wish> {
-        self.0.iter().map(|player| player.wish).collect()
+    /// As the room knows them.
+    pub fn players(&self) -> Vec<Player> {
+        let players = self.0.iter().map(|player| Player {
+            wish: player.wish,
+            readiness: player.readiness,
+        });
+        players.collect()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &LocalPlayer> {

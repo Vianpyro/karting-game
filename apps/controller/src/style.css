@@ -281,7 +281,8 @@ fieldset input:focus-visible + span {
   background: var(--ink);
 }
 
-#remote button:active {
+#remote button:active,
+#remote [data-held] {
   color: var(--ink);
   background: var(--paper);
 }
@@ -351,6 +352,14 @@ fieldset input:focus-visible + span {
   --size: 3.25rem;
   top: 5%;
   right: 3.5rem;
+}
+
+#remote [data-ask="ready"] {
+  right: 3.5rem;
+  bottom: 10.25rem;
+  /* Clear of the rank in the middle on the smallest phones. */
+  width: min(13.5rem, 50% - 5.25rem);
+  height: 4rem;
 }
 
 #remote [data-ask="start"] {

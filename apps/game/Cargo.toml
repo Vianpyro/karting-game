@@ -28,6 +28,7 @@ discord-rich-presence.workspace = true
 input.workspace = true
 net = { workspace = true, features = ["station"] }
 prediction.workspace = true
+open.workspace = true
 protocol.workspace = true
 qrcodegen.workspace = true
 replay.workspace = true

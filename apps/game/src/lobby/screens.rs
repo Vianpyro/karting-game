@@ -29,6 +29,7 @@ use crate::players::LocalPlayers;
 use crate::settings::{Settings, Theme};
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
+use crate::versions::Versions;
 use crate::{Screen, engine, menu, race};
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
@@ -84,7 +85,7 @@ fn crowd(app: &mut App) {
         .into_iter()
         .chain(pads.into_iter().map(Device::Gamepad))
     {
-        players.toggle(device, sim::Wish::default());
+        players.join(device, sim::Wish::default());
         players.change_acceleration(device);
     }
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);
@@ -136,6 +137,15 @@ fn check_texts(size: UVec2) {
         for (front, hand) in screens() {
             show(&mut app, front.clone(), hand);
             check(&mut app, &format!("{front:?} at {size}, {language:?}"));
+        }
+        for latest in ["0.0.1", "10.10.10"] {
+            app.insert_resource(Versions::told(protocol::versions::Versions {
+                server: "10.10.10".parse().ok(),
+                room: 0,
+                latest: latest.parse().ok(),
+            }));
+            show(&mut app, Front::Tiles(Tile::Update), Hand::Keyboard);
+            check(&mut app, &format!("{latest} at {size}, {language:?}"));
         }
     }
 }
@@ -663,7 +673,8 @@ async fn a_phone_starts_the_race_of_a_station_that_may() {
         phone.ask(ask);
     }
     let takes = |app: &App| {
-        app.world().resource::<LocalPlayers>().wishes()[0]
+        app.world().resource::<LocalPlayers>().players()[0]
+            .wish
             .vehicle
             .is_some()
     };

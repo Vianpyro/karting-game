@@ -63,6 +63,31 @@ impl Wish {
     }
 }
 
+/// What a player says before each race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Readiness {
+    #[default]
+    Preparing,
+    Ready,
+}
+
+impl Readiness {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Preparing => Self::Ready,
+            Self::Ready => Self::Preparing,
+        }
+    }
+}
+
+/// Someone who plays on a station, before a race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Player {
+    pub wish: Wish,
+    pub readiness: Readiness,
+}
+
 /// The entrant of each kart of a race.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Entrant>", into = "Vec<Entrant>")]
@@ -153,6 +178,12 @@ mod tests {
         };
         assert_eq!(wish.at(3).driver, Driver::Wizard);
         assert_eq!(wish.at(3).vehicle, Vehicle::USUAL);
+    }
+
+    #[test]
+    fn readiness_is_said_and_taken_back() {
+        assert_eq!(Readiness::Preparing.other(), Readiness::Ready);
+        assert_eq!(Readiness::Ready.other(), Readiness::Preparing);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use net::testing::{ORIGIN, connect, play_socket, serve_for, start_server, until}
 use prediction::Prediction;
 use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest, VERSION};
 use protocol::room::{RaceView, RoomView, StageView};
-use sim::{GridSize, Race, TICKS_PER_SECOND, Tuning, Wish};
+use sim::{GridSize, Player, Race, Readiness, TICKS_PER_SECOND, Tuning};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::sleep;
@@ -37,8 +37,11 @@ async fn room(online: &Online, what: &str, wanted: impl Fn(&RoomView) -> bool) -
 
 async fn host(server: &str, players: u8) -> (Online, RoomCode) {
     let online = Online::open(server, RoomRequest::Create).unwrap();
-    online.bring(vec![Wish::default(); players.into()]);
-    room(&online, "the room", |room| room.stations == [players]).await;
+    online.bring(vec![Player::default(); players.into()]);
+    room(&online, "the room", |room| {
+        room.crews().eq([usize::from(players)])
+    })
+    .await;
     match online.link() {
         Link::Open { code, .. } => (online, code),
         _ => panic!("the room is open"),
@@ -47,7 +50,7 @@ async fn host(server: &str, players: u8) -> (Online, RoomCode) {
 
 fn join(server: &str, code: RoomCode, players: u8) -> Online {
     let online = Online::open(server, RoomRequest::Join { code }).unwrap();
-    online.bring(vec![Wish::default(); players.into()]);
+    online.bring(vec![Player::default(); players.into()]);
     online
 }
 
@@ -100,9 +103,9 @@ async fn a_television_and_two_computers_race_together() {
     let server = start_server().await;
     let (tv, code) = host(&server, 3).await;
     let first = join(&server, code, 1);
-    room(&first, "the first computer", |r| r.stations == [3, 1]).await;
+    room(&first, "the first computer", |r| r.crews().eq([3, 1])).await;
     let second = join(&server, code, 2);
-    let lobby = room(&second, "the second computer", |r| r.stations == [3, 1, 2]).await;
+    let lobby = room(&second, "the second computer", |r| r.crews().eq([3, 1, 2])).await;
     assert_eq!((lobby.you, lobby.host), (2, 0));
 
     first.start();
@@ -129,7 +132,7 @@ async fn a_television_and_two_computers_race_together() {
     tv.back_to_lobby();
     room(&second, "the lobby", |r| race_of(r).is_none()).await;
     drop(tv);
-    let left = room(&first, "the television to leave", |r| r.stations == [1, 2]).await;
+    let left = room(&first, "the television to leave", |r| r.crews().eq([1, 2])).await;
     assert_eq!((left.you, left.host), (0, 0));
 }
 
@@ -186,8 +189,8 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
     let (online, _) = host(&server, 1).await;
     let retry = ANSWER.load(Ordering::Relaxed) >> 4;
     assert_eq!(retry, 0b1111, "an address is checked before anything else");
-    online.bring(vec![Wish::default(); 2]);
-    room(&online, "the second player", |r| r.stations == [2]).await;
+    online.bring(vec![Player::default(); 2]);
+    room(&online, "the second player", |r| r.crews().eq([2])).await;
     online.start();
     let before = room(&online, "the race", |r| race_of(r).is_some()).await;
 
@@ -219,11 +222,34 @@ async fn a_station_finds_its_karts_again_after_a_cut() {
 }
 
 #[tokio::test]
+async fn a_race_starts_by_itself_once_everyone_is_ready() {
+    let server = start_server().await;
+    let (first, code) = host(&server, 1).await;
+    let second = join(&server, code, 1);
+    room(&second, "both players", |room| room.crews().eq([1, 1])).await;
+    let ready = Player {
+        readiness: Readiness::Ready,
+        ..Player::default()
+    };
+    first.bring(vec![ready]);
+    let seen = room(&second, "the first one", |room| {
+        room.stations[0] == [Readiness::Ready]
+    });
+    assert_eq!(seen.await.countdown, None);
+    second.bring(vec![ready]);
+    for left in [3, 2, 1] {
+        room(&first, "the countdown", |room| room.countdown == Some(left)).await;
+    }
+    let race = room(&second, "the race", |room| race_of(room).is_some()).await;
+    assert_eq!(race.stations, [[Readiness::Preparing]; 2]);
+}
+
+#[tokio::test]
 async fn only_the_host_chooses_the_size_of_the_grid() {
     let server = start_server().await;
     let (first, code) = host(&server, 1).await;
     let second = join(&server, code, 1);
-    room(&second, "both players", |room| room.stations == [1, 1]).await;
+    room(&second, "both players", |room| room.crews().eq([1, 1])).await;
     second.resize(GridSize::new(3).unwrap());
     first.resize(GridSize::new(4).unwrap());
     let seen = room(&second, "another grid", |room| room.grid != GridSize::FULL).await;
@@ -242,7 +268,7 @@ async fn an_eleventh_station_is_refused() {
     })
     .await;
     drop(others);
-    room(&tv, "them to leave", |r| r.stations == [1]).await;
+    room(&tv, "them to leave", |r| r.crews().eq([1])).await;
 }
 
 #[tokio::test]
@@ -358,14 +384,14 @@ async fn a_whole_room_races_on_the_cup_of_its_host() {
     let online = Online::open(&server, RoomRequest::Create).unwrap();
     // Before the server has answered, as the menu does.
     online.race_on(cup.id.clone());
-    online.bring(vec![Wish::default()]);
+    online.bring(vec![Player::default()]);
     room(&online, "the cup", |room| room.cup == cup.id).await;
     let Link::Open { code, .. } = online.link() else {
         panic!("the room is open");
     };
     let guest = join(&server, code, 1);
     room(&guest, "the cup", |room| room.cup == cup.id).await;
-    room(&online, "the guest", |room| room.stations == [1, 1]).await;
+    room(&online, "the guest", |room| room.crews().eq([1, 1])).await;
     guest.race_on(catalog.first().id.clone());
     online.start();
     let started = room(&guest, "the race", |r| race_of(r).is_some()).await;

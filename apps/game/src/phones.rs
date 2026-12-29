@@ -38,10 +38,17 @@ fn join_and_leave(phones: Res<Phones>, mut players: ResMut<LocalPlayers>) {
     players.set_if_neq(now);
 }
 
-fn show_seats(phones: Res<Phones>, players: Res<LocalPlayers>, table: Option<Res<Table>>) {
+fn show_seats(
+    phones: Res<Phones>,
+    players: Res<LocalPlayers>,
+    table: Option<Res<Table>>,
+    screen: Res<State<Screen>>,
+) {
     let places = table.map_or(0..0, |table| table.places());
     for phone in phones.0.connected() {
-        phones.0.seat(phone, players.seat(phone, places.clone()));
+        phones
+            .0
+            .seat(phone, players.seat(phone, places.clone(), *screen.get()));
     }
 }
 

@@ -11,6 +11,8 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 RUN apk add --no-cache build-base rustup
 WORKDIR /src
 COPY . .
+# Without it the server has the number of the manifest.
+ARG KARTING_VERSION
 # The toolchain file also asks for tools that only serve development.
 RUN export PATH="$PATH:$HOME/.cargo/bin" \
     RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" \

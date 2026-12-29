@@ -36,6 +36,7 @@ const notice = element("notice");
 const rank = element("rank");
 const table = element("standings");
 const remote = element("remote");
+const ready = remote.querySelector<HTMLElement>("[data-ask=ready]");
 const asking = [...remote.querySelectorAll<HTMLElement>("[data-ask]")];
 const buttons = [...drive.querySelectorAll<HTMLElement>("[data-button]")];
 
@@ -86,6 +87,7 @@ function showLink(state: LinkState): void {
   }
   seat = state.seat;
   showStandings();
+  showReadiness(state.seat);
   if (state.seat.type === "waiting") {
     status.textContent = texts.waitingConnected;
     notice.textContent = texts.waiting;
@@ -110,6 +112,16 @@ function showRemote(menu: Menu): void {
   for (const button of asking) {
     if (button.dataset.ask === "start") button.hidden = menu === "guest";
   }
+}
+
+/** An older game never tells it, and would not hear the answer. */
+function showReadiness(seat: Seat): void {
+  if (!ready) return;
+  const readiness = seat.type === "playing" ? seat.readiness : undefined;
+  ready.hidden = readiness === undefined;
+  if (readiness === undefined) return;
+  ready.textContent = texts[readiness];
+  ready.toggleAttribute("data-held", readiness === "ready");
 }
 
 function ask(button: HTMLElement): void {

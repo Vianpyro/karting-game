@@ -85,7 +85,7 @@ enum Holder {
 enum Control { Station(StationId), StandIn }
 ```
 
-The countdown belongs to the race, because pressing drift during it can give a boost. A race exists only in the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
+Before a race, `session` counts three seconds once every player is ready (#adr("0038")). The countdown on the starting line belongs to the race, because pressing drift during it can give a boost. A race exists only in the racing stage, so no code can read a race from the lobby. A bot has no `Control`, since nobody can reconnect to it.
 
 == Kart
 
@@ -193,7 +193,7 @@ The page removes the addresses of the phone from its offer. The station answers 
 
 The answer also holds the address of the relay (#adr("0026")). The browser uses it when the direct road fails. The phone then writes to the UDP port of the races, and the server passes its packets on to the station, still encrypted, over a QUIC connection that the station keeps open. A sender that has named no known session is ignored.
 
-A connection has four data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. `menu` is reliable and goes both ways. The game says on it whether its menu is open, and whether its station may start a race. The phone sends what its player presses, which are the arrows, OK, back, the next page and the start of a race. The station ignores what its menu does not allow, and keeps at most a hundred presses for a game that is late. An older page does not open these last two, and an older game ignores them.
+A connection has four data channels. `drive` is unordered, drops what is lost and carries the packets above. `seat` is reliable and tells the phone its number and colour, or that it waits for the next race. `standings` is reliable too and tells it the ranks of the race on the screen, at most ten times per second. `menu` is reliable and goes both ways. The game says on it whether its menu is open, and whether its station may start a race. The phone sends what its player presses, which are the arrows, OK, back, the next page, ready and the start of a race. The station ignores what its menu does not allow, and keeps at most a hundred presses for a game that is late. An older page does not open these last two, and an older game ignores them.
 
 == Inputs and states
 
@@ -206,6 +206,10 @@ An input takes three bytes, which can also say that nobody drives, and the stati
 Several servers can run behind one front, which holds the public ports (#adr("0029")). The first two bytes of a QUIC connection identifier are the number of a server, and the front passes the packet to it. It puts 19 bytes before each packet, which hold a kind and the address of the client, so that a server still sees who writes.
 
 New rooms open on the server that started last. The others end their races and give it their rooms. A station whose room moves is cut, asks for a ticket with the same code and enters the same room.
+
+== Versions
+
+The server answers on `/versions` with its version, that of its rooms and the newest release (#adr("0039")). Every other message may change between two versions, and this one may not.
 
 == Session messages
 
@@ -271,6 +275,7 @@ The server is reachable from the Internet, and stations accept packets from the 
 - A room is entered with an invitation, exchanged over HTTPS for a ticket that works once (#adr("0012")). A phone is paired with the token of the QR code (#adr("0013")).
 - The relay forwards only between a station and the senders that named one of its sessions, at a limited rate. It cannot read what it forwards (#adr("0026")).
 - The server alone decides positions, hits and results. A modified station can only send inputs, which have the same limits as everyone's.
+- The server makes one kind of request to the outside, to ask GitHub for the newest release (#adr("0039")). Its address is a constant of the program, and a game cannot make it ask more often.
 - WebSocket requests whose `Origin` is not the configured name are refused.
 - Connections, rooms, attempts and messages are limited per address and in total. A message has a maximum size, checked before it is decoded. A connection that exceeds a limit is closed.
 - Names have 1 to 16 visible characters and are always drawn as text.

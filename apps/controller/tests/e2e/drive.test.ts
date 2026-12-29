@@ -74,6 +74,10 @@ test("the menu is reached from the phone until a race starts", async ({ page, st
   const told = ["Up", "Left", "Right", "Down", "Press", "Back", "Page"];
   await expect.poll(() => station.inputs.filter((line) => told.includes(line))).toEqual(told);
 
+  await page.getByRole("button", { name: "Ready?" }).click();
+  await page.getByRole("button", { name: "Ready!" }).click();
+  await expect(page.getByRole("button", { name: "Ready?" })).toBeVisible();
+
   await page.getByRole("button", { name: "Start" }).click();
   await expect.poll(() => station.inputs).toContain("Start");
   await expect(page.getByRole("button", { name: "OK" })).toBeHidden();

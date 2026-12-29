@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => RoomRequest::Create,
     };
     let online = Online::open(&server, entry)?;
-    online.bring(vec![sim::Wish::default()]);
+    online.bring(vec![sim::Player::default()]);
     let (sender, orders) = mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {

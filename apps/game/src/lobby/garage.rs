@@ -498,15 +498,19 @@ fn seat(
 
 /// Who this chooses for. What nobody holds chooses for the first player.
 pub(super) fn chooser(players: &LocalPlayers, by: Controller) -> usize {
-    let holds = |device| players.iter().position(|player| player.holds(device));
-    let player = match by {
+    player_of(players, by).unwrap_or(0)
+}
+
+/// Both halves of the keyboard are for its only player.
+pub(super) fn player_of(players: &LocalPlayers, by: Controller) -> Option<usize> {
+    let holds = |device| players.holding(device);
+    match by {
         Controller::Device(Device::Keyboard(half)) => {
             holds(Device::Keyboard(half)).or_else(|| holds(Device::Keyboard(half.other())))
         }
         Controller::Device(pad) => holds(pad),
         Controller::Phone(key) => players.phone(key),
-    };
-    player.unwrap_or(0)
+    }
 }
 
 #[cfg(test)]
@@ -554,12 +558,12 @@ mod tests {
         let phones = [1, 2].map(|n| PhoneKey::new([n; 16]));
         let mut players = LocalPlayers::default();
         let who = |players: &_, device| chooser(players, Controller::Device(device));
-        players.toggle(pads[0], Wish::default());
-        players.toggle(RIGHT, Wish::default());
+        players.join(pads[0], Wish::default());
+        players.join(RIGHT, Wish::default());
         assert_eq!([pads[0], RIGHT].map(|d| who(&players, d)), [0, 1]);
         assert_eq!(who(&players, LEFT), 1, "nobody else has the keyboard");
         assert_eq!(who(&players, pads[1]), 0);
-        players.toggle(LEFT, Wish::default());
+        players.join(LEFT, Wish::default());
         assert_eq!([RIGHT, LEFT].map(|d| who(&players, d)), [1, 2]);
         players.follow_phones(&phones[..1]);
         let choosers = phones.map(|key| chooser(&players, Controller::Phone(key)));
@@ -664,7 +668,7 @@ mod tests {
         let mut app = menu_of(Theme::Light, |settings| settings.previews = Previews::Still);
         app.world_mut()
             .resource_mut::<LocalPlayers>()
-            .toggle(LEFT, Wish::default());
+            .join(LEFT, Wish::default());
         for pick in [Pick::Vehicle(Tractor), Pick::Driver(Driver::Wizard)] {
             let rack = pick.rack();
             let place = app.world().resource::<Table>().places().start;

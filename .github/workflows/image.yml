@@ -56,6 +56,7 @@ jobs:
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           --label "org.opencontainers.image.revision=$GITHUB_SHA"
           --label "org.opencontainers.image.version=$VERSION"
+          --build-arg "KARTING_VERSION=$VERSION"
           --label org.opencontainers.image.licenses=AGPL-3.0-or-later
           --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" .
 

@@ -80,6 +80,7 @@ impl Hands {
             Ask::Up => Act::Move(Way::Up),
             Ask::Down => Act::Move(Way::Down),
             Ask::Press => Act::Press,
+            Ask::Ready => Act::Ready,
             // A phone does not tell when it lets go, so it cannot hold the way out.
             Ask::Back => Act::Click(Goal::Back),
             Ask::Page if matches!(front, Front::Code(_)) => Act::Erase,
@@ -393,6 +394,7 @@ mod tests {
                 cup: 0,
             },
             columns: Columns::Two,
+            has_update: false,
             now: Duration::ZERO,
         };
         let mut ask = |ask| {

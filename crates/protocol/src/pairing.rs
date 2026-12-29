@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
+use sim::Readiness;
 use thiserror::Error;
 
 use crate::relay::RelayTicket;
@@ -209,6 +210,10 @@ pub enum Seat {
         number: u8,
         /// Red, green and blue of the kart.
         color: [u8; 3],
+        /// None when it is not the time to say it. An older game does not have it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional, type = "\"preparing\" | \"ready\""))]
+        readiness: Option<Readiness>,
     },
     /// The race has started without this phone, or the grid is full.
     Waiting,
@@ -242,6 +247,8 @@ pub enum Ask {
     Back,
     /// The next page of what is seen.
     Page,
+    /// This player is ready, or takes it back.
+    Ready,
 }
 
 impl Menu {

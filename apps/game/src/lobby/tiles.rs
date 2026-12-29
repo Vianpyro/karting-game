@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use protocol::invitation::EntryRefusal;
 use protocol::room::{RoomView, StageView};
 
 use super::front::{Goal, Room};
@@ -14,6 +15,7 @@ use crate::set::Stage;
 use crate::settings::Settings;
 use crate::table::{Standing, Table, players};
 use crate::texts::{Language, LobbyTexts, Texts, Wait};
+use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const GARAGE: Goal = Goal::Tile(Tile::Garage);
@@ -392,14 +394,16 @@ pub(super) fn tell(
             _ => continue,
         }));
     }
-    let title = match room {
-        Room::Stranded | Room::Home | Room::Refused => texts.play,
-        Room::Host => texts.start,
-        Room::Guest => texts.waiting,
+    let countdown = place.table.view().and_then(|view| view.countdown);
+    let title = match (countdown, room) {
+        (Some(seconds), _) => (texts.countdown)(seconds),
+        (None, Room::Stranded | Room::Home | Room::Refused) => texts.play.into(),
+        (None, Room::Host) => texts.start.into(),
+        (None, Room::Guest) => texts.ready.into(),
     };
     for (_, mut sticker) in titles.iter_mut().filter(|(part, _)| **part == Part::Title) {
         if sticker.0 != title {
-            sticker.0 = title.into();
+            sticker.0.clone_from(&title);
         }
     }
 }
@@ -407,6 +411,7 @@ pub(super) fn tell(
 pub(super) fn tell_room(
     table: Res<Table>,
     (copied, time): (Res<Copied>, Res<Time<Real>>),
+    versions: Res<Versions>,
     settings: Res<Settings>,
     mut lines: Query<(&Part, &mut Text)>,
     mut places: Query<(&Part, &mut Node)>,
@@ -423,7 +428,7 @@ pub(super) fn tell_room(
             Part::Grid => grid.clone(),
             Part::Wait => match table.standing() {
                 Standing::In(_) if copied.is_told(time.elapsed()) => texts.lobby.copied.into(),
-                _ => standing(&table, texts).into(),
+                _ => standing(&table, &versions, texts).into(),
             },
             Part::Screens => match (table.standing(), view) {
                 (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.stations.len()),
@@ -444,7 +449,7 @@ pub(super) fn tell_room(
     }
 }
 
-fn standing(table: &Table, texts: &Texts) -> &'static str {
+fn standing(table: &Table, versions: &Versions, texts: &Texts) -> &'static str {
     let texts = &texts.lobby;
     match table.standing() {
         Standing::Home => "",
@@ -454,9 +459,9 @@ fn standing(table: &Table, texts: &Texts) -> &'static str {
                 stage: StageView::Race(_),
                 ..
             }) => Wait::ForTheNextRace,
-            _ if table.is_host() => Wait::ForThisScreen,
-            _ => Wait::ForTheFirstScreen,
+            _ => Wait::ForEveryone,
         }),
+        Standing::Refused(EntryRefusal::Version) => (texts.late)(versions.late()),
         Standing::Refused(reason) => (texts.refused)(reason),
     }
 }

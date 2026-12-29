@@ -14,6 +14,7 @@ use crate::settings::{
     BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
     Rate, Row, SeenSounds, SoundShapes, Theme,
 };
+use crate::versions::Late;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
 pub enum Language {
@@ -87,7 +88,9 @@ pub struct LobbyTexts {
     pub play: &'static str,
     /// On the same tile, in a room.
     pub start: &'static str,
-    pub waiting: &'static str,
+    /// On this tile for a guest, and beside each player who said it.
+    pub ready: &'static str,
+    pub countdown: fn(u8) -> String,
     pub warming_up: &'static str,
     pub online: &'static str,
     pub create: &'static str,
@@ -98,6 +101,11 @@ pub struct LobbyTexts {
     pub entering: &'static str,
     pub wait: fn(Wait) -> &'static str,
     pub refused: fn(EntryRefusal) -> &'static str,
+    /// None when the server does not tell its version.
+    pub late: fn(Option<Late>) -> &'static str,
+    pub game_version: fn(&str) -> String,
+    pub server_version: fn(&str) -> String,
+    pub update: fn(&str) -> String,
     pub screens: fn(usize) -> String,
     pub leave_room: &'static str,
     /// Once the code is in the clipboard.
@@ -123,6 +131,8 @@ pub struct LobbyTexts {
     pub leave: &'static str,
     /// Before the keys that join.
     pub scan: &'static str,
+    /// Under them.
+    pub again: &'static str,
     /// When there are too many players for the whole line.
     pub scan_only: &'static str,
     pub no_phones: &'static str,
@@ -169,7 +179,8 @@ pub enum Cap {
 pub enum Hint {
     Play,
     PlayTogether,
-    HostStarts,
+    Ready,
+    Download,
     ChangeRace,
     Karts,
     Drivers,
@@ -218,8 +229,7 @@ pub struct MenuTexts {
 /// Why the race of a room has not started.
 #[derive(Clone, Copy)]
 pub enum Wait {
-    ForThisScreen,
-    ForTheFirstScreen,
+    ForEveryone,
     ForTheNextRace,
 }
 
@@ -267,7 +277,8 @@ static ENGLISH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Play here",
         start: "Start the race",
-        waiting: "Waiting",
+        ready: "Ready",
+        countdown: |seconds| format!("Starts in {seconds}"),
         warming_up: "Warming up the engines",
         online: "Online",
         create: "Create",
@@ -277,16 +288,23 @@ static ENGLISH: Texts = Texts {
         room: "Room",
         entering: "Entering the room…",
         wait: |wait| match wait {
-            Wait::ForThisScreen => "You start the race",
-            Wait::ForTheFirstScreen => "The first screen starts the race",
+            Wait::ForEveryone => "The race starts once everyone is ready",
             Wait::ForTheNextRace => "A race is being run. You play in the next one",
         },
         refused: |reason| match reason {
             EntryRefusal::UnknownRoom => "No room has this code",
             EntryRefusal::RoomFull => "This room is full",
             EntryRefusal::Busy => "The server is busy. Try again in a minute",
-            EntryRefusal::Version => "The game and the server do not have the same version",
+            EntryRefusal::Version => (ENGLISH.lobby.late)(None),
         },
+        late: |late| match late {
+            Some(Late::Game) => "Update your game to play online",
+            Some(Late::Server) => "The server is out of date. Tell whoever hosts it",
+            None => "The game and the server do not have the same version",
+        },
+        game_version: |version| format!("Game v{version}"),
+        server_version: |version| format!("Server v{version}"),
+        update: |version| format!("v{version} is out"),
         screens: |screens| match screens {
             1 => "1 screen".into(),
             _ => format!("{screens} screens"),
@@ -335,6 +353,7 @@ static ENGLISH: Texts = Texts {
         stay: "Stay",
         leave: "Leave",
         scan: "Scan with a phone, or press",
+        again: "Press again: ready. Hold: leave",
         scan_only: "Scan to play",
         no_phones: "Phones: the server cannot be reached",
         device: |device| match device {
@@ -375,7 +394,8 @@ static ENGLISH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Starts a race on this screen",
             Hint::PlayTogether => "Starts the race for the whole room",
-            Hint::HostStarts => "The first screen starts the race",
+            Hint::Download => "Opens the page of the new version",
+            Hint::Ready => "Tells that you are ready, or takes it back",
             Hint::ChangeRace => "Change",
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
@@ -532,7 +552,8 @@ static FRENCH: Texts = Texts {
     lobby: LobbyTexts {
         play: "Jouer ici",
         start: "Lancer la course",
-        waiting: "En attente",
+        ready: "Prêt",
+        countdown: |seconds| format!("Départ dans {seconds}"),
         warming_up: "Les moteurs chauffent",
         online: "En ligne",
         create: "Créer",
@@ -542,16 +563,23 @@ static FRENCH: Texts = Texts {
         room: "Salon",
         entering: "Connexion au salon…",
         wait: |wait| match wait {
-            Wait::ForThisScreen => "Vous lancez la course",
-            Wait::ForTheFirstScreen => "Le premier écran lance la course",
+            Wait::ForEveryone => "La course part quand tout le monde est prêt",
             Wait::ForTheNextRace => "Une course est en cours. Vous jouerez la prochaine",
         },
         refused: |reason| match reason {
             EntryRefusal::UnknownRoom => "Aucun salon n'a ce code",
             EntryRefusal::RoomFull => "Ce salon est complet",
             EntryRefusal::Busy => "Le serveur est occupé. Réessayez dans une minute",
-            EntryRefusal::Version => "Le jeu et le serveur n'ont pas la même version",
+            EntryRefusal::Version => (FRENCH.lobby.late)(None),
         },
+        late: |late| match late {
+            Some(Late::Game) => "Mettez le jeu à jour pour jouer en ligne",
+            Some(Late::Server) => "Le serveur est en retard. Prévenez qui l'héberge",
+            None => "Le jeu et le serveur n'ont pas la même version",
+        },
+        game_version: |version| format!("Jeu v{version}"),
+        server_version: |version| format!("Serveur v{version}"),
+        update: |version| format!("v{version} disponible"),
         screens: |screens| match screens {
             1 => "1 écran".into(),
             _ => format!("{screens} écrans"),
@@ -600,6 +628,7 @@ static FRENCH: Texts = Texts {
         stay: "Rester",
         leave: "Quitter",
         scan: "Scannez avec un téléphone, ou appuyez sur",
+        again: "Rappuyez : prêt. Maintenez : partir",
         scan_only: "Scannez pour jouer",
         no_phones: "Téléphones : serveur injoignable",
         device: |device| match device {
@@ -640,7 +669,8 @@ static FRENCH: Texts = Texts {
         hint: |hint| match hint {
             Hint::Play => "Lance une course sur cet écran",
             Hint::PlayTogether => "Lance la course pour tout le salon",
-            Hint::HostStarts => "Le premier écran lance la course",
+            Hint::Download => "Ouvre la page de la nouvelle version",
+            Hint::Ready => "Vous êtes prêt, ou plus tout à fait",
             Hint::ChangeRace => "Changer",
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",
