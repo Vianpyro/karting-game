@@ -9,6 +9,7 @@ use track::{Track, Way};
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 const COASTER: &str = include_str!("../../../tracks/coaster.toml");
+const STAIRS: &str = include_str!("../../../tracks/stairs.toml");
 
 fn race(track: &str, karts: usize) -> Race {
     let track = Arc::new(Track::parse(track).unwrap());
@@ -112,6 +113,19 @@ fn ten_bots_ride_the_roller_coaster_and_take_off() {
     assert!(fell <= 2, "{fell}");
     let flying = flown.iter().filter(|t| **t > TICKS_PER_SECOND / 2).count();
     assert!(flying >= 7, "{flown:?}");
+}
+
+#[test]
+fn ten_bots_go_down_the_stairs() {
+    let mut race = race(STAIRS, 10);
+    let (events, _) = whole_race(&mut race);
+    assert_eq!(falls(&events), 0);
+    let jumps = events
+        .iter()
+        .filter(|e| matches!(e, Event::Kart(_, KartEvent::Landed)));
+    assert!(jumps.count() >= 30);
+    // They race it once.
+    assert!((30.0..50.0).contains(&race.clock()), "{}", race.clock());
 }
 
 #[test]

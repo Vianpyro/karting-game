@@ -1,5 +1,7 @@
 //! What lies on a road and what stands beside it.
 
+use std::ops::Range;
+
 use serde::Deserialize;
 
 use crate::track::Way;
@@ -26,6 +28,18 @@ pub(crate) struct ItemRow {
 pub(crate) struct BoostPad {
     pub(crate) distance: f32,
     pub(crate) offset: f32,
+}
+
+/// A part of a road that karts have to jump over.
+#[derive(Clone, Debug)]
+pub(crate) struct Gap {
+    pub(crate) way: Way,
+    /// Distances from the start line. A kart that missed the jump starts again at the first one.
+    pub(crate) run_up: f32,
+    pub(crate) from: f32,
+    pub(crate) to: f32,
+    /// Between the last sample before it and the first one after it.
+    pub(crate) samples: Range<usize>,
 }
 
 /// Two walls and a roof over a road, between two distances from the start line.

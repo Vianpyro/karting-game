@@ -26,7 +26,7 @@ pub(crate) struct Fork {
     pub(crate) worth: Vec<f32>,
     /// The first and the last sample whose ground is clear of the lap.
     clear: [usize; 2],
-    spacing: f32,
+    pub(crate) spacing: f32,
 }
 
 impl Fork {
@@ -106,10 +106,13 @@ impl Fork {
         Ok(fork)
     }
 
+    pub(crate) fn length(&self) -> f32 {
+        self.spacing * (self.samples.len() - 1) as f32
+    }
+
     /// From its own start, in metres.
     pub(crate) fn along(&self, metres: f32) -> Option<Sample> {
-        let length = self.spacing * (self.samples.len() - 1) as f32;
-        (0.0..length).contains(&metres).then(|| {
+        (0.0..self.length()).contains(&metres).then(|| {
             let position = metres / self.spacing;
             self.between(position as usize, position.fract())
         })
@@ -166,9 +169,8 @@ impl Fork {
             let worth = self.worth[i];
             for (other, sample) in lap.samples().iter().enumerate().step_by(COARSE) {
                 let distance = other as f32 * lap.spacing();
-                let apart = (distance - worth).abs();
                 let is_beside = !(first..=last).contains(&i)
-                    && apart.min(lap.length() - apart) <= clearance(road, sample) * FRAC_PI_2;
+                    && lap.apart(distance, worth) <= clearance(road, sample) * FRAC_PI_2;
                 if !is_beside && !are_clear(road, sample) {
                     return Err(TrackError::TouchesItself(worth, distance));
                 }

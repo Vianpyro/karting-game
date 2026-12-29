@@ -2,14 +2,12 @@
 
 use glam::{Mat3, Quat, Vec3, Vec3Swizzles};
 use sound::Solid;
-use track::{Sample, TUNNEL_SIDE, Track, VERGE};
+use track::{HEADROOM, Sample, TUNNEL_SIDE, Track, VERGE};
 
 /// The height of the floor of the house.
 pub const FLOOR: f32 = -7.0;
 /// How thick a road is.
 pub const SLAB: f32 = 0.6;
-/// Between the road of a tunnel and its roof. The camera is 2.5 m above the kart.
-const HEADROOM: f32 = 6.0;
 
 /// Samples of a road that one solid covers. They are half a metre apart.
 const PIECE: usize = 8;
@@ -151,9 +149,10 @@ fn upright(
 
 /// Everything a sound meets.
 pub fn solids(track: &Track) -> Vec<Solid> {
-    let lap = track.samples();
-    let end = [lap[lap.len() - 1], lap[0]];
-    let roads = track.forks().chain([lap, &end]).flat_map(pieces);
+    let closing = track.closing();
+    let strips = track.strips().map(|strip| strip.samples);
+    let ends = closing.iter().map(|ends| ends.as_slice());
+    let roads = strips.chain(ends).flat_map(pieces);
     let floor = Solid {
         centre: Vec3::Y * (FLOOR - 1.0),
         half: Vec3::new(5000.0, 1.0, 5000.0),
@@ -255,6 +254,25 @@ mod tests {
                 assert!((down - 1.0).abs() < 0.25, "{down} at {above}");
             }
         }
+    }
+
+    #[test]
+    fn there_is_no_solid_road_in_a_jump_nor_beyond_a_stage() {
+        let track = Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        let space = Space::new(solids(&track));
+        let is_solid = |at: Vec3| space.hit(at + Vec3::Y, Vec3::NEG_Y, 3.0).is_some();
+        let mut holes = 0;
+        for distance in 1..track.length() as usize {
+            let spot = Spot::from(distance as f32);
+            let near = [-0.5, 0.0, 0.5].map(|by| track.has_ground((distance as f32 + by).into()));
+            if near.iter().all(|has| *has == near[0]) {
+                assert_eq!(is_solid(track.at(spot).position), near[0], "{distance}");
+                holes += usize::from(!near[0]);
+            }
+        }
+        assert!(holes > 50, "{holes}");
+        let end = track.at(track.length());
+        assert!(!is_solid(end.position + end.forward * 3.0));
     }
 
     #[test]

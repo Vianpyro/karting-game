@@ -170,10 +170,14 @@ fn colliders(scene: Scene, mut lines: Lines) {
 fn edges(scene: Scene, mut lines: Lines) {
     let _cost = scene.cost.measure();
     let color = scene.color(Tool::Edges);
-    let samples = scene.race().track().samples();
+    let track = scene.race().track();
+    let samples = track.samples();
     // Every second metre is enough to follow a turn.
     let ends = samples.iter().step_by(4);
-    let next = ends.clone().skip(1).chain(samples.first());
+    let next = ends
+        .clone()
+        .skip(1)
+        .chain(track.closing().and(samples.first()));
     for (from, to) in ends
         .zip(next)
         .filter(|(from, _)| scene.is_near(from.position))
@@ -193,9 +197,12 @@ fn centre_line(scene: Scene, mut lines: Lines) {
     let color = scene.color(Tool::CentreLine);
     let track = scene.race().track();
     let samples = track.samples();
-    for (i, from) in samples.iter().enumerate() {
+    let next = samples
+        .iter()
+        .skip(1)
+        .chain(track.closing().and(samples.first()));
+    for (from, to) in samples.iter().zip(next) {
         if scene.is_near(from.position) {
-            let to = samples[(i + 1) % samples.len()];
             let up = from.up() * LIFT;
             lines.line(from.position + up, to.position + up, color);
             lines.line(from.across(-0.15) + up, from.across(0.15) + up, color);

@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use sim::{Boost, Driver, Entrant, Motion, Race, Vehicle};
 use sound::Space;
-use track::{GRID_PLACES, Spot, Track, VERGE, Way};
+use track::{GRID_PLACES, Spot, Strip, Track, VERGE, Way};
 
 use crate::ambience::{Ambience, Lamp, Surroundings};
 use crate::chart::{Chart, Map};
@@ -782,11 +782,15 @@ fn bulbs(track: &Track) -> Vec<Vec3> {
                 && from.dot(s.up()).abs() < 2.0
         })
     };
-    let sides = track.forks().chain([track.samples()]).flat_map(|road| {
-        road.iter().step_by(GAP).enumerate().flat_map(|(n, s)| {
-            let up = 0.45 + 0.12 * (n as f32 * 1.7).sin();
-            [-1.0, 1.0].map(|side| s.across(side * (s.half_width + VERGE - 0.05)) + s.up() * up)
-        })
+    let sides = track.strips().flat_map(|road| {
+        road.samples
+            .iter()
+            .step_by(GAP)
+            .enumerate()
+            .flat_map(|(n, s)| {
+                let up = 0.45 + 0.12 * (n as f32 * 1.7).sin();
+                [-1.0, 1.0].map(|side| s.across(side * (s.half_width + VERGE - 0.05)) + s.up() * up)
+            })
     });
     sides.filter(|at| !on_a_road(*at)).collect()
 }
@@ -849,15 +853,73 @@ fn road(track: &Track, dress: &Dress) -> Mesh {
     let lap = track.samples();
     let on_fork = |at| track.forks().any(|fork| is_on_tarmac(fork, at));
     let on_lap = |at| is_on_tarmac(lap, at);
-    for (i, ends) in lap.iter().zip(lap.iter().cycle().skip(1)).enumerate() {
-        pave((&mut quads, dress), i, ends, LAP, on_fork, i < 4);
+    let lines = [track.start(), track.finish()]
+        .map(|line| (line / track.length() * lap.len() as f32).round() as usize);
+    let is_line = |i| lines.iter().any(|line| (*line..line + 4).contains(&i));
+    if let Some([last, first]) = track.closing() {
+        let ends = (&last, &first);
+        pave(
+            (&mut quads, dress),
+            lap.len() - 1,
+            ends,
+            LAP,
+            on_fork,
+            false,
+        );
     }
-    for fork in track.forks() {
-        for (i, ends) in fork.iter().zip(&fork[1..]).enumerate() {
-            pave((&mut quads, dress), i, ends, FORK, on_lap, false);
+    for Strip {
+        way,
+        first,
+        samples,
+    } in track.strips()
+    {
+        for (i, ends) in (first..).zip(samples.iter().zip(&samples[1..])) {
+            match way {
+                Way::Lap => pave((&mut quads, dress), i, ends, LAP, on_fork, is_line(i)),
+                Way::Fork(_) => pave((&mut quads, dress), i, ends, FORK, on_lap, false),
+            }
         }
     }
+    for (end, away) in brinks(track) {
+        let [left, right] = [-1.0, 1.0].map(|side| {
+            let side = if away.dot(end.forward) > 0.0 {
+                -side
+            } else {
+                side
+            };
+            end.across(side * (end.half_width + VERGE))
+        });
+        let down = end.up() * SLAB;
+        let across = Vec2::X * left.distance(right);
+        quads.add(
+            [left - down, right - down, right, left],
+            [away; 4],
+            [Vec2::ZERO, across, across + Vec2::Y * SLAB, Vec2::Y * SLAB],
+            dress.side,
+        );
+    }
     quads.mesh()
+}
+
+/// Where a road stops, before and after each jump and at the ends of a stage, and which way is off it.
+fn brinks(track: &Track) -> impl Iterator<Item = (track::Sample, Vec3)> {
+    let is_joined = |strip: &Strip, sample: usize| match strip.way {
+        // The ends of a fork are on the lap.
+        Way::Fork(i) => {
+            let length = track.forks().nth(i.into()).map_or(0, <[_]>::len);
+            sample == 0 || sample + 1 == length
+        }
+        Way::Lap => {
+            track.closing().is_some() && (sample == 0 || sample + 1 == track.samples().len())
+        }
+    };
+    track.strips().flat_map(move |strip| {
+        let last = strip.samples.len() - 1;
+        [(0, -1.0), (last, 1.0)]
+            .into_iter()
+            .filter(move |(i, _)| !is_joined(&strip, strip.first + i))
+            .map(move |(i, way)| (strip.samples[i], strip.samples[i].forward * way))
+    })
 }
 
 /// Draws a road from one sample to the next.
@@ -1025,6 +1087,47 @@ mod tests {
                 let height = track.place(top, near).height;
                 assert!((0.005..0.1).contains(&height), "{near:?} {x} {z}: {height}");
             }
+        }
+    }
+
+    #[test]
+    fn a_road_ends_with_a_face_that_looks_away_from_it() {
+        let stairs = Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        // Two for each of the three jumps, and one at each end.
+        assert_eq!(brinks(&stairs).count(), 8);
+        for (end, away) in brinks(&stairs) {
+            let distance = stairs
+                .place(end.position, near(&stairs, end.position))
+                .distance;
+            let beyond = distance + away.dot(end.forward);
+            assert!(!stairs.has_ground(beyond.into()), "{distance}");
+        }
+        let house = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        assert_eq!(brinks(&house).count(), 0);
+    }
+
+    fn near(track: &Track, at: Vec3) -> f32 {
+        let away = |i: &usize| track.samples()[*i].position.distance(at);
+        let samples = 0..track.samples().len();
+        let closest = samples.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
+        closest as f32 / track.samples().len() as f32 * track.length()
+    }
+
+    #[test]
+    fn each_quad_of_the_road_faces_its_normal() {
+        let track = Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        let mesh = road(&track, &crate::dress::dress(Look::Night));
+        let at = positions(&mesh);
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("no normals")
+        };
+        for (corners, normals) in at.chunks(4).zip(normals.chunks(4)) {
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(corners[i]));
+            let faces = (b - a).cross(c - a);
+            let normal = Vec3::from_array(normals[0]);
+            assert!(faces.dot(normal) >= -1e-3, "{a} {normal}");
         }
     }
 

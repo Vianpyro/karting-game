@@ -230,6 +230,9 @@ impl Cloud {
                         self.shocks[kart.index()] = Some(self.now);
                     }
                 }
+                Event::Kart(kart, KartEvent::Struck(speed)) if speed > TOUCH => {
+                    self.shocks[kart.index()] = Some(self.now);
+                }
                 Event::Kart(kart, KartEvent::Landed) => {
                     self.shocks[kart.index()] = Some(self.now);
                 }

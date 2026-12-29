@@ -17,8 +17,14 @@ fuzz_target!(|source: &str| {
                 assert!(track.at(near).position.is_finite());
             }
         }
+        for strip in track.strips() {
+            assert!(strip.samples.len() > 1);
+        }
+        for metre in 0..=track.length() as u32 {
+            assert!(track.has_ground(track.way_back((metre as f32).into())));
+        }
         for spot in track.grid() {
-            let place = track.place(spot.position, 0.0);
+            let place = track.place(spot.position, track.start());
             assert!(place.offset.abs() < spot.half_width);
         }
     }

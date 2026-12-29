@@ -7,6 +7,7 @@ use crate::body::Body;
 use crate::chassis::Chassis;
 use crate::event::{BoostCause, KartEvent};
 use crate::fingerprint::Digest;
+use crate::race::LAPS;
 use crate::time::{STEP, Tick, ticks};
 use crate::tuning::Tuning;
 use crate::wheels::{self, Demand, Footing, Forces, Reach, Turning};
@@ -19,6 +20,8 @@ const SETTLED: f32 = 1.0;
 /// in metres per second.
 const HANGING: f32 = 1.0;
 const MOST_LAPS: u32 = 10_000;
+/// A slower kart touches a wall without a shock.
+const BUMP: f32 = 1.0;
 /// How far from a length of 1 an orientation may be.
 const ROUNDING: f32 = 1e-3;
 
@@ -119,10 +122,15 @@ impl Progress {
         }
     }
 
-    fn move_to(&mut self, Spot { distance, way }: Spot, length: f32) {
-        let step = distance - self.distance;
-        if step.abs() > length / 2.0 {
-            self.laps -= step.signum() as i32;
+    /// The three parts of a stage count as laps.
+    fn move_to(&mut self, Spot { distance, way }: Spot, track: &Track) {
+        if let Some(done) = track.done(distance) {
+            self.laps = ((done * LAPS as f32).floor() as i32).clamp(-1, LAPS);
+        } else {
+            let step = distance - self.distance;
+            if step.abs() > track.length() / 2.0 {
+                self.laps -= step.signum() as i32;
+            }
         }
         self.distance = distance;
         self.way = way;
@@ -147,7 +155,7 @@ impl Kart {
             motion: Motion::OnGrid { pressed: None },
             progress: Progress {
                 laps: -1,
-                distance: track.place(spot.position, 0.0).distance,
+                distance: track.place(spot.position, track.start()).distance,
                 way: Way::Lap,
             },
             boost_until: Tick::default(),
@@ -204,14 +212,16 @@ impl Kart {
         }
     }
 
-    /// At rest on the middle of the road.
+    /// At rest on the middle of the road, or before the jump that is there.
     pub(crate) fn place(&mut self, distance: f32, track: &Track) {
-        self.body = Body::at_rest(&track.at(distance));
+        let spot = track.way_back(track.within(distance).into());
+        self.body = Body::at_rest(&track.at(spot));
         self.progress = Progress {
             laps: self.progress.laps.max(0),
-            distance: distance.rem_euclid(track.length()),
-            way: Way::Lap,
+            distance: spot.distance,
+            way: spot.way,
         };
+        self.progress.move_to(spot, track);
         if !matches!(self.motion, Motion::OnGrid { .. }) {
             self.motion = Motion::Rolling;
         }
@@ -386,9 +396,17 @@ impl Kart {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
         let (from, before) = (self.progress, self.body.position);
+        if !track.has_ground(from.spot()) {
+            self.body.follow_jump(&footing.road);
+        }
         self.body.move_by(forces.total(), forces.twist, chassis);
+        if let Some(speed) = self.body.hit_barriers(chassis, track)
+            && speed > BUMP
+        {
+            report(KartEvent::Struck(speed));
+        }
         let place = track.place(self.body.position, from.spot());
-        self.progress.move_to(place.spot(), track.length());
+        self.progress.move_to(place.spot(), track);
 
         if flies {
             self.fly(from.spot(), place.height, moment, report);
@@ -454,8 +472,9 @@ impl Kart {
             track, tuning, now, ..
         }: Moment,
     ) {
+        let spot = track.way_back(spot);
         self.body = Body::at_rest(&track.at(spot));
-        self.progress.move_to(spot, track.length());
+        self.progress.move_to(spot, track);
         let until = now.after(tuning.respawn);
         self.motion = Motion::Respawning { until };
         self.protected_until = until.after(tuning.protection);
@@ -683,8 +702,10 @@ mod tests {
             distance: 50.0,
             way: Way::Lap,
         };
-        for (distance, laps) in [(45.0, 1), (90.0, 1), (4.0, 2), (95.0, 1)] {
-            progress.move_to(distance.into(), 100.0);
+        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        for (share, laps) in [(0.45, 1), (0.9, 1), (0.04, 2), (0.95, 1)] {
+            let distance = share * track.length();
+            progress.move_to(distance.into(), &track);
             assert_eq!((progress.laps, progress.distance), (laps, distance));
         }
     }

@@ -340,6 +340,10 @@ fn spots(track: &Track, sun: Vec3, is_clear: impl Fn(Vec3, Vec3) -> bool) -> Vec
     let mut found: Vec<_> = samples
         .iter()
         .enumerate()
+        .filter(|(n, _)| {
+            let at = track::Spot::from(*n as f32 * spacing);
+            track.way_back(at) == at
+        })
         .map(|(n, road)| {
             let kart =
                 Transform::from_translation(road.position).looking_to(road.forward, road.up());

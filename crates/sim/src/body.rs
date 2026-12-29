@@ -2,7 +2,7 @@
 
 use glam::{Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use track::Sample;
+use track::{Sample, Track, WayOut};
 
 use crate::chassis::Chassis;
 use crate::time::STEP;
@@ -17,6 +17,15 @@ const CLOSE: f32 = 0.02;
 const FAR: f32 = 0.2;
 /// Share of the speed that the ground gives back to the body.
 const REBOUND: f32 = 0.2;
+const WALL_REBOUND: f32 = 0.3;
+/// What a wall takes from the speed along it, as a share of its push.
+const WALL_RUB: f32 = 0.15;
+/// How fast a kart that faces a wall is turned along it, in radians per second.
+const WALL_TURN: f32 = 2.5;
+/// How fast a kart over a jump corrects its lean, for each second.
+const JUMP_LEAN: f32 = 6.0;
+/// How quickly it stops turning otherwise, for each second.
+const JUMP_HOLD: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Body {
@@ -158,12 +167,77 @@ impl Body {
         self.position += out;
         touches
     }
+
+    /// Bounces off the walls that the body enters. Returns how fast it was approaching them.
+    pub(crate) fn hit_barriers(&mut self, chassis: &Chassis, track: &Track) -> Option<f32> {
+        let mut fastest = None;
+        for barrier in track.barriers() {
+            let Some(part) = barrier.near(self.position) else {
+                continue;
+            };
+            let corners = chassis.corners.map(|corner| self.orientation * corner);
+            let enters = corners.into_iter().filter_map(|arm| {
+                let WayOut { normal, depth } = part.way_out(self.position + arm)?;
+                Some((arm, normal, depth))
+            });
+            let Some((arm, normal, depth)) = enters.max_by(|a, b| a.2.total_cmp(&b.2)) else {
+                continue;
+            };
+            self.position += normal * depth;
+            // As high as the weight, or the wall would tip the kart.
+            let centre = self.orientation * chassis.centre_of_gravity;
+            let arm = arm.with_y(centre.y);
+            let speed = self.speed_at(arm);
+            let closing = -speed.dot(normal);
+            if closing > 0.0 {
+                let push = closing * (1.0 + WALL_REBOUND) / self.yields(arm, normal, chassis);
+                let along = (speed + normal * closing).with_y(0.0);
+                let rub = along.length().min(WALL_RUB * push);
+                self.strike(
+                    arm,
+                    normal * push - along.normalize_or_zero() * rub,
+                    chassis,
+                );
+                fastest = Some(closing.max(fastest.unwrap_or(0.0)));
+            }
+            self.turn_along(normal);
+        }
+        fastest
+    }
+
+    /// Leans towards the slope of the road over a jump. The wheels in front leave it first, which would
+    /// make the kart dive.
+    pub(crate) fn follow_jump(&mut self, road: &Sample) {
+        let up = self.orientation * Vec3::Y;
+        let lean = up.cross(road.up());
+        let turning = up * self.spin.dot(up);
+        let wanted = turning + lean * JUMP_LEAN;
+        self.spin += (wanted - self.spin) * JUMP_HOLD * STEP;
+    }
+
+    /// Turns a kart that faces a wall towards the way it is already closest to, so that it can
+    /// always drive on.
+    fn turn_along(&mut self, normal: Vec3) {
+        let facing = self.facing();
+        let into = -facing.dot(normal);
+        if into <= 0.0 {
+            return;
+        }
+        // Counterclockwise when the wall is to the right.
+        let side = if facing.cross(normal).y < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let wanted = side * into * WALL_TURN;
+        if (wanted - self.spin.y) * side > 0.0 {
+            self.spin.y = wanted;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use track::Track;
-
     use super::*;
 
     /// Three metres up, since the height of the road must not matter.
