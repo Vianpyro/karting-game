@@ -191,7 +191,7 @@ async function startDriving(): Promise<void> {
   }
   mount = mountOf(up, screenAngle());
   drive.dataset.steering = settings.steering;
-  drive.dataset.acceleration = settings.acceleration;
+  drive.dataset.driving = settings.driving;
   start.hidden = true;
   drive.hidden = false;
   turnControls();
@@ -251,8 +251,8 @@ function showSteer(): void {
 
 function send(): void {
   if (drive.hidden) return;
-  const { acceleration } = settings;
-  const accelerates = acceleration === "automatic" || held.has("accelerate");
+  const { driving } = settings;
+  const accelerates = driving === "automatic" || held.has("accelerate");
   const pedal: Packet["pedal"] = held.has("brake") ? "brake" : accelerates ? "accelerate" : "coast";
   sequence = (sequence + 1) % 65536;
   const drift = held.has("drift") ? "down" : "up";
@@ -262,7 +262,7 @@ function send(): void {
       sequence,
       steer,
       pedal,
-      acceleration,
+      driving,
       drift,
       itemUses: 0,
       throw: "forward",
@@ -342,7 +342,7 @@ document.addEventListener("visibilitychange", () => {
 
 form.addEventListener("change", () => {
   const chosen = new FormData(form);
-  settings = parseSettings(`${chosen.get("steering")} ${chosen.get("acceleration")}`);
+  settings = parseSettings(`${chosen.get("steering")} ${chosen.get("driving")}`);
   saveSettings(settings);
 });
 form.addEventListener("submit", (event) => {
@@ -372,7 +372,7 @@ function check(name: keyof Settings): void {
   if (choice) choice.checked = true;
 }
 check("steering");
-check("acceleration");
+check("driving");
 
 // Safari keeps a page that was left, and may show it again.
 window.addEventListener("pagehide", () => link.stop());

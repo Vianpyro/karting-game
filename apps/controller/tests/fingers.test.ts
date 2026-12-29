@@ -33,8 +33,8 @@ test("a thumb between two buttons presses both", () => {
 });
 
 test("unknown settings fall back to the usual ones", () => {
-  const usual = { steering: "touch", acceleration: "automatic" };
+  const usual = { steering: "touch", driving: "automatic" };
   expect(parseSettings(null)).toEqual(usual);
   expect(parseSettings("wheel turbo")).toEqual(usual);
-  expect(parseSettings("tilt manual")).toEqual({ steering: "tilt", acceleration: "manual" });
+  expect(parseSettings("tilt manual")).toEqual({ steering: "tilt", driving: "manual" });
 });

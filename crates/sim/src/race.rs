@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use input::{Acceleration, DriveInput};
+use input::{DriveInput, DrivingMode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::{GRID_PLACES, Track};
@@ -234,7 +234,7 @@ impl Race {
     pub fn turning(&self, id: KartId, speed: f32) -> Turning {
         Turning::of(
             speed,
-            Acceleration::Automatic,
+            DrivingMode::Automatic,
             self.chassis_of(id),
             self.tuning_of(id),
         )

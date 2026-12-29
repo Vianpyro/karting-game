@@ -1,9 +1,9 @@
 export type Settings = {
   steering: "touch" | "tilt";
-  acceleration: "automatic" | "manual";
+  driving: "automatic" | "manual";
 };
 
-const DEFAULTS: Settings = { steering: "touch", acceleration: "automatic" };
+const DEFAULTS: Settings = { steering: "touch", driving: "automatic" };
 const SETTINGS = "settings";
 const PHONE = "phone";
 
@@ -23,17 +23,17 @@ function write(name: string, value: string): void {
 }
 
 export function parseSettings(text: string | null): Settings {
-  const [steering, acceleration] = (text ?? "").split(" ");
+  const [steering, driving] = (text ?? "").split(" ");
   return {
     steering: steering === "tilt" ? "tilt" : DEFAULTS.steering,
-    acceleration: acceleration === "manual" ? "manual" : DEFAULTS.acceleration,
+    driving: driving === "manual" ? "manual" : DEFAULTS.driving,
   };
 }
 
 export const loadSettings = (): Settings => parseSettings(read(SETTINGS));
 
-export function saveSettings({ steering, acceleration }: Settings): void {
-  write(SETTINGS, `${steering} ${acceleration}`);
+export function saveSettings({ steering, driving }: Settings): void {
+  write(SETTINGS, `${steering} ${driving}`);
 }
 
 /** Tells this phone from the others when it returns after a cut. */

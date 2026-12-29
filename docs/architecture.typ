@@ -133,8 +133,8 @@ enum Activity {
 }
 
 enum LocalPlayer {
-    Holding { device: Device, acceleration: Acceleration },
-    Phone(PhoneKey),          // its page knows how the player accelerates
+    Holding { device: Device, driving: DrivingMode },
+    Phone(PhoneKey),          // its page knows how the player drives
 }
 
 enum Device {

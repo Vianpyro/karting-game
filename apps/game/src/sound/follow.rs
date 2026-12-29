@@ -397,7 +397,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: input::Button::Up,
         item: None,
-        acceleration: input::Acceleration::Automatic,
+        driving: input::DrivingMode::Automatic,
     };
 
     fn effects(cues: Option<Vec<Cue>>) -> Vec<Effect> {
@@ -809,7 +809,7 @@ mod tests {
     fn a_kart_tells_what_its_wheels_do() {
         let away = DriveInput {
             steer: Steer::new(1.0),
-            acceleration: input::Acceleration::Manual,
+            driving: input::DrivingMode::Manual,
             ..AWAY
         };
         let race = alone(1200, away);
