@@ -367,7 +367,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         assert_eq!(road(&race, 1, 0.0, 25.0).fastest(), 38.0);
         let turn = |race: &Race, lane: f32| road(race, 1, lane, 25.0).turn_to_line();
         // It is in the middle, and goes to neither side at once.
-        assert!(turn(&race, 1.0) > 0.0);
+        assert!(turn(&race, 1.0) > 0.0 && turn(&race, -1.0) < 0.0);
         assert_eq!(turn(&race, 0.5), turn(&race, 1.0));
         assert_eq!(turn(&race, -0.5), turn(&race, -1.0));
         place(&mut race, 1, 300.0);

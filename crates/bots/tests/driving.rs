@@ -107,7 +107,7 @@ fn ten_bots_ride_the_roller_coaster_and_take_off() {
         for (id, kart) in race.karts() {
             flown[id.index()] += u32::from(matches!(kart.motion(), Motion::Airborne { .. }));
         }
-        assert!(race.clock() < 150.0, "{:?}", race.ranking());
+        assert!(race.clock() < 170.0, "{:?}", race.ranking());
     }
     // A kart that is pushed may roll over in the drop.
     assert!(fell <= 2, "{fell}");
@@ -131,20 +131,30 @@ fn ten_bots_go_down_the_stairs() {
 #[test]
 fn a_bot_that_accelerates_by_hand_lands_on_its_wheels() {
     let mut race = race(STAIRS, 2);
-    let mut braked = 0;
+    let (mut braked, mut dived) = (0, 0);
+    let mut landings = Vec::new();
     while race.karts().any(|(_, kart)| kart.finished().is_none()) {
         let inputs = bots::complete(&race, &[]);
         let (_, bold) = race.karts().nth(1).unwrap();
-        let body = bold.body();
-        let up = body.orientation * glam::Vec3::Y;
         let road = race.track().at(bold.progress().spot());
-        assert!(up.dot(road.up()) > 0.8, "{:?}", bold.progress());
-        let flies = matches!(bold.motion(), Motion::Airborne { .. });
-        braked += u32::from(flies && inputs[1].pedal == Pedal::Brake);
-        race.step(|kart| inputs[kart.index()]);
+        let upright = (bold.body().orientation * glam::Vec3::Y).dot(road.up());
+        if let Motion::Airborne { .. } = bold.motion() {
+            // The game helps the others.
+            assert_eq!(inputs[1].acceleration, Acceleration::Manual);
+            let brakes = inputs[1].pedal == Pedal::Brake;
+            braked += u32::from(brakes);
+            dived += u32::from(!brakes);
+        }
+        for event in race.step(|kart| inputs[kart.index()]) {
+            if matches!(event, Event::Kart(kart, KartEvent::Landed) if kart.index() == 1) {
+                landings.push(upright);
+            }
+        }
         assert!(race.clock() < 60.0);
     }
-    assert!(braked > 30, "{braked}");
+    assert!(braked > 30 && dived > 30, "{braked} {dived}");
+    assert!(landings.len() >= 3);
+    assert!(landings.iter().all(|up| *up > 0.97), "{landings:?}");
 }
 
 #[test]

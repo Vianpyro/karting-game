@@ -48,6 +48,7 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     {
         return DriveInput {
             pedal: Pedal::Brake,
+            acceleration: style.acceleration,
             ..DriveInput::default()
         };
     }

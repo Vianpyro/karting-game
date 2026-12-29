@@ -710,7 +710,8 @@ impl Track {
             let half = wall.thickness / 2.0;
             let stands = [-half, 0.0, half].iter().all(|out| {
                 self.is_free(wall.way, wall.from, wall.to, |road| {
-                    wall.beside(road) + road.right * out
+                    let position = wall.beside(road);
+                    Sample { position, ..*road }.across(*out)
                 })
             });
             if !is_sized || !stands {
