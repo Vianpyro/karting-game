@@ -208,14 +208,8 @@ fn ask(stage: Res<Stage>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>) {
     }
 }
 
-fn play(
-    preview: Res<Preview>,
-    attention: Attention,
-    mut demo: ResMut<Demo>,
-    mut seeds: ResMut<Seeds>,
-) {
+fn play(preview: Res<Preview>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>) {
     if preview.subject() == Some(Subject::Race)
-        && attention.focus() == Focus::Here
         && let Some(running) = demo.running_mut()
     {
         running.step(&mut seeds);
@@ -365,6 +359,7 @@ fn pose(
 
 fn choose(
     (front, settings, time): (Res<Front>, Res<Settings>, Res<Time<Real>>),
+    attention: Attention,
     stills: Res<Stills>,
     holes: Query<(&Shows, &InheritedVisibility)>,
     mut demo: ResMut<Demo>,
@@ -374,7 +369,12 @@ fn choose(
         let mut holes = holes.iter();
         holes.any(|(shows, seen)| shows.0 == *tile && seen.get())
     };
-    let chosen = match (&*front, settings.previews) {
+    let previews = match attention.focus() {
+        Focus::Here => settings.previews,
+        // Few frames are drawn there, and a race would jerk.
+        Focus::Elsewhere => Previews::Still,
+    };
+    let chosen = match (&*front, previews) {
         // Its button lies on the race.
         (Front::Tiles(Tile::Garage), Previews::Moving) => Some(Tile::Play).filter(is_seen),
         (Front::Tiles(tile), Previews::Moving) => Some(*tile).filter(is_seen),
@@ -1094,18 +1094,23 @@ pub(in crate::lobby) mod tests {
             let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
             window.focused = focused;
         };
-        focus(&mut app, false);
-        pass(&mut app, Duration::from_secs(1));
-        assert_eq!(ticks(&app), played);
-        assert!(app.world().resource::<Preview>().tile().is_some());
-        focus(&mut app, true);
-        pass(&mut app, Duration::from_secs(1));
-        assert!(ticks(&app) > played);
-
         let cameras = |app: &mut App| {
             let world = app.world_mut();
             world.query::<&Chase>().iter(world).count()
         };
+        focus(&mut app, false);
+        app.update();
+        app.update();
+        let still = snap(&mut app);
+        for _ in 0..4 {
+            pass(&mut app, Duration::from_millis(110));
+            assert_eq!(changed(&still, &snap(&mut app), |_| true), 0.0);
+        }
+        assert_eq!((ticks(&app), cameras(&mut app)), (played, 0));
+        focus(&mut app, true);
+        app.update();
+        pass(&mut app, Duration::from_secs(1));
+        assert!(ticks(&app) > played);
         assert_eq!(cameras(&mut app), 1);
         choose_tile(&mut app, Tile::Settings);
         app.update();
