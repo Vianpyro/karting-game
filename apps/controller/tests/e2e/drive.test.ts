@@ -63,7 +63,7 @@ test("the standings replace the controls after the finish", async ({ page, stati
   await expect(page.locator("#rank")).toHaveText("");
   await expect.poll(() => station.inputs.at(-1), "nothing stays held").toBe("0.00 Accelerate Up");
 
-  const ready = await page.getByText("Ready?").boundingBox();
+  const ready = await page.locator("#drive").getByText("Ready?").boundingBox();
   if (!ready) throw new Error("the player can say that they are ready");
   const there = { clientX: ready.x + ready.width / 2, clientY: ready.y + ready.height / 2 };
   await page.locator("#drive").dispatchEvent("pointerdown", { pointerId: 2, ...there });
