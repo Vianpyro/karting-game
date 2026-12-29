@@ -267,6 +267,10 @@ impl Home {
 
     /// The room answers within the tick, so nothing is ever corrected.
     fn run(&mut self, prediction: &mut Prediction, players: &[Option<DriveInput>]) -> Progress {
+        // The next race waits for the screen that shows it.
+        if self.room.race() != prediction.id() {
+            return Progress::Waiting;
+        }
         let progress = prediction.drive(players);
         if let Some(inputs) = prediction.outgoing() {
             self.room.drive(self.station, &inputs);

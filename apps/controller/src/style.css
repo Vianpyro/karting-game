@@ -466,6 +466,21 @@ fieldset input:focus-visible + span {
   display: none;
 }
 
+#drive[data-watching][data-asked]:has(#remote[hidden]) [data-button="drift"] {
+  --size: 4.75rem;
+  display: grid;
+  top: 3%;
+  right: 3.5rem;
+  bottom: auto;
+  left: auto;
+  font-size: 1.1rem;
+}
+
+.pedal[data-ready] {
+  color: var(--ink);
+  background: var(--paper);
+}
+
 #drive[data-watching] #notice {
   top: 7%;
   width: 50%;

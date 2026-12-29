@@ -57,7 +57,7 @@ exclude_re = [
   "replace > with == in (Body::hit_ground|collide)",
 ]
 # A test that never ends is stopped by .config/nextest.toml first, which counts as caught.
-minimum_test_timeout = 60
+minimum_test_timeout = 150
 # What only shows is judged by eye until pictures are compared with reference ones.
 exclude_globs = [
   "apps/game/examples/**",

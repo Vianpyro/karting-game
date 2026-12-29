@@ -26,7 +26,9 @@ use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
 use game::settings::{Detail, Headlights, InputDisplay, SeenSounds, Settings, SoundShapes, Theme};
-use game::{Screen, board, debug, engine, hud, input_display, lobby, race, seen_sounds, views};
+use game::{
+    Screen, board, debug, engine, hud, input_display, lobby, race, seen_sounds, spectate, views,
+};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -135,6 +137,7 @@ fn main() {
         lobby::plugin,
         race::plugin,
         views::plugin,
+        spectate::plugin,
         hud::plugin,
         board::plugin,
         input_display::plugin,

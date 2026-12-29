@@ -11,6 +11,7 @@ use crate::Screen;
 use crate::players::{LocalPlayers, color};
 use crate::race::Driving;
 use crate::table::Table;
+use crate::views::{Sight, View};
 
 #[derive(Resource)]
 pub struct Phones(pub station::Phones);
@@ -43,12 +44,17 @@ fn show_seats(
     players: Res<LocalPlayers>,
     table: Option<Res<Table>>,
     screen: Res<State<Screen>>,
+    views: Query<&View>,
 ) {
     let places = table.map_or(0..0, |table| table.places());
+    let may_say = |player| {
+        let mut views = views.iter();
+        *screen.get() == Screen::Lobby
+            || views.any(|view| view.rank == player && view.sight != Sight::Own)
+    };
     for phone in phones.0.connected() {
-        phones
-            .0
-            .seat(phone, players.seat(phone, places.clone(), *screen.get()));
+        let seat = players.seat(phone, places.clone(), may_say);
+        phones.0.seat(phone, seat);
     }
 }
 

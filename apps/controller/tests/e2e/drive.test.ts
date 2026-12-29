@@ -62,6 +62,14 @@ test("the standings replace the controls after the finish", async ({ page, stati
   await expect(page.getByText("Brake")).toBeHidden();
   await expect(page.locator("#rank")).toHaveText("");
   await expect.poll(() => station.inputs.at(-1), "nothing stays held").toBe("0.00 Accelerate Up");
+
+  const button = page.locator('[data-button="drift"]');
+  await expect(button).toHaveText("Ready?");
+  const ready = await button.boundingBox();
+  if (!ready) throw new Error("the player can say that they are ready");
+  const there = { clientX: ready.x + ready.width / 2, clientY: ready.y + ready.height / 2 };
+  await page.locator("#drive").dispatchEvent("pointerdown", { pointerId: 2, ...there });
+  await expect(button).toHaveText("Ready!");
 });
 
 test("the menu is reached from the phone until a race starts", async ({ page, station }) => {

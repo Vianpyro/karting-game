@@ -9,7 +9,7 @@ use track::{GRID_PLACES, Track};
 use crate::interest::Each;
 use crate::rules::*;
 use crate::view::{Mount, Stand, View, heading, middle};
-use crate::{Clear, Memory, Moment, Shot};
+use crate::{Clear, Memory, Moment, Shot, Subjects};
 
 /// The karts at one moment, and what happened to them since the one before.
 struct Glimpse {
@@ -107,6 +107,7 @@ impl<'a> Prospects<'a> {
     pub(crate) fn best(
         &self,
         last: Option<Shot>,
+        subjects: Subjects,
         more_than: f32,
         is_clear: &impl Clear,
     ) -> Option<(View, KartId)> {
@@ -117,6 +118,7 @@ impl<'a> Prospects<'a> {
         let open = |_: Vec3, _: Vec3| true;
         let mut hopes: Vec<_> = carried
             .chain(self.stands.iter().copied())
+            .filter(|(kart, _)| subjects[kart.index()])
             .filter(|(kart, view)| last.is_none_or(|last| self.may_follow(&last, *view, *kart)))
             .map(|(kart, view)| (self.worth(view, kart, &open), view, kart))
             .filter(|(hope, ..)| hope.may_begin(more_than))
@@ -237,6 +239,7 @@ mod tests {
     use sim::{Race, Tick};
 
     use super::*;
+    use crate::ANYONE;
     use crate::tests::{at_rest, kart};
 
     const OPEN: fn(Vec3, Vec3) -> bool = |_, _| true;
@@ -369,7 +372,7 @@ mod tests {
         assert!(worth(&still, standing(&still, 20.0, 56.0), 0).is_lost());
         let fallen = film(|n| [if n > 2 * STRIDE { 80.0 } else { 20.0 }]);
         let prospects = Prospects::of(&fallen, &Memory::default());
-        assert_eq!(prospects.best(None, 0.0, &OPEN), None);
+        assert_eq!(prospects.best(None, ANYONE, 0.0, &OPEN), None);
     }
 
     #[test]
@@ -406,9 +409,9 @@ mod tests {
         let prospects = Prospects::of(&moments, &Memory::default());
         let hidden = middle(prospects.glimpses[0].places[2]);
         let is_clear = |middle: Vec3, _: Vec3| middle.distance(hidden) > 0.1;
-        let (view, at) = prospects.best(None, 0.0, &is_clear).unwrap();
+        let (view, at) = prospects.best(None, ANYONE, 0.0, &is_clear).unwrap();
         let most = prospects.worth(view, at, &is_clear).total;
-        let hoped = prospects.best(None, 0.0, &OPEN).unwrap();
+        let hoped = prospects.best(None, ANYONE, 0.0, &OPEN).unwrap();
         assert_ne!(hoped, (view, at), "the wall changes nothing here");
         let karts = moments[0].race.grid().karts();
         let carried = karts.flat_map(|at| Mount::ALL.map(|mount| (at, View::Carried(mount))));
@@ -425,15 +428,15 @@ mod tests {
     fn walls_decide_between_the_shots_that_are_hoped() {
         let moments = film(|_| [20.0, 60.0]);
         let prospects = Prospects::of(&moments, &Memory::default());
-        let (view, _) = prospects.best(None, 0.0, &WALLS).unwrap();
+        let (view, _) = prospects.best(None, ANYONE, 0.0, &WALLS).unwrap();
         assert_eq!(view, BEHIND);
-        let (view, kart) = prospects.best(None, 0.0, &OPEN).unwrap();
+        let (view, kart) = prospects.best(None, ANYONE, 0.0, &OPEN).unwrap();
         let most = prospects.worth(view, kart, &OPEN).total;
         for mount in Mount::ALL.map(View::Carried) {
             assert!(prospects.worth(mount, kart, &OPEN).total <= most);
         }
-        assert_eq!(prospects.best(None, most, &OPEN), None);
-        assert!(prospects.best(None, 0.99 * most, &OPEN).is_some());
+        assert_eq!(prospects.best(None, ANYONE, most, &OPEN), None);
+        assert!(prospects.best(None, ANYONE, 0.99 * most, &OPEN).is_some());
     }
 
     #[test]

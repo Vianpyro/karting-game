@@ -533,8 +533,10 @@ fn each_player_asks_for_the_standings_on_their_own_device() {
     assert_eq!(station.looking(), [Up; 4]);
     let before = station.inputs();
     station.press(KeyCode::KeyE);
+    assert_eq!(station.looking(), [Up; 4]);
+    station.release(KeyCode::KeyE).press(KeyCode::Tab);
     assert_eq!(station.looking(), [Down, Up, Up, Up]);
-    station.release(KeyCode::KeyE).press(KeyCode::ControlRight);
+    station.release(KeyCode::Tab).press(KeyCode::ControlRight);
     assert_eq!(station.looking(), [Up, Down, Up, Up]);
     station.release(KeyCode::ControlRight);
     station.click(pad, GamepadButton::North);
@@ -542,6 +544,20 @@ fn each_player_asks_for_the_standings_on_their_own_device() {
     assert_eq!(station.inputs(), before, "nothing is asked of the karts");
     station.0.world_mut().despawn(pad);
     assert_eq!(station.looking(), [Up; 4]);
+}
+
+#[test]
+fn whoever_has_the_keyboard_alone_sees_the_standings_with_either_key() {
+    for join in [KeyCode::Space, KeyCode::ShiftRight] {
+        let mut station = Station::new();
+        station.tap(join).tap(KeyCode::Enter).wait(0.1);
+        for key in [KeyCode::Tab, KeyCode::ControlRight] {
+            station.press(key);
+            assert_eq!(station.looking(), [Button::Down], "{join:?} and {key:?}");
+            station.release(key).wait(0.1);
+            assert_eq!(station.looking(), [Button::Up]);
+        }
+    }
 }
 
 #[test]
@@ -603,16 +619,16 @@ fn phones_play_while_connected_and_at_most_ten() {
     };
     let now: Vec<_> = players.iter().map(|player| player.control).collect();
     assert_eq!(now, [holding, Control::Phone(BRUNO)]);
-    assert_eq!(players.seat(ANNE, 0..10, Screen::Lobby), Seat::Waiting);
+    assert_eq!(players.seat(ANNE, 0..10, |_| true), Seat::Waiting);
     assert!(matches!(
-        players.seat(BRUNO, 0..10, Screen::Lobby),
+        players.seat(BRUNO, 0..10, |_| true),
         Seat::Playing { number: 2, .. }
     ));
 
     let crowd: Vec<_> = (1..=12).map(|i| PhoneKey::new([i; 16])).collect();
     players.follow_phones(&crowd);
     assert_eq!(players.iter().count(), 10);
-    assert_eq!(players.seat(crowd[11], 0..10, Screen::Lobby), Seat::Waiting);
+    assert_eq!(players.seat(crowd[11], 0..10, |_| true), Seat::Waiting);
 }
 
 /// The phones run in real time, and the game as fast as it can.

@@ -1,11 +1,16 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use sim::{LAPS, Race};
+use sim::{LAPS, Race, Readiness};
 
 use crate::Screen;
 use crate::paint::{GameFont, INK, PLAYERS};
+use crate::players::LocalPlayers;
 use crate::race::{Driving, Show, lap_of};
 use crate::settings::Settings;
-use crate::views::{self, View};
+use crate::spectate::Picture;
+use crate::table::Table;
+use crate::texts::Texts;
+use crate::views::{self, Sight, View};
 
 /// "GO" stays this long after the start.
 const GO: f32 = 1.0;
@@ -22,14 +27,22 @@ pub fn plugin(app: &mut App) {
 
 #[derive(Clone, Copy, Component)]
 enum Label {
+    /// Of the kart in the picture.
+    Number,
     Rank,
     Lap,
     Centre,
+    /// What comes after the race, for whoever has finished it.
+    Next,
 }
 
 /// The view a label belongs to.
 #[derive(Component)]
 struct On(Entity);
+
+/// In the colour of the kart in the picture.
+#[derive(Component)]
+struct Chip;
 
 fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &View), Added<View>>) {
     for (camera, view) in &views {
@@ -71,6 +84,8 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                     corner(px(20), Val::Auto),
                     children![
                         (
+                            Chip,
+                            On(camera),
                             Node {
                                 padding: UiRect::axes(px(14), px(2)),
                                 border_radius: BorderRadius::MAX,
@@ -78,7 +93,9 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                             },
                             BackgroundColor(PLAYERS[view.kart.index()]),
                             children![(
-                                Text::new((view.kart.index() + 1).to_string()),
+                                Label::Number,
+                                On(camera),
+                                Text::default(),
                                 font.sized(FontSize::Vh(4.0)),
                                 TextColor(INK),
                             )],
@@ -88,35 +105,96 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                 ),
                 (corner(Val::Auto, px(20)), children![text(Label::Lap, 3.6)]),
                 text(Label::Centre, 12.0),
+                (
+                    Node {
+                        position_type: PositionType::Absolute,
+                        bottom: percent(12),
+                        ..default()
+                    },
+                    children![text(Label::Next, 3.0)],
+                ),
             ],
         ));
+    }
+}
+
+/// Who is ready for the next race.
+#[derive(SystemParam)]
+struct Next<'w> {
+    table: Option<Res<'w, Table>>,
+    players: Option<Res<'w, LocalPlayers>>,
+    picture: Option<Res<'w, Picture>>,
+}
+
+impl Next<'_> {
+    /// For the player of this view, or for all of them in front of a single picture.
+    fn line(&self, rank: usize, texts: &Texts) -> String {
+        let (Some(table), Some(players)) = (&self.table, &self.players) else {
+            return String::new();
+        };
+        let Some(room) = table.view() else {
+            return String::new();
+        };
+        if let Some(seconds) = room.countdown {
+            return (texts.lobby.countdown)(seconds);
+        }
+        let everyone: Vec<_> = room.stations.iter().flatten().collect();
+        let count = everyone
+            .iter()
+            .filter(|one| ***one == Readiness::Ready)
+            .count();
+        let is_whole = self.picture.as_deref() == Some(&Picture::Whole);
+        let mut here = players.iter().enumerate();
+        let waits = here.any(|(player, one)| {
+            (is_whole || player == rank) && one.readiness == Readiness::Preparing
+        });
+        let own = if waits {
+            Readiness::Preparing
+        } else {
+            Readiness::Ready
+        };
+        (texts.next)(own, count, everyone.len())
     }
 }
 
 fn write(
     driving: Res<Driving>,
     settings: Res<Settings>,
+    next: Next,
     views: Query<&View>,
     mut labels: Query<(&Label, &On, &mut Text)>,
+    mut chips: Query<(&On, &mut BackgroundColor), With<Chip>>,
 ) {
     let texts = settings.texts();
     let race = driving.race();
     let ranking = race.ranking();
+    for (on, mut color) in &mut chips {
+        if let Ok(view) = views.get(on.0) {
+            color.set_if_neq(PLAYERS[view.shown().index()].into());
+        }
+    }
     for (label, on, mut text) in &mut labels {
         let Ok(view) = views.get(on.0) else { continue };
-        let Some((_, kart)) = race.karts().find(|(id, _)| *id == view.kart) else {
+        let shown = view.shown();
+        let Some(kart) = race.kart(shown) else {
             continue;
         };
-        let rank = ranking.iter().take_while(|id| **id != view.kart).count() + 1;
+        let rank = ranking.iter().take_while(|id| **id != shown).count() + 1;
         let time = race.time_of(kart);
         let line = match label {
+            Label::Number => (shown.index() + 1).to_string(),
             Label::Rank => (texts.ordinal)(rank),
             Label::Lap => {
                 let lap = lap_of(kart);
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
+            Label::Next => match view.sight {
+                Sight::Own => String::new(),
+                Sight::Film(_) => next.line(view.rank, texts),
+            },
             Label::Centre => match time {
+                _ if view.sight != Sight::Own => String::new(),
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
                 None if driving.is_waiting() => texts.lost.into(),
                 None => countdown(race, texts.go),

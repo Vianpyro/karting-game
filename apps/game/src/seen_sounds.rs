@@ -138,8 +138,8 @@ impl Eyes<'_, '_> {
             let clip_from_view = camera.clip_from_view();
             Some(Eye {
                 rank: view.rank,
-                kart: view.kart,
-                ear: race.kart(view.kart)?.body().position + HEIGHT,
+                kart: view.shown(),
+                ear: race.kart(view.shown())?.body().position + HEIGHT,
                 at: at.translation(),
                 right: *at.right(),
                 ahead: *at.forward(),

@@ -189,6 +189,7 @@ fn only_the_host_decides() {
     assert_eq!(room.view(ids[1]).unwrap().stage, StageView::Lobby);
     room.receive(ids[0], Start).unwrap();
     assert_eq!(race(&room, ids[1]).id, RaceId(2));
+    assert_eq!(room.race(), RaceId(2));
 }
 
 #[test]

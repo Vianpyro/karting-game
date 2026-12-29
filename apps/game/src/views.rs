@@ -11,6 +11,7 @@ use sim::{Body, Kart, KartId, Motion};
 use track::Track;
 
 use crate::Screen;
+use crate::board::Boards;
 use crate::direct::{self, Direct};
 use crate::headlights::{self, Dimmer};
 pub(crate) use crate::layout::cell;
@@ -20,6 +21,7 @@ use crate::on_screen::OnScreen;
 use crate::race::{Driving, Follow, Show};
 use crate::set::{self, Stage};
 use crate::settings::Settings;
+use crate::spectate::Picture;
 use crate::sunlight::{self, Shadows};
 use crate::table::Table;
 use crate::{engine, scenery};
@@ -91,9 +93,28 @@ fn keep_lights_unsorted(settings: Option<ResMut<GlobalClusterSettings>>) {
 /// What one local player sees.
 #[derive(Component)]
 pub struct View {
+    /// Theirs.
     pub kart: KartId,
+    pub(crate) sight: Sight,
     /// Among the views of this station.
     pub(crate) rank: usize,
+}
+
+impl View {
+    /// The kart in the middle of the picture.
+    pub(crate) fn shown(&self) -> KartId {
+        match self.sight {
+            Sight::Own => self.kart,
+            Sight::Film(kart) => kart,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sight {
+    Own,
+    /// Another one, once theirs has finished.
+    Film(KartId),
 }
 
 /// A camera that follows a kart.
@@ -109,9 +130,15 @@ pub(crate) struct Chase {
 }
 
 impl Chase {
-    /// As its player sees it.
+    /// As a player sees their own kart.
+    pub(crate) const BEHIND: director::View = director::View::Carried(Mount::Behind);
+
     pub(crate) fn behind(kart: KartId, body: &Body) -> Self {
-        Self::from(director::View::Carried(Mount::Behind), kart, body)
+        Self::from(Self::BEHIND, kart, body)
+    }
+
+    pub(crate) fn is(&self, from: director::View, kart: KartId) -> bool {
+        self.from == from && self.kart == kart
     }
 
     pub(crate) fn from(view: director::View, kart: KartId, body: &Body) -> Self {
@@ -158,7 +185,11 @@ pub(crate) fn spawn(mut commands: Commands, driving: Res<Driving>) {
     for (rank, (kart, state)) in karts.enumerate() {
         commands.spawn((
             DespawnOnExit(Screen::Race),
-            View { kart, rank },
+            View {
+                kart,
+                sight: Sight::Own,
+                rank,
+            },
             Chase::behind(kart, state.body()),
             Direct,
             lens(),
@@ -187,7 +218,11 @@ pub(crate) fn rehearsal() -> impl Bundle {
     )
 }
 
-pub(crate) fn lay_out(mut views: Query<(&View, &mut Camera)>) {
+pub(crate) fn lay_out(
+    picture: Option<Res<Picture>>,
+    mut views: Query<(&View, &mut Camera)>,
+    mut boards: Query<&mut Camera, (With<Boards>, Without<View>)>,
+) {
     let players = views.iter().count();
     // The first view is alone while it grows out of the menu.
     let is_growing = views.iter().any(|(_, view)| view.sub_camera_view.is_some());
@@ -195,7 +230,21 @@ pub(crate) fn lay_out(mut views: Query<(&View, &mut Camera)>) {
     if players < 2 || is_growing {
         return;
     }
+    let is_whole = picture.is_some_and(|picture| *picture == Picture::Whole);
+    let show = |mut camera: Mut<Camera>, is_active| {
+        if camera.is_active != is_active {
+            camera.is_active = is_active;
+        }
+    };
+    boards.iter_mut().for_each(|camera| show(camera, !is_whole));
     for (view, mut camera) in &mut views {
+        show(camera.reborrow(), !is_whole || view.rank == 0);
+        if is_whole {
+            if camera.viewport.is_some() {
+                camera.viewport = None;
+            }
+            continue;
+        }
         let Some(screen) = camera.physical_target_size() else {
             continue;
         };
@@ -236,7 +285,7 @@ fn slope(track: &Track, kart: &Kart, position: Vec3, forward: Vec3) -> f32 {
 /// Behind a kart that goes `forward` over the ground, on a road that climbs by `slope`.
 fn chase(position: Vec3, forward: Vec3, slope: f32) -> Transform {
     let turn = Quat::from_axis_angle(forward.cross(Vec3::Y), slope * LEAN);
-    let eye = director::View::Carried(Mount::Behind).eye(position, forward);
+    let eye = Chase::BEHIND.eye(position, forward);
     let eye = position + turn * (eye - position);
     let aim = director::middle(position) + turn * forward * AHEAD;
     Transform::from_translation(eye).looking_at(aim, Vec3::Y)
@@ -265,7 +314,7 @@ fn follow(
         let forward = Vec3::new(view.heading.sin(), 0.0, -view.heading.cos());
         let eye = view.from.eye(body.position, forward);
         let middle = director::middle(body.position);
-        if view.from != director::View::Carried(Mount::Behind) {
+        if view.from != Chase::BEHIND {
             *at = Transform::from_translation(eye).looking_at(middle, Vec3::Y);
             if let Projection::Perspective(lens) = &mut *projection {
                 let across = view.from.field(eye.distance(middle));

@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::{Driver, LAPS, Quality, Vehicle};
+use sim::{Driver, LAPS, Quality, Readiness, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -76,6 +76,8 @@ pub struct Texts {
     pub brake: &'static str,
     pub accelerate: &'static str,
     pub lost: &'static str,
+    /// After a race: whether this player is ready for the next one, how many are, out of how many.
+    pub next: fn(Readiness, usize, usize) -> String,
     pub volume: fn(u8) -> String,
     pub presence: fn(Doing) -> String,
     pub course: fn(Course) -> String,
@@ -256,6 +258,10 @@ static ENGLISH: Texts = Texts {
     brake: "Brake",
     accelerate: "Gas",
     lost: "Connection lost…",
+    next: |own, ready, players| match own {
+        Readiness::Preparing => format!("Drift: ready for the next race ({ready}/{players})"),
+        Readiness::Ready => format!("Ready! ({ready}/{players})"),
+    },
     volume: |percent| format!("Volume {percent}%"),
     presence: |doing| match doing {
         Doing::Lobby => "In the lobby".into(),
@@ -531,6 +537,10 @@ static FRENCH: Texts = Texts {
     brake: "Frein",
     accelerate: "Gaz",
     lost: "Connexion perdue…",
+    next: |own, ready, players| match own {
+        Readiness::Preparing => format!("Dérapage : prêt pour la suivante ({ready}/{players})"),
+        Readiness::Ready => format!("Prêt ! ({ready}/{players})"),
+    },
     volume: |percent| format!("Volume {percent} %"),
     presence: |doing| match doing {
         Doing::Lobby => "Dans le salon".into(),

@@ -1,7 +1,8 @@
-//! Films a race that nobody drives. It is simulated a few seconds ahead of what is shown, so the
-//! camera is there before something happens. It keeps no clock of its own, and the same race always
-//! gives the same shots.
+//! Films a race. It is simulated a few seconds ahead of what is shown, so the camera is there
+//! before something happens. A race of bots happens as foreseen, and one with players is foreseen
+//! again and again. Nothing here keeps a clock, and the same race always gives the same shots.
 
+mod broadcast;
 mod demo;
 mod interest;
 mod prospect;
@@ -20,6 +21,7 @@ use interest::{Each, of_events, of_overtaking};
 use prospect::Prospects;
 use rules::*;
 
+pub use broadcast::Broadcast;
 pub use view::{Mount, Stand, View, middle};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,11 +55,21 @@ struct Memory {
 
 pub struct Film {
     future: Future,
+    cutting: Cutting,
+}
+
+/// The shot, and what decides when it ends.
+struct Cutting {
     memory: Memory,
     /// How well each kart is seen in the shot, from 0.0 to 1.0.
     seen: Each,
     shot: Shot,
 }
+
+/// Whether each kart may be the one that a shot follows.
+type Subjects = [bool; GRID_PLACES];
+
+const ANYONE: Subjects = [true; GRID_PLACES];
 
 /// Whether nothing stands between two points. The second one may be inside something.
 pub trait Clear: Fn(Vec3, Vec3) -> bool {}
@@ -67,20 +79,9 @@ impl<F: Fn(Vec3, Vec3) -> bool> Clear for F {}
 impl Film {
     pub fn new(track: Arc<Track>, seed: u16, is_clear: impl Clear) -> Self {
         let mut future = Future::of(Demo::drawn(track, seed));
-        let memory = Memory::default();
         loop {
-            let prospects = Prospects::of(&future.moments, &memory);
-            if let Some((view, kart)) = prospects.best(None, 0.0, &is_clear) {
-                return Self {
-                    seen: prospects.seen(view, kart, &is_clear),
-                    shot: Shot {
-                        view,
-                        kart,
-                        since: future.now().tick(),
-                    },
-                    future,
-                    memory,
-                };
+            if let Some(cutting) = Cutting::begin(&future.moments, ANYONE, &is_clear) {
+                return Self { future, cutting };
             }
             future.step();
         }
@@ -97,41 +98,74 @@ impl Film {
     }
 
     pub fn shot(&self) -> Shot {
-        self.shot
+        self.cutting.shot
     }
 
     /// How well each kart is seen in the shot, from 0.0 to 1.0.
     pub fn seen(&self) -> &[f32] {
-        &self.seen
+        &self.cutting.seen
     }
 
     pub fn step(&mut self, is_clear: impl Clear) {
         self.future.step();
-        let now = self.race().tick();
-        if now.count().is_multiple_of(BEAT) {
-            self.memory.live(self.shot, &self.seen);
-            let price = price(now.seconds_since(self.shot.since));
-            self.decide(price, &is_clear);
+        if self.race().tick().count().is_multiple_of(BEAT) {
+            self.cutting.beat(&self.future.moments, ANYONE, &is_clear);
         }
     }
 
     /// Ends the shot, for one that shows what was seen least.
     pub fn cut(&mut self, is_clear: impl Clear) {
-        self.decide(Some(0.0), &is_clear);
+        let moments = &self.future.moments;
+        self.cutting.decide(moments, ANYONE, Some(0.0), &is_clear);
+    }
+}
+
+impl Cutting {
+    /// None when nothing is worth a shot yet.
+    fn begin(
+        moments: &VecDeque<Moment>,
+        subjects: Subjects,
+        is_clear: &impl Clear,
+    ) -> Option<Self> {
+        let memory = Memory::default();
+        let prospects = Prospects::of(moments, &memory);
+        let (view, kart) = prospects.best(None, subjects, 0.0, is_clear)?;
+        let since = moments[1].race.tick();
+        Some(Self {
+            seen: prospects.seen(view, kart, is_clear),
+            shot: Shot { view, kart, since },
+            memory,
+        })
+    }
+
+    /// Every [`BEAT`].
+    fn beat(&mut self, moments: &VecDeque<Moment>, subjects: Subjects, is_clear: &impl Clear) {
+        self.memory.live(self.shot, &self.seen);
+        let now = moments[1].race.tick();
+        let price = price(now.seconds_since(self.shot.since));
+        self.decide(moments, subjects, price, is_clear);
     }
 
     /// Goes on with the shot, or begins one that is worth this many times more.
-    fn decide(&mut self, price: Option<f32>, is_clear: &impl Clear) {
-        let prospects = Prospects::of(&self.future.moments, &self.memory);
+    fn decide(
+        &mut self,
+        moments: &VecDeque<Moment>,
+        subjects: Subjects,
+        price: Option<f32>,
+        is_clear: &impl Clear,
+    ) {
+        let prospects = Prospects::of(moments, &self.memory);
         let worth = prospects.worth(self.shot.view, self.shot.kart, is_clear);
         let bar = if worth.is_lost() {
             Some(0.0)
-        } else {
+        } else if subjects[self.shot.kart.index()] {
             price.map(|price| worth.total * price)
+        } else {
+            price.map(|_| 0.0)
         };
-        let next = bar.and_then(|bar| prospects.best(Some(self.shot), bar, is_clear));
+        let next = bar.and_then(|bar| prospects.best(Some(self.shot), subjects, bar, is_clear));
         if let Some((view, kart)) = next {
-            let since = self.future.now().tick();
+            let since = moments[1].race.tick();
             self.shot = Shot { view, kart, since };
         }
         self.seen = prospects.seen(self.shot.view, self.shot.kart, is_clear);
@@ -140,19 +174,33 @@ impl Film {
 
 impl Future {
     fn of(demo: Demo) -> Self {
+        let mut future = Self::from(demo);
+        while !future.is_enough() {
+            future.grow();
+        }
+        future
+    }
+
+    /// Knows nothing yet of what comes after.
+    fn from(demo: Demo) -> Self {
         let now = Moment {
             race: demo.race().clone(),
             actions: [0.0; GRID_PLACES],
         };
-        let mut future = Self {
+        Self {
             demo,
             moments: VecDeque::from([now]),
-        };
-        while future.moments.len() < 2 + MOMENTS * STRIDE {
-            let next = future.foresee();
-            future.moments.push_back(next);
         }
-        future
+    }
+
+    /// Whether shots can be judged on it.
+    fn is_enough(&self) -> bool {
+        self.moments.len() >= 2 + MOMENTS * STRIDE
+    }
+
+    fn grow(&mut self) {
+        let next = self.foresee();
+        self.moments.push_back(next);
     }
 
     fn now(&self) -> &Race {
@@ -160,9 +208,8 @@ impl Future {
     }
 
     fn step(&mut self) {
-        let next = self.foresee();
+        self.grow();
         self.moments.pop_front();
-        self.moments.push_back(next);
     }
 
     fn foresee(&mut self) -> Moment {
@@ -340,10 +387,10 @@ mod tests {
         for _ in 0..40 * TICKS_PER_SECOND {
             film.step(CLEAR);
             let actions = film.future.moments[1].actions;
-            let both = actions.iter().zip(film.seen);
+            let both = actions.iter().zip(film.seen());
             filmed += both.map(|(a, b)| a * b).sum::<f32>();
             happened += actions.iter().sum::<f32>();
-            seen += film.seen.iter().sum::<f32>();
+            seen += film.seen().iter().sum::<f32>();
             ticks += GRID_PLACES as f32;
         }
         [filmed / happened, seen / ticks]

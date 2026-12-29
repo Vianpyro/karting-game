@@ -34,6 +34,7 @@ pub mod seen_sounds;
 mod set;
 pub mod settings;
 pub mod sound;
+pub mod spectate;
 pub mod sunlight;
 pub mod table;
 pub mod texts;

@@ -220,7 +220,8 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # On main, a slow Windows runner takes ten minutes more to save its cache.
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:

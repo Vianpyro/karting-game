@@ -99,6 +99,11 @@ impl Room {
         matches!(self.session.stage(), Stage::Race(racing) if !racing.is_over())
     }
 
+    /// The one that is run, or the last one.
+    pub fn race(&self) -> RaceId {
+        self.race
+    }
+
     pub fn is_in_lobby(&self) -> bool {
         matches!(self.session.stage(), Stage::Lobby)
     }

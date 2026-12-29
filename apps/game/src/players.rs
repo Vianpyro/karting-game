@@ -7,7 +7,6 @@ use protocol::pairing::{PhoneKey, Seat};
 use sim::{Entrant, Player, Readiness, Wish};
 use track::GRID_PLACES;
 
-use crate::Screen;
 use crate::devices::{Acceleration, Device, Devices};
 use crate::lobby::Pick;
 use crate::paint::PLAYERS;
@@ -167,15 +166,20 @@ impl LocalPlayers {
         }
     }
 
-    /// What a phone shows of its place, among those its station has in the room. Its player may say
-    /// that they are ready in the lobby.
-    pub fn seat(&self, phone: PhoneKey, mut places: Range<usize>, screen: Screen) -> Seat {
-        let seated = |player: usize| Some((places.nth(player)?, self.0.get(player)?));
+    /// What a phone shows of its place, among those its station has in the room, and whether it is
+    /// the time to say that its player is ready.
+    pub fn seat(
+        &self,
+        phone: PhoneKey,
+        mut places: Range<usize>,
+        may_say: impl Fn(usize) -> bool,
+    ) -> Seat {
+        let seated = |rank: usize| Some((rank, places.nth(rank)?, self.0.get(rank)?));
         let seated = self.phone(phone).and_then(seated);
-        seated.map_or(Seat::Waiting, |(place, player)| Seat::Playing {
+        seated.map_or(Seat::Waiting, |(rank, place, player)| Seat::Playing {
             number: place as u8 + 1,
             color: color(place),
-            readiness: (screen == Screen::Lobby).then_some(player.readiness),
+            readiness: may_say(rank).then_some(player.readiness),
         })
     }
 
@@ -224,9 +228,27 @@ pub struct Looking<'w, 's> {
 }
 
 impl Looking<'_, '_> {
+    /// Whether one of the players does, for a picture that they share.
+    pub(crate) fn anyone(&self) -> Button {
+        let mut buttons = (0..self.players.len()).map(|player| self.standings(player));
+        let held = buttons.find(|button| *button == Button::Down);
+        held.unwrap_or_default()
+    }
+
     pub fn standings(&self, player: usize) -> Button {
         match self.players.0.get(player).map(|player| player.control) {
-            Some(Control::Holding { device, .. }) => self.devices.standings(device),
+            Some(Control::Holding { device, .. }) => match (self.devices.standings(device), device)
+            {
+                // Whoever has the keyboard alone uses the keys of both halves.
+                (Button::Up, Device::Keyboard(half)) => {
+                    let other = Device::Keyboard(half.other());
+                    match self.players.holding(other) {
+                        None => self.devices.standings(other),
+                        Some(_) => Button::Up,
+                    }
+                }
+                (button, _) => button,
+            },
             Some(Control::Phone(key)) => {
                 let phones = self.phones.as_ref();
                 phones.map_or(Button::Up, |phones| phones.0.standings(key))

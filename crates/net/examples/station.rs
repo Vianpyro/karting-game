@@ -22,6 +22,7 @@ fn main() -> Result<(), StationError> {
     let (mut invitation, mut input) = (Invitation::Unavailable, None);
     let mut time = None;
     let mut readiness = Readiness::default();
+    let (mut is_racing, mut drift) = (false, Button::Up);
     phones.show(Menu::Open);
     loop {
         let now = phones.invitation();
@@ -36,6 +37,7 @@ fn main() -> Result<(), StationError> {
             match ask {
                 Ask::Start => {
                     phones.show(Menu::Closed);
+                    is_racing = true;
                     input = None;
                 }
                 Ask::Ready => readiness = readiness.other(),
@@ -46,12 +48,17 @@ fn main() -> Result<(), StationError> {
             let seat = Seat::Playing {
                 number: 1,
                 color: [255, 184, 26],
-                readiness: Some(readiness),
+                readiness: (!is_racing || time.is_some()).then_some(readiness),
             };
             phones.seat(*phone, seat);
             let now = (phones.take(*phone), phones.standings(*phone));
             if now.0.is_some_and(|now| now.pedal == Pedal::Brake) {
                 time = Some(8_345);
+            }
+            let held = now.0.map_or(Button::Up, |now| now.drift);
+            if std::mem::replace(&mut drift, held) != held && held == Button::Down && time.is_some()
+            {
+                readiness = readiness.other();
             }
             let line = |number, color, time| Line {
                 number,
