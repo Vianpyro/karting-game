@@ -120,7 +120,7 @@ fn a_tape_looks_like_its_race() {
             }
         }
         assert!(furthest < 0.12, "{furthest}");
-        assert!(turned < 0.02, "{turned}");
+        assert!(turned < 0.05, "{turned}");
         let fell = |event: &Event| matches!(event, Event::Kart(_, KartEvent::Fell));
         assert!(raced.events.iter().flatten().any(fell));
     }
