@@ -139,3 +139,19 @@ fn piles_hold_the_roads_and_stand_on_the_floor_or_on_the_table() {
     let floating = HOUSE.replace("held_by", "# held_by");
     assert!(Track::parse(&floating).unwrap().props().is_empty());
 }
+
+#[test]
+fn a_way_out_of_the_room_ends_at_the_first_wall_or_at_the_ceiling() {
+    let track = within(SIZE, "").unwrap();
+    let room = track.interior().unwrap();
+    let from = glam::Vec3::new(13.0, FLOOR + 3.0, 28.0);
+    for (way, far) in [
+        ([1.0, 0.0, 0.0], 200.0),
+        ([-1.0, 0.0, 0.0], 67.0),
+        ([0.0, 1.0, 0.0], 80.0),
+        ([0.0, 0.0, -1.0], 180.0),
+        ([0.0, 0.8, 0.6], 100.0),
+    ] {
+        assert!((room.exit(from, way.into()) - far).abs() < 1e-3, "{way:?}");
+    }
+}

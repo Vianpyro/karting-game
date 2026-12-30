@@ -182,6 +182,16 @@ impl Interior {
         FLOOR + self.height
     }
 
+    /// How far a point of the room is from the walls or the ceiling, this way.
+    pub fn exit(&self, from: Vec3, way: Vec3) -> f32 {
+        let ([west, north], [east, south]) = (self.from, self.to);
+        let low = Vec3::new(west, FLOOR, north);
+        let high = Vec3::new(east, self.ceiling(), south);
+        // A way along a wall never meets it.
+        let sides = ((low - from) / way).max((high - from) / way);
+        sides.min_element()
+    }
+
     pub(crate) fn holds<const N: usize>(&self, points: [Vec2; N], top: f32) -> bool {
         let (from, to) = (Vec2::from(self.from), Vec2::from(self.to));
         let is_inside = |at: &Vec2| at.cmpge(from).all() && at.cmple(to).all();
