@@ -1,0 +1,141 @@
+#![allow(clippy::unwrap_used)]
+
+use glam::Vec3Swizzles;
+use track::{FLOOR, ObjectKind, OpeningKind, RoomSide, SLAB, Track, TrackError};
+
+const HOUSE: &str = include_str!("../../../tracks/house.toml");
+
+/// The roads of the house in this room.
+fn within(size: &str, rest: &str) -> Result<Track, TrackError> {
+    let roads = HOUSE.split("\n[room]").next().unwrap();
+    Track::parse(&format!(
+        "{roads}\n[room]\n{size}\npaper = \"teal\"\n{rest}"
+    ))
+}
+
+const SIZE: &str = "from = [-54, -152]\nto = [213, 228]\nheight = 83";
+
+#[test]
+fn the_house_is_in_a_room_with_daylight() {
+    let track = Track::parse(HOUSE).unwrap();
+    let room = track.interior().unwrap();
+    assert_eq!(room.ceiling(), FLOOR + room.height);
+    let windows = |kind| room.openings.iter().filter(move |o| o.kind == kind).count();
+    assert!(windows(OpeningKind::Window) > 0 && windows(OpeningKind::Door) == 1);
+    for (wall, place) in [
+        (RoomSide::North, room.from[1]),
+        (RoomSide::East, room.to[0]),
+        (RoomSide::South, room.to[1]),
+        (RoomSide::West, room.from[0]),
+    ] {
+        assert_eq!(room.place(wall), place);
+    }
+}
+
+#[test]
+fn a_room_holds_the_whole_track() {
+    assert!(within(SIZE, "").is_ok());
+    for size in [
+        "from = [-5, -152]\nto = [213, 228]\nheight = 83",
+        "from = [-54, -152]\nto = [150, 228]\nheight = 83",
+        "from = [-54, -152]\nto = [213, 180]\nheight = 83",
+        // The highest road is 13 m above the floor, and karts jump.
+        "from = [-54, -152]\nto = [213, 228]\nheight = 14",
+        "from = [213, 228]\nto = [-54, -152]\nheight = 83",
+        "from = [-54, -152]\nto = [1100, 228]\nheight = 83",
+        "from = [-54, -152]\nto = [213, 228]\nheight = nan",
+        "from = [-54, nan]\nto = [213, 228]\nheight = 83",
+    ] {
+        assert_eq!(within(size, "").err(), Some(TrackError::Room), "{size}");
+    }
+}
+
+#[test]
+fn objects_stay_in_the_room() {
+    let row =
+        |x: f32| format!("[[objects]]\nkind = \"cube\"\npaint = \"red\"\nat = [[{x}, 0, 0, 4]]");
+    assert!(within(SIZE, &row(-51.9)).is_ok());
+    assert!(within(SIZE, &row(-52.1)).is_err());
+}
+
+#[test]
+fn openings_fit_in_their_wall_beside_each_other() {
+    let openings = |all: &str| within(SIZE, &format!("openings = [{all}]"));
+    let window = |at: f32, width: f32, from: f32, to: f32| {
+        format!(
+            "{{ kind = \"window\", wall = \"west\", at = {at}, width = {width}, from = {from}, to = {to} }}"
+        )
+    };
+    let sound = window(0.0, 40.0, 20.0, 60.0);
+    assert!(openings(&sound).is_ok());
+    for wrong in [
+        window(-140.0, 40.0, 20.0, 60.0),
+        window(215.0, 40.0, 20.0, 60.0),
+        window(0.0, 0.0, 20.0, 60.0),
+        window(0.0, 40.0, 60.0, 20.0),
+        window(0.0, 40.0, -1.0, 60.0),
+        window(0.0, 40.0, 20.0, 83.0),
+        window(f32::NAN, 40.0, 20.0, 60.0).to_lowercase(),
+    ] {
+        assert_eq!(openings(&wrong).err(), Some(TrackError::Room), "{wrong}");
+    }
+    let beside = |at: f32| openings(&format!("{sound}, {}", window(at, 40.0, 20.0, 60.0)));
+    assert!(beside(40.0).is_ok() && beside(39.0).is_err());
+    assert!(openings(&format!("{sound}, {}", sound.replace("west", "east"))).is_ok());
+}
+
+#[test]
+fn lamps_are_in_the_room_with_a_sound_power() {
+    let lamp = |at: &str, radius: f32, power: f32| {
+        within(
+            SIZE,
+            &format!(
+                "lights = [{{ at = {at}, radius = {radius}, power = {power}, tint = \"cold\" }}]"
+            ),
+        )
+    };
+    let track = lamp("[10, 40, 20]", 2.0, 900.0).unwrap();
+    let light = track.interior().unwrap().lights[0];
+    assert_eq!(light.position().to_array(), [10.0, FLOOR + 40.0, 20.0]);
+    for refused in [
+        lamp("[-60, 40, 20]", 2.0, 900.0),
+        lamp("[10, 90, 20]", 2.0, 900.0),
+        lamp("[10, -1, 20]", 2.0, 900.0),
+        lamp("[10, 40, 20]", 6.0, 900.0),
+        lamp("[10, 40, 20]", 2.0, 20_000.0),
+    ] {
+        assert_eq!(refused.err(), Some(TrackError::Room));
+    }
+}
+
+#[test]
+fn piles_hold_the_roads_and_stand_on_the_floor_or_on_the_table() {
+    let track = Track::parse(HOUSE).unwrap();
+    let table = track.objects().iter().find(|o| o.kind == ObjectKind::Table);
+    let table = table.unwrap();
+    assert!((40..90).contains(&track.props().len()));
+    let roads = || [track.samples()].into_iter().chain(track.forks()).flatten();
+    let mut on_the_table = 0;
+    for prop in track.props() {
+        let top = prop.foot.y + prop.height;
+        let above = roads().filter(|s| {
+            s.position.xz().distance(prop.foot.xz()) < 3.0 && s.position.y > prop.foot.y
+        });
+        let gap = above
+            .map(|s| s.position.y - SLAB - top)
+            .fold(f32::MAX, f32::min);
+        assert!((-0.3..2.5).contains(&gap), "{prop:?} {gap}");
+        assert!(
+            prop.foot.y == FLOOR || prop.foot.y == table.top(),
+            "{prop:?}"
+        );
+        on_the_table += usize::from(prop.foot.y > FLOOR);
+        for other in track.props() {
+            let apart = other.foot.xz().distance(prop.foot.xz());
+            assert!(other == prop || apart > 4.0, "{prop:?} {other:?}");
+        }
+    }
+    assert!((1..15).contains(&on_the_table), "{on_the_table}");
+    let floating = HOUSE.replace("held_by", "# held_by");
+    assert!(Track::parse(&floating).unwrap().props().is_empty());
+}

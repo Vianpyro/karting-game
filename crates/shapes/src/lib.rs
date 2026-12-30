@@ -181,7 +181,8 @@ mod tests {
     fn built_and_bare() -> [Track; 2] {
         let bare = HOUSE
             .replace(", cover = \"tunnel\"", "")
-            .replace(", left = \"wall\"", "");
+            .replace(", left = \"books\"", "")
+            .replace(", left = \"shelf\"", "");
         [HOUSE, &bare].map(|source| Track::parse(source).unwrap())
     }
 
@@ -262,7 +263,7 @@ mod tests {
     #[test]
     fn a_sound_meets_the_floor_and_the_objects_on_it() {
         let source = "[[objects]]\nkind = \"reel\"\npaint = \"red\"\nat = [[300, 40, 0, 12]]";
-        let bare = HOUSE.split("\n[[objects]]").next().unwrap();
+        let bare = HOUSE.split("\n[room]").next().unwrap();
         let track = Track::parse(&format!("{bare}\n{source}")).unwrap();
         let space = Space::new(solids(&track));
         let fall = |x: f32, z: f32| {

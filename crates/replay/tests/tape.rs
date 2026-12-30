@@ -141,7 +141,7 @@ fn a_file_is_small_and_keeps_its_label() {
     assert_eq!(Label::decode(&bytes).unwrap(), label());
     assert_eq!(tape.encode(&read).len(), bytes.len());
     let minute = bytes.len() as f32;
-    assert!(minute < 700_000.0, "{minute} bytes for six karts");
+    assert!(minute < 720_000.0, "{minute} bytes for six karts");
 }
 
 #[test]

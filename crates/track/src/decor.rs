@@ -146,7 +146,7 @@ impl ObjectKind {
             Self::Crate => traits([0.95, 0.8], None, 9.0..=15.0),
             Self::Roll => traits([0.06, 0.06], None, 50.0..=66.0),
             Self::Frame => traits([0.4, 0.04], None, 14.0..=28.0),
-            Self::Plant => traits([0.42, 0.42], None, 22.0..=36.0),
+            Self::Plant => traits([0.32, 0.32], None, 22.0..=36.0),
             Self::Lamp => traits([0.16, 0.16], None, 48.0..=56.0),
             Self::Table => traits([2.4, 3.1], Some([2.4, 3.1]), 9.0..=14.0),
             Self::Sofa => traits([1.3, 0.56], None, 26.0..=30.0),
@@ -178,7 +178,7 @@ impl ObjectKind {
 pub enum Pose {
     #[default]
     Standing,
-    /// On its side.
+    /// On its largest side.
     Lying,
 }
 
@@ -223,6 +223,13 @@ impl Room {
         [aside + ahead, aside - ahead, -aside - ahead, ahead - aside].map(|to| self.at + to)
     }
 
+    /// Quick to tell, unlike whether it meets the road there or what stands beside it.
+    pub(crate) fn is_near(&self, road: &Sample) -> bool {
+        const WIDEST: f32 = 20.0;
+        let away = self.half.length() + WIDEST;
+        self.at.distance_squared(road.position.xz()) < away * away
+    }
+
     /// Both are convex, so one of their sides separates them when they are apart.
     pub(crate) fn meets(&self, other: &Self) -> bool {
         let [low, high] = [self.heights, other.heights];
@@ -256,7 +263,7 @@ impl Object {
         let half = self.kind.traits().half * self.size;
         match self.pose {
             Pose::Standing => (half, self.size),
-            Pose::Lying => (Vec2::new(self.size / 2.0, half.y), 2.0 * half.x),
+            Pose::Lying => (Vec2::new(half.x, self.size / 2.0), 2.0 * half.y),
         }
     }
 
@@ -519,7 +526,11 @@ impl Track {
 
     fn is_on_road(&self, room: &Room) -> bool {
         let mut roads = std::iter::once(self.samples()).chain(self.forks());
-        roads.any(|road| road.iter().step_by(COARSE).any(|s| room.meets(&around(s))))
+        roads.any(|road| {
+            road.iter()
+                .step_by(COARSE)
+                .any(|s| room.is_near(s) && room.meets(&around(s)))
+        })
     }
 
     fn is_in_wall(&self, object: &Object, room: &Room) -> bool {
@@ -536,7 +547,10 @@ impl Track {
                 heights: [bottom, s.position.y + height],
             })
         };
-        let along = |way, from, to| self.stretch(way, from, to).step_by(COARSE);
+        let along = |way, from, to| {
+            let road = self.stretch(way, from, to).step_by(COARSE);
+            road.filter(|s| room.is_near(s))
+        };
         let is_in_wall = self.walls().iter().any(|wall| {
             along(wall.way, wall.from, wall.to)
                 .any(|s| stands(s, wall.beside(s), wall.thickness, wall.height))
@@ -614,5 +628,52 @@ impl Lots {
     pub(crate) fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
         from.get((self.draw() % from.len().max(1) as u64) as usize)
             .copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turned_boxes_meet_only_where_they_touch() {
+        let room = |x: f32, turn: f32, heights: [f32; 2]| Room {
+            at: Vec2::new(x, 0.0),
+            ahead: Vec2::from_angle(turn.to_radians()),
+            half: Vec2::new(1.0, 2.0),
+            heights,
+        };
+        let low = [0.0, 1.0];
+        let here = room(0.0, 90.0, low);
+        // Its half is 1 m wide towards the other one, which shows a side or a corner.
+        assert!(here.meets(&room(1.9, 90.0, low)) && !here.meets(&room(2.1, 90.0, low)));
+        assert!(here.meets(&room(2.9, 0.0, low)) && !here.meets(&room(3.1, 0.0, low)));
+        assert!(here.meets(&room(3.0, 45.0, low)) && !here.meets(&room(3.2, 45.0, low)));
+        assert!(!here.meets(&room(0.0, 0.0, [1.0, 2.0])));
+        assert!(here.meets(&room(0.0, 0.0, [0.9, 2.0])));
+    }
+
+    #[test]
+    fn what_a_brush_lays_never_overlaps() {
+        let house = include_str!("../../../tracks/house.toml");
+        let track = Track::parse(house).unwrap();
+        let brush = Brush {
+            kinds: &ObjectKind::ALL,
+            paints: &Paint::ALL,
+            reach: 15.0,
+            gap: 1.0,
+        };
+        let laid = track.brushed(
+            &brush,
+            &[Vec2::new(-45.0, 200.0), Vec2::new(200.0, -140.0)],
+            7,
+        );
+        assert!(laid.len() > 20, "{}", laid.len());
+        let all: Vec<_> = track.objects().iter().chain(&laid).collect();
+        for (i, one) in all.iter().enumerate().skip(track.objects().len()) {
+            let room = one.room();
+            assert!(all[..i].iter().all(|other| !other.room().meets(&room)));
+            assert!(track.props().iter().all(|prop| !prop.room().meets(&room)));
+        }
     }
 }

@@ -23,6 +23,7 @@ use crate::matter::{Grains, Matter};
 use crate::on_screen::{OnScreen, Seen};
 use crate::settings::{Look, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
+use crate::tiles::tiles;
 use crate::views::Chase;
 use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
@@ -232,7 +233,7 @@ type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 pub(crate) struct Plan {
     distance: Color,
     casts: Casts,
-    ground: Mesh,
+    ground: Vec<Mesh>,
     bulbs: Option<Mesh>,
     pad: Mesh,
     pads: Vec<Transform>,
@@ -281,7 +282,7 @@ impl Plan {
             map: chart.draw(track),
             distance: dress.distance,
             casts: Casts::new(look, dress.light, casters, silhouettes(look)),
-            ground,
+            ground: tiles(&ground),
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(PAD.into(), dress.boost),
             pads: pads.collect(),
@@ -335,9 +336,11 @@ impl Plan {
             .id();
         let within = ChildOf(set);
         let sieve = MeshMaterial3d(toys.add(shadows.sieve()));
-        commands.spawn((within.clone(), shadows.scenery(toys)));
+        for tile in shadows.scenery(toys) {
+            commands.spawn((within.clone(), tile));
+        }
         commands.insert_resource(shadows);
-        for mesh in iter::once(self.ground).chain(self.bulbs) {
+        for mesh in self.ground.into_iter().chain(self.bulbs) {
             commands.spawn((within.clone(), Mesh3d(keep(mesh)), toy.clone()));
         }
         let pad = Mesh3d(keep(self.pad));
@@ -638,7 +641,7 @@ fn carried(shape: Mesh, number: usize, height: f32) -> Mesh {
 }
 
 /// Cut in patches small enough for the light worked out at their corners.
-fn cuboid(solid: &Solid, coat: Coat) -> Mesh {
+fn cuboid(solid: &Solid, coat: Coat, patch: f32) -> Mesh {
     let mut quads = Quads::default();
     for axis in 0..3 {
         for side in [-1.0, 1.0] {
@@ -654,7 +657,7 @@ fn cuboid(solid: &Solid, coat: Coat) -> Mesh {
                 (up, right)
             };
             let half = Vec2::new(right.abs().dot(solid.half), up.abs().dot(solid.half));
-            let steps = (2.0 * half / PATCH).ceil().max(Vec2::ONE);
+            let steps = (2.0 * half / patch).ceil().max(Vec2::ONE);
             let point = |x: f32, y: f32| {
                 let across = Vec2::new(x, y) / steps * 2.0 * half - half;
                 let at = normal * solid.half + right * across.x + up * across.y;

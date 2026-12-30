@@ -19,6 +19,8 @@ const COATS: [f32; 2] = [0.024, 0.036];
 const EDGE: f32 = KERB + LINE + 0.4;
 /// Between two corners of paint along a road, which bends.
 const STEP: f32 = 0.5;
+/// Between two corners of furniture.
+const LARGE: f32 = 5.0;
 
 /// Everything that is built or laid, but the roads.
 pub(super) fn standing(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> {
@@ -36,8 +38,8 @@ pub(super) fn fixed(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> 
 
 fn built(Block { solid, kind }: &Block, dress: &Dress) -> Vec<Mesh> {
     match kind {
-        Kind::Tunnel => vec![cuboid(solid, dress.tunnel)],
-        Kind::Wall(Masonry::Plaster) => vec![cuboid(solid, dress.wall)],
+        Kind::Tunnel => vec![cuboid(solid, dress.tunnel, PATCH)],
+        Kind::Wall(Masonry::Plaster) => vec![cuboid(solid, dress.wall, PATCH)],
         Kind::Wall(made_of) => facing(solid, *made_of)
             .iter()
             .map(|part| draw(part, dress))
@@ -47,7 +49,7 @@ fn built(Block { solid, kind }: &Block, dress: &Dress) -> Vec<Mesh> {
 
 fn draw(Part { form, stuff }: &Part, dress: &Dress) -> Mesh {
     match form {
-        Form::Straight(solid) => cuboid(solid, coat(*stuff, dress)),
+        Form::Straight(solid) => cuboid(solid, coat(*stuff, dress), LARGE),
         Form::Turned(part) => turned(part, coat(*stuff, dress)),
     }
 }
@@ -78,7 +80,10 @@ fn turned(part: &Turned, coat: Coat) -> Mesh {
     const FACETS: u32 = 8;
     let [bottom, top] = part.outline;
     let mut quads = Quads::default();
-    let angle = |side: f32| side / part.sides as f32 * TAU;
+    let widest = bottom.x.max(top.x);
+    // Small ones look round with less.
+    let sides = part.sides.min(12 + (4.0 * widest) as u32);
+    let angle = |side: f32| side / sides as f32 * TAU;
     let out = |side: f32| {
         let (sin, cos) = angle(side).sin_cos();
         Vec3::new(sin, 0.0, cos)
@@ -86,10 +91,9 @@ fn turned(part: &Turned, coat: Coat) -> Mesh {
     let slope = Vec2::new(top.y - bottom.y, bottom.x - top.x).normalize_or(Vec2::X);
     let normal = |side: f32| part.turn * (out(side) * slope.x + Vec3::Y * slope.y);
     let point = |side: f32, at: Vec2| part.foot + part.turn * (out(side) * at.x + Vec3::Y * at.y);
-    let widest = bottom.x.max(top.x);
-    let rows = (bottom.distance(top) / PATCH).ceil().max(1.0) as u32;
+    let rows = (bottom.distance(top) / LARGE).ceil().max(1.0) as u32;
     let row = |n: u32| bottom.lerp(top, n as f32 / rows as f32);
-    for side in 0..part.sides {
+    for side in 0..sides {
         let ends = [side as f32, (side + 1) as f32];
         let normals = if part.sides > FACETS {
             ends.map(normal)
