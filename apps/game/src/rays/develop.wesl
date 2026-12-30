@@ -150,7 +150,7 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         let kept = clamp(known.rgb, mean - sure, mean + sure);
         let moved = abs(brightness(kept) - brightness(known.rgb)) / max(brightness(mean), 0.01);
         length = max(min(length, 6.0), length * (1.0 - saturate(moved)));
-        known = vec4(mix(known.rgb, kept, 0.5), known.a);
+        known = vec4(kept, known.a);
     }
     let fresh = 1.0 / length;
     var moment = mix(known_square, square, fresh);

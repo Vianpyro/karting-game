@@ -372,7 +372,7 @@ fn hang(
             .insert((Traced(board), MeshMaterial3d(light)));
     }
     /// How much brighter the sky is than its window looks.
-    const SKYLIGHT: f32 = 16.0;
+    const SKYLIGHT: f32 = 48.0;
     for (entity, lantern) in &lanterns {
         let color = dress.light.lamps * lantern.power / lantern.radius.powi(2);
         let ball = Sphere::new(lantern.radius)
@@ -551,8 +551,8 @@ fn equip(
         Msaa::Off,
         CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
         SolariLighting {
-            // Finds the few lamps that matter among thousands.
-            restir: true,
+            // Neighbours that share their lamps leave clouds the filter cannot smooth.
+            restir: false,
             ..default()
         },
         develop::Developed,
