@@ -12,7 +12,7 @@ use protocol::room::{RaceView, StageView};
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Playback, Recording, Setup, Tape};
-use sim::{Body, Event, Governance, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tick, Tuning};
+use sim::{Body, Event, Governance, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tick};
 
 use crate::Screen;
 use crate::choice::{self, Offer};
@@ -147,10 +147,15 @@ struct Live {
 }
 
 impl Driving {
+    /// Reads the track of the race again.
+    #[cfg(test)]
     pub(crate) fn live(view: &RaceView, recorded: bool) -> Option<Self> {
-        let setup = Setup::new(&view.track, view.grid.clone(), Tuning::default());
-        let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
-        let setup = setup.ok()?;
+        let setup = Setup::new(&view.track, view.grid.clone(), sim::Tuning::default());
+        Self::begun(setup.ok()?, view, recorded)
+    }
+
+    /// `setup` is what the race starts from.
+    fn begun(setup: Setup, view: &RaceView, recorded: bool) -> Option<Self> {
         let first = usize::from(view.first);
         let karts = first..first + usize::from(view.karts);
         if karts.end > setup.grid().get() {
@@ -400,7 +405,12 @@ fn begin(
         table.refresh();
     }
     let recorded = table.is_home();
-    match table.race().and_then(|race| Driving::live(race, recorded)) {
+    let driving = table.race().and_then(|race| {
+        let setup = table.setup(race);
+        let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
+        Driving::begun(setup.ok()?, race, recorded)
+    });
+    match driving {
         Some(driving) => commands.insert_resource(driving),
         None => next.set(Screen::Lobby),
     }
@@ -562,7 +572,7 @@ fn follow(
 #[allow(clippy::unwrap_used)]
 pub(crate) mod tests {
     use input::Pedal;
-    use sim::{GridSize, Tick};
+    use sim::{GridSize, Tick, Tuning};
 
     use super::*;
 
