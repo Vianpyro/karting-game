@@ -30,11 +30,9 @@ A track file ends with a room, objects and strokes, which are all optional. A ka
 
 A room has four walls, a ceiling, windows, doors and lamps. Windows and lamps are described by what light they give (place, size, power, warm or cold), apart from their look, for the lighting to come. The room must hold every road. The walls cast no shadow, or the sun would never come in.
 
-A road names what holds it up: piles of books, cubes, cartons or board games. The game puts a pile under it at uneven distances, wherever there is room, from the floor, a landing, a table or a desk up to the road. A wall beside a road is plain, a row of books or the side of a bookcase. A tunnel is a long carton, a shoe box painted as a ghost train or a cupboard, open at both ends.
+A road names what holds it up: piles of books, cubes or cartons. The game puts a pile under it at uneven distances, wherever there is room, from the floor or from a table up to the road. A wall beside a road is plain, a row of books or the side of a bookcase. A tunnel is a long carton, open at both ends.
 
-A storey is a landing or a flight of stairs, solid down to the floor, with a carpet and banisters on the sides that ask for one. Objects and piles stand on it. The real steps of a house would be too steep for a road, so these are lower and deeper. A track has at most 32 storeys.
-
-An object is a toy, a stall of a funfair, something from a kitchen or a desk, a carton, or a piece of furniture: 31 kinds in all. It has one of eight colours, a place, a turn and a height of 0.3 to 90 m. It stands or lies on its side, on the floor or on the object below it. The colours look different in each look (#adr("0027")). `crates/shapes` says which parts each object is made of. The game draws these parts, and sounds, light and cameras meet boxes that fit inside them.
+An object is a toy, something from a kitchen or a desk, a carton, or a piece of furniture: 19 kinds in all. It has one of eight colours, a place, a turn and a height of 0.3 to 90 m. It stands or lies on its side, on the floor or on the object below it. The colours look different in each look (#adr("0027")). `crates/shapes` says which parts each object is made of. The game draws these parts, and sounds, light and cameras meet boxes that fit inside them.
 
 An object that touches a road, a wall or a tunnel makes the file invalid. It may stand under a road that is high enough. Karts never touch an object.
 
@@ -46,11 +44,11 @@ A track has at most 800 objects, 200 strokes and 10 km of paint. These are check
 
 === Consequences
 
-- The formula is gone. The three tracks are decorated by hand and with the brush. A test refuses two objects that mirror each other.
+- The formula is gone. The house is decorated by hand and with the brush. The roller coaster and the stairs only have paint until each gets its own room. A test refuses two objects of the house that mirror each other.
 - The version of the rooms and the formats of the recordings and of the tapes go up, since older games cannot read a decorated track. The server has to be updated with the game. Tapes of the earlier formats are still read.
 - Paint on a road moves with it when a piece is added before it. The editor will have to shift it.
 - Until the editor exists, `cargo run -p track --example brush` prints the rows of a brush.
 
 #validation("V-0050")[
-  The owner finds each track rich and coherent, in the light and in the dark theme, and sees no void around it. On the target PC, a race on each track keeps the frame rate of ADR-0019.
+  The owner finds the house rich and coherent, in the light and in the dark theme, and sees no void around it. On the target PC, a race on the house keeps the frame rate of ADR-0019.
 ]
