@@ -189,10 +189,14 @@ fn hue(heat: u32) -> vec3<f32> {
     return vec3(1.0, 0.75, 0.42);
 }
 
-/// Light adds to what is behind. `core` is the part of it that is white.
+/// The same colour, close to white.
+fn hot(heat: u32) -> vec3<f32> { return pow(hue(heat), vec3(0.25)); }
+
+/// Light adds to what is behind. `core` is the hottest part of it, white only at its brightest.
 fn shining(in: Particle, light: f32, core: f32) -> vec4<f32> {
     if light + core < 0.01 { discard; }
-    return vec4(hue(in.heat) * light + vec3(core), min(0.35 * light + 0.6 * core, 1.0));
+    let hottest = mix(hot(in.heat), vec3(1.0), core * core);
+    return vec4(hue(in.heat) * light + hottest * core, min(0.35 * light + 0.6 * core, 1.0));
 }
 
 /// A needle, pointed at both ends, that twinkles.
@@ -256,7 +260,7 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
     return spark(in);
 }
 
-/// Clouds cut out of paper plain diamonds and broken lines, which cost next to nothing.
+/// Clouds cut out of paper, plain diamonds and broken lines, which cost next to nothing.
 @if(FLAT)
 @fragment
 fn fragment(in: Particle) -> @location(0) vec4<f32> {
@@ -271,7 +275,7 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
     }
     if in.paint == BOLT {
         if away_from_bolt(in) > 0.2 * (1.0 - in.life.x) { discard; }
-        return vec4(mix(hue(in.heat), vec3(1.0), 0.5), 1.0);
+        return vec4(hot(in.heat), 1.0);
     }
     if in.paint == GLOW {
         let away = length(in.place) / (reach(in) * (1.0 - 0.5 * in.life.x));
