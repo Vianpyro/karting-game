@@ -894,6 +894,7 @@ mod tests {
     const PLAY: Front = Front::Tiles(Tile::Play);
     const GARAGE: Front = Front::Tiles(Tile::Garage);
     const RACES: Front = Front::Tiles(Tile::Races);
+    const TRACKS: Front = Front::Tiles(Tile::Tracks);
     const SETTINGS: Front = Front::Tiles(Tile::Settings);
 
     /// What players have today.
@@ -982,7 +983,10 @@ mod tests {
             (PLAY, Down, RACES),
             (RACES, Up, PLAY),
             (RACES, Right, GARAGE),
-            (RACES, Left, RACES),
+            (RACES, Left, TRACKS),
+            (TRACKS, Right, RACES),
+            (TRACKS, Up, PLAY),
+            (TRACKS, Left, TRACKS),
             (GARAGE, Up, CREATE),
             (GARAGE, Left, PLAY),
             (GARAGE, Down, GARAGE),
@@ -992,6 +996,8 @@ mod tests {
             (PLAY, Down, RACES),
             (RACES, Down, CREATE),
             (RACES, Up, PLAY),
+            (RACES, Left, TRACKS),
+            (TRACKS, Down, CREATE),
             (CREATE, Up, RACES),
             (CREATE, Right, JOIN),
             (JOIN, Left, CREATE),

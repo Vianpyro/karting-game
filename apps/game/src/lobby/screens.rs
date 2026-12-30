@@ -504,14 +504,18 @@ fn a_player_makes_a_track_names_it_races_on_it_and_deletes_it() {
     let (_folder, tracks) = Folder::new("made");
     let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
     app.insert_resource(tracks.clone());
+    let strike = |app: &mut App, key| {
+        press(app, key);
+        app.update();
+    };
     let front = |app: &App| app.world().resource::<Front>().clone();
     let one = |at, deed| Front::Mine(Mine::One { at, deed });
     show(&mut app, Front::Tiles(Tile::Tracks), Hand::Keyboard);
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::Enter);
     assert_eq!(front(&app), Front::Mine(Mine::List(0)));
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::Enter);
     assert_eq!(front(&app), Front::Mine(Mine::Start(0)));
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::Enter);
     assert_eq!(front(&app), one(0, Deed::Race));
     let names = || {
         let all = tracks.all().unwrap();
@@ -521,8 +525,8 @@ fn a_player_makes_a_track_names_it_races_on_it_and_deletes_it() {
     };
     assert_eq!(names(), ["Ma piste"]);
 
-    press(&mut app, KeyCode::ArrowRight);
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::ArrowRight);
+    strike(&mut app, KeyCode::Enter);
     let write = |app: &mut App, key_code, logical_key| {
         app.world_mut().write_message(KeyboardInput {
             key_code,
@@ -548,7 +552,7 @@ fn a_player_makes_a_track_names_it_races_on_it_and_deletes_it() {
             start.elapsed() < Duration::from_secs(60),
             "it is never read"
         );
-        press(&mut app, KeyCode::Enter);
+        strike(&mut app, KeyCode::Enter);
     }
     while *app.world().resource::<State<Screen>>().get() != Screen::Race {
         assert!(
@@ -571,11 +575,11 @@ fn a_player_makes_a_track_names_it_races_on_it_and_deletes_it() {
         answer: Doubt::Keep,
     });
     show(&mut app, delete, Hand::Keyboard);
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::Enter);
     assert_eq!((front(&app), names().len()), (one(0, Deed::Delete), 1));
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::ArrowRight);
-    press(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::Enter);
+    strike(&mut app, KeyCode::ArrowRight);
+    strike(&mut app, KeyCode::Enter);
     assert_eq!(
         (front(&app), names().len()),
         (Front::Mine(Mine::List(0)), 0)

@@ -43,9 +43,16 @@ impl Look {
     /// In two lines at most, whatever a player wrote.
     pub(super) fn fitted(&self, name: &str) -> String {
         let lines = self.lines(name);
-        let short = |line: &str| match line.chars().count() > self.letters {
-            true => line.chars().take(self.letters - 1).chain(['…']).collect(),
-            false => line.to_owned(),
+        let room = self.letters * LETTER;
+        let short = |line: &str| {
+            if line.chars().map(width).sum::<usize>() <= room {
+                return line.to_owned();
+            }
+            let ends = line.char_indices().scan(LETTER, |wide, (at, letter)| {
+                *wide += width(letter);
+                (*wide <= room).then_some(at + letter.len_utf8())
+            });
+            format!("{}…", &line[..ends.last().unwrap_or(0)])
         };
         lines.split('\n').map(short).collect::<Vec<_>>().join("\n")
     }
@@ -59,6 +66,18 @@ impl Look {
             }
             _ => name.to_owned(),
         }
+    }
+}
+
+/// The width of most letters, in the unit of `width`.
+const LETTER: usize = 2;
+
+/// About how wide a letter is in the font of the menus.
+fn width(letter: char) -> usize {
+    match letter {
+        'W' | 'w' | 'M' | 'm' | '@' | '%' | '…' => 4,
+        _ if letter.is_uppercase() => 3,
+        _ => LETTER,
     }
 }
 

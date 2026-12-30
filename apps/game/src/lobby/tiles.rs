@@ -246,23 +246,33 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         None,
         (Part::Opening, Shows(Pane::Tile(Tile::Play))),
         |hole| {
-            // Above the button in the corner.
             let below = Node {
-                top: auto(),
-                bottom: vmin(8),
-                justify_content: JustifyContent::Center,
-                ..cardboard::whole()
-            };
-            let corner = Node {
                 position_type: PositionType::Absolute,
+                left: vmin(1.2),
                 right: vmin(1.2),
                 bottom: vmin(1.2),
-                column_gap: vmin(2),
+                flex_direction: FlexDirection::Column,
+                row_gap: vmin(1.4),
                 ..default()
             };
-            corners(kit, hole, corner, texts);
-            hole.spawn((below, Part::Warming, Visibility::Hidden))
-                .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
+            let warming = Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            };
+            // The narrowest tile has them one above the other.
+            let corner = Node {
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::FlexEnd,
+                column_gap: vmin(2),
+                row_gap: vmin(1.2),
+                ..default()
+            };
+            hole.spawn(below).with_children(|below| {
+                below
+                    .spawn((warming, Part::Warming, Visibility::Hidden))
+                    .with_children(|warming| kit.sticker(warming, texts.warming_up, 3.8, ()));
+                corners(kit, below, corner, texts);
+            });
         },
     );
     let foot = Node {

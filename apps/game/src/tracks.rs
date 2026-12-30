@@ -338,8 +338,7 @@ pub(crate) mod tests {
     /// be.
     pub(crate) fn full(tracks: usize) -> Shelf {
         let mut images = Assets::<Image>::default();
-        let mut shelf = Shelf::default();
-        shelf.tracks = (1..=tracks)
+        let kept = (1..=tracks)
             .map(|at| {
                 let source = if at == tracks { "nothing" } else { STARTER };
                 let long = [
@@ -356,6 +355,10 @@ pub(crate) mod tests {
                 Kept { own, reading }
             })
             .collect();
+        let mut shelf = Shelf {
+            tracks: kept,
+            ..Shelf::default()
+        };
         shelf
             .readings()
             .for_each(|reading| reading.finish(&mut images));
