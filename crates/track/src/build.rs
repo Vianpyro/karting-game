@@ -51,6 +51,17 @@ pub struct Tunnel {
     pub way: Way,
     pub from: f32,
     pub to: f32,
+    #[serde(skip)]
+    pub casing: Casing,
+}
+
+/// What a tunnel is made from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Casing {
+    #[default]
+    Carton,
+    /// The ghost train of the funfair.
+    ShoeBox,
 }
 
 /// What a wall looks like.

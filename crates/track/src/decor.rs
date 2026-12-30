@@ -90,6 +90,17 @@ pub enum ObjectKind {
     Sofa,
     /// With books in it.
     Shelf,
+    Desk,
+    Chair,
+    Bed,
+    Wardrobe,
+    Pillow,
+    /// For toys.
+    Chest,
+    /// Of a funfair, like the last two.
+    Stall,
+    Wheel,
+    Carousel,
 }
 
 /// What a kind is like when it is one metre high.
@@ -103,7 +114,7 @@ struct Traits {
 }
 
 impl ObjectKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 28] = [
         Self::Cube,
         Self::Tower,
         Self::Pencil,
@@ -123,6 +134,15 @@ impl ObjectKind {
         Self::Table,
         Self::Sofa,
         Self::Shelf,
+        Self::Desk,
+        Self::Chair,
+        Self::Bed,
+        Self::Wardrobe,
+        Self::Pillow,
+        Self::Chest,
+        Self::Stall,
+        Self::Wheel,
+        Self::Carousel,
     ];
 
     fn traits(self) -> Traits {
@@ -151,6 +171,15 @@ impl ObjectKind {
             Self::Table => traits([2.4, 3.1], Some([2.4, 3.1]), 9.0..=14.0),
             Self::Sofa => traits([1.3, 0.56], None, 26.0..=30.0),
             Self::Shelf => traits([0.22, 0.085], Some([0.22, 0.085]), 40.0..=66.0),
+            Self::Desk => traits([1.1, 0.52], Some([1.1, 0.52]), 24.0..=28.0),
+            Self::Chair => traits([0.24, 0.24], None, 28.0..=31.0),
+            Self::Bed => traits([0.58, 1.2], None, 26.0..=30.0),
+            Self::Wardrobe => traits([0.36, 0.17], Some([0.36, 0.17]), 58.0..=66.0),
+            Self::Pillow => traits([2.3, 1.6], Some([1.8, 1.1]), 3.6..=5.0),
+            Self::Chest => traits([0.95, 0.51], Some([0.95, 0.5]), 14.0..=18.0),
+            Self::Stall => traits([0.5, 0.375], None, 9.0..=14.0),
+            Self::Wheel => traits([0.46, 0.15], None, 24.0..=34.0),
+            Self::Carousel => traits([0.46, 0.46], None, 14.0..=24.0),
         }
     }
 
@@ -161,7 +190,7 @@ impl ObjectKind {
 
     /// Whether a wall of the road can stand on it.
     fn carries_walls(self) -> bool {
-        matches!(self, Self::Table)
+        matches!(self, Self::Table | Self::Desk)
     }
 
     /// Whether it looks as if it could have fallen there.

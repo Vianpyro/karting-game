@@ -1,12 +1,12 @@
 //! What is fixed to a room and to the roads, beyond what holds them.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
 use sound::Solid;
 use track::{
-    FLOOR, HEADROOM, Interior, Light, ObjectKind, Opening, OpeningKind, Paint, RoomSide, Sample,
-    TUNNEL_SIDE, Track, VERGE,
+    Casing, FLOOR, HEADROOM, Interior, Light, ObjectKind, Opening, OpeningKind, Paint, RoomSide,
+    Sample, TUNNEL_SIDE, Track, VERGE,
 };
 
 use crate::objects::{Form, Part, Stuff, UPRIGHT, Workbench};
@@ -180,37 +180,114 @@ fn lamp(track: &Track, room: &Interior, light: &Light) -> Vec<Part> {
     bench.parts
 }
 
-/// What makes each tunnel a long carton: flaps, tape and a label.
-pub fn cartons(track: &Track) -> Vec<Part> {
-    track
-        .tunnels()
-        .iter()
-        .flat_map(|tunnel| {
-            let road: Vec<_> = track
-                .stretch(tunnel.way, tunnel.from, tunnel.to)
-                .copied()
-                .collect();
-            let mut parts = Vec::new();
-            for piece in stepped(pieces(&road)) {
-                let up = piece.turn * Vec3::Y;
-                let half = Vec3::new(1.1, SLAB / 2.0 + 0.08, piece.half.z + 0.01);
-                parts.push(Part {
-                    form: Form::Straight(Solid {
-                        centre: piece.centre + up * (HEADROOM + SLAB),
-                        half,
-                        ..piece
-                    }),
-                    stuff: Stuff::Tape,
-                });
-            }
-            let ends = [(road.first(), -1.0, 0.0), (road.last(), 1.0, 0.25)];
-            for (end, way, more) in ends {
-                parts.extend(end.into_iter().flat_map(|end| flaps(end, way, more)));
-            }
-            parts.extend(road.get(road.len() / 2).into_iter().flat_map(label));
-            parts
-        })
-        .collect()
+/// What makes each tunnel more than two walls and a roof.
+pub fn casings(track: &Track) -> Vec<Part> {
+    let dressed = track.tunnels().iter().flat_map(|tunnel| {
+        let stretch = track.stretch(tunnel.way, tunnel.from, tunnel.to);
+        let road: Vec<_> = stretch.copied().collect();
+        match tunnel.casing {
+            Casing::Carton => carton(&road),
+            Casing::ShoeBox => shoe_box(&road),
+        }
+    });
+    dressed.collect()
+}
+
+/// Flaps, tape and a label.
+fn carton(road: &[Sample]) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for piece in stepped(pieces(road)) {
+        let up = piece.turn * Vec3::Y;
+        let half = Vec3::new(1.1, SLAB / 2.0 + 0.08, piece.half.z + 0.01);
+        parts.push(Part {
+            form: Form::Straight(Solid {
+                centre: piece.centre + up * (HEADROOM + SLAB),
+                half,
+                ..piece
+            }),
+            stuff: Stuff::Tape,
+        });
+    }
+    let ends = [(road.first(), -1.0, 0.0), (road.last(), 1.0, 0.25)];
+    for (end, way, more) in ends {
+        parts.extend(end.into_iter().flat_map(|end| flaps(end, way, more)));
+    }
+    parts.extend(road.get(road.len() / 2).into_iter().flat_map(label));
+    parts
+}
+
+/// A lid, and a monster above each way in.
+fn shoe_box(road: &[Sample]) -> Vec<Part> {
+    const RIM: f32 = 1.1;
+    const LID: Stuff = Stuff::Card(Paint::Orange);
+    let mut parts = Vec::new();
+    for piece in stepped(pieces(road)) {
+        let side = piece.half.x + TUNNEL_SIDE / 2.0 + 0.3;
+        let top = HEADROOM + 1.5 * SLAB;
+        let mut lay = |middle: Vec3, half: Vec3| {
+            let centre = piece.centre + piece.turn * middle;
+            let form = Form::Straight(Solid {
+                centre,
+                half,
+                ..piece
+            });
+            parts.push(Part { form, stuff: LID });
+        };
+        let long = piece.half.z;
+        lay(Vec3::Y * (top + 0.1), Vec3::new(side + 0.1, 0.12, long));
+        for way in [-1.0, 1.0] {
+            let rim = Vec3::new(way * side, top - RIM / 2.0, 0.0);
+            lay(rim, Vec3::new(0.12, RIM / 2.0, long));
+        }
+    }
+    for (end, way) in [(road.first(), -1.0), (road.last(), 1.0)] {
+        parts.extend(end.into_iter().flat_map(|end| monster(end, way)));
+    }
+    parts
+}
+
+fn monster(end: &Sample, way: f32) -> Vec<Part> {
+    const TEETH: usize = 9;
+    const TALL: f32 = 2.6;
+    let turn = Quat::from_mat3(&glam::Mat3::from_cols(
+        -end.right * way,
+        end.up(),
+        end.forward * way,
+    ));
+    let foot = end.position + end.up() * (HEADROOM + SLAB / 2.0);
+    let mut bench = Workbench::new(foot, turn, 1.0);
+    let half = end.half_width + VERGE + TUNNEL_SIDE + 0.5;
+    let face = Vec3::new(0.0, TALL, 0.15);
+    bench.cut(
+        Stuff::Card(Paint::Green),
+        face,
+        Vec3::new(half, TALL, 0.2),
+        0.0,
+    );
+    // They stop above the road, where nobody can touch them.
+    for n in 0..TEETH {
+        let x = ((n as f32 + 0.5) / TEETH as f32 * 2.0 - 1.0) * half * 0.8;
+        let tooth = Vec3::new(x, 0.75, 0.3);
+        let point = Quat::from_rotation_z(FRAC_PI_4);
+        bench.lean(Stuff::Paper, tooth, Vec3::new(0.52, 0.52, 0.12), point);
+    }
+    let gum = Vec3::new(half * 0.86, 0.35, 0.16);
+    bench.cut(Stuff::Card(Paint::Red), Vec3::new(0.0, 1.2, 0.33), gum, 0.0);
+    let facing = Quat::from_rotation_x(FRAC_PI_2);
+    // One eye is wider than the other, and both look at who comes.
+    for (x, wide) in [(-0.42, 1.35), (0.38, 1.0)] {
+        let eye = Vec3::new(x * half, 3.4, 0.3);
+        bench.spin(Stuff::Paper, 24, (eye, facing), [(wide, 0.0), (wide, 0.2)]);
+        let pupil = eye + Vec3::new(0.0, -0.3 * wide, 0.2);
+        let radius = 0.45 * wide;
+        bench.spin(
+            Stuff::Tea,
+            16,
+            (pupil, facing),
+            [(radius, 0.0), (radius, 0.1)],
+        );
+    }
+    bench.parts
 }
 
 /// Four of them, open wider by `more`. The one below is flat under the road.

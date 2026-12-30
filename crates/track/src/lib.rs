@@ -14,7 +14,7 @@ mod road;
 mod track;
 
 pub use barrier::{Barrier, WayOut};
-pub use build::{Masonry, Tunnel, Wall};
+pub use build::{Casing, Masonry, Tunnel, Wall};
 pub use catalog::{Catalog, CatalogError, Cup, CupId, Drafts, Entry, Name, Release, TrackId};
 pub use decor::{Brush, Object, ObjectKind, Paint, Pose, Stroke, Surface};
 pub use interior::{Interior, Light, Opening, OpeningKind, RoomSide, Tint};

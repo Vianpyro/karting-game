@@ -14,6 +14,8 @@ pub enum PropKind {
     Books,
     Cubes,
     Cartons,
+    /// Boxes of board games.
+    Games,
 }
 
 /// A pile that reaches the bottom of a road.
@@ -36,11 +38,14 @@ const GAPS: [f32; 2] = [9.0, 17.0];
 const LEAST: f32 = 0.4;
 
 impl PropKind {
+    pub const ALL: [Self; 4] = [Self::Books, Self::Cubes, Self::Cartons, Self::Games];
+
     fn half(self) -> Vec2 {
         match self {
             Self::Books => Vec2::new(4.6, 3.2),
             Self::Cubes => Vec2::new(2.2, 2.2),
             Self::Cartons => Vec2::new(5.4, 3.6),
+            Self::Games => Vec2::new(5.4, 3.6),
         }
     }
 }

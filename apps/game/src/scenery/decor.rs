@@ -4,9 +4,9 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use shapes::{
-    Block, FLOOR, Form, Kind, Part, Stuff, Turned, blocks, cartons, facing, fittings, parts, pile,
+    Block, FLOOR, Form, Kind, Part, Stuff, Turned, blocks, casings, facing, fittings, parts, pile,
 };
-use track::{Masonry, Stroke, Surface, Tint, Track, Way};
+use track::{Casing, Masonry, Paint, Stroke, Surface, Tint, Track, Way};
 
 use super::{FORK, KERB, LINE, PATCH, Quads, cuboid};
 use crate::dress::{BRASS, Coat, Dress, PAPER, TAPE, TEA};
@@ -27,7 +27,7 @@ pub(super) fn standing(track: &Track, dress: &Dress) -> impl Iterator<Item = Mes
     let built = blocks(track).flat_map(|block| built(&block, dress));
     let objects = track.objects().iter().flat_map(parts);
     let piles = track.props().iter().flat_map(pile);
-    let parts = objects.chain(piles).chain(cartons(track));
+    let parts = objects.chain(piles).chain(casings(track));
     built.chain(parts.map(|part| draw(&part, dress)))
 }
 
@@ -38,7 +38,10 @@ pub(super) fn fixed(track: &Track, dress: &Dress) -> impl Iterator<Item = Mesh> 
 
 fn built(Block { solid, kind }: &Block, dress: &Dress) -> Vec<Mesh> {
     match kind {
-        Kind::Tunnel => vec![cuboid(solid, dress.tunnel, PATCH)],
+        Kind::Tunnel(Casing::Carton) => vec![cuboid(solid, dress.tunnel, PATCH)],
+        Kind::Tunnel(Casing::ShoeBox) => {
+            vec![cuboid(solid, coat(Stuff::Card(Paint::Plum), dress), PATCH)]
+        }
         Kind::Wall(Masonry::Plaster) => vec![cuboid(solid, dress.wall, PATCH)],
         Kind::Wall(made_of) => facing(solid, *made_of)
             .iter()
@@ -67,7 +70,7 @@ fn coat(stuff: Stuff, dress: &Dress) -> Coat {
         Stuff::Tea => (TEA, Matter::Ceramic),
         Stuff::Cardboard => dress.tunnel,
         Stuff::Tape => (TAPE, Matter::Plastic),
-        Stuff::Leaf => (color(track::Paint::Green), Matter::Felt),
+        Stuff::Leaf => (color(Paint::Green), Matter::Felt),
         Stuff::Brass => (BRASS, Matter::Metal),
         Stuff::Glass => dress.glass,
         Stuff::Glow(Tint::Warm) => dress.glow[0],

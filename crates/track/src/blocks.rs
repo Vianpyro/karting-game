@@ -9,7 +9,7 @@ use glam::{IVec2, Vec2, Vec3};
 use serde::Deserialize;
 
 use crate::VERGE;
-use crate::build::{BoostPad, Gap, ItemRow, Masonry, Tunnel, Visibility, Wall};
+use crate::build::{BoostPad, Casing, Gap, ItemRow, Masonry, Tunnel, Visibility, Wall};
 use crate::decor::{Objects, Stroke, check_counts};
 use crate::interior::Interior;
 use crate::props::PropKind;
@@ -174,6 +174,16 @@ enum Lane {
 #[serde(rename_all = "lowercase")]
 enum Cover {
     Tunnel,
+    ShoeBox,
+}
+
+impl Cover {
+    fn casing(self) -> Casing {
+        match self {
+            Self::Tunnel => Casing::Carton,
+            Self::ShoeBox => Casing::ShoeBox,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -634,9 +644,16 @@ impl Laid {
             let ends = [run.start, run.end].map(|piece| self.start_of(piece));
             ends.map(|metres| track.worth(way, metres))
         };
-        for run in runs(pieces, |piece| piece.cover == Some(Cover::Tunnel)) {
-            let [from, to] = stretch(&run);
-            built.tunnels.push(Tunnel { way, from, to });
+        for cover in [Cover::Tunnel, Cover::ShoeBox] {
+            for run in runs(pieces, |piece| piece.cover == Some(cover)) {
+                let [from, to] = stretch(&run);
+                built.tunnels.push(Tunnel {
+                    way,
+                    from,
+                    to,
+                    casing: cover.casing(),
+                });
+            }
         }
         for run in runs(pieces, Piece::is_jump) {
             let [from, to] = [run.start, run.end].map(|piece| self.start_of(piece));
