@@ -214,6 +214,58 @@ fn a_brush_lays_the_same_objects_for_the_same_seed() {
 }
 
 #[test]
+fn the_groups_of_a_brush_are_as_far_apart_as_asked() {
+    let track = object("").unwrap();
+    let brush = Brush {
+        kinds: &[ObjectKind::Pencil],
+        reach: 0.0,
+        gap: 100.0,
+        ..BRUSH
+    };
+    let gesture = [-1100.0, 1100.0].map(|x| Vec2::new(x, -600.0));
+    let gaps = |seed| {
+        let laid = track.brushed(&brush, &gesture, seed);
+        let mut places: Vec<_> = laid.iter().map(|object| object.at.x).collect();
+        places.sort_by(f32::total_cmp);
+        let steps = places.windows(2).map(|pair| pair[1] - pair[0]);
+        // The pencils of a group are less than 20 m apart.
+        steps.filter(|step| *step > 20.0).collect::<Vec<_>>()
+    };
+    let gaps: Vec<_> = (0..4).flat_map(gaps).collect();
+    let within = |low: f32, high: f32| gaps.iter().filter(|gap| (low..high).contains(gap)).count();
+    // From 40 to 160 m between the first ones, which have others around them.
+    assert_eq!(within(25.0, 175.0), gaps.len(), "{gaps:?}");
+    assert!(
+        within(0.0, 75.0) > 5 && within(125.0, 200.0) > 5,
+        "{gaps:?}"
+    );
+}
+
+#[test]
+fn walls_and_tunnels_stop_objects_up_to_their_top() {
+    // A carton carries a cube that reaches over what is beside the road.
+    let stack = |piece: &str, [carton, cube]: [[f32; 2]; 2]| {
+        let pieces = vec![format!("{{ shape = \"straight\", {piece} }}"); 9].join(", ");
+        let lay = |kind: &str, on: &str, [x, size]: [f32; 2]| {
+            format!(
+                "[[objects]]\nkind = \"{kind}\"\npaint = \"red\"\n{on}at = [[{x}, -60, 0, {size}]]\n"
+            )
+        };
+        Track::parse(&format!(
+            "theme = \"test\"\n[lap]\nfrom = {{ cell = [0, 0], facing = \"north\" }}\npieces = [{pieces}]\n{}{}",
+            lay("carton", "", carton),
+            lay("cube", "on = \"top\"\n", cube),
+        ))
+    };
+    // From 8.5 to 11.5 m, 8 m high. The cube is 3 m above the road.
+    let wall = |x| stack("left = \"wall\"", [[-17.7, 10.0], [x, 4.0]]);
+    assert!(wall(-13.6).is_ok() && wall(-13.4).is_err());
+    // From 8.5 to 9.5 m, 6.6 m high with its roof. The cube is 6 m above the road.
+    let tunnel = |x| stack("cover = \"tunnel\"", [[-17.5, 13.0], [x, 4.0]]);
+    assert!(tunnel(-11.6).is_ok() && tunnel(-11.3).is_err());
+}
+
+#[test]
 fn only_what_could_fall_lies_on_its_side() {
     let track = object("").unwrap();
     let gesture = [Vec2::new(-300.0, 20.0), Vec2::new(-300.0, -60.0)];

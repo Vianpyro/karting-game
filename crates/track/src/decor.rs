@@ -710,6 +710,21 @@ mod tests {
     }
 
     #[test]
+    fn a_kart_needs_more_height_where_the_road_leans() {
+        let (sin, cos) = 0.3_f32.sin_cos();
+        let road = Sample {
+            position: Vec3::Y * 4.0,
+            forward: Vec3::NEG_Z,
+            right: Vec3::new(cos, sin, 0.0),
+            half_width: 8.0,
+        };
+        let [low, high] = around(&road).heights;
+        let lean = 10.0 * sin;
+        assert!((low - (4.0 - lean - SLAB)).abs() < 1e-4);
+        assert!((high - (4.0 + lean + HEADROOM)).abs() < 1e-4);
+    }
+
+    #[test]
     fn what_a_brush_lays_never_overlaps() {
         let house = include_str!("../../../tracks/house.toml");
         let track = Track::parse(house).unwrap();
