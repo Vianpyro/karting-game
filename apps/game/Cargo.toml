@@ -11,8 +11,6 @@ name = "karting"
 path = "src/main.rs"
 
 [features]
-# Light worked out with rays, on graphics cards that trace them. An experiment.
-raytracing = ["bevy/bevy_solari"]
 # Changing a race by hand: pause, rewind, teleport, tuning. Never in a release.
 workshop = ["bevy/bevy_dev_tools", "bevy/bevy_ui_debug", "bevy/render_dev_tools"]
 

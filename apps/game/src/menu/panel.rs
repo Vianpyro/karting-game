@@ -353,7 +353,7 @@ fn value(row: Row, settings: &Settings, texts: &Texts) -> String {
     match row {
         Row::Language => menu.language.into(),
         Row::Theme => (menu.theme)(settings.theme()).into(),
-        Row::Detail => (menu.detail)(settings.detail).into(),
+        Row::Detail => (menu.detail)(settings.detail, settings.rays()).into(),
         Row::Headlights => (menu.headlights)(settings.headlights).into(),
         Row::Inputs => (menu.inputs)(settings.inputs).into(),
         Row::SeenSounds => (menu.seen_sounds)(settings.seen_sounds).into(),

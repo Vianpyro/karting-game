@@ -138,7 +138,6 @@ pub struct Toy {
 }
 
 impl Toy {
-    #[cfg(feature = "raytracing")]
     pub(crate) fn is_only_depth(&self) -> bool {
         self.writes == Writes::Depth
     }
@@ -383,7 +382,6 @@ impl Shadows {
         }
     }
 
-    #[cfg(feature = "raytracing")]
     pub(crate) fn sun(&self) -> &Handle<ShaderBuffer> {
         &self.toy.sun
     }

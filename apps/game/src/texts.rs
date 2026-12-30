@@ -12,7 +12,7 @@ use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
     BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
-    Rate, Row, SeenSounds, SoundShapes, Theme,
+    Rate, Rays, Row, SeenSounds, SoundShapes, Theme,
 };
 use crate::versions::Late;
 
@@ -233,7 +233,7 @@ pub struct MenuTexts {
     /// The name of this language.
     pub language: &'static str,
     pub theme: fn(Theme) -> &'static str,
-    pub(crate) detail: fn(Detail) -> &'static str,
+    pub(crate) detail: fn(Detail, Rays) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
     pub seen_sounds: fn(SeenSounds) -> &'static str,
@@ -516,10 +516,12 @@ static ENGLISH: Texts = Texts {
             Theme::Light => "Light",
             Theme::Dark => "Dark",
         },
-        detail: |detail| match detail {
-            Detail::Full => "Real materials",
-            Detail::Traced => "Real materials and light, experimental",
-            Detail::Plain => "Plain colours, faster",
+        detail: |detail, rays| match (detail, rays) {
+            // Kept from another graphics card.
+            (Detail::Full, _) | (Detail::Traced, Rays::Unable) => "Real materials",
+            (Detail::Traced, Rays::FromNextStart) => "Ray tracing, once the game restarts",
+            (Detail::Traced, Rays::Ready) => "Ray tracing, experimental",
+            (Detail::Plain, _) => "Plain colours, faster",
         },
         headlights: |headlights| match headlights {
             Headlights::Everywhere => "On everything",
@@ -821,10 +823,12 @@ static FRENCH: Texts = Texts {
             Theme::Light => "Clair",
             Theme::Dark => "Sombre",
         },
-        detail: |detail| match detail {
-            Detail::Full => "Vraies matières",
-            Detail::Traced => "Vraies matières et lumière, à l’essai",
-            Detail::Plain => "Couleurs unies, plus rapide",
+        detail: |detail, rays| match (detail, rays) {
+            // Kept from another graphics card.
+            (Detail::Full, _) | (Detail::Traced, Rays::Unable) => "Vraies matières",
+            (Detail::Traced, Rays::FromNextStart) => "Ray tracing, au prochain lancement",
+            (Detail::Traced, Rays::Ready) => "Ray tracing, expérimental",
+            (Detail::Plain, _) => "Couleurs unies, plus rapide",
         },
         headlights: |headlights| match headlights {
             Headlights::Everywhere => "Sur tout",

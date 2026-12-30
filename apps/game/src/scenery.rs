@@ -21,7 +21,7 @@ use crate::dress::{BULB, Coat, Dress, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
 use crate::on_screen::{OnScreen, Seen};
-use crate::settings::{Look, Settings};
+use crate::settings::{Look, Rays, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::tiles::tiles;
 use crate::views::Chase;
@@ -231,10 +231,6 @@ type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 
 /// A lamp of the house, too high to be seen.
 #[derive(Component)]
-#[cfg_attr(
-    not(feature = "raytracing"),
-    expect(dead_code, reason = "only the rays read it so far")
-)]
 pub(crate) struct Lantern {
     pub(crate) power: f32,
     pub(crate) radius: f32,
@@ -260,10 +256,6 @@ impl Lantern {
 
 /// The sky behind a window, so low that the sun passes above.
 #[derive(Component)]
-#[cfg_attr(
-    not(feature = "raytracing"),
-    expect(dead_code, reason = "only the rays read it so far")
-)]
 pub(crate) struct Daylight {
     /// Across, then up.
     pub(crate) half: Vec2,
@@ -526,20 +518,21 @@ pub(crate) struct Shapes(VecDeque<(Handle<Mesh>, Mesh)>);
 
 impl Shapes {
     /// Bevy sends together all those of a frame, which would make it a long one.
-    pub(crate) fn deliver_some(&mut self, meshes: &mut Assets<Mesh>) {
+    pub(crate) fn deliver_some(&mut self, meshes: &mut Assets<Mesh>, rays: Rays) {
         /// In vertices. A larger shape goes alone.
         const SHARE: usize = 50_000;
+        let kept = match rays {
+            // The twins that rays meet are made from the shape.
+            Rays::Ready => RenderAssetUsages::default(),
+            // Moved there, not copied.
+            Rays::Unable | Rays::FromNextStart => RenderAssetUsages::RENDER_WORLD,
+        };
         let mut sent = 0;
         while sent < SHARE
             && let Some((handle, mut mesh)) = self.0.pop_front()
         {
             sent += mesh.count_vertices();
-            // Moved there, not copied. The twins that rays meet are made from the shape.
-            if cfg!(not(feature = "raytracing")) {
-                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
-            } else {
-                mesh.asset_usage = RenderAssetUsages::default();
-            }
+            mesh.asset_usage = kept;
             if let Err(e) = meshes.insert(&handle, mesh) {
                 error!("a shape is missing: {e}");
             }

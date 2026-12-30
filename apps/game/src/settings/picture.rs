@@ -14,13 +14,24 @@ pub enum Detail {
     Plain,
 }
 
+/// What this computer does with rays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Rays {
+    #[default]
+    Unable,
+    /// They were not chosen yet when the game opened, so that nothing of theirs is loaded.
+    FromNextStart,
+    Ready,
+}
+
 impl Detail {
-    /// Those that this version of the game can draw.
-    pub(super) const ALL: &[Self] = if cfg!(feature = "raytracing") {
-        &[Self::Full, Self::Traced, Self::Plain]
-    } else {
-        &[Self::Full, Self::Plain]
-    };
+    /// Those to choose from.
+    pub(super) fn offered(rays: Rays) -> &'static [Self] {
+        match rays {
+            Rays::Unable => &[Self::Full, Self::Plain],
+            Rays::FromNextStart | Rays::Ready => &[Self::Full, Self::Traced, Self::Plain],
+        }
+    }
 }
 
 /// The three ways to show a race. The theme and the detail choose one.

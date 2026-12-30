@@ -25,6 +25,7 @@ use game::debug::tool::Profile;
 use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
+use game::rays::RaysPlugin;
 use game::settings::{Detail, Headlights, InputDisplay, SeenSounds, Settings, SoundShapes, Theme};
 use game::table::Table;
 use game::{
@@ -94,7 +95,6 @@ fn main() {
     settings.governance = Governance::Host;
     for option in options {
         match option.as_str() {
-            #[cfg(feature = "raytracing")]
             "rays" => settings.detail = Detail::Traced,
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
@@ -112,7 +112,7 @@ fn main() {
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
                     eprintln!(
-                        "no-msaa, passes, inputs, standings, night, flat, road-lights, no-lights, sounds, hidden-sounds, shapes, or a profile: {}",
+                        "rays, no-msaa, passes, inputs, standings, night, flat, road-lights, no-lights, sounds, hidden-sounds, shapes, or a profile: {}",
                         all.join(", ")
                     );
                     std::process::exit(2);
@@ -149,6 +149,7 @@ fn main() {
         input_display::plugin,
         seen_sounds::plugin,
         debug::plugin,
+        RaysPlugin,
     ))
     .add_systems(
         FixedUpdate,
@@ -163,9 +164,6 @@ fn main() {
     )
     // The room only hears who decides once the first frame has asked for the race.
     .add_systems(Update, start.run_if(not(resource_exists::<Driving>)));
-
-    #[cfg(feature = "raytracing")]
-    app.add_plugins(game::rays::plugin);
     if let Some(profile) = profile {
         app.world_mut()
             .resource_mut::<Preferences>()

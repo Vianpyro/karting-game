@@ -182,7 +182,7 @@ impl Builder<'_, '_> {
                 camera,
                 mut shapes,
             } => {
-                shapes.deliver_some(&mut self.stock.meshes);
+                shapes.deliver_some(&mut self.stock.meshes, self.settings.rays());
                 if shapes.are_delivered() {
                     Stage::Rehearsing {
                         key,

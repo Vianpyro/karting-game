@@ -23,7 +23,7 @@ use crate::direct::Direct;
 use crate::dress::{BULB, HEADLIGHT, dress};
 use crate::matter::Matter;
 use crate::scenery::{Daylight, Lantern};
-use crate::settings::{Detail, Settings};
+use crate::settings::{Detail, Rays, Settings};
 use crate::sunlight::Toy;
 use crate::views::{View, layer_of};
 
@@ -36,7 +36,42 @@ mod grains;
 
 use develop::{Glow, Glows};
 
-pub fn plugin(app: &mut App) {
+/// Only loads the rays for a player who has chosen them, so that they change nothing for the others.
+/// Comes after the settings.
+pub struct RaysPlugin;
+
+impl Plugin for RaysPlugin {
+    fn build(&self, app: &mut App) {
+        let settings = app.world().get_resource::<Settings>();
+        if settings.is_some_and(|it| it.detail == Detail::Traced) {
+            app.add_plugins(load);
+        }
+    }
+
+    /// The graphics card is known, and the first race is not prepared yet.
+    fn finish(&self, app: &mut App) {
+        let world = app.world_mut();
+        if !world.get_resource::<RenderDevice>().is_some_and(traces) {
+            return;
+        }
+        let rays = if world.contains_resource::<Twins>() {
+            Rays::Ready
+        } else {
+            Rays::FromNextStart
+        };
+        if let Some(mut settings) = world.get_resource_mut::<Settings>() {
+            settings.find_rays(rays);
+        }
+    }
+}
+
+/// Never tried on a Mac.
+fn traces(device: &RenderDevice) -> bool {
+    let needed = SolariPlugins::required_wgpu_features();
+    cfg!(not(target_os = "macos")) && device.features().contains(needed)
+}
+
+fn load(app: &mut App) {
     app.add_plugins((SolariPlugins, develop::plugin, grains::plugin))
         // The plugins of the rays change it for every camera, and the usual one would draw no spark.
         .insert_resource(DefaultOpaqueRendererMethod::forward())
@@ -637,23 +672,17 @@ fn half(value: f32) -> u16 {
 /// has the screen for itself, and cannot go back to the usual light with the same camera.
 fn equip(
     mut commands: Commands,
-    device: Option<Res<RenderDevice>>,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
     views: Query<(Entity, &View)>,
     new: Query<(), Added<View>>,
 ) {
-    if new.is_empty() || settings.detail != Detail::Traced {
+    if new.is_empty() || (settings.detail, settings.rays()) != (Detail::Traced, Rays::Ready) {
         return;
     }
     let Ok((camera, view)) = views.single() else {
         return;
     };
-    let needed = SolariPlugins::required_wgpu_features();
-    if device.is_none_or(|it| !it.features().contains(needed)) {
-        warn!("this graphics card traces no rays");
-        return;
-    }
     let sky = images.add(sky(&settings));
     commands.entity(camera).remove::<Direct>().insert((
         Hdr,

@@ -31,7 +31,6 @@ pub mod presence;
 mod qr_code;
 pub mod race;
 pub mod races;
-#[cfg(feature = "raytracing")]
 pub mod rays;
 mod scenery;
 pub mod screening;
