@@ -35,6 +35,9 @@ const GLOW: f32 = 0.35;
 const UNSEEN: f32 = 0.9;
 const WHOLE: f32 = 3.5;
 
+/// Karts are at -1 and below. At the edge of a triangle, the light of a lamp falls a little below zero.
+const NO_KART: f32 = -0.5;
+
 /// Leaves out some pixels of a kart that others pass through, and more and more of one that comes
 /// close to the camera, evenly spread by the matrix of Bayer.
 @if(SIEVE)
@@ -54,7 +57,7 @@ fn sift(at: vec4<f32>, lamps: f32) {}
 
 /// How much a part of a kart glows. The rest of the world has no number.
 fn glow(lamps: f32) -> f32 {
-    if lamps < 0.0 {
+    if lamps < NO_KART {
         return sun.karts[u32(-lamps - 0.5)][2].w;
     }
     return 0.0;
@@ -254,11 +257,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     var lamps = in.uv_b.y;
     let glows = GLOW * glow(lamps);
     // A kart moves, and carries its number instead.
-    if lamps < 0.0 {
+    if lamps < NO_KART {
         let kart = sun.karts[u32(-lamps - 0.5)];
         open *= kart[0].w;
         lamps = kart[1].w;
     }
+    lamps = max(lamps, 0.0);
 
     let here = spot(position, flat_normal);
     let V = normalize(view.world_position - position);
