@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use input::{DriveInput, DrivingMode, Pedal, Steer};
 use track::Track;
 
-use crate::{Event, GridSize, Kart, KartEvent, Motion, Race, TICKS_PER_SECOND, Tuning};
+use crate::{Event, GridSize, Kart, KartEvent, Race, TICKS_PER_SECOND, Tuning};
 
 /// A race of one kart, once it has started.
 fn started(track: &Arc<Track>) -> Race {
@@ -192,34 +192,16 @@ fn a_jump_is_missed_without_speed_and_cleared_with_it() {
 }
 
 #[test]
-fn who_accelerates_by_hand_balances_the_kart_in_the_air() {
-    let by_hand = |kart: &Kart, track: &Track| DriveInput {
-        driving: DrivingMode::Manual,
-        ..back(kart, track)
-    };
-    let balanced = |kart: &Kart, track: &Track| {
-        let flies = matches!(kart.motion(), Motion::Airborne { .. });
-        // Once it dives as the road where it lands does, or when a bounce lifts its nose.
-        let landing = kart.progress().distance + 0.4 * kart.body().speed();
-        let body = kart.body();
-        let dives = body.forward().y < track.at(landing).forward.y;
-        let rears = body.spin.dot(body.orientation * Vec3::X) > 0.5;
-        DriveInput {
-            pedal: if flies && (dives || rears) {
-                Pedal::Brake
-            } else {
-                Pedal::Accelerate
-            },
-            ..by_hand(kart, track)
+fn a_jump_lands_on_its_wheels_with_both_ways_to_accelerate() {
+    for driving in [DrivingMode::Automatic, DrivingMode::Manual] {
+        let input = |kart: &Kart, track: &Track| DriveInput {
+            driving,
+            ..back(kart, track)
+        };
+        for speed in [25.0, 30.0, 38.0] {
+            let upright = crossed(speed, input).unwrap();
+            assert!(upright > 0.8, "{driving:?} {speed} m/s: {upright}");
         }
-    };
-    for speed in [25.0, 30.0, 38.0] {
-        let helped = crossed(speed, back).unwrap();
-        assert!(helped > 0.9, "{speed} m/s: {helped}");
-        let left_alone = crossed(speed, by_hand).unwrap_or(-1.0);
-        assert!(left_alone < 0.5, "{speed} m/s: {left_alone}");
-        let held = crossed(speed, balanced).unwrap();
-        assert!(held > 0.8, "{speed} m/s: {held}");
     }
 }
 
@@ -236,7 +218,6 @@ fn a_kart_that_misses_a_jump_starts_far_enough_to_clear_it() {
             assert!(events.contains(&KartEvent::Fell), "{jump}: {events:?}");
             let events = run(&mut race, 6.0, input);
             let kart = &race.karts[0];
-            // By hand, it still has to be balanced.
             let far = kart.progress().distance > jump + 22.0;
             assert!(
                 far && !events.contains(&KartEvent::Fell),

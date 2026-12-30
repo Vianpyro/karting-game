@@ -85,7 +85,7 @@ pub fn dress(look: Look) -> Dress {
             tunnel: (code(0xc99a62), Card),
             wall: (code(0xe3d6bc), Plaster),
             ceiling: (shining(1.35, 1.6, 2.0), Plaster),
-            boost: (shining(3.4, 1.7, 0.25), Bulb),
+            boost: (shining(2.4, 0.95, 0.06), Bulb),
         },
         Look::Night => Dress {
             light: Light {
@@ -114,7 +114,7 @@ pub fn dress(look: Look) -> Dress {
             tunnel: (code(0xa87c50), Card),
             wall: (code(0x8f8aa3), Plaster),
             ceiling: (code(0xc9c4dc), Plaster),
-            boost: (shining(3.4, 1.7, 0.25), Bulb),
+            boost: (shining(2.4, 0.95, 0.06), Bulb),
         },
         Look::Flat => Dress {
             light: Light {

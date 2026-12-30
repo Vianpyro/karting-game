@@ -201,7 +201,8 @@ fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
     put_short(out, body.steer, TURN);
     let (kind, more) = match motion {
         Motion::OnGrid { pressed } => (0, pressed.map_or(NEVER, Tick::count)),
-        Motion::Rolling => (1, 0),
+        // A landing looks like any other driving.
+        Motion::Rolling | Motion::Landing => (1, 0),
         Motion::Drifting { side, charge, by } => match (by, side) {
             (Drifter::Player, Side::Left) => (2, charge.0),
             (Drifter::Player, Side::Right) => (3, charge.0),
