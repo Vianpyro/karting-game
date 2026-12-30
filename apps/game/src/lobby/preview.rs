@@ -1349,18 +1349,24 @@ pub(in crate::lobby) mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     }
 
-    #[test]
-    fn a_card_shows_its_tracks_in_turn_over_their_outlines() {
+    fn begun_with_cups() -> App {
         let mut app = begun_with(offer_of(3, Steps::OnlyChoices), Theme::Light, |_| {});
         update_until(&mut app, Stills::are_taken);
         for _ in 0..20 {
             app.update();
         }
+        app
+    }
+
+    fn race_is_on(app: &App, name: &str) -> bool {
+        let demo = app.world().resource::<Demo>();
+        demo.running().unwrap().source().starts_with(name)
+    }
+
+    #[test]
+    fn a_track_plays_over_its_outline_until_it_is_back() {
+        let mut app = begun_with_cups();
         let track = |cup, at| Pane::Track { cup, at };
-        let race_is_on = |app: &App, name: &str| {
-            let demo = app.world().resource::<Demo>();
-            demo.running().unwrap().source().starts_with(name)
-        };
         aim(&mut app, 1);
         live_until(&mut app, track(1, 0), |app| {
             assert!(
@@ -1387,6 +1393,14 @@ pub(in crate::lobby) mod tests {
         );
         live_until(&mut app, track(2, 0), |_| {});
         assert!(race_is_on(&app, "# t2\n"));
+    }
+
+    #[test]
+    fn a_card_shows_its_tracks_in_turn() {
+        let mut app = begun_with_cups();
+        let track = |cup, at| Pane::Track { cup, at };
+        aim(&mut app, 2);
+        live_until(&mut app, track(2, 0), |_| {});
         pass(&mut app, TURN);
         live_until(&mut app, track(2, 1), |_| {});
         assert!(race_is_on(&app, "# t3\n"));
