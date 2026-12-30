@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy::prelude::*;
 use replay::{Label, Standing};
 
-use super::front::{Goal, Way, opened};
+use super::front::{Goal, LEAF, Way, opened};
 use super::hands::Target;
 use super::steps::{Look, cards, share};
 use super::{Format, Front, shown};
@@ -64,7 +64,7 @@ pub(super) fn spawn(
     language: Language,
 ) {
     let texts = language.texts();
-    let (seen, sides) = opened(leaf, album.0.len());
+    let (seen, sides) = opened(leaf, album.0.len(), LEAF);
     let head = Node {
         align_items: AlignItems::Center,
         column_gap: vmin(2),

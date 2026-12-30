@@ -249,7 +249,7 @@ async fn a_race_is_drawn_and_starts_by_itself_once_everyone_is_ready() {
     second.bring(says(vote.clone()));
     let hurried = |room: &RoomView| room.wait == Wait::Hurrying(30);
     let seen = room(&first, "the vote", hurried).await;
-    assert_eq!(seen.stations, [says(Stance::Preparing), says(vote)]);
+    assert_eq!(players_of(&seen), [says(Stance::Preparing), says(vote)]);
     first.bring(says(Stance::Ready));
     for seconds in [3, 2, 1] {
         let vote = Some(1);
@@ -259,7 +259,7 @@ async fn a_race_is_drawn_and_starts_by_itself_once_everyone_is_ready() {
     }
     let started = room(&second, "the race", |room| race_of(room).is_some()).await;
     assert_eq!(
-        started.stations,
+        players_of(&started),
         [says(Stance::Preparing), says(Stance::Preparing)]
     );
     assert_eq!(race_of(&started).unwrap().track, cup.first().source);
@@ -434,4 +434,11 @@ async fn a_whole_room_races_on_the_cup_of_its_host() {
     start(&online);
     let started = room(&guest, "the race", |r| race_of(r).is_some()).await;
     assert_eq!(race_of(&started).unwrap().track, cup.first().source);
+}
+
+fn players_of(view: &RoomView) -> Vec<Vec<Player>> {
+    view.stations
+        .iter()
+        .map(|station| station.players.clone())
+        .collect()
 }

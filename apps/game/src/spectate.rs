@@ -1,14 +1,15 @@
 //! Shows the race of the others, through automatic cameras, to whoever has finished theirs.
 
+use authority::over_since;
 use bevy::prelude::*;
 use director::Broadcast;
 use input::Button;
-use sim::{KartId, Race};
+use sim::{KartId, Race, Tick};
 use sound::Space;
 
 use crate::Screen;
 use crate::players::LocalPlayers;
-use crate::race::{Advance, Driving, Inputs, ReadInputs, Show};
+use crate::race::{Advance, Driving, End, Follow, Inputs, ReadInputs, Show};
 use crate::table::{self, Table};
 use crate::views::{Arrange, Chase, Sight, View};
 
@@ -28,7 +29,7 @@ pub fn plugin(app: &mut App) {
             OnEnter(Screen::Race),
             open.in_set(Show).run_if(resource_exists::<Table>),
         )
-        .add_systems(OnExit(Screen::Race), close)
+        .add_systems(OnExit(Screen::Race), close.in_set(End))
         .add_systems(
             FixedUpdate,
             (
@@ -39,7 +40,10 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            turn.before(Arrange)
+            (
+                turn.before(Arrange),
+                go_back.before(Follow).run_if(resource_exists::<Table>),
+            )
                 .run_if(resource_exists::<Driving>.and_then(resource_exists::<Coverage>)),
         );
 }
@@ -75,6 +79,11 @@ impl Coverage {
             }
         };
         self.eye = next.map_or(Eye::Broadcast, |kart| Eye::Behind(*kart));
+    }
+
+    /// When the race ended for everyone who plays, if it did.
+    pub(crate) fn over_since(&self, race: &Race) -> Option<Tick> {
+        over_since(race, self.players.iter().copied())
     }
 
     /// The race goes on from somewhere else.
@@ -156,6 +165,23 @@ fn say_ready(
     }
 }
 
+/// To the menu, which shows the results. A race that is drawn already is told there.
+fn go_back(
+    driving: Res<Driving>,
+    coverage: Res<Coverage>,
+    table: Res<Table>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    let race = driving.race();
+    let is_of_the_room = driving.id().is_some() && driving.id() == table.race().map(|race| race.id);
+    let Some(over) = coverage.over_since(race).filter(|_| is_of_the_room) else {
+        return;
+    };
+    if table.is_drawn() || race.tick().seconds_since(over) >= RESULT {
+        next.set(Screen::Lobby);
+    }
+}
+
 fn turn(
     driving: Res<Driving>,
     coverage: Res<Coverage>,
@@ -206,7 +232,7 @@ mod tests {
 
     /// A race of this station against bots, which also drive for its players.
     fn station(players: usize, karts: isize) -> World {
-        let mut table = Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap();
+        let mut table = Table::new(&offer_of(1, Steps::Skipped), Chance(1)).unwrap();
         table.govern(Governance::Host);
         table.bring(vec![Player::default(); players]);
         table.refresh();
@@ -228,6 +254,7 @@ mod tests {
         world.insert_resource(driving);
         world.init_resource::<Inputs>();
         world.init_resource::<Picture>();
+        world.init_resource::<NextState<Screen>>();
         world.insert_resource(Time::<Fixed>::from_hz(120.0));
         world.init_resource::<Messages<race::Happened>>();
         world.run_system_once(open).unwrap();
@@ -256,6 +283,7 @@ mod tests {
         let (mut split, mut whole) = (false, false);
         while !whole {
             tick(&mut world);
+            world.run_system_once(go_back).unwrap();
             let views = sights(&mut world);
             let race = world.resource::<Driving>().race();
             let is_shared = *world.resource::<Picture>() == Picture::Whole;
@@ -276,6 +304,14 @@ mod tests {
             split |= films == 1;
             assert_eq!(is_shared, films == 2);
             whole = is_shared;
+            let goes_back = matches!(
+                world.resource::<NextState<Screen>>(),
+                NextState::Pending(Screen::Lobby)
+            );
+            assert_eq!(
+                goes_back, whole,
+                "once the last player has read their result"
+            );
             assert!(race.clock() < 400.0, "nobody finishes");
         }
         assert!(split, "one of them finishes first");

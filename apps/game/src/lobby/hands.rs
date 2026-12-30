@@ -338,7 +338,7 @@ fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
 fn pad_act(button: GamepadButton, front: &Front) -> Option<Act> {
     let has_pages = matches!(
         front,
-        Front::Settings(_) | Front::Choosing { .. } | Front::Garage(_)
+        Front::Settings(_) | Front::Choosing(_) | Front::Garage(_)
     );
     Some(match button {
         GamepadButton::DPadLeft => Act::Move(Way::Left),
@@ -388,7 +388,7 @@ mod tests {
         let around = Around {
             room: Room::Stranded,
             offered: Offered {
-                steps: Steps::OnlyChoices,
+                steps: Steps::Skipped,
                 modes: 1,
                 cups: 1,
                 cup: 0,
@@ -397,6 +397,7 @@ mod tests {
             votes: false,
             columns: Columns::Two,
             has_update: false,
+            has_results: false,
             now: Duration::ZERO,
         };
         let mut ask = |ask| {

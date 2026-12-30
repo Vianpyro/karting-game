@@ -8,9 +8,10 @@ use sim::Governance;
 
 use super::front::{Goal, Room};
 use super::hands::Target;
-use super::preview::{Pane, Shows};
-use super::{Copied, Entrance, Format, Place, Tile, code, offered, shown};
-use crate::cardboard::{self, Kit, Lift, Marked, Sticker};
+use super::preview::{Pane, Shows, Sight};
+use super::results::Beside;
+use super::{Copied, Entrance, Format, Place, Tile, band, code, draw, results, shown};
+use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
 use crate::settings::Settings;
@@ -19,6 +20,7 @@ use crate::texts::{Language, LobbyTexts, Texts, Wait};
 use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
+const READY: Goal = Goal::Tile(Tile::Ready);
 const RACES: Goal = Goal::Tile(Tile::Races);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
@@ -37,8 +39,6 @@ pub(super) enum Part {
     Grid,
     /// The buttons that change the grid.
     Resize,
-    /// What the race is, and the button that changes it.
-    Choice,
     Warming,
     Halves,
     NoServer,
@@ -59,8 +59,8 @@ pub(super) fn spawn(
     language: Language,
 ) {
     let (direction, play) = match format {
-        Format::Tall => (FlexDirection::Column, 0.82),
-        Format::Square => (FlexDirection::Row, 1.12),
+        Format::Tall => (FlexDirection::Column, 0.9),
+        Format::Square => (FlexDirection::Row, 1.2),
         Format::Wide => (FlexDirection::Row, 1.7),
     };
     let share = |grow: f32| Node {
@@ -72,8 +72,8 @@ pub(super) fn spawn(
         ..default()
     };
     let online = match format {
-        Format::Tall => 2.5,
-        Format::Square | Format::Wide => 1.25,
+        Format::Tall | Format::Square => 3.5,
+        Format::Wide => 1.25,
     };
     let gap = match format {
         Format::Tall => vmin(2.4),
@@ -101,7 +101,7 @@ pub(super) fn spawn(
             ..default()
         };
         match parts {
-            Some(part) => kit.sticker(card, title, size, (node, part)),
+            Some(part) => kit.sticker(card, title, size, (node, part, Beside::Title)),
             None => kit.sticker(card, title, size, node),
         }
     };
@@ -110,10 +110,10 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY, RACES])),
+            (Target(PLAY), Leans(vec![PLAY, READY, RACES])),
             |card| {
-                self::play(kit, card, format, texts);
-                choice(kit, card, format, offer, language);
+                self::play(kit, card, format, offer, texts);
+                band::spawn(kit, card, format, offer, language);
                 titled(card, texts.play, title_size(format), Some(Part::Title));
                 kit.mark(card, &[PLAY], Marked::Card);
             },
@@ -145,7 +145,11 @@ pub(super) fn spawn(
             let row = Node {
                 flex_direction: FlexDirection::Row,
                 column_gap: gap,
-                ..share(1.0)
+                min_height: vmin(8),
+                ..share(match format {
+                    Format::Tall => 0.6,
+                    Format::Square | Format::Wide => 1.0,
+                })
             };
             column.spawn(row).with_children(|row| {
                 for (tile, title) in [
@@ -191,41 +195,13 @@ fn title_size(format: Format) -> f32 {
     }
 }
 
-/// Only where another race can be chosen.
-fn choice(
+fn play(
     kit: &Kit,
     card: &mut ChildSpawnerCommands,
     format: Format,
     offer: &Offer,
-    language: Language,
+    texts: &LobbyTexts,
 ) {
-    if !offered(offer).has_choices() {
-        return;
-    }
-    let texts = &language.texts().lobby;
-    let row = Node {
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::SpaceBetween,
-        // A long name has a line of its own in a narrow tile.
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: vmin(1.4),
-        row_gap: vmin(0.8),
-        margin: UiRect::top(vmin(1.2)),
-        ..default()
-    };
-    let size = match format {
-        Format::Square => 2.7,
-        Format::Tall => 2.9,
-        Format::Wide => 3.4,
-    };
-    card.spawn((Part::Choice, row)).with_children(|row| {
-        let name = kit.text(language.of(&offer.cup().name), size);
-        row.spawn((name, TextLayout::no_wrap()));
-        kit.button(row, texts.change, Goal::Change, ());
-    });
-}
-
-fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &LobbyTexts) {
     let hole = match format {
         Format::Tall => Node {
             flex_grow: 1.0,
@@ -252,48 +228,60 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
                 justify_content: JustifyContent::Center,
                 ..cardboard::whole()
             };
+            // Above the plate of the karts in a narrow window, where both would meet.
+            let (top, bottom) = match format {
+                Format::Wide => (auto(), vmin(1.2)),
+                Format::Square | Format::Tall => (auto(), vmin(8.0)),
+            };
             let corner = Node {
                 position_type: PositionType::Absolute,
                 right: vmin(1.2),
-                bottom: vmin(1.2),
+                top,
+                bottom,
                 ..default()
             };
+            for (at, cup) in offer.cups().enumerate() {
+                let map = Drawing::Whole(&cup.first().id);
+                kit.outline(hole, map, (Sight(at), ZIndex(-2)));
+            }
             races(kit, hole, corner, texts);
+            band::turns(kit, hole, offer);
+            results::spawn(hole, format);
+            draw::spawn(hole);
+            karts(kit, hole, format);
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
         },
     );
-    let foot = Node {
-        flex_grow: match format {
-            Format::Tall => 0.0,
-            Format::Square | Format::Wide => 1.0,
-        },
+}
+
+/// How many race, on a plate of its own so that it is read over the race.
+fn karts(kit: &Kit, hole: &mut ChildSpawnerCommands, format: Format) {
+    let corner = Node {
+        position_type: PositionType::Absolute,
+        left: vmin(1.2),
+        bottom: vmin(1.2),
         align_items: AlignItems::Center,
-        column_gap: vmin(1.4),
-        margin: UiRect::top(vmin(1.6)),
+        border_radius: BorderRadius::all(vmin(1)),
         ..default()
     };
-    card.spawn(foot).with_children(|foot| {
-        let grows = Node {
-            flex_grow: 1.0,
-            flex_basis: vmin(0),
-            min_width: vmin(0),
-            ..default()
-        };
-        let size = match format {
-            Format::Square => 2.7,
-            Format::Tall | Format::Wide => 3.4,
-        };
-        foot.spawn((Part::Grid, kit.text("", size), grows));
-        for (label, more) in [("−", -1), ("+", 1)] {
-            kit.button(foot, label, Goal::Karts(more), Part::Resize);
-        }
-    });
+    let size = match format {
+        Format::Square | Format::Tall => 2.4,
+        Format::Wide => 3.0,
+    };
+    let paper = BackgroundColor(kit.palette().paper);
+    hole.spawn((corner, paper, Beside::Karts))
+        .with_children(|plate| {
+            kit.button(plate, "−", Goal::Karts(-1), Part::Resize);
+            let words = kit.ink("", size, crate::paint::INK);
+            plate.spawn((Part::Grid, words, TextLayout::no_wrap()));
+            kit.button(plate, "+", Goal::Karts(1), Part::Resize);
+        });
 }
 
 /// The button of the races that are over.
 fn races(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
-    parent.spawn(node).with_children(|place| {
+    parent.spawn((node, Beside::Races)).with_children(|place| {
         kit.button(place, texts.races, RACES, ());
         kit.mark(place, &[RACES], Marked::Hole);
     });
@@ -313,7 +301,8 @@ fn label(kit: &Kit, hole: &mut ChildSpawnerCommands, title: &str, size: f32, bot
 
 fn halves(kit: &Kit, parent: &mut ChildSpawnerCommands, format: Format, titles: [&str; 2]) {
     let size = match format {
-        Format::Square | Format::Tall => 2.9,
+        Format::Square => 2.5,
+        Format::Tall => 2.9,
         Format::Wide => 3.8,
     };
     let bottom = match format {
@@ -422,7 +411,6 @@ pub(super) fn tell(
             Part::Halves => matches!(room, Room::Stranded | Room::Home),
             Part::NoServer => room == Room::Stranded,
             Part::Room => matches!(room, Room::Member | Room::Guest | Room::Refused),
-            Part::Choice => place.can_change(),
             Part::Resize => !matches!(room, Room::Guest | Room::Refused),
             _ => continue,
         }));
@@ -430,8 +418,8 @@ pub(super) fn tell(
     let countdown = place.table.view().and_then(|view| view.wait.seconds());
     let title = match (countdown, room) {
         (Some(seconds), _) => (texts.countdown)(seconds),
-        (None, Room::Guest) => texts.ready.into(),
         (None, _) if place.votes() => texts.vote.into(),
+        (None, Room::Guest) => texts.ready.into(),
         (None, Room::Stranded | Room::Home | Room::Refused) => texts.play.into(),
         (None, Room::Member) => texts.start.into(),
     };
@@ -443,7 +431,7 @@ pub(super) fn tell(
 }
 
 pub(super) fn tell_room(
-    table: Res<Table>,
+    (table, format): (Res<Table>, Res<Format>),
     (copied, time): (Res<Copied>, Res<Time<Real>>),
     versions: Res<Versions>,
     settings: Res<Settings>,
@@ -455,7 +443,11 @@ pub(super) fn tell_room(
     let grid = view.map_or(String::new(), |view| {
         let karts = view.grid.get();
         // One press is enough to play, so there is always a player.
-        (texts.grid)(karts, karts.saturating_sub(players(view).max(1)))
+        let bots = match *format {
+            Format::Wide => karts.saturating_sub(players(view).max(1)),
+            Format::Square | Format::Tall => 0,
+        };
+        (texts.grid)(karts, bots)
     });
     for (part, mut line) in &mut lines {
         let told = match part {
@@ -465,7 +457,7 @@ pub(super) fn tell_room(
                 _ => standing(&table, &versions, texts).into(),
             },
             Part::Screens => match (table.standing(), view) {
-                (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.stations.len()),
+                (Standing::In(_), Some(view)) => (texts.lobby.screens)(view.present().count()),
                 _ => String::new(),
             },
             _ => continue,

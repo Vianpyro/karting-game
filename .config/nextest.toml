@@ -16,7 +16,7 @@ slow-timeout = { period = "120s", terminate-after = 1 }
 
 # They run several races each, which takes 13 to 30 seconds with the coverage of the CI.
 [[profile.default.overrides]]
-filter = "test(/^(a_bot_takes_over_from_any_state|a_race_goes_on_alike_from_its_state|no_vehicle_is_simply_better|screens_of_every_size_play_together|start_opens_a_new_race_only|thrown::a_kart_leaves_a_wall)/)"
+filter = "test(/^(a_bot_takes_over_from_any_state|a_race_goes_on_alike_from_its_state|no_vehicle_is_simply_better|screens_of_every_size_play_together|a_race_that_is_over_goes_back|thrown::a_kart_leaves_a_wall)/)"
 slow-timeout = { period = "120s", terminate-after = 1 }
 
 # They build the scenery two or three times, which takes 25 seconds on a slow runner.

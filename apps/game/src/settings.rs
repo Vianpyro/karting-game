@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn the_last_race_is_kept_and_one_from_elsewhere_changes_nothing_else() {
         let file = Temporary::new("last-race");
-        let mut offer = offer_of(3, Steps::OnlyChoices);
+        let mut offer = offer_of(3, Steps::Skipped);
         offer.choose(2);
         let settings = Settings {
             last: Some(offer.choice()),

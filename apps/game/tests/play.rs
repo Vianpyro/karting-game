@@ -20,7 +20,7 @@ use game::race::{Driving, Inputs};
 use game::settings::{self, Settings};
 use game::table::{Chance, Server, Standing, Table};
 use game::texts::Language;
-use game::{Screen, lobby, race};
+use game::{Screen, lobby, race, spectate};
 use input::{Button, Pedal};
 use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_server};
 use protocol::invitation::{EntryRefusal, RoomCode};
@@ -57,6 +57,7 @@ impl Station {
             settings::plugin,
             phones::plugin,
             race::plugin,
+            spectate::plugin,
             lobby::plugin,
         ));
         app.update();
@@ -206,8 +207,19 @@ impl Station {
     }
 
     /// By the tile that shows the room.
+    /// Right along the band of tracks, then past its Ready cell, to the room tile.
+    fn reach_room_tile(&mut self) -> &mut Self {
+        for _ in 0..10 {
+            if matches!(self.front(), Front::Tiles(Tile::Online(_))) {
+                break;
+            }
+            self.tap(KeyCode::ArrowRight);
+        }
+        self
+    }
+
     fn leave_room(&mut self) -> &mut Self {
-        self.tap(KeyCode::ArrowRight).tap(KeyCode::Enter)
+        self.reach_room_tile().tap(KeyCode::Enter)
     }
 
     fn front(&self) -> &Front {
@@ -315,6 +327,29 @@ fn a_race_starts_by_itself_once_everyone_is_ready() {
 }
 
 #[test]
+fn nothing_said_after_the_draw_counts() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.wait(0.5);
+    let said = |station: &Station| {
+        let players = station.0.world().resource::<LocalPlayers>().players();
+        let stances = players.into_iter().map(|player| player.stance);
+        (stances.collect::<Vec<_>>(), karts(station))
+    };
+    let before = said(&station);
+    assert_eq!(before.0, [Stance::Ready, Stance::Ready]);
+    station
+        .tap(KeyCode::Space)
+        .tap(KeyCode::Enter)
+        .karts("-")
+        .wait(0.5);
+    assert_eq!(said(&station), before);
+    station.wait(2.5);
+    assert_eq!(station.screen(), Screen::Race);
+}
+
+#[test]
 fn the_host_may_decide_for_everyone() {
     let mut station = Station::new();
     let host_decides = |station: &mut Station| {
@@ -419,7 +454,7 @@ fn only_the_first_player_of_a_computer_finds_their_kart_again() {
     };
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     assert_eq!(wishes(&station), [Wish::default(); 2]);
-    station.tap(KeyCode::ArrowRight).tap(KeyCode::ArrowDown);
+    station.reach_room_tile().tap(KeyCode::ArrowDown);
     station.tap(KeyCode::Enter);
     assert!(matches!(station.front(), Front::Garage(_)));
     station.tap(KeyCode::KeyD).tap(KeyCode::ArrowDown);
@@ -631,19 +666,38 @@ fn a_long_frame_slows_the_race_instead_of_skipping_it() {
 }
 
 #[test]
-fn start_opens_a_new_race_only_when_everyone_has_finished() {
+fn a_race_that_is_over_goes_back_to_the_menu_with_its_results() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(4.0);
     station.tap(KeyCode::Enter);
     assert!(station.driving().race().clock() > 0.9, "not over");
 
-    while station.finish_time().is_none() {
+    let time = loop {
         station.steer_along();
+        if let Some(time) = station.finish_time() {
+            break time;
+        }
         assert!(station.driving().race().clock() < 200.0);
-    }
+    };
+    station.tap(KeyCode::Enter).wait(2.5);
+    assert_eq!(station.screen(), Screen::Race, "the result is read first");
+    station.wait(1.0);
+    assert_eq!(station.screen(), Screen::Lobby);
+    let hundredths = (time * 100.0) as u32;
+    let time = format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    );
+    assert!(station.shows(&time), "{time}");
+    station.tap(KeyCode::Escape);
+    assert!(!station.shows(&time), "they are put away");
+    assert_eq!(*station.front(), Front::Tiles(Tile::Play));
+
     station.tap(KeyCode::Enter);
-    assert!(station.driving().race().clock() < -2.8);
     assert_eq!(station.screen(), Screen::Race);
+    assert!(station.driving().race().clock() < -2.8);
 }
 
 const ANNE: PhoneKey = PhoneKey::new([1; 16]);
@@ -846,10 +900,24 @@ async fn whoever_plays_alone_in_a_room_starts_at_once() {
     let voted = |s: &[&mut Station]| {
         let view = s[1].table().view().unwrap();
         let vote = Stance::Voted(view.cup.clone());
-        view.stations[0].iter().any(|player| player.stance == vote)
+        view.stations[0]
+            .players
+            .iter()
+            .any(|player| player.stance == vote)
     };
     Station::play_until(&mut both, "a vote for the next race", voted).await;
     assert_eq!(both[0].screen(), Screen::Lobby);
+}
+
+#[tokio::test]
+async fn a_friend_is_listed_as_soon_as_they_join_the_room() {
+    let [mut tv, mut computer] = online().await;
+    tv.tap(KeyCode::Space);
+    let code = open_room(&mut tv).await;
+    computer.tap(KeyCode::Space);
+    computer.write_code(&code.to_string().to_lowercase());
+    let listed = |s: &[&mut Station]| stations(s[0]) == [1, 1];
+    Station::play_until(&mut [&mut tv], "the friend before any press", listed).await;
 }
 
 #[tokio::test]

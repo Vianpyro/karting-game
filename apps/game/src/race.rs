@@ -86,11 +86,13 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (leave_or_restart.run_if(resource_exists::<Driving>), follow)
+            (leave.run_if(resource_exists::<Driving>), follow)
                 .chain()
                 .in_set(Follow)
                 .run_if(resource_exists::<Table>),
         );
+    #[cfg(any(test, feature = "workshop"))]
+    app.add_systems(Update, race_again.run_if(resource_exists::<Driving>));
 }
 
 /// Creates the race.
@@ -531,39 +533,21 @@ fn deal(settings: Res<Settings>, mut table: ResMut<Table>, mut told: Local<Items
     }
 }
 
-#[cfg_attr(not(any(test, feature = "workshop")), expect(unused_mut))]
-fn leave_or_restart(
-    devices: Devices,
-    mut table: ResMut<Table>,
-    mut players: ResMut<LocalPlayers>,
-    mut driving: ResMut<Driving>,
-    mut next: ResMut<NextState<Screen>>,
-) {
+fn leave(devices: Devices, mut next: ResMut<NextState<Screen>>) {
     if devices.leaving() {
         next.set(Screen::Lobby);
-    } else if devices.starting() {
-        match &driving.activity {
-            // The room refuses while the race is not over.
-            Activity::Race(_) if table.decides() => table.start(),
-            Activity::Race(_) => {
-                let race = driving.race();
-                let mut here = race
-                    .karts()
-                    .filter(|(id, _)| driving.views().contains(&id.index()));
-                if here.all(|(_, kart)| kart.finished().is_some()) {
-                    (0..players.len()).for_each(|player| players.vote(player, table.cup()));
-                }
-            }
-            Activity::Film(_) => {}
-            #[cfg(any(test, feature = "workshop"))]
-            Activity::Workshop(timeline) => {
-                let race = timeline.race();
-                let over = race.karts().all(|(_, kart)| kart.finished().is_some());
-                if over {
-                    *driving = Driving::workshop(timeline.again());
-                }
-            }
-        }
+    }
+}
+
+/// A workshop has no menu to race again from.
+#[cfg(any(test, feature = "workshop"))]
+fn race_again(devices: Devices, mut driving: ResMut<Driving>) {
+    let Activity::Workshop(timeline) = &driving.activity else {
+        return;
+    };
+    let is_over = { timeline.race().karts() }.all(|(_, kart)| kart.finished().is_some());
+    if devices.starting() && is_over {
+        *driving = Driving::workshop(timeline.again());
     }
 }
 

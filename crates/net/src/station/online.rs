@@ -250,7 +250,12 @@ async fn visit(
     shared.lock().connection = Some(connection.clone());
     let result = play(&connection, &ticket, key, shared, asked).await;
     shared.lock().connection = None;
-    connection.close(VarInt::from_u32(0), &[]);
+    let reason: &[u8] = if matches!(result, Ok(End::Left)) {
+        wire::LEFT
+    } else {
+        &[]
+    };
+    connection.close(VarInt::from_u32(0), reason);
     if matches!(result, Ok(End::Left)) {
         _endpoint.wait_idle().await;
     }

@@ -115,6 +115,16 @@ impl LocalPlayers {
         }
     }
 
+    /// This player is ready without a vote, or takes it back.
+    pub(crate) fn abstain(&mut self, player: usize) {
+        if let Some(player) = self.0.get_mut(player) {
+            player.stance = match player.stance {
+                Stance::Ready => Stance::Preparing,
+                Stance::Preparing | Stance::Voted(_) => Stance::Ready,
+            };
+        }
+    }
+
     /// Everyone has to say it again before the next race.
     pub(crate) fn prepare(&mut self) {
         for player in &mut self.0 {

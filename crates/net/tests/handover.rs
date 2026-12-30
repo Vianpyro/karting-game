@@ -81,6 +81,12 @@ fn code(online: &Online) -> RoomCode {
     }
 }
 
+/// Until then, what a station asks may go to the server that the room has left.
+async fn cut(station: &Online) {
+    let lost = || (station.link() == Link::Connecting).then_some(());
+    until("the station to lose the old server", lost).await;
+}
+
 /// The host decides, and starts where the room is, once back in it.
 async fn start(host: &Online) {
     let lobby = room(host, "the host in the lobby", |r| !is_race(r)).await;
@@ -105,7 +111,8 @@ async fn a_waiting_room_moves_with_its_code_and_its_host() {
     let kept = |r: &RoomView| r.grid.get() == 4 && r.governance == Governance::Host;
     room(&friend, "the grid", kept).await;
 
-    let new = replace(&front, &old).await;
+    let moved = async { tokio::join!(cut(&host), cut(&friend)) };
+    let (new, _) = tokio::join!(replace(&front, &old), moved);
     told(&old, "the room to leave", |s| s["rooms"] == 0).await;
     assert_eq!(status(&new).await["rooms"], 1);
     let view = room(&friend, "both", |r| r.crews().eq([1, 2])).await;
@@ -145,6 +152,7 @@ async fn a_race_ends_where_it_started() {
     assert_eq!(status(&old).await["rooms"], 1);
 
     host.back_to_lobby();
+    tokio::join!(cut(&host), cut(&late));
     told(&old, "the room to leave", |s| s["rooms"] == 0).await;
     room(&late, "the lobby", |r| !is_race(r) && r.crews().eq([1, 1])).await;
     start(&host).await;

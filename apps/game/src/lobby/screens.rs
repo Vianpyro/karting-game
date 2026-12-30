@@ -17,10 +17,13 @@ use sim::{Driver, Vehicle};
 use track::GRID_PLACES;
 
 use super::curtain::Leaf;
+use super::draw::Draw;
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::{Panel, People};
-use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
+use super::results::Results;
+use super::results::tests::longest;
+use super::{Answer, Card, Draft, Entrance, Front, Rack, Tile, plugin};
 use crate::cardboard::{EDGE, Sheet, Tiled};
 use crate::choice::tests::{offer_named, offer_of};
 use crate::choice::{Offer, Steps, read};
@@ -43,7 +46,7 @@ const NARROWEST_WIDE: UVec2 = UVec2::new(1200, 800);
 const NARROWEST_SQUARE: UVec2 = UVec2::new(960, 800);
 
 fn game(size: UVec2, language: Language, theme: Theme) -> App {
-    game_with(the_longest(Steps::OnlyChoices), size, language, theme)
+    game_with(the_longest(Steps::Skipped), size, language, theme)
 }
 
 /// What players have, on the cup whose name takes the most room.
@@ -166,6 +169,19 @@ fn check_texts(size: UVec2) {
             show(&mut app, front.clone(), hand);
             check(&mut app, &format!("{front:?} at {size}, {language:?}"));
         }
+        app.insert_resource(longest());
+        for tile in [Tile::Play, Tile::Races] {
+            show(&mut app, Front::Tiles(tile), Hand::Keyboard);
+            check(
+                &mut app,
+                &format!("results, {tile:?} at {size}, {language:?}"),
+            );
+        }
+        app.world_mut().remove_resource::<Results>();
+        for votes in [GRID_PLACES, 0] {
+            let on = format!("{votes} votes at {size}, {language:?}");
+            check_draw(&mut game(size, language, Theme::Light), votes, &on);
+        }
         for latest in ["0.0.1", "10.10.10"] {
             app.insert_resource(Versions::told(protocol::versions::Versions {
                 server: "10.10.10".parse().ok(),
@@ -176,6 +192,34 @@ fn check_texts(size: UVec2) {
             check(&mut app, &format!("{latest} at {size}, {language:?}"));
         }
     }
+}
+
+/// The light jumps first, then its winner is told and aimed at.
+fn check_draw(app: &mut App, votes: usize, on: &str) {
+    crowd(app, votes);
+    let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+    (votes..GRID_PLACES).for_each(|player| players.abstain(player));
+    show(app, Front::default(), Hand::Keyboard);
+    (0..20).for_each(|_| app.update());
+    let pass = |app: &mut App, millis: u64| {
+        let step = Duration::from_millis(50);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        (0..millis / 50).for_each(|_| app.update());
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.update();
+    };
+    let aimed = |app: &App| app.world().resource::<Offer>().chosen();
+    let last = app.world().resource::<Offer>().cups().count() - 1;
+    app.world_mut().resource_mut::<Offer>().choose(last);
+    pass(app, 1000);
+    assert!(app.world().resource::<Draw>().is_jumping(), "{on}");
+    assert_eq!(aimed(app), last, "{on}");
+    pass(app, 1500);
+    let world = app.world();
+    assert!(matches!(world.resource(), Draw::Stopped(_)), "{on}");
+    let cup = &world.resource::<Offer>().cup().id;
+    assert_eq!(cup, world.resource::<Table>().cup(), "{on}");
+    check(app, on);
 }
 
 type Held<'w, 's> = Query<
@@ -253,10 +297,7 @@ fn check_steps(size: UVec2) {
         let mut app = game_with(offer, size, language, Theme::Light);
         crowd(&mut app, GRID_PLACES);
         let last = Card::Cup(cups - 1);
-        let steps = [Card::Mode(0), Card::Cup(0), last].map(|card| Front::Choosing {
-            card,
-            then: Then::Tiles,
-        });
+        let steps = [Card::Mode(0), Card::Cup(0), last].map(Front::Choosing);
         for front in [Front::default()].into_iter().chain(steps) {
             show(&mut app, front.clone(), Hand::Keyboard);
             check(
@@ -492,12 +533,12 @@ fn a_letter_held_with_f3_is_only_for_the_debug_mode() {
     };
     use ButtonState::{Pressed, Released};
     let letter = |text: &str| Key::Character(text.into());
-    let online = Front::Tiles(Tile::Online(Entrance::Create));
+    let races = Front::Tiles(Tile::Races);
     assert_eq!(tap(KeyCode::F3, Key::F3, Pressed), Front::default());
-    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), Front::default());
-    tap(KeyCode::KeyD, letter("d"), Released);
+    assert_eq!(tap(KeyCode::KeyS, letter("s"), Pressed), Front::default());
+    tap(KeyCode::KeyS, letter("s"), Released);
     assert_eq!(tap(KeyCode::F3, Key::F3, Released), Front::default());
-    assert_eq!(tap(KeyCode::KeyD, letter("d"), Pressed), online);
+    assert_eq!(tap(KeyCode::KeyS, letter("s"), Pressed), races);
 }
 
 fn aimed(targets: Query<(&Target, &UiGlobalTransform, &InheritedVisibility)>) -> Vec<(Goal, Vec2)> {
@@ -530,6 +571,15 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
             reached.push(goal);
         }
     }
+    app.insert_resource(longest());
+    show(&mut app, Front::default(), Hand::Mouse);
+    let shown = |app: &mut App| {
+        let aimed = app.world_mut().run_system_once(aimed).unwrap();
+        aimed.iter().any(|(goal, _)| *goal == Goal::Results)
+    };
+    assert!(shown(&mut app));
+    click(&mut app, Goal::Results);
+    assert!(!shown(&mut app));
     let rows = Page::ALL.into_iter().flat_map(|page| page.rows()).copied();
     let letters = (0..32).map(Goal::Letter);
     let wanted = [
@@ -539,7 +589,6 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
         Goal::Tile(Tile::Settings),
         Goal::Karts(-1),
         Goal::Karts(1),
-        Goal::Change,
         Goal::Portrait(0),
         Goal::Tile(Tile::Garage),
         Goal::Tile(Tile::Races),
@@ -733,8 +782,7 @@ fn check_card(app: &mut App, card: Card, wanted: &[(&str, [f32; 4])]) {
 fn choosing(cups: usize, size: UVec2, card: Card) -> App {
     let offer = offer_of(cups, Steps::All);
     let mut app = game_with(offer, size, Language::French, Theme::Light);
-    let then = Then::Tiles;
-    show(&mut app, Front::Choosing { card, then }, Hand::Keyboard);
+    show(&mut app, Front::Choosing(card), Hand::Keyboard);
     app
 }
 
@@ -810,8 +858,7 @@ fn the_maps_of_a_cup_are_uncovered_in_turn_once_they_are_seen() {
     };
     assert_eq!(after(&mut app, 2000), [1.0, 1.0]);
     let card = Card::Cup(0);
-    let then = Then::Tiles;
-    show(&mut app, Front::Choosing { card, then }, Hand::Keyboard);
+    show(&mut app, Front::Choosing(card), Hand::Keyboard);
     let halfway = after(&mut app, 300);
     assert!(halfway[0] < halfway[1] && halfway[1] < 1.0, "{halfway:?}");
     assert_eq!(after(&mut app, 350).len(), 1);

@@ -98,8 +98,16 @@ pub(crate) enum Pane {
 pub(super) struct Shows(pub(super) Pane);
 
 /// The picture of the race. It is stretched when the window changes, until there is a new one.
+#[derive(Component, Default)]
+struct Picture {
+    /// The set it was taken in.
+    of: Option<Entity>,
+}
+
+/// The outline of a cup in the hole of the first tile, by its place. It is seen until the picture of
+/// the cup or its race is there.
 #[derive(Component)]
-struct Picture;
+pub(super) struct Sight(pub(super) usize);
 
 /// Lies on a sheet and takes its place while there is a hole in it.
 #[derive(Component)]
@@ -117,7 +125,7 @@ pub(crate) enum Subject {
 impl Subject {
     fn of(pane: Pane) -> Self {
         match pane {
-            Pane::Tile(Tile::Play | Tile::Races | Tile::Online(_) | Tile::Update)
+            Pane::Tile(Tile::Play | Tile::Ready | Tile::Races | Tile::Online(_) | Tile::Update)
             | Pane::Track { .. } => Self::Race,
             Pane::Tile(Tile::Garage) => Self::Party,
             Pane::Tile(Tile::Settings) => Self::Engine,
@@ -152,6 +160,63 @@ pub(crate) enum Preview {
     },
 }
 
+/// What the first tile is about, and whether its set is there.
+#[derive(SystemParam)]
+struct Home<'w> {
+    stage: Res<'w, Stage>,
+    offer: Res<'w, Offer>,
+}
+
+impl Home<'_> {
+    fn track(&self) -> &str {
+        &self.offer.cup().first().source
+    }
+
+    fn set(&self) -> Option<Entity> {
+        let (set, track) = self.stage.ready()?;
+        (track == self.track()).then_some(set)
+    }
+
+    fn is_on(&self, picture: &Picture) -> bool {
+        picture.of.is_some() && picture.of == self.set()
+    }
+}
+
+/// What the player looks at.
+#[derive(SystemParam)]
+struct Gaze<'w, 's> {
+    front: Res<'w, Front>,
+    settings: Res<'w, Settings>,
+    attention: Attention<'w, 's>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seen {
+    Tile(Tile),
+    /// The tracks of a cup.
+    Cup(usize),
+}
+
+impl Gaze<'_, '_> {
+    /// None while nothing may move. Few frames are drawn without the focus, and a race would jerk.
+    fn on(&self) -> Option<Seen> {
+        let may_move = self.settings.previews == Previews::Moving;
+        match &*self.front {
+            _ if !may_move || self.attention.focus() != Focus::Here => None,
+            // They lie on the first one.
+            Front::Tiles(Tile::Races | Tile::Ready) => Some(Seen::Tile(Tile::Play)),
+            Front::Tiles(tile) => Some(Seen::Tile(*tile)),
+            Front::Choosing(Card::Cup(cup)) => Some(Seen::Cup(*cup)),
+            _ => None,
+        }
+    }
+
+    /// Whether the track changes with what is looked at.
+    fn is_on_tracks(&self) -> bool {
+        matches!(self.on(), Some(Seen::Tile(Tile::Play) | Seen::Cup(_)))
+    }
+}
+
 /// When a fade began, for one that goes back from where it is.
 fn turned(since: Duration, now: Duration) -> Duration {
     let left = FADE.saturating_sub(now.saturating_sub(since));
@@ -164,7 +229,7 @@ impl Preview {
         match self {
             Self::Playing { pane, .. } if ready == Some(pane) => self,
             Self::Playing {
-                pane: pane @ Pane::Track { .. },
+                pane: pane @ (Pane::Track { .. } | Pane::Tile(Tile::Play)),
                 since,
             } => Self::Leaving {
                 pane,
@@ -311,7 +376,7 @@ fn play(preview: Res<Preview>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>)
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Races | Tile::Update => 0,
+        Tile::Play | Tile::Ready | Tile::Races | Tile::Update => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),
@@ -401,9 +466,9 @@ impl Studio<'_, '_, '_> {
 
 /// What there is to take pictures of.
 #[derive(SystemParam)]
-struct Backstage<'w> {
-    stage: Res<'w, Stage>,
-    aimed: Res<'w, Aimed>,
+struct Backstage<'w, 's> {
+    home: Home<'w>,
+    gaze: Gaze<'w, 's>,
     demo: Res<'w, Demo>,
     pictures: Option<Res<'w, Pictures>>,
 }
@@ -422,22 +487,22 @@ fn pose(
     (gathered, mut album, time): (Res<Gathered>, ResMut<Album>, Res<Time<Real>>),
 ) {
     let Backstage {
-        stage,
-        aimed,
+        home,
+        gaze,
         demo,
         pictures,
     } = backstage;
-    let scene = stage.ready().map(|(set, _)| Scene {
-        set,
-        window: window.physical_size(),
-    });
+    let window = window.physical_size();
+    let scene = home.set().map(|set| Scene { set, window });
+    let is_late = gathered.party != album.party && gathered.is_settled(time.elapsed());
     let mut pack = |commands: &mut Commands| {
         for (camera, ..) in &mut cameras {
             commands.entity(camera).despawn();
         }
     };
-    // The pictures of the home wait for its track to come back.
-    if aimed.0.is_some() && stills.are_taken() {
+    // The other tiles keep their pictures while players go from track to track.
+    let is_sized = stills.scene().is_some_and(|scene| scene.window == window);
+    if gaze.is_on_tracks() && stills.are_taken() && is_sized && !is_late {
         return;
     }
     if stills.scene().is_some() && stills.scene() != scene {
@@ -456,7 +521,6 @@ fn pose(
             cover: 1.0,
         })
     };
-    let is_late = gathered.party != album.party && gathered.is_settled(time.elapsed());
     let mut call = |commands: &mut Commands, scene: Scene, mut pictures: Vec<_>| {
         album.party.clone_from(&gathered.party);
         let tile = sizes.find(|(tile, _)| *tile == Tile::Garage);
@@ -546,9 +610,8 @@ fn pose(
 }
 
 fn choose(
-    (front, settings, time): (Res<Front>, Res<Settings>, Res<Time<Real>>),
-    attention: Attention,
-    (stills, stage, offer): (Res<Stills>, Res<Stage>, Res<Offer>),
+    (gaze, home, time): (Gaze, Home, Res<Time<Real>>),
+    stills: Res<Stills>,
     holes: Query<(&Shows, &InheritedVisibility)>,
     mut demo: ResMut<Demo>,
     (mut preview, mut aimed): (ResMut<Preview>, ResMut<Aimed>),
@@ -560,61 +623,53 @@ fn choose(
         holes.any(|(shows, seen)| shows.0 == *pane && seen.get())
     };
     let track = |pane| match pane {
-        Pane::Track { cup, at } => offer.cups().nth(cup)?.tracks().nth(at),
-        Pane::Tile(_) => None,
+        Pane::Track { cup, at } => {
+            let track = home.offer.cups().nth(cup)?.tracks().nth(at)?;
+            Some(track.source.as_str())
+        }
+        Pane::Tile(_) => Some(home.track()),
     };
-    let is_there = |pane: &Pane| {
-        let set = stage.ready().map(|(_, track)| track);
+    let is_there = |track: Option<&str>| {
+        let set = home.stage.ready().map(|(_, track)| track);
         let driven = demo.running().map(|running| &**running.source());
-        stills.are_taken()
-            && driven.is_some()
-            && match track(*pane) {
-                Some(track) => [set, driven] == [Some(track.source.as_str()); 2],
-                None => aimed.0.is_none(),
-            }
+        stills.are_taken() && track.is_some() && [set, driven] == [track; 2]
     };
-    let chosen = match (&*front, settings.previews) {
-        // Its button lies on the race.
-        (Front::Tiles(Tile::Races), Previews::Moving) => Some(Pane::Tile(Tile::Play)),
-        (Front::Tiles(tile), Previews::Moving) => Some(Pane::Tile(*tile)),
-        (
-            Front::Choosing {
-                card: Card::Cup(cup),
-                ..
-            },
-            Previews::Moving,
-        ) => {
-            let at = if last.0 == *cup { last.1 } else { 0 };
-            let shown = Pane::Track { cup: *cup, at };
+    let gaze = gaze.on();
+    let chosen = gaze.map(|seen| match seen {
+        Seen::Tile(tile) => Pane::Tile(tile),
+        Seen::Cup(cup) => {
+            let at = if last.0 == cup { last.1 } else { 0 };
+            let shown = Pane::Track { cup, at };
             let is_over = matches!(*preview, Preview::Playing { pane, .. } if pane == shown)
                 && preview.age(now) >= TURN;
-            let count = offer.cups().nth(*cup).map_or(1, |cup| cup.tracks().count());
-            *last = (*cup, if is_over { (at + 1) % count } else { at });
-            Some(Pane::Track {
-                cup: *cup,
-                at: last.1,
-            })
+            let count = home.offer.cups().nth(cup);
+            let count = count.map_or(1, |cup| cup.tracks().count());
+            *last = (cup, if is_over { (at + 1) % count } else { at });
+            Pane::Track { cup, at: last.1 }
         }
-        _ => None,
-    };
-    let ready = chosen
-        // Few frames are drawn without the focus, and a race would jerk.
-        .filter(|_| attention.focus() == Focus::Here)
-        .filter(is_seen)
-        .filter(is_there);
-    // Nothing fades over a set that is gone.
+    });
+    let ready = chosen.filter(is_seen).filter(|pane| is_there(track(*pane)));
+    // Nothing fades over a set that is gone, nor once players look at another tile.
     let before = match preview.pane() {
-        Some(pane @ Pane::Track { .. }) if !(is_seen(&pane) && is_there(&pane)) => Preview::Still,
+        Some(pane @ (Pane::Track { .. } | Pane::Tile(Tile::Play)))
+            if !(is_seen(&pane)
+                && is_there(aimed.0.as_deref())
+                && (chosen == Some(pane) || matches!(chosen, Some(Pane::Track { .. })))) =>
+        {
+            Preview::Still
+        }
         _ => *preview,
     };
     let next = before.next(ready, now);
-    let wanted = match next.pane() {
-        Some(pane @ Pane::Track { .. }) => track(pane),
-        _ => chosen.and_then(track),
-    };
-    let wanted = wanted.map(|track| track.source.as_str());
-    if aimed.0.as_deref() != wanted {
-        aimed.0 = wanted.map(Into::into);
+    // The former track stays until its outline or the one of the next track is over it.
+    if !matches!(next, Preview::Leaving { .. }) {
+        let wanted = match next.pane().or(chosen) {
+            Some(pane) => track(pane),
+            None => Some(home.track()),
+        };
+        if aimed.0.as_deref() != wanted {
+            aimed.0 = wanted.map(Into::into);
+        }
     }
     if next.pane() != preview.pane()
         && next.subject() == Some(Subject::Race)
@@ -730,13 +785,13 @@ fn prepare(
                 ..cardboard::whole()
             };
             let picture = (
-                Picture,
+                Picture::default(),
                 picture,
                 MaterialNode::<Faded>::default(),
                 Visibility::Hidden,
             );
             commands.entity(hole).with_children(|hole| {
-                hole.spawn((picture, ZIndex(-2)));
+                hole.spawn((picture, ZIndex(-3)));
                 if !stills.are_taken() {
                     curtain::close(hole, *tile);
                 }
@@ -773,10 +828,10 @@ fn prepare(
 
 fn hang(
     (stills, opening, settings): (Res<Stills>, Res<Opening>, Res<Settings>),
-    (preview, time): (Res<Preview>, Res<Time<Real>>),
+    (home, preview, time): (Home, Res<Preview>, Res<Time<Real>>),
     mut faded: ResMut<Assets<Faded>>,
     mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor)>,
-    mut pictures: Query<(&mut MaterialNode<Faded>, &mut Visibility), With<Picture>>,
+    mut pictures: Query<(&mut Picture, &mut MaterialNode<Faded>, &mut Visibility)>,
 ) {
     for (hole, Shows(pane), inside, mut bottom) in &mut holes {
         let Pane::Tile(tile) = pane else {
@@ -790,11 +845,12 @@ fn hang(
         }));
         let mut pictures = pictures.iter_many_mut(inside);
         while let Some(found) = pictures.fetch_next() {
-            let Ok((mut picture, mut visibility)) = found else {
+            let Ok((mut taken, mut picture, mut visibility)) = found else {
                 continue;
             };
             if let Some(still) = stills.of(*tile) {
                 picture.set_if_neq(MaterialNode(still.clone()));
+                taken.of = stills.scene().map(|scene| scene.set);
             }
             let cover = preview.cover(*pane, time.elapsed());
             let hung = faded.get(&picture.0).map(|faded| faded.cover);
@@ -803,7 +859,9 @@ fn hang(
             {
                 faded.cover = cover;
             }
-            visibility.set_if_neq(shown(hung.is_some() && (!is_open || cover > 0.0)));
+            let is_right = *tile != Tile::Play || home.is_on(&taken);
+            let is_seen = hung.is_some() && is_right && (!is_open || cover > 0.0);
+            visibility.set_if_neq(shown(is_seen));
         }
     }
 }
@@ -811,26 +869,37 @@ fn hang(
 /// Fades the outline of a track, with the bottom of its hole.
 fn fade(
     (preview, opening, settings): (Res<Preview>, Res<Opening>, Res<Settings>),
-    time: Res<Time<Real>>,
+    (home, time): (Home, Res<Time<Real>>),
     mut holes: Query<(Entity, &Shows, &Children, &mut BackgroundColor), Without<Outline>>,
-    mut outlines: Query<(&Children, &mut BackgroundColor), With<Outline>>,
+    pictures: Query<&Picture>,
+    mut outlines: Query<(&Children, &mut BackgroundColor, Option<&Sight>), With<Outline>>,
     mut maps: Query<&mut ImageNode>,
 ) {
     let cut = settings.theme().palette().cut;
     for (hole, Shows(pane), inside, mut bottom) in &mut holes {
-        if matches!(pane, Pane::Tile(_)) {
-            continue;
+        let is_open = opening.is_through(hole);
+        if let Pane::Track { .. } = pane {
+            bottom.set_if_neq(BackgroundColor(if is_open { Color::NONE } else { cut }));
         }
-        let (cover, below) = if opening.is_through(hole) {
-            (preview.cover(*pane, time.elapsed()), Color::NONE)
+        let cover = if is_open {
+            preview.cover(*pane, time.elapsed())
         } else {
-            (1.0, cut)
+            1.0
         };
-        bottom.set_if_neq(BackgroundColor(below));
+        let has_picture = pictures
+            .iter_many(inside)
+            .flatten()
+            .any(|taken| home.is_on(taken));
         let mut outlines = outlines.iter_many_mut(inside);
         while let Some(found) = outlines.fetch_next() {
-            let Ok((map, mut ground)) = found else {
+            let Ok((map, mut ground, sight)) = found else {
                 continue;
+            };
+            let is_hidden = |Sight(cup): &Sight| has_picture || *cup != home.offer.chosen();
+            let cover = if sight.is_some_and(is_hidden) {
+                0.0
+            } else {
+                cover
             };
             ground.set_if_neq(BackgroundColor(cut.with_alpha(cover)));
             let mut maps = maps.iter_many_mut(map);
@@ -973,7 +1042,7 @@ pub(in crate::lobby) mod tests {
     }
 
     fn begun(theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
-        begun_with(offer_of(1, Steps::OnlyChoices), theme, settings)
+        begun_with(offer_of(1, Steps::Skipped), theme, settings)
     }
 
     fn begun_with(offer: Offer, theme: Theme, settings: impl FnOnce(&mut Settings)) -> App {
@@ -1318,25 +1387,6 @@ pub(in crate::lobby) mod tests {
         );
     }
 
-    /// How much of the outline of each track is seen, by the hole that holds it.
-    fn outlines(app: &mut App) -> Vec<(Pane, f32)> {
-        let world = app.world_mut();
-        let mut holes = world.query::<(&Shows, &Children)>();
-        let mut outlines = world.query_filtered::<&BackgroundColor, With<Outline>>();
-        let holes = holes.iter(world).filter_map(|(shows, inside)| {
-            let mut found = outlines.iter_many(world, inside);
-            Some((shows.0, found.next()?.ok()?.0.alpha()))
-        });
-        holes.collect()
-    }
-
-    fn aim(app: &mut App, cup: usize) {
-        *app.world_mut().resource_mut::<Front>() = Front::Choosing {
-            card: Card::Cup(cup),
-            then: super::super::Then::Tiles,
-        };
-    }
-
     /// Lets the menu live until this is shown, and checks each frame on the way.
     fn live_until(app: &mut App, pane: Pane, check: impl Fn(&mut App)) {
         let start = Instant::now();
@@ -1349,67 +1399,37 @@ pub(in crate::lobby) mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     }
 
-    fn begun_with_cups() -> App {
-        let mut app = begun_with(offer_of(3, Steps::OnlyChoices), Theme::Light, |_| {});
+    /// Lets the menu live until this race plays.
+    fn until_race(app: &mut App, name: &str) {
+        let start = Instant::now();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        while !app
+            .world()
+            .resource::<Demo>()
+            .running()
+            .is_some_and(|running| running.source().starts_with(name))
+        {
+            assert!(start.elapsed() < LIMIT, "{name} never plays");
+            app.update();
+        }
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    }
+
+    #[test]
+    fn the_aimed_track_plays_in_the_large_hole() {
+        let mut app = begun_with(offer_of(3, Steps::Skipped), Theme::Light, |_| {});
         update_until(&mut app, Stills::are_taken);
         for _ in 0..20 {
             app.update();
         }
-        app
-    }
-
-    fn race_is_on(app: &App, name: &str) -> bool {
-        let demo = app.world().resource::<Demo>();
-        demo.running().unwrap().source().starts_with(name)
-    }
-
-    #[test]
-    fn a_track_plays_over_its_outline_until_it_is_back() {
-        let mut app = begun_with_cups();
-        let track = |cup, at| Pane::Track { cup, at };
-        aim(&mut app, 1);
-        live_until(&mut app, track(1, 0), |app| {
-            assert!(
-                outlines(app).iter().all(|(_, seen)| *seen > 0.8),
-                "nothing is seen"
-            );
-        });
-        pass(&mut app, LONG);
-        assert!(race_is_on(&app, "# t1\n"));
-        let faded = outlines(&mut app)
-            .into_iter()
-            .filter(|(_, seen)| *seen < 1.0);
-        assert_eq!(faded.collect::<Vec<_>>(), [(track(1, 0), 0.0)]);
-
-        aim(&mut app, 2);
-        app.update();
-        assert!(matches!(
-            app.world().resource::<Preview>(),
-            Preview::Leaving { .. }
-        ));
-        assert!(
-            race_is_on(&app, "# t1\n"),
-            "it leaves before its outline is back"
-        );
-        live_until(&mut app, track(2, 0), |_| {});
-        assert!(race_is_on(&app, "# t2\n"));
-    }
-
-    #[test]
-    fn a_card_shows_its_tracks_in_turn() {
-        let mut app = begun_with_cups();
-        let track = |cup, at| Pane::Track { cup, at };
-        aim(&mut app, 2);
-        live_until(&mut app, track(2, 0), |_| {});
-        pass(&mut app, TURN);
-        live_until(&mut app, track(2, 1), |_| {});
-        assert!(race_is_on(&app, "# t3\n"));
-
-        choose_tile(&mut app, Tile::Play);
-        live_until(&mut app, Pane::Tile(Tile::Play), |app| {
-            assert_eq!(curtains(app), 0, "the home closes again");
-        });
-        assert!(race_is_on(&app, "# t0\n"));
+        let home = Pane::Tile(Tile::Play);
+        live_until(&mut app, home, |_| {});
+        until_race(&mut app, "# t0\n");
+        for (cup, race) in [(1, "# t1\n"), (2, "# t2\n")] {
+            app.world_mut().resource_mut::<Offer>().choose(cup);
+            until_race(&mut app, race);
+            assert_eq!(app.world().resource::<Preview>().pane(), Some(home));
+        }
     }
 
     fn check_one_hole_opens(theme: Theme) {

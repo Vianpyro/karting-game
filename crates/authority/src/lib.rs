@@ -5,12 +5,12 @@ mod line;
 use input::DriveInput;
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId, State};
-use protocol::room::{RaceView, RoomView, StageView, StationMessage, Wait};
-use session::{NextPlayers, Racing, Refusal, Session, Stage};
+use protocol::room::{RaceView, Reach, RoomView, StageView, StationMessage, StationView, Wait};
+use session::{NextPlayers, Presence, Racing, Refusal, Session, Stage};
 use sim::TICKS_PER_SECOND;
 
 use line::Line;
-pub use session::{Course, Courses, Lots, StationId, Terms};
+pub use session::{Course, Courses, DRAW, Lots, StationId, Terms, over_since};
 
 #[derive(Debug)]
 pub struct Room {
@@ -107,6 +107,13 @@ impl Room {
             line: Line::default(),
         });
         Ok(station)
+    }
+
+    /// The station leaves on purpose. It keeps its karts while a race is on, and is forgotten
+    /// otherwise.
+    pub fn leave(&mut self, station: StationId) {
+        self.session.leave(station);
+        self.forget_gone();
     }
 
     pub fn lose(&mut self, station: StationId) {
@@ -230,12 +237,25 @@ impl Room {
     /// None for a station that is not in the room.
     pub fn view(&self, station: StationId) -> Option<RoomView> {
         let line_up: Vec<_> = self.session.line_up().collect();
-        let place = |wanted| line_up.iter().position(|(s, _)| *s == wanted);
+        let listing = self.session.listing();
+        let place = |wanted| listing.iter().position(|(s, _)| *s == wanted);
+        let stations = listing.iter().map(|&(station, presence)| match presence {
+            Presence::Here => {
+                let places = line_up.iter().find(|(s, _)| *s == station);
+                let places = places.map_or(0..0, |(_, places)| places.clone());
+                StationView {
+                    players: self.session.players(station, &places),
+                    reach: Reach::Here,
+                }
+            }
+            Presence::Away => StationView {
+                players: self.session.kept_players(station),
+                reach: Reach::Away,
+            },
+        });
         Some(RoomView {
-            stations: line_up
-                .iter()
-                .map(|(station, places)| self.session.players(*station, places))
-                .collect(),
+            stations: stations.collect(),
+
             you: place(station)? as u8,
             host: place(self.session.host()?)? as u8,
             grid: self.session.grid(),

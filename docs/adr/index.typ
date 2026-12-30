@@ -59,6 +59,10 @@
   [#adr("0048", body: "0048")], [A card shows its tracks in 3D while it is chosen], [Accepted, to validate],
   [#adr("0049", body: "0049")], [Karts drift alone with automatic driving], [Accepted, to validate],
   [#adr("0050", body: "0050")], [Objects and paint dress a track], [Accepted, to validate],
+  [#adr("0051", body: "0051")], [The tracks of a cup are a band in the Play tile], [Accepted, to validate],
+  [#adr("0052", body: "0052")], [A lost station stays in the room, away], [Accepted, to validate],
+  [#adr("0053", body: "0053")], [A race ends in the menu, which shows its results], [Accepted, to validate],
+  [#adr("0054", body: "0054")], [The draw is a light that jumps over the votes], [Accepted, to validate],
   [#adr("0055", body: "0055")], [Light traced with rays, as an experiment], [Accepted, to validate],
   [#adr("0056", body: "0056")], [Tracks have storeys, and tunnels are things of the house], [Accepted, to validate],
   [#adr("0057", body: "0057")], [Items follow from the state of the race], [Accepted, to validate],
@@ -114,6 +118,10 @@
 #include "0048-track-previews.typ"
 #include "0049-auto-drift.typ"
 #include "0050-decoration.typ"
+#include "0051-band-of-tracks.typ"
+#include "0052-away-stations.typ"
+#include "0053-results-in-the-menu.typ"
+#include "0054-draw-on-the-band.typ"
 #include "0055-traced-light.typ"
 #include "0056-storeys.typ"
 #include "0057-items.typ"

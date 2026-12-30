@@ -19,7 +19,7 @@ use crate::choice::{Offer, read_catalogue};
 use crate::cutout;
 use crate::lobby::{Goal, Target};
 use crate::menu::{Desk, is_seen};
-use crate::paint::{GameFont, INK, Palette};
+use crate::paint::{GameFont, INK, PAPER, Palette};
 use crate::settings::{Settings, Theme};
 
 /// Of the edge, below a card.
@@ -468,6 +468,31 @@ impl Kit<'_> {
         }
     }
 
+    /// The map of a track, over the whole of a hole.
+    pub(crate) fn outline(
+        &self,
+        hole: &mut ChildSpawnerCommands,
+        drawing: Drawing,
+        parts: impl Bundle,
+    ) {
+        if let Some(shown) = self.supplies.map_of(drawing)
+            && let Some((chart, _)) = shown.drawing.drawn()
+        {
+            let part = drawing.part(chart);
+            let size = part.size();
+            let map = ImageNode::new(shown.picture.clone()).with_rect(part);
+            let place = Node {
+                border_radius: BorderRadius::all(vmin(0.8)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                overflow: Overflow::clip(),
+                ..whole()
+            };
+            hole.spawn((Outline, place, parts))
+                .with_child((map, drawing.node(size.x / size.y)));
+        }
+    }
+
     /// Where the game is seen through a card, with a part of the track drawn on the bottom.
     pub(crate) fn hole<'a>(
         &self,
@@ -497,21 +522,8 @@ impl Kit<'_> {
         parent
             .spawn((node, BackgroundColor(self.palette().cut), parts))
             .with_children(|hole| {
-                if let Some(drawing) = drawing.into()
-                    && let Some(shown) = self.supplies.map_of(drawing)
-                    && let Some((chart, _)) = shown.drawing.drawn()
-                {
-                    let part = drawing.part(chart);
-                    let size = part.size();
-                    let map = ImageNode::new(shown.picture.clone()).with_rect(part);
-                    let place = Node {
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        overflow: Overflow::clip(),
-                        ..cover.clone()
-                    };
-                    hole.spawn((Outline, place))
-                        .with_child((map, drawing.node(size.x / size.y)));
+                if let Some(drawing) = drawing.into() {
+                    self.outline(hole, drawing, ());
                 }
                 hole.spawn((cover, BackgroundGradient::from(shade)));
                 inside(hole);
@@ -591,6 +603,36 @@ impl Drawing<'_> {
             ..default()
         }
     }
+}
+
+/// A disc with a cross, for a station that is not connected. It is drawn in vmin, and centred.
+pub(crate) fn unlinked(parent: &mut ChildSpawnerCommands, size: f32) {
+    let disc = Node {
+        width: vmin(size),
+        height: vmin(size),
+        border_radius: BorderRadius::MAX,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    let bar = Node {
+        position_type: PositionType::Absolute,
+        width: vmin(0.14 * size),
+        height: vmin(0.64 * size),
+        border_radius: BorderRadius::all(vmin(0.07 * size)),
+        ..default()
+    };
+    parent
+        .spawn((disc, BackgroundColor(INK)))
+        .with_children(|disc| {
+            for turn in [45.0, -45.0] {
+                disc.spawn((
+                    bar.clone(),
+                    BackgroundColor(PAPER),
+                    UiTransform::from_rotation(Rot2::degrees(turn)),
+                ));
+            }
+        });
 }
 
 #[cfg(test)]

@@ -40,6 +40,8 @@ pub(super) enum Notice {
     },
     /// A connection ended. Its station may already be back on another.
     Lost(usize),
+    /// A station left the room on purpose, and the room forgets it.
+    Left(usize),
 }
 
 struct Guest {
@@ -155,6 +157,12 @@ fn receive(room: &mut Room, guests: &mut Vec<Guest>, notice: Notice, is_leaving:
             let lost = |g: &Guest| g.connection.stable_id() == connection;
             if let Some(place) = guests.iter().position(lost) {
                 room.lose(guests.remove(place).station);
+            }
+        }
+        Notice::Left(connection) => {
+            let left = |g: &Guest| g.connection.stable_id() == connection;
+            if let Some(place) = guests.iter().position(left) {
+                room.leave(guests.remove(place).station);
             }
         }
     }

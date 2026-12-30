@@ -196,7 +196,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
             .init_state::<Screen>()
-            .insert_resource(offer_of(1, Steps::OnlyChoices))
+            .insert_resource(offer_of(1, Steps::Skipped))
             .insert_resource(Chance(1))
             .insert_resource(TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs(1) / TICKS_PER_SECOND,
