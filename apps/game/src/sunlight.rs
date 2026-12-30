@@ -29,6 +29,7 @@ use track::GRID_PLACES;
 
 use crate::ambience::Ambience;
 use crate::headlights::Reach;
+use crate::particles::Particles;
 use crate::settings::Look;
 use crate::tiles::tiles;
 
@@ -300,6 +301,7 @@ impl Casts {
 /// What casts the shadows of a race, on the graphics card.
 #[derive(Clone, Resource)]
 pub struct Shadows {
+    look: Look,
     toy: Toy,
     sun_from_world: Mat4,
     map_from_sun: Mat4,
@@ -366,6 +368,7 @@ impl Shadows {
 
         let karts_map = UVec2::new(KART_PIXELS * GRID_PLACES as u32, KART_PIXELS);
         Self {
+            look,
             toy: Toy {
                 writes: Writes::Colors(look),
                 grains,
@@ -401,13 +404,19 @@ impl Shadows {
 
     /// For the karts that are seen through.
     pub(crate) fn sieve(&self) -> Toy {
-        let writes = match self.toy.writes {
-            Writes::Colors(look) | Writes::Sieve(look) => Writes::Sieve(look),
-            Writes::Depth => Writes::Depth,
-        };
         Toy {
-            writes,
+            writes: Writes::Sieve(self.look),
             ..self.toy()
+        }
+    }
+
+    /// For smoke and sparks. `billows` comes from [`crate::particles::billows`].
+    pub(crate) fn particles(&self, billows: Handle<Image>) -> Particles {
+        Particles {
+            look: self.look,
+            sun: self.toy.sun.clone(),
+            scenery_map: self.toy.scenery_map.clone(),
+            billows,
         }
     }
 

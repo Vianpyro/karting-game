@@ -15,7 +15,7 @@ fn time(track: &Arc<Track>, vehicle: Vehicle) -> f32 {
     let times = (0..RACES).map(|seed| {
         let usual = Entrant::of_place(0);
         let grid = Grid::try_from(vec![Entrant { vehicle, ..usual }]).unwrap();
-        let mut race = Race::new(track.clone(), grid, Tuning::default());
+        let mut race = Race::new(track.clone(), grid, Tuning::default(), sim::Items::PutAway);
         let kart = race.grid().kart(0).unwrap();
         let styles = Styles::drawn(seed);
         loop {

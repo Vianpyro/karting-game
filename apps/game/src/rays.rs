@@ -22,13 +22,17 @@ use bevy::solari::prelude::{RaytracingMesh3d, SolariLighting, SolariPlugins};
 use crate::direct::Direct;
 use crate::dress::{BULB, HEADLIGHT, dress};
 use crate::matter::Matter;
+use sim::Boost;
+
+use crate::scenery::effects::Effects;
+use crate::scenery::flames::Flame;
 use crate::scenery::{Daylight, Lantern};
 use crate::settings::{Detail, Rays, Settings};
 use crate::sunlight::Toy;
 use crate::views::{View, layer_of};
 
 /// Far from those of the views.
-const LAYER: usize = 40;
+pub(crate) const LAYER: usize = 40;
 const SKY: usize = 8;
 
 mod develop;
@@ -73,7 +77,7 @@ fn traces(device: &RenderDevice) -> bool {
 
 fn load(app: &mut App) {
     app.add_plugins((SolariPlugins, develop::plugin, grains::plugin))
-        // The plugins of the rays change it for every camera, and the usual one would draw no spark.
+        // The plugins of the rays change it for every camera, and the usual one would draw no flame.
         .insert_resource(DefaultOpaqueRendererMethod::forward())
         .init_resource::<Twins>()
         .add_systems(
@@ -420,7 +424,8 @@ fn twin(
     }
 }
 
-/// A flame or a spark. No ray meets it, since what moves so fast leaves a trail in the filter.
+/// What shines with a material of Bevy. No ray meets it, since what moves fast leaves a trail in
+/// the filter.
 #[derive(Component)]
 struct Flare;
 
@@ -430,14 +435,15 @@ type New = (
     Without<Traced>,
 );
 
-/// Flames and sparks already have a material of Bevy, and give light too.
+/// How much more flames and embers light than their colour tells.
+const POWER: f32 = 6.0;
+
+/// It gives light too.
 fn flare(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     painted: Query<(Entity, &MeshMaterial3d<StandardMaterial>, Has<Flare>), New>,
 ) {
-    /// How much more they light than their colour tells.
-    const POWER: f32 = 6.0;
     for (entity, material, is_ready) in &painted {
         if materials
             .get(material)
@@ -455,10 +461,11 @@ fn flare(
     }
 }
 
-/// Tells the filter where the flames and the sparks are.
+/// Tells the filter where the flames are, and the wheels that make sparks.
 fn gather(
     mut glows: ResMut<Glows>,
     materials: Res<Assets<StandardMaterial>>,
+    effects: Res<Effects>,
     eyes: Query<&GlobalTransform, With<SolariLighting>>,
     flares: Query<
         (
@@ -469,6 +476,7 @@ fn gather(
         ),
         With<Flare>,
     >,
+    flames: Query<(&GlobalTransform, &InheritedVisibility), With<Flame>>,
 ) {
     let Ok(eye) = eyes.single() else { return };
     let mut seen: Vec<_> = flares
@@ -481,6 +489,28 @@ fn gather(
                 color: materials.get(material)?.emissive.to_vec3(),
             })
         })
+        .chain(
+            flames
+                .iter()
+                .filter(|(_, visible)| visible.get())
+                .map(|(at, _)| Glow {
+                    position: at.transform_point(0.4 * Vec3::Y),
+                    radius: 0.2,
+                    color: Color::srgb(1.0, 0.6, 0.1).to_linear().to_vec3() * POWER,
+                }),
+        )
+        .chain(effects.embers().flat_map(|ember| {
+            let color = match ember.heat {
+                None => Color::srgb(0.95, 0.95, 0.95),
+                Some(Boost::Small) => Color::srgb(0.2, 0.85, 1.0),
+                Some(Boost::Large) => Color::srgb(1.0, 0.45, 0.1),
+            };
+            ember.at.map(|position| Glow {
+                position,
+                radius: 0.13,
+                color: color.to_linear().to_vec3() * POWER,
+            })
+        }))
         .collect();
     let away = |glow: &Glow| glow.position.distance_squared(eye.translation());
     seen.sort_by(|a, b| away(a).total_cmp(&away(b)));
@@ -549,7 +579,7 @@ fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
     }
 }
 
-/// Flames, sparks, lamps and the sky.
+/// Flames, lamps and the sky.
 type Lights = (Or<(With<Traced>, With<Flare>)>, Without<Twin>);
 
 /// Nothing stays for the rays once the race is over.

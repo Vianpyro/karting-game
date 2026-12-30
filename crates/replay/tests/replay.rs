@@ -10,7 +10,7 @@ const SECOND: usize = TICKS_PER_SECOND as usize;
 
 fn setup(karts: usize) -> Setup {
     let grid = GridSize::new(karts).unwrap();
-    Setup::new(HOUSE, grid, Tuning::default()).unwrap()
+    Setup::new(HOUSE, grid, Tuning::default(), sim::Items::Out).unwrap()
 }
 
 fn kart(timeline: &Timeline, index: usize) -> KartId {
@@ -206,10 +206,21 @@ fn a_file_gives_the_same_race() {
     assert_eq!(opened.race().fingerprint(), timeline.race().fingerprint());
 }
 
+#[test]
+fn a_file_tells_whether_there_were_items() {
+    let grid = GridSize::new(1).unwrap();
+    for items in [sim::Items::Out, sim::Items::PutAway] {
+        let setup = Setup::new(HOUSE, grid, Tuning::default(), items).unwrap();
+        let bytes = Timeline::new(setup).recording().encode();
+        let read = Recording::decode(&bytes).unwrap();
+        assert_eq!(read.setup().items(), items);
+    }
+}
+
 /// Where the inputs start in a file.
 fn head(karts: usize) -> usize {
     let tuning = sim::KNOBS.len() * 4;
-    4 + 2 + 4 + HOUSE.len() + 1 + 3 * karts + tuning + 4 + 4
+    4 + 2 + 4 + HOUSE.len() + 1 + 3 * karts + 1 + tuning + 4 + 4
 }
 
 #[test]
@@ -242,7 +253,7 @@ fn a_damaged_file_is_refused() {
         refused(&changed)
     };
     assert_eq!(with(0, b"C"), DecodeError::NotARecording);
-    assert_eq!(with(4, &[11, 0]), DecodeError::Format(11));
+    assert_eq!(with(4, &[13, 0]), DecodeError::Format(13));
     assert_eq!(with(6, &[255; 4]), DecodeError::Invalid("track length"));
     assert_eq!(with(10, &[255]), DecodeError::Invalid("track text"));
     assert!(matches!(with(10, b"?"), DecodeError::Track(_)));
@@ -251,8 +262,12 @@ fn a_damaged_file_is_refused() {
     assert_eq!(with(grid + 1, &[99]), DecodeError::Invalid("vehicle"));
     assert_eq!(with(grid + 2, &[99]), DecodeError::Invalid("driver"));
     assert_eq!(with(grid + 3, &[1]), DecodeError::Invalid("grid"));
+    assert_eq!(
+        with(grid + 4, &[7]),
+        DecodeError::Invalid("choice of items")
+    );
     let nan = f32::NAN.to_le_bytes();
-    assert!(matches!(with(grid + 4, &nan), DecodeError::Tuning(_)));
+    assert!(matches!(with(grid + 5, &nan), DecodeError::Tuning(_)));
     assert_eq!(
         with(head(1) - 8, &[255; 4]),
         DecodeError::Invalid("duration")
@@ -294,7 +309,13 @@ fn driving_from_a_change_forgets_it() {
 
 #[test]
 fn a_file_keeps_the_tuning_of_the_start() {
-    let setup = Setup::new(HOUSE, GridSize::new(1).unwrap(), slow()).unwrap();
+    let setup = Setup::new(
+        HOUSE,
+        GridSize::new(1).unwrap(),
+        slow(),
+        sim::Items::PutAway,
+    )
+    .unwrap();
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
     assert_eq!(recording.setup().tuning(), &slow());
@@ -304,7 +325,7 @@ fn a_file_keeps_the_tuning_of_the_start() {
 fn a_file_keeps_the_entrants() {
     let entrants: Vec<_> = (3..10).map(Entrant::of_place).collect();
     let grid = Grid::try_from(entrants).unwrap().shuffled(|_| 0);
-    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default()).unwrap();
+    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default(), sim::Items::PutAway).unwrap();
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
     assert_eq!(recording.setup().entrants(), &grid);
@@ -336,7 +357,13 @@ fn a_race_run_elsewhere_is_recorded() {
     again.seek(usize::MAX);
     assert_eq!(again.race().fingerprint(), race.fingerprint());
 
-    let other = Setup::new(HOUSE, GridSize::new(3).unwrap(), slow()).unwrap();
+    let other = Setup::new(
+        HOUSE,
+        GridSize::new(3).unwrap(),
+        slow(),
+        sim::Items::PutAway,
+    )
+    .unwrap();
     let mut wrong = Recording::new(other);
     let mut race = recording.setup().race();
     for tick in 0..4 * SECOND {

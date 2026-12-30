@@ -34,7 +34,12 @@ fn plain(karts: usize) -> Race {
         .collect();
     let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
     let grid = GridSize::new(karts).unwrap();
-    let mut race = Race::new(Arc::new(track), grid, Tuning::default());
+    let mut race = Race::new(
+        Arc::new(track),
+        grid,
+        Tuning::default(),
+        crate::Items::PutAway,
+    );
     while race.clock() < 0.1 {
         race.step(|_| DriveInput::default());
     }
@@ -347,6 +352,17 @@ fn a_kart_caught_on_the_edge_is_put_back() {
     let spin = Vec3::new(0.090_395_67, 0.565_615_7, -2.688_319_7);
     let turned = Quat::from_axis_angle(axis, 5.171_561_2);
     let after = drives_after(velocity, spin, turned, 1.618_763_1);
+    assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
+}
+
+/// Each small hop used to start its second again, for more than ten seconds.
+#[test]
+fn a_kart_that_hops_on_its_side_is_put_back() {
+    let axis = Vec3::new(0.980_510_7, 0.0, -0.872_650_7).normalize();
+    let velocity = Vec3::new(-14.350_405, 17.328_4, 27.164_894);
+    let spin = Vec3::new(-5.698_680_4, -0.731_188_7, 2.252_452_9);
+    let turned = Quat::from_axis_angle(axis, 3.063_229_8);
+    let after = drives_after(velocity, spin, turned, 2.253_490_7);
     assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
 }
 

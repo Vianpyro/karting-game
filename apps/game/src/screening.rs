@@ -176,7 +176,13 @@ mod tests {
     /// Half a minute of two players and a bot.
     fn tape() -> Tape {
         let house = include_str!("../../../tracks/house.toml");
-        let setup = Setup::new(house, GridSize::new(3).unwrap(), Tuning::default()).unwrap();
+        let setup = Setup::new(
+            house,
+            GridSize::new(3).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap();
         let (mut race, mut tape) = (setup.race(), Tape::new(&setup, 0..2));
         for _ in 0..30 * TICKS_PER_SECOND {
             let asked = bots::complete(&race, &[]);

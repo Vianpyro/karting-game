@@ -1,6 +1,6 @@
 //! Noises that repeat without a seam. `at` goes from 0 to 1 across the tile.
 
-use bevy::math::{IVec2, Vec2, Vec4, Vec4Swizzles};
+use bevy::math::{FloatExt, IVec2, IVec3, Vec2, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
 
 /// The same numbers on every computer.
 fn hash(cell: IVec2, seed: u32) -> u32 {
@@ -90,9 +90,38 @@ pub(super) fn cells(at: Vec2, period: i32, seed: u32) -> [f32; 2] {
     found
 }
 
+/// From 0 to 1, in three directions: three layers of numbers on a lattice, each twice as fine and
+/// half as strong.
+pub(crate) fn billow(at: Vec3) -> f32 {
+    let layer = |octave: i32| {
+        let period = 4 << octave;
+        let at = at * period as f32;
+        let cell = at.floor();
+        let part = at - cell;
+        let ease = part * part * (3.0 - 2.0 * part);
+        let value = |x: i32, y: i32, z: i32| {
+            let corner = (cell.as_ivec3() + IVec3::new(x, y, z)).rem_euclid(IVec3::splat(period));
+            share(hash(corner.xy(), (corner.z + 64 * octave) as u32))
+        };
+        let row = |y, z| value(0, y, z).lerp(value(1, y, z), ease.x);
+        let sheet = |z| row(0, z).lerp(row(1, z), ease.y);
+        sheet(0).lerp(sheet(1), ease.z)
+    };
+    (4.0 * layer(0) + 2.0 * layer(1) + layer(2)) / 7.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn billows_repeat_in_every_direction() {
+        let at = Vec3::new(0.13, 0.57, 0.91);
+        for way in Vec3::AXES {
+            assert!((billow(at) - billow(at + way)).abs() < 1e-3);
+            assert!((billow(at) - billow(at + way * 0.3)).abs() > 1e-3);
+        }
+    }
 
     #[test]
     fn noises_repeat_and_vary() {

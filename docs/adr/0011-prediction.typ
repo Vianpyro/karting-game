@@ -2,7 +2,7 @@
 
 == ADR-0011: Prediction and correction <adr-0011>
 
-*Status:* proposed.
+*Status:* proposed. Hits and draws of items amended by #adr("0057").
 
 === Context
 

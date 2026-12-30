@@ -8,6 +8,7 @@ mod event;
 #[cfg(test)]
 mod fences;
 mod fingerprint;
+mod items;
 mod kart;
 mod race;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use chassis::{Axle, Ball, Chassis, Drive, Mount, WHEELS};
 pub use entrant::{Driver, Entrant, Governance, Grid, Player, Readiness, Stance, Wish};
 pub use event::{BoostCause, Event, KartEvent};
 pub use fingerprint::Fingerprint;
+pub use items::{BRICK, BUBBLE, Bag, Brick, DRAWING, Item, Items, SPIN, Slot};
 pub use kart::{Boost, Charge, Drifter, Kart, Motion, Progress, Side, Steered};
 pub use race::{GridSize, GridSizeError, KartId, LAPS, Race};
 pub use snapshot::{Snapshot, SnapshotError};

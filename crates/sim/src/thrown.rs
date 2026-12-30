@@ -11,7 +11,12 @@ use crate::{Event, GridSize, Kart, KartEvent, Motion, Race, TICKS_PER_SECOND, Tu
 /// A race of one kart, once it has started.
 fn started(track: &Arc<Track>) -> Race {
     let grid = GridSize::new(1).unwrap();
-    let mut race = Race::new(track.clone(), grid, Tuning::default());
+    let mut race = Race::new(
+        track.clone(),
+        grid,
+        Tuning::default(),
+        crate::Items::PutAway,
+    );
     while race.clock() < 0.1 {
         race.step(|_| DriveInput::default());
     }

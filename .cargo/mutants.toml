@@ -35,12 +35,16 @@ exclude_re = [
   "replace \\* with \\+ in dome",
   # What the toys look like is judged by eye. Their size is tested.
   'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|game|Draw::paint)$',
+  # How what karts throw flies and turns is judged by eye.
+  'scenery/(effects|flames)\.rs:.* in (scatter|star|Stuff::(count|size|shapes)|Flies for .*::(lasts|drag|falls)|shower|Flight<.*>::pose|Fire::of|along|flicker|Effects::(burst|ring|burn|spit|flash|tear|pop))$',
   # Any other draw would do.
   "replace [-+*/^>|&]+ with .* in Lots::",
   # A box is the same turned half way round, and what is near only saves time.
   "replace \\+ with - in Room::corners|replace \\+ with \\* in Room::is_near",
   # Dividing by 1 or -1 is multiplying by it.
   "replace \\* with / in Storey::treads",
+  # The same for a brick that flies for one second.
+  "replace / with \\* in Brick::position",
   # Around a place is the same on its other side.
   "replace \\+ with - in Track::brushed",
   # Any other draw would do for the piles of a fork.
@@ -77,9 +81,9 @@ exclude_globs = [
   "crates/net/src/testing.rs",
   # Checked by the browser tests of the phone page.
   "apps/server/**",
-  "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,rays,scenery,views}.rs",
+  "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,pictures,rays,scenery,views}.rs",
   "apps/game/src/rays/**",
-  "apps/game/src/scenery/{decor,interior}.rs",
+  "apps/game/src/scenery/{decor,interior,items}.rs",
   "crates/shapes/src/{fittings,funfair,storeys}.rs",
   "apps/game/src/lobby/{code,help,leave,people,tiles}.rs",
   "apps/game/src/matter/noise.rs",

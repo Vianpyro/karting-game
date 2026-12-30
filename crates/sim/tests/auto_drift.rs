@@ -38,7 +38,12 @@ fn at(top_speed: f32, vehicle: Vehicle) -> Race {
         ..Values::default()
     };
     let road = ring(400.0, 30.0, "", |_| 0.0);
-    let mut race = Race::new(road, grid, Tuning::new(values).unwrap());
+    let mut race = Race::new(
+        road,
+        grid,
+        Tuning::new(values).unwrap(),
+        sim::Items::PutAway,
+    );
     for _ in 0..6 * TICKS_PER_SECOND {
         let input = pilot(first(&race), race.track(), -12.0);
         race.step(|_| input);

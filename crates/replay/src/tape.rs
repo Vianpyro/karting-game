@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use input::DriveInput;
 use sim::{
-    Body, Charge, Event, Grid, Kart, Motion, Race, Snapshot, TICKS_PER_SECOND, Tick, Tuning,
+    Body, Charge, Event, Grid, Items, Kart, Motion, Race, Snapshot, TICKS_PER_SECOND, Tick, Tuning,
 };
 use track::Track;
 
@@ -44,6 +44,7 @@ pub struct Tape {
     source: Arc<str>,
     track: Arc<Track>,
     grid: Grid,
+    items: Items,
     /// The karts of the players here.
     players: Range<usize>,
     /// In order, at least one.
@@ -68,6 +69,7 @@ impl Tape {
             source: setup.source.clone(),
             track: setup.track.clone(),
             grid: setup.grid.clone(),
+            items: setup.items(),
             players,
             states: vec![Still {
                 state: setup.race().snapshot(),
@@ -143,7 +145,12 @@ impl Tape {
     }
 
     fn race(&self) -> Race {
-        Race::new(self.track.clone(), self.grid.clone(), Tuning::default())
+        Race::new(
+            self.track.clone(),
+            self.grid.clone(),
+            Tuning::default(),
+            self.items,
+        )
     }
 
     /// The place of the first state after a tick.
@@ -166,6 +173,7 @@ impl Tape {
             karts: karts
                 .map(|(from, to)| between(from, to, share, past))
                 .collect(),
+            boxes: from.boxes.clone(),
         }
     }
 }

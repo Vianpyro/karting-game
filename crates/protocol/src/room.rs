@@ -1,7 +1,7 @@
 //! What a station and the server say to each other on the reliable stream of a room.
 
 use serde::{Deserialize, Serialize};
-use sim::{Governance, Grid, GridSize, Player};
+use sim::{Governance, Grid, GridSize, Items, Player};
 use track::CupId;
 
 use crate::invitation::EntryRefusal;
@@ -35,6 +35,8 @@ pub enum StationMessage {
     Leave,
     /// Only the host is listened to.
     Govern(Governance),
+    /// The same, for the next races.
+    Items(Items),
     /// Where the next race is. Without a vote, here and below: only whoever plays alone is listened
     /// to, or the host who decides.
     Cup(CupId),
@@ -56,6 +58,8 @@ pub struct RoomView {
     /// Of the next race. A vote may still change it, until it is drawn.
     pub cup: CupId,
     pub governance: Governance,
+    /// Of the next races.
+    pub items: Items,
     pub stage: StageView,
     pub wait: Wait,
 }
@@ -103,6 +107,7 @@ pub struct RaceView {
     /// The track file.
     pub track: String,
     pub grid: Grid,
+    pub items: Items,
     /// The first kart of the station, and how many follow. None for one that came too late.
     pub first: u8,
     pub karts: u8,

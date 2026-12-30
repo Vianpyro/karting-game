@@ -12,7 +12,7 @@ use track::Track;
 static START: LazyLock<Race> = LazyLock::new(|| {
     let track = Track::parse(include_str!("../../tracks/house.toml")).unwrap();
     let grid = GridSize::new(2).unwrap();
-    Race::new(Arc::new(track), grid, Tuning::default())
+    Race::new(Arc::new(track), grid, Tuning::default(), sim::Items::Out)
 });
 
 fuzz_target!(|bytes: &[u8]| {

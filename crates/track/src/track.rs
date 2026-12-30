@@ -506,6 +506,14 @@ impl Track {
         self.gaps.iter().find(leads)
     }
 
+    /// This far along the same road, or behind when it is negative.
+    pub fn further(&self, spot: Spot, metres: f32) -> Spot {
+        self.within_way(Spot {
+            distance: spot.distance + metres,
+            ..spot
+        })
+    }
+
     fn within_way(&self, mut spot: Spot) -> Spot {
         if spot.way == Way::Lap {
             spot.distance = self.within(spot.distance);

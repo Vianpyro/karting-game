@@ -15,7 +15,7 @@ use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage, Wait};
 use replay::Setup;
-use sim::{Governance, GridSize, Player, Tuning};
+use sim::{Governance, GridSize, Items, Player, Tuning};
 use track::{CupId, GRID_PLACES, TrackError};
 
 use crate::choice::Offer;
@@ -166,7 +166,16 @@ impl Table {
         view.is_some_and(|view| matches!(view.wait, Wait::Drawing { .. }))
     }
 
-    /// Chooses who decides, at home and in the room of which this station is the host.
+    /// Chooses whether the next races have items, at home and in the room of which this station is
+    /// the host.
+    pub fn deal(&mut self, items: Items) {
+        self.home.tell(StationMessage::Items(items));
+        if let Some(online) = &self.away {
+            online.deal(items);
+        }
+    }
+
+    /// The same, about who decides.
     pub fn govern(&mut self, governance: Governance) {
         self.home.tell(StationMessage::Govern(governance));
         if let Some(online) = &self.away {
@@ -197,8 +206,14 @@ impl Table {
     pub(crate) fn setup(&self, race: &RaceView) -> Result<Setup, TrackError> {
         let (source, grid, tuning) = (&race.track, race.grid.clone(), Tuning::default());
         match self.courses.read_from(source) {
-            Some(course) => Ok(Setup::on(course.track().clone(), source, grid, tuning)),
-            None => Setup::new(source, grid, tuning),
+            Some(course) => Ok(Setup::on(
+                course.track().clone(),
+                source,
+                grid,
+                tuning,
+                race.items,
+            )),
+            None => Setup::new(source, grid, tuning, race.items),
         }
     }
 

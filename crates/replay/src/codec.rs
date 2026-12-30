@@ -3,8 +3,8 @@
 
 use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use sim::{
-    Driver, Entrant, Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values,
-    Vehicle,
+    Driver, Entrant, Fingerprint, Grid, GridSize, Items, KNOBS, KartId, Tuning, TuningError,
+    Values, Vehicle,
 };
 use thiserror::Error;
 use track::{Track, TrackError};
@@ -12,7 +12,7 @@ use track::{Track, TrackError};
 use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
-const FORMAT: u16 = 10;
+const FORMAT: u16 = 12;
 pub(crate) const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 
@@ -45,6 +45,7 @@ impl Recording {
         for (one, place) in Vec::from(self.setup.entrants().clone()) {
             out.extend([one.vehicle as u8, one.driver as u8, place]);
         }
+        out.push(items(self.setup.items()));
         put_tuning(&mut out, self.setup.tuning());
         put_length(&mut out, self.len());
         put_length(&mut out, self.interventions.len());
@@ -89,7 +90,8 @@ impl Recording {
             .map(|_| Ok::<_, DecodeError>((reader.entrant()?, reader.byte()?)))
             .collect();
         let karts = Grid::try_from(karts?).map_err(|_| DecodeError::Invalid("grid"))?;
-        let setup = Setup::new(source, karts, reader.tuning()?)?;
+        let items = reader.items()?;
+        let setup = Setup::new(source, karts, reader.tuning()?, items)?;
 
         let ticks = reader.length(MAX_TICKS, "duration")?;
         let changes = reader.length(usize::MAX, "number of changes")?;
@@ -128,6 +130,13 @@ pub(crate) fn put_length(out: &mut Vec<u8>, length: usize) {
 fn put_tuning(out: &mut Vec<u8>, tuning: &Tuning) {
     for knob in KNOBS {
         out.extend((knob.get)(tuning).to_le_bytes());
+    }
+}
+
+pub(crate) fn items(items: Items) -> u8 {
+    match items {
+        Items::PutAway => 0,
+        Items::Out => 1,
     }
 }
 
@@ -195,6 +204,14 @@ impl<'a> Reader<'a> {
             (knob.set)(&mut values, self.float()?);
         }
         Ok(Tuning::new(values)?)
+    }
+
+    pub(crate) fn items(&mut self) -> Result<Items, DecodeError> {
+        match self.byte()? {
+            0 => Ok(Items::PutAway),
+            1 => Ok(Items::Out),
+            _ => Err(DecodeError::Invalid("choice of items")),
+        }
     }
 
     pub(crate) fn entrant(&mut self) -> Result<Entrant, DecodeError> {

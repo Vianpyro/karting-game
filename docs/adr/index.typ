@@ -61,6 +61,7 @@
   [#adr("0050", body: "0050")], [Objects and paint dress a track], [Accepted, to validate],
   [#adr("0055", body: "0055")], [Light traced with rays, as an experiment], [Accepted, to validate],
   [#adr("0056", body: "0056")], [Tracks have storeys, and tunnels are things of the house], [Accepted, to validate],
+  [#adr("0057", body: "0057")], [Items follow from the state of the race], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -115,3 +116,4 @@
 #include "0050-decoration.typ"
 #include "0055-traced-light.typ"
 #include "0056-storeys.typ"
+#include "0057-items.typ"

@@ -127,6 +127,7 @@ impl Room {
                 self.forget_gone();
             }
             StationMessage::Govern(governance) => self.session.govern(from, governance)?,
+            StationMessage::Items(items) => self.session.deal(from, items)?,
             StationMessage::Cup(cup) => self.session.move_to(from, &cup)?,
             StationMessage::Start(cup) => {
                 self.session.move_to(from, &cup)?;
@@ -240,6 +241,7 @@ impl Room {
             grid: self.session.grid(),
             cup: self.next().cup().clone(),
             governance: self.session.governance(),
+            items: self.session.items(),
             wait: self.wait(),
             stage: match self.session.stage() {
                 Stage::Lobby => StageView::Lobby,
@@ -254,6 +256,7 @@ impl Room {
             id: self.race,
             track: racing.course().source().into(),
             grid: racing.race().entrants().clone(),
+            items: racing.race().items(),
             first: karts.start as u8,
             karts: karts.len() as u8,
         }

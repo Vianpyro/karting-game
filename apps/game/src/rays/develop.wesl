@@ -1,4 +1,4 @@
-import package::sun::{GRID_PLACES, Sun};
+import package::sun::{GRID_PLACES, Sun, shown};
 import bevy_pbr::deferred::types::unpack_24bit_normal;
 import bevy_pbr::prepass::bindings::PreviousViewUniforms;
 import bevy_pbr::render::rgb9e5::rgb9e5_to_vec3_;
@@ -258,27 +258,6 @@ fn smooth_4(@builtin(global_invocation_id) id: vec3<u32>) { smooth_out(id.xy, 4,
 fn smooth_8(@builtin(global_invocation_id) id: vec3<u32>) { smooth_out(id.xy, 8, false); }
 @compute @workgroup_size(8, 8)
 fn smooth_16(@builtin(global_invocation_id) id: vec3<u32>) { smooth_out(id.xy, 16, false); }
-
-/// AgX with some contrast, as in toy.wesl.
-fn shown(light: vec3<f32>) -> vec3<f32> {
-    let into = mat3x3(
-        0.842479062253094, 0.0423282422610123, 0.0423756549057051,
-        0.0784335999999992, 0.878468636469772, 0.0784336,
-        0.0792237451477643, 0.0791661274605434, 0.879142973793104,
-    );
-    let source = mat3x3(
-        1.19687900512017, -0.0528968517574562, -0.0529716355144438,
-        -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
-        -0.0990297440797205, -0.0989611768448433, 1.15107367264116,
-    );
-    let x = saturate((log2(max(into * light, vec3(1e-10))) + 12.47393) / 16.5);
-    let firm = x * x * (0.8002048 + x * (-5.746086 + x * (14.44956
-        + x * (4.841144 + x * (-27.78261 + x * 14.43669)))));
-    let grey = dot(firm, vec3(0.2126, 0.7152, 0.0722));
-    let vivid = source * (grey + (firm - grey) * 1.12);
-    let v = saturate(vivid);
-    return v * v * (0.5284552 + v * (1.15628 + v * (-1.173566 + v * 0.4913879)));
-}
 
 fn color(at: vec2<i32>) -> vec3<f32> {
     if textureLoad(depths, at, 0) == 0.0 {

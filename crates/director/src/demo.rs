@@ -20,7 +20,12 @@ impl Demo {
     pub(crate) fn drawn(track: Arc<Track>, seed: u16) -> Self {
         let places = places(&track, seed);
         let mut demo = Self {
-            race: Race::new(track, Grid::filled([], GridSize::FULL), Tuning::default()),
+            race: Race::new(
+                track,
+                Grid::filled([], GridSize::FULL),
+                Tuning::default(),
+                sim::Items::PutAway,
+            ),
             styles: Styles::drawn(seed),
         };
         let countdown = -demo.race.clock() * TICKS_PER_SECOND as f32;

@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
-use sim::{Boost, Driver, Entrant, Motion, Race, Vehicle};
+use sim::{Driver, Entrant, Motion, Race, SPIN, TICKS_PER_SECOND, Tick, Vehicle};
 use sound::{Solid, Space};
 use track::{GRID_PLACES, Spot, Strip, Track, VERGE, Way};
 
@@ -21,10 +21,13 @@ use crate::dress::{BULB, Coat, Dress, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
 use crate::on_screen::{OnScreen, Seen};
+use crate::particles::{self, Particles};
 use crate::settings::{Look, Rays, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::tiles::tiles;
 use crate::views::Chase;
+use effects::Thrown;
+use flames::Flame;
 use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
@@ -32,7 +35,10 @@ use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
 mod decor;
+pub(crate) mod effects;
+pub(crate) mod flames;
 mod interior;
+pub(crate) mod items;
 pub(crate) mod showroom;
 pub(crate) mod speed;
 mod toys;
@@ -180,21 +186,6 @@ impl Model {
     }
 }
 
-/// Shown while the kart is boosted.
-#[derive(Component)]
-pub(crate) struct Flame(usize);
-
-/// Shown during a drift, in the colour of its charge.
-#[derive(Component)]
-pub(crate) struct Spark(usize);
-
-#[derive(Resource)]
-pub(crate) struct SparkPaints {
-    none: Handle<StandardMaterial>,
-    small: Handle<StandardMaterial>,
-    large: Handle<StandardMaterial>,
-}
-
 /// What karts are drawn with.
 #[derive(Resource)]
 pub(crate) struct KartPaints {
@@ -210,6 +201,7 @@ pub(crate) struct Stock<'w> {
     pub(crate) meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     toys: ResMut<'w, Assets<sunlight::Toy>>,
+    particles: ResMut<'w, Assets<Particles>>,
     images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
 }
@@ -226,8 +218,23 @@ fn lie(pad: &track::Sample) -> Transform {
     Transform::from_translation(middle).looking_to(pad.forward, pad.up())
 }
 
-/// A kart that is seen through, for a rehearsal without any.
-type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
+/// What the set hides until a race, for its rehearsal.
+pub(crate) struct Sample {
+    /// Seen through.
+    kart: (Mesh3d, MeshMaterial3d<sunlight::Toy>),
+    square: Handle<Mesh>,
+    smoke: Handle<Particles>,
+}
+
+impl Sample {
+    /// In front of a camera.
+    pub(crate) fn show(self, commands: &mut Commands, camera: Entity) {
+        let in_sight = Transform::from_xyz(0.0, 0.0, -10.0);
+        let puff = particles::drawn(self.square, self.smoke);
+        commands.spawn((ChildOf(camera), self.kart, in_sight));
+        commands.spawn((ChildOf(camera), puff, in_sight));
+    }
+}
 
 /// A lamp of the house, too high to be seen.
 #[derive(Component)]
@@ -301,6 +308,9 @@ pub(crate) struct Plan {
     karts: Vec<(Model, Built)>,
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
+    thrown: Thrown,
+    items: items::Shapes,
+    billows: Image,
     showpiece: Showpiece,
     places: Places,
     clearance: Clearance,
@@ -359,6 +369,9 @@ impl Plan {
             riders: Rider::all()
                 .map(|rider| (rider, rider.shape(look)))
                 .collect(),
+            thrown: Thrown::new(&dress),
+            items: items::Shapes::new(track, &dress),
+            billows: particles::billows(),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
             clearance: Clearance::new(track),
@@ -368,7 +381,7 @@ impl Plan {
     /// Puts everything in the world, hidden, below the entity it returns. The shapes are still to
     /// be delivered to the graphics card.
     pub(crate) fn raise(
-        self,
+        mut self,
         commands: &mut Commands,
         stock: &mut Stock,
     ) -> (Entity, Shapes, Sample) {
@@ -377,6 +390,7 @@ impl Plan {
             meshes,
             materials,
             toys,
+            particles,
             images,
             buffers,
         } = stock;
@@ -403,6 +417,7 @@ impl Plan {
         for tile in shadows.scenery(toys) {
             commands.spawn((within.clone(), tile));
         }
+        let smoke = particles.add(shadows.particles(images.add(self.billows)));
         commands.insert_resource(shadows);
         for mesh in self.ground.into_iter().chain(self.bulbs) {
             commands.spawn((within.clone(), Mesh3d(keep(mesh)), toy.clone()));
@@ -420,26 +435,7 @@ impl Plan {
             commands.spawn((within.clone(), lantern, at, Visibility::default()));
         }
 
-        let mut glow = |color| {
-            materials.add(StandardMaterial {
-                base_color: color,
-                unlit: true,
-                ..default()
-            })
-        };
-        let sparks = SparkPaints {
-            none: glow(Color::srgb(0.95, 0.95, 0.95)),
-            small: glow(Color::srgb(0.2, 0.85, 1.0)),
-            large: glow(Color::srgb(1.0, 0.45, 0.1)),
-        };
-        let flame_paint = glow(Color::srgb(1.0, 0.6, 0.1));
-        let flame = keep(
-            Cone::new(0.17, 0.9)
-                .mesh()
-                .build()
-                .translated_by(0.4 * Vec3::Y),
-        );
-        let spark = keep(Sphere::new(0.13).into());
+        let square = keep(particles::square());
         // Until a race is on screen, the usual ones are enough to make every pipeline.
         let mut sample = Mesh3d::default();
         let faces = Faces::new(self.leaves, &mut keep);
@@ -473,22 +469,29 @@ impl Plan {
                             }
                         });
                     for at in flames {
-                        kart.spawn((
-                            Flame(model.place),
-                            Mesh3d(flame.clone()),
-                            MeshMaterial3d(flame_paint.clone()),
+                        kart.spawn(Flame::at_pipe(
+                            model.place,
                             *at,
-                        ));
-                    }
-                    for x in [-0.72, 0.72] {
-                        kart.spawn((
-                            Spark(model.place),
-                            Mesh3d(spark.clone()),
-                            MeshMaterial3d(sparks.none.clone()),
-                            Transform::from_xyz(x, 0.14, 1.12),
+                            square.clone(),
+                            smoke.clone(),
                         ));
                     }
                 });
+        }
+        for piece in self.thrown.pieces(&mut keep) {
+            commands.spawn((within.clone(), piece, toy.clone()));
+        }
+        for present in self.items.presents(&mut keep) {
+            commands.spawn((within.clone(), present, toy.clone()));
+        }
+        for brick in self.items.bricks(&mut keep) {
+            commands.spawn((within.clone(), brick, toy.clone()));
+        }
+        for bubble in items::bubbles(&square, &smoke) {
+            commands.spawn((within.clone(), bubble));
+        }
+        for wisp in effects::wisps(square.clone(), smoke.clone()) {
+            commands.spawn((within.clone(), wisp));
         }
         for (rider, shape) in self.riders {
             commands.spawn((
@@ -499,9 +502,12 @@ impl Plan {
                 toy.clone(),
             ));
         }
-        commands.insert_resource(sparks);
         commands.insert_resource(faces);
-        let sample = (sample, sieve.clone());
+        let sample = Sample {
+            kart: (sample, sieve.clone()),
+            square,
+            smoke,
+        };
         commands.insert_resource(KartPaints {
             solid: toy.clone(),
             sieve,
@@ -571,23 +577,20 @@ pub(crate) fn seat_karts(
     }
 }
 
+type Fire = (Without<Model>, Without<Rider>);
+
 pub(crate) fn move_karts(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
-    paints: Res<SparkPaints>,
     mut models: Query<(&Model, &mut Transform, &mut Rolls)>,
     mut riders: Query<(&Rider, &mut Transform), Without<Model>>,
-    mut flames: Query<(&Flame, &mut Visibility), Without<Spark>>,
-    mut sparks: Query<(
-        &Spark,
-        &mut Visibility,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
+    mut flames: Query<(&mut Flame, &mut Transform, &mut MeshTag, &mut Visibility), Fire>,
 ) {
     let Some(seen) = on_screen.seen() else { return };
     let race = seen.race();
     for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
-        let placed = Transform::from_translation(body.position).with_rotation(body.orientation);
+        let turned = body.orientation * spin(kart.motion(), race.tick(), fixed.overstep_fraction());
+        let placed = Transform::from_translation(body.position).with_rotation(turned);
         let road = race.track().at(kart.progress().spot());
         for (_, mut at, mut rolls) in models
             .iter_mut()
@@ -601,25 +604,24 @@ pub(crate) fn move_karts(
                 *at = placed * Transform::from_translation(kart_of(vehicle).seat);
             }
         }
-        for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {
-            flame.set_if_neq(shown_if(kart.is_boosted(race.tick())));
-        }
-        for (_, mut spark, mut paint) in sparks
+        let left = kart.boost_left(race.tick());
+        for (mut flame, mut at, mut tag, mut shown) in flames
             .iter_mut()
-            .filter(|(spark, ..)| spark.0 == id.index())
+            .filter(|(flame, ..)| flame.place == id.index())
         {
-            let Motion::Drifting { charge, .. } = kart.motion() else {
-                spark.set_if_neq(Visibility::Hidden);
-                continue;
-            };
-            spark.set_if_neq(Visibility::Inherited);
-            paint.set_if_neq(MeshMaterial3d(match charge.boost(race.tuning_of(id)) {
-                None => paints.none.clone(),
-                Some(Boost::Small) => paints.small.clone(),
-                Some(Boost::Large) => paints.large.clone(),
-            }));
+            flame.burn(race.clock(), left, (&mut at, &mut tag, &mut shown));
         }
     }
+}
+
+/// How far a kart that was hit has turned round. The race and the cameras do not turn with it.
+fn spin(motion: Motion, tick: Tick, overstep: f32) -> Quat {
+    let Motion::SpunOut { until } = motion else {
+        return Quat::IDENTITY;
+    };
+    let late = (1.0 - overstep) / TICKS_PER_SECOND as f32;
+    let left = ((until.seconds_since(tick) + late) / SPIN).clamp(0.0, 1.0);
+    Quat::from_rotation_y(2.0 * TAU * left * left)
 }
 
 /// A kart that waits on the road is seen through, and so is one that hides the road from a camera

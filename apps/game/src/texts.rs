@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::{Driver, Governance, LAPS, Quality, Readiness, Vehicle};
+use sim::{Driver, Governance, Items, LAPS, Quality, Readiness, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -183,6 +183,8 @@ pub enum Cap {
     /// Change how a player accelerates, on each half of the keyboard and on a gamepad.
     E,
     RightCtrl,
+    /// Uses an item, as E and X do.
+    RightAlt,
     Y,
     /// Of the mouse, on what the hint is about.
     Click,
@@ -241,6 +243,7 @@ pub struct MenuTexts {
     pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub governance: fn(Governance) -> &'static str,
+    pub items: fn(Items) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
     pub system_card: &'static str,
@@ -428,6 +431,7 @@ static ENGLISH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Right Ctrl",
+            Cap::RightAlt => "Right Alt",
             Cap::Y => "Y",
             Cap::Click => "Click",
             Cap::Paste => PASTE,
@@ -481,6 +485,7 @@ static ENGLISH: Texts = Texts {
             Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Governance => "Who chooses the races",
+            Row::Items => "Item boxes",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
             Row::Frames(Moment::Background) => "Frames in the background",
@@ -553,6 +558,10 @@ static ENGLISH: Texts = Texts {
         governance: |governance| match governance {
             Governance::Together => "Everyone, by voting",
             Governance::Host => "The host",
+        },
+        items: |items| match items {
+            Items::Out => "On the tracks",
+            Items::PutAway => "Put away",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} per second", hertz.get()),
@@ -735,6 +744,7 @@ static FRENCH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Ctrl droite",
+            Cap::RightAlt => "Alt droite",
             Cap::Y => "Y",
             Cap::Click => "Clic",
             Cap::Paste => PASTE,
@@ -788,6 +798,7 @@ static FRENCH: Texts = Texts {
             Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Governance => "Qui choisit les courses",
+            Row::Items => "Boîtes à objets",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
             Row::Frames(Moment::Background) => "Images en arrière-plan",
@@ -860,6 +871,10 @@ static FRENCH: Texts = Texts {
         governance: |governance| match governance {
             Governance::Together => "Tous, en votant",
             Governance::Host => "L'hôte",
+        },
+        items: |items| match items {
+            Items::Out => "Sur les circuits",
+            Items::PutAway => "Rangées",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} par seconde", hertz.get()),

@@ -110,6 +110,7 @@ impl Rooms {
             cup: moved.cup.clone(),
             grid: moved.grid,
             governance: moved.governance,
+            items: moved.items,
         };
         Room::moved(&self.courses, lots, &terms, &moved.stations)
             .is_some_and(|room| self.open(moved.code, room).is_ok())
