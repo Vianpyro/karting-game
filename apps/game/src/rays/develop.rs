@@ -5,6 +5,7 @@ use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::diagnostic::FrameCount;
+use bevy::ecs::system::SystemParam;
 use bevy::image::ToExtents;
 use bevy::prelude::*;
 use bevy::render::camera::{ExtractedCamera, TemporalJitter};
@@ -219,6 +220,16 @@ fn keep(
     }
 }
 
+/// What the passes read beside the pictures.
+#[derive(SystemParam)]
+struct Loaded<'w> {
+    pipelines: Res<'w, PipelineCache>,
+    uniforms: Res<'w, ViewUniforms>,
+    scene: Option<Res<'w, RaytracingSceneBindings>>,
+    shadows: Option<Res<'w, Shadows>>,
+    buffers: Res<'w, RenderAssets<GpuShaderBuffer>>,
+}
+
 fn develop(
     view: ViewQuery<(
         &ViewTarget,
@@ -227,15 +238,18 @@ fn develop(
         &Memory,
     )>,
     darkroom: Option<Res<Darkroom>>,
-    pipelines: Res<PipelineCache>,
-    uniforms: Res<ViewUniforms>,
-    scene: Option<Res<RaytracingSceneBindings>>,
-    shadows: Option<Res<Shadows>>,
-    buffers: Res<RenderAssets<GpuShaderBuffer>>,
+    loaded: Loaded,
     device: Res<RenderDevice>,
     mut context: RenderContext,
 ) {
     let (target, drawn, offset, memory) = view.into_inner();
+    let Loaded {
+        pipelines,
+        uniforms,
+        scene,
+        shadows,
+        buffers,
+    } = loaded;
     let Some(darkroom) = darkroom else { return };
     let passes = darkroom
         .passes

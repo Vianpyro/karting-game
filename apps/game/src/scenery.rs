@@ -228,6 +228,10 @@ type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 
 /// A lamp of the house, too high to be seen.
 #[derive(Component)]
+#[cfg_attr(
+    not(feature = "raytracing"),
+    expect(dead_code, reason = "only the rays read it so far")
+)]
 pub(crate) struct Lantern {
     pub(crate) power: f32,
 }
