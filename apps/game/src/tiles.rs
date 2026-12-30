@@ -17,7 +17,7 @@ pub(crate) fn tiles(mesh: &Mesh) -> Vec<Mesh> {
         Some(indices) => indices.iter().collect(),
         None => (0..places.len()).collect(),
     };
-    let marks = marks(mesh);
+    let (marks, size) = marks(mesh);
     let mut tiles: BTreeMap<_, Tile> = BTreeMap::new();
     for &[a, b, c] in indices.as_chunks().0 {
         let at = [a, b, c].map(|i| Vec3::from_array(places[i]));
@@ -30,14 +30,17 @@ pub(crate) fn tiles(mesh: &Mesh) -> Vec<Mesh> {
         let tile = tiles.entry((x, z)).or_default();
         for i in [a, b, c] {
             let next = tile.vertices.len() as u32;
-            let new = *tile.known.entry(marks(i)).or_insert(next);
+            let new = *tile
+                .known
+                .entry(&marks[i * size..(i + 1) * size])
+                .or_insert(next);
             if new == next {
                 tile.vertices.push(i);
             }
             tile.indices.push(new);
         }
     }
-    let cut = |tile: Tile| {
+    let cut = |tile: Tile<'_>| {
         let blank = Mesh::new(mesh.primitive_topology(), mesh.asset_usage);
         let whole = blank.with_inserted_indices(Indices::U32(tile.indices));
         mesh.attributes().fold(whole, |mesh, (attribute, values)| {
@@ -51,27 +54,29 @@ pub(crate) fn tiles(mesh: &Mesh) -> Vec<Mesh> {
 }
 
 #[derive(Default)]
-struct Tile {
-    known: HashMap<Vec<u8>, u32>,
+struct Tile<'a> {
+    known: HashMap<&'a [u8], u32>,
     /// By their numbers in the whole.
     vertices: Vec<usize>,
     indices: Vec<u32>,
 }
 
-/// Everything about a vertex, to find those that are the same.
-fn marks(mesh: &Mesh) -> impl Fn(usize) -> Vec<u8> + '_ {
-    let count = mesh.count_vertices().max(1);
+/// The bytes of every vertex, one vertex after the other, and how many each one has. Those that
+/// are the same have the same bytes.
+fn marks(mesh: &Mesh) -> (Vec<u8>, usize) {
+    let count = mesh.count_vertices();
     let all: Vec<_> = mesh
         .attributes()
-        .map(|(_, values)| values.get_bytes())
+        .map(|(_, values)| (values.get_bytes(), values.get_bytes().len() / count.max(1)))
         .collect();
-    move |vertex| {
-        let own = all.iter().flat_map(|bytes| {
-            let size = bytes.len() / count;
-            &bytes[vertex * size..(vertex + 1) * size]
-        });
-        own.copied().collect()
+    let size = all.iter().map(|(_, size)| size).sum();
+    let mut marks = Vec::with_capacity(count * size);
+    for vertex in 0..count {
+        for (bytes, size) in &all {
+            marks.extend_from_slice(&bytes[vertex * size..(vertex + 1) * size]);
+        }
     }
+    (marks, size)
 }
 
 fn pick(values: &VertexAttributeValues, vertices: &[usize]) -> Option<VertexAttributeValues> {

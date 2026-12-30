@@ -337,11 +337,27 @@ mod tests {
         let last: Vec<_> = tunnels(&track).filter(near).collect();
         assert!(last.len() >= 3);
         for Block { solid, .. } in last {
-            assert!(
-                (top(&solid) - end.y - HEADROOM - SLAB).abs() < 0.1,
-                "{solid:?}"
-            );
+            let above = top(&solid) - end.y - HEADROOM - SLAB;
+            // The sides stay below the roof, or they would show through it.
+            let highest = if solid.half.y > 1.0 { 1e-3 } else { 0.1 };
+            assert!((-0.1..highest).contains(&above), "{solid:?} {above}");
         }
+    }
+
+    #[test]
+    fn the_tops_of_a_wall_follow_the_road_a_little_step_apart() {
+        let track = ring("[[walls]]\nfrom = 20\nto = 60\noffset = 6\nthickness = 3\nheight = 8\n");
+        let road = track.at(40.0).position.y;
+        let tops: Vec<_> = walls(&track)
+            .map(|block| block.solid.centre.y + block.solid.half.y - road)
+            .collect();
+        assert!(tops.len() > 5);
+        assert!(
+            tops.iter().all(|top| (7.99..8.06).contains(top)),
+            "{tops:?}"
+        );
+        let steps = tops.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        assert!(steps.into_iter().all(|step| (step - STEP).abs() < 1e-3));
     }
 
     #[test]
