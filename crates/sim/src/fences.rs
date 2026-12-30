@@ -193,7 +193,12 @@ fn a_kart_is_not_pushed_through_a_wall_by_another() {
         vehicle,
     });
     let size = GridSize::new(2).unwrap();
-    let race = Race::new(track.clone(), size, Tuning::default());
+    let race = Race::new(
+        track.clone(),
+        size,
+        Tuning::default(),
+        crate::Items::PutAway,
+    );
     let mut race = race.with(Grid::try_from(karts.to_vec()).unwrap());
     while race.clock() < 0.1 {
         race.step(|_| DriveInput::default());

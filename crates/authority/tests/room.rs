@@ -220,7 +220,7 @@ fn bots_fill_the_grid_and_replace_silent_players() {
     }
     let state = room.state(ids[0]).unwrap();
     let track = Arc::new(Track::parse(HOUSE).unwrap());
-    let mut seen = Race::new(track, grid(5), Tuning::default());
+    let mut seen = Race::new(track, grid(5), Tuning::default(), sim::Items::PutAway);
     seen.restore(&state.snapshot).unwrap();
     let speeds: Vec<_> = seen.karts().map(|(_, k)| k.body().speed()).collect();
     // Those that start behind the player push it a little before they go round.

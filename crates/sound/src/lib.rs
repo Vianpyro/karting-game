@@ -12,7 +12,7 @@ mod space;
 mod taste;
 mod wheels;
 
-pub use effect::{Effect, Finish, Touch};
+pub use effect::{Effect, Finish, Touch, Trick};
 pub use engine::{Answer, Engine, SINGLE, TWIN};
 pub use mixer::{Cue, Hum, KARTS, Kart, Mixer, Place, Scene, Starter, Whose};
 pub use rays::{Acoustics, Echo, Listener, Surroundings, Tracer, Whereabouts};

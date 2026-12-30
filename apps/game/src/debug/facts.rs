@@ -47,6 +47,12 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
         Motion::Respawning { until } => {
             format!("revient dans {:.2} s", until.seconds_since(race.tick()))
         }
+        Motion::SpunOut { until } => {
+            format!(
+                "en tête-à-queue pour {:.2} s",
+                until.seconds_since(race.tick())
+            )
+        }
     }
 }
 
@@ -160,7 +166,13 @@ mod tests {
     #[test]
     fn a_kart_is_described_as_it_drives() {
         let house = include_str!("../../../../tracks/house.toml");
-        let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
+        let setup = Setup::new(
+            house,
+            GridSize::new(1).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap();
         let mut driving = Driving::workshop(Timeline::new(setup));
         let id = driving.race().karts().next().unwrap().0;
         let mut drive = |ticks, input: DriveInput| {
@@ -206,7 +218,13 @@ mod tests {
     #[test]
     fn acceleration_is_the_one_of_the_last_tick() {
         let house = include_str!("../../../../tracks/house.toml");
-        let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
+        let setup = Setup::new(
+            house,
+            GridSize::new(1).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap();
         let mut driving = Driving::workshop(Timeline::new(setup));
         let go = DriveInput {
             pedal: Pedal::Accelerate,

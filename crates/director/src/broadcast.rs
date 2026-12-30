@@ -118,7 +118,7 @@ mod tests {
     /// Under way for this many seconds.
     fn race(karts: usize, seconds: u32) -> Race {
         let grid = GridSize::new(karts).unwrap();
-        let mut race = Race::new(house(), grid, Tuning::default());
+        let mut race = Race::new(house(), grid, Tuning::default(), sim::Items::PutAway);
         (0..seconds * TICKS_PER_SECOND).for_each(|_| step(&mut race));
         race
     }

@@ -14,7 +14,7 @@ const STAIRS: &str = include_str!("../../../tracks/stairs.toml");
 fn race(track: &str, karts: usize) -> Race {
     let track = Arc::new(Track::parse(track).unwrap());
     let grid = GridSize::new(karts).unwrap();
-    Race::new(track, grid, Tuning::default())
+    Race::new(track, grid, Tuning::default(), sim::Items::PutAway)
 }
 
 fn step(race: &mut Race, asked: &[Option<DriveInput>]) -> Vec<Event> {

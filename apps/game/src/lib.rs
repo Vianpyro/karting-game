@@ -27,6 +27,7 @@ pub mod pace;
 mod paint;
 mod particles;
 pub mod phones;
+mod pictures;
 pub mod players;
 pub mod presence;
 mod qr_code;

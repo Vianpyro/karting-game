@@ -19,6 +19,7 @@ fn race(karts: usize) -> Race {
         HOUSE.clone(),
         GridSize::new(karts).unwrap(),
         Tuning::default(),
+        sim::Items::PutAway,
     )
 }
 

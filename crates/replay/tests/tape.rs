@@ -24,11 +24,21 @@ const FORMATS: [&[u8]; 5] = [
 
 fn start(karts: usize) -> Race {
     let track = Arc::new(Track::parse(HOUSE).unwrap());
-    Race::new(track, GridSize::new(karts).unwrap(), Tuning::default())
+    Race::new(
+        track,
+        GridSize::new(karts).unwrap(),
+        Tuning::default(),
+        sim::Items::PutAway,
+    )
 }
 
 fn blank(race: &Race, players: usize) -> Tape {
-    let setup = Setup::new(HOUSE, race.entrants().clone(), Tuning::default());
+    let setup = Setup::new(
+        HOUSE,
+        race.entrants().clone(),
+        Tuning::default(),
+        sim::Items::PutAway,
+    );
     Tape::new(&setup.unwrap(), 0..players)
 }
 
@@ -368,7 +378,7 @@ fn everyone() -> (Tape, Label) {
         vehicle: *vehicle,
     });
     let grid = Grid::try_from(entrants.collect::<Vec<_>>()).unwrap();
-    let setup = Setup::new(STAIRS, grid, Tuning::default()).unwrap();
+    let setup = Setup::new(STAIRS, grid, Tuning::default(), sim::Items::PutAway).unwrap();
     let mut race = setup.race();
     let mut tape = Tape::new(&setup, 0..2);
     let struck = Event::Kart(race.karts().next().unwrap().0, KartEvent::Struck(3.5));

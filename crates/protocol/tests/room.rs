@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use protocol::room::{RoomView, StageView, Wait};
-use sim::{Governance, GridSize, Player};
+use sim::{Governance, GridSize, Items, Player};
 
 #[test]
 fn a_crew_is_the_players_of_a_station() {
@@ -14,6 +14,7 @@ fn a_crew_is_the_players_of_a_station() {
         cup,
         stage: StageView::Lobby,
         governance: Governance::Together,
+        items: Items::Out,
         wait: Wait::Gathering,
     };
     assert_eq!(view.crews().collect::<Vec<_>>(), [3, 0, 1]);

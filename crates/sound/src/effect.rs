@@ -24,8 +24,25 @@ pub enum Effect {
     Lap,
     LastLap,
     Finish(Finish),
+    Trick(Trick),
     /// In the menu.
     Menu(Touch),
+}
+
+/// What the boxes of the road give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Trick {
+    /// A box is opened.
+    Opened,
+    /// What was in it is known.
+    Drawn,
+    /// A brick leaves.
+    Thrown,
+    /// A bubble surrounds a kart.
+    Blown,
+    Popped,
+    /// A brick was met.
+    SpunOut,
 }
 
 /// What the menu answers to a player.
@@ -55,6 +72,7 @@ pub enum Finish {
 type Tune = &'static [(f32, f32, f32)];
 
 const LAP: Tune = &[(0.0, 329.6, 0.16), (0.13, 440.0, 0.30)];
+const DRAWN: Tune = &[(0.0, 554.4, 0.07), (0.07, 740.0, 0.12)];
 /// Pressing, unlike the other laps.
 const LAST_LAP: Tune = &[
     (0.0, 440.0, 0.08),
@@ -96,7 +114,7 @@ impl Finish {
 }
 
 impl Effect {
-    const KINDS: usize = 18;
+    const KINDS: usize = 24;
 
     fn kind(self) -> usize {
         match self {
@@ -111,6 +129,7 @@ impl Effect {
             Self::LastLap => 8,
             Self::Finish(finish) => 9 + finish as usize,
             Self::Menu(touch) => 13 + touch as usize,
+            Self::Trick(trick) => 18 + trick as usize,
         }
     }
 
@@ -122,12 +141,12 @@ impl Effect {
             // Players press on the first two and learn what the others mean, so they never change.
             Self::Count | Self::Go | Self::Lap | Self::LastLap | Self::Finish(_) => 1,
             // What is heard at each press is recognised, and only its colour changes.
-            Self::Menu(_) => 1,
+            Self::Menu(_) | Self::Trick(_) => 1,
         }
     }
 
     fn varies(self) -> bool {
-        self.recipes() > 1 || matches!(self, Self::Menu(_))
+        self.recipes() > 1 || matches!(self, Self::Menu(_) | Self::Trick(_))
     }
 
     fn seconds(self) -> f32 {
@@ -143,6 +162,8 @@ impl Effect {
             Self::LastLap => lasting(LAST_LAP),
             Self::Finish(finish) => lasting(finish.tune()),
             Self::Menu(_) => TOUCH,
+            Self::Trick(Trick::SpunOut) => 1.0,
+            Self::Trick(_) => TRICK,
         }
     }
 }
@@ -156,6 +177,7 @@ fn lasting(tune: Tune) -> f32 {
 const BOOST_END: f32 = 0.5;
 const FALL: f32 = 1.1;
 const TOUCH: f32 = 0.14;
+const TRICK: f32 = 0.45;
 
 /// Chooses the recipes.
 pub(crate) struct Deck {
@@ -268,6 +290,7 @@ impl Voice {
             Effect::Lap => bars(t, LAP),
             Effect::LastLap => bars(t, LAST_LAP),
             Effect::Finish(finish) => bars(t, finish.tune()),
+            Effect::Trick(trick) => self.trick(t, trick),
             Effect::Menu(touch) => self.touch(t, touch) * (1.0 - t / TOUCH),
         };
         sound * self.level
@@ -317,6 +340,40 @@ impl Voice {
         };
         self.second.tune(1350.0, 1.3);
         self.second.low(sound) * swell * end
+    }
+
+    fn trick(&mut self, t: f32, trick: Trick) -> f32 {
+        let end = (1.0 - t / TRICK).max(0.0);
+        match trick {
+            // Paper that tears, over a lid that jumps.
+            Trick::Opened => {
+                let tears = 0.6 + 0.4 * (t * 47.0 * TAU).sin();
+                let paper = self.air(1500.0 + 1600.0 * t, 0.5, 1.0).1 * blow(t, 0.0, 0.07) * tears;
+                1.3 * paper + 0.5 * self.tone(170.0) * blow(t, 0.02, 0.03)
+            }
+            Trick::Drawn => 0.9 * bars(t, DRAWN) * end,
+            Trick::Thrown => {
+                let swell = (t / 0.05).min(1.0) * (-9.0 * t).exp();
+                1.9 * self.air(300.0 + 1500.0 * (-7.0 * t).exp(), 0.35, 1.0).1 * swell
+            }
+            // A drop that goes up.
+            Trick::Blown => {
+                let wet = self.tone(210.0 + 900.0 * t.min(0.22));
+                0.5 * wet * (t / 0.02).min(1.0) * end.powi(2)
+            }
+            Trick::Popped => {
+                let skin = self.air(2100.0, 0.5, 1.0).1 * blow(t, 0.0, 0.012);
+                2.2 * skin + 0.6 * self.tone(520.0 * (-14.0 * t).exp() + 90.0) * blow(t, 0.0, 0.05)
+            }
+            // Wheels that turn round twice.
+            Trick::SpunOut => {
+                let turns = 0.65 + 0.35 * (2.0 * t * TAU).cos();
+                let squeal = self.tone(690.0 - 260.0 * t + 40.0 * turns);
+                let rubber = self.air(900.0 - 350.0 * t, 0.3, 1.0).1;
+                let clack = 1.6 * blow(t, 0.0, 0.02) * self.dice.noise();
+                (0.16 * squeal + 1.1 * rubber) * turns * (1.0 - t).powi(2) + 0.4 * clack
+            }
+        }
     }
 
     fn hit(&mut self, t: f32) -> f32 {
@@ -453,7 +510,7 @@ mod tests {
     use super::*;
     use crate::RATE;
 
-    const ALL: [Effect; 18] = [
+    const ALL: [Effect; 24] = [
         Effect::Boost(1.0),
         Effect::Hit(1.0),
         Effect::Landing,
@@ -472,6 +529,12 @@ mod tests {
         Effect::Menu(Touch::Back),
         Effect::Menu(Touch::Start),
         Effect::Menu(Touch::Refused),
+        Effect::Trick(Trick::Opened),
+        Effect::Trick(Trick::Drawn),
+        Effect::Trick(Trick::Thrown),
+        Effect::Trick(Trick::Blown),
+        Effect::Trick(Trick::Popped),
+        Effect::Trick(Trick::SpunOut),
     ];
 
     #[test]
@@ -541,7 +604,7 @@ mod tests {
     #[test]
     fn the_menu_answers_shortly_and_never_twice_alike() {
         let mut deck = Deck::new(4);
-        for effect in &ALL[13..] {
+        for effect in &ALL[13..18] {
             let [first, second] = [(); 2].map(|()| sound(deck.play(*effect, 0.0)));
             assert!(first.len() < RATE as usize * 15 / 100, "{effect:?}");
             assert_ne!(first, second, "{effect:?}");

@@ -16,6 +16,7 @@ import bevy_pbr::render::{
 const SMOKE: u32 = 0;
 const SMALL: u32 = 2;
 const LARGE: u32 = 3;
+const BUBBLE: u32 = 4;
 
 /// Of the ray through a puff.
 const STEPS: u32 = 8;
@@ -74,10 +75,10 @@ fn vertex(in: Vertex) -> Particle {
     let corner = decompress_vertex(in, in.instance_index).position.xy;
     let model = get_world_from_local(in.instance_index);
     let tag = get_tag(in.instance_index);
-    let kart = min(tag >> 18u, GRID_PLACES - 1u);
+    let kart = min(tag >> 19u, GRID_PLACES - 1u);
 
     var out: Particle;
-    out.paint = (tag >> 16u) & 3u;
+    out.paint = (tag >> 16u) & 7u;
     out.life = vec2(f32(tag & 255u), f32((tag >> 8u) & 255u)) / 255.0;
     out.place = corner;
 
@@ -87,7 +88,7 @@ fn vertex(in: Vertex) -> Particle {
     let facing = to_eye / away;
     let radius = length(model[0].xyz);
     out.middle = vec4(middle, radius);
-    if out.paint == SMOKE {
+    if out.paint == SMOKE || out.paint == BUBBLE {
         let right = normalize(cross(vec3(0.0, 1.0, 0.0), facing));
         let up = cross(facing, right);
         // In front of the puff, so that the road does not cut it.
@@ -152,6 +153,30 @@ fn puff(in: Particle) -> vec4<f32> {
     return vec4(shown(light / cover) * cover, cover);
 }
 
+/// Thin where it is seen from the front, with the colours of soap on its edge.
+fn bubble(in: Particle) -> vec4<f32> {
+    let eye = view.world_position;
+    let ray = normalize(in.world - eye);
+    let start = eye - in.middle.xyz;
+    let radius = in.middle.w;
+    let along = dot(start, ray);
+    let inside = along * along - dot(start, start) + radius * radius;
+    if inside <= 0.0 { discard; }
+    let near = -along - sqrt(inside);
+    if near <= 0.0 { discard; }
+    let normal = (start + ray * near) / radius;
+    let edge = 1.0 - sqrt(inside) / radius;
+    let swirl = textureSampleLevel(billows, repeated, normal * 0.35 + vec3(0.0, in.life.x * 2.0, in.life.y), 0.0).r;
+    let soap = 0.5 + 0.5 * cos(6.2832 * (edge * 1.3 + swirl * 0.9 + vec3(0.0, 0.33, 0.67)));
+    let light = mix(in.below, in.above, normal.y * 0.5 + 0.5) + in.sunlight * 0.5;
+    let shine = pow(saturate(dot(reflect(ray, normal), sun.way)), 90.0);
+    // It trembles before it pops.
+    let left = 1.0 - smoothstep(0.85, 1.0, in.life.x) * (0.5 + 0.5 * sin(in.life.x * 700.0));
+    let cover = (0.06 + 0.7 * edge * edge * edge) * left * smoothstep(radius, radius * 1.6, length(start));
+    let color = shown(light * mix(vec3(0.95), soap, 0.55) + 0.12 * soap);
+    return vec4(color * cover + shine * 0.7 * left, min(cover + shine * 0.5, 1.0));
+}
+
 /// On the screen, since the film would make a light this strong pale.
 fn heat(paint: u32) -> vec3<f32> {
     if paint == SMALL { return vec3(0.02, 0.42, 1.0); }
@@ -174,6 +199,7 @@ fn spark(in: Particle) -> vec4<f32> {
 @fragment
 fn fragment(in: Particle) -> @location(0) vec4<f32> {
     if in.paint == SMOKE { return puff(in); }
+    if in.paint == BUBBLE { return bubble(in); }
     return spark(in);
 }
 
@@ -184,6 +210,11 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
     if in.paint == SMOKE {
         if dense(vec3(in.place, 0.0), in.life) < 0.12 { discard; }
         return vec4(0.45 * (1.0 - in.life.x));
+    }
+    if in.paint == BUBBLE {
+        let edge = length(in.place) * 1.1;
+        if edge > 1.0 { discard; }
+        return select(vec4(0.1, 0.13, 0.15, 0.12), vec4(0.75, 0.92, 1.0, 1.0), edge > 0.93);
     }
     if abs(in.place.x) + abs(in.place.y) > 1.0 - in.life.x { discard; }
     return vec4(heat(in.paint), 1.0);

@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
-use sim::{Driver, Entrant, Motion, Race, Vehicle};
+use sim::{Driver, Entrant, Motion, Race, SPIN, TICKS_PER_SECOND, Tick, Vehicle};
 use sound::{Solid, Space};
 use track::{GRID_PLACES, Spot, Strip, Track, VERGE, Way};
 
@@ -36,6 +36,7 @@ use wheels::{Built, Rolls};
 mod decor;
 pub(crate) mod effects;
 mod interior;
+pub(crate) mod items;
 pub(crate) mod showroom;
 pub(crate) mod speed;
 mod toys;
@@ -310,6 +311,7 @@ pub(crate) struct Plan {
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
     thrown: Thrown,
+    items: items::Shapes,
     billows: Image,
     showpiece: Showpiece,
     places: Places,
@@ -370,6 +372,7 @@ impl Plan {
                 .map(|rider| (rider, rider.shape(look)))
                 .collect(),
             thrown: Thrown::new(&dress),
+            items: items::Shapes::new(track, &dress),
             billows: particles::billows(),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
@@ -380,7 +383,7 @@ impl Plan {
     /// Puts everything in the world, hidden, below the entity it returns. The shapes are still to
     /// be delivered to the graphics card.
     pub(crate) fn raise(
-        self,
+        mut self,
         commands: &mut Commands,
         stock: &mut Stock,
     ) -> (Entity, Shapes, Sample) {
@@ -490,7 +493,16 @@ impl Plan {
         for piece in self.thrown.pieces(&mut keep) {
             commands.spawn((within.clone(), piece, toy.clone()));
         }
+        for present in self.items.presents(&mut keep) {
+            commands.spawn((within.clone(), present, toy.clone()));
+        }
+        for brick in self.items.bricks(&mut keep) {
+            commands.spawn((within.clone(), brick, toy.clone()));
+        }
         let square = keep(particles::square());
+        for bubble in items::bubbles(&square, &smoke) {
+            commands.spawn((within.clone(), bubble));
+        }
         for wisp in effects::wisps(square.clone(), smoke.clone()) {
             commands.spawn((within.clone(), wisp));
         }
@@ -596,7 +608,8 @@ pub(crate) fn move_karts(
     let Some(seen) = on_screen.seen() else { return };
     let race = seen.race();
     for (id, kart, body) in seen.between(fixed.overstep_fraction()) {
-        let placed = Transform::from_translation(body.position).with_rotation(body.orientation);
+        let turned = body.orientation * spin(kart.motion(), race.tick(), fixed.overstep_fraction());
+        let placed = Transform::from_translation(body.position).with_rotation(turned);
         let road = race.track().at(kart.progress().spot());
         for (_, mut at, mut rolls) in models
             .iter_mut()
@@ -618,6 +631,16 @@ pub(crate) fn move_karts(
             at.scale.y = flicker(race.clock(), id.index());
         }
     }
+}
+
+/// How far a kart that was hit has turned round. The race and the cameras do not turn with it.
+fn spin(motion: Motion, tick: Tick, overstep: f32) -> Quat {
+    let Motion::SpunOut { until } = motion else {
+        return Quat::IDENTITY;
+    };
+    let late = (1.0 - overstep) / TICKS_PER_SECOND as f32;
+    let left = ((until.seconds_since(tick) + late) / SPIN).clamp(0.0, 1.0);
+    Quat::from_rotation_y(2.0 * TAU * left * left)
 }
 
 /// A kart that waits on the road is seen through, and so is one that hides the road from a camera

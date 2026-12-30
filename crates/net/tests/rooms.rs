@@ -74,7 +74,12 @@ fn prediction(room: &RoomView) -> Prediction {
     let view = race_of(room).unwrap();
     let track = Arc::new(Track::parse(&view.track).unwrap());
     let first = usize::from(view.first);
-    let race = Race::new(track, view.grid.clone(), Tuning::default());
+    let race = Race::new(
+        track,
+        view.grid.clone(),
+        Tuning::default(),
+        sim::Items::PutAway,
+    );
     Prediction::new(view.id, race, first..first + usize::from(view.karts))
 }
 

@@ -78,6 +78,7 @@ pub fn plugin(app: &mut App) {
                     scenery::move_karts,
                     scenery::speed::tell,
                     scenery::effects::throw,
+                    scenery::items::play,
                     scenery::paint_karts,
                     scenery::wheels::roll,
                     scenery::move_shadows,
@@ -376,7 +377,12 @@ mod tests {
     fn the_camera_stays_above_the_road_and_out_of_the_walls() {
         let source = include_str!("../../../tracks/coaster.toml");
         let track = Arc::new(Track::parse(source).unwrap());
-        let mut race = Race::new(track.clone(), GridSize::new(1).unwrap(), Tuning::default());
+        let mut race = Race::new(
+            track.clone(),
+            GridSize::new(1).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         let solids: Vec<_> = shapes::blocks(&track).map(|block| block.solid).collect();
         let is_inside = |eye: Vec3, solid: &Solid| {
             let from_centre = solid.turn.inverse() * (eye - solid.centre);
@@ -451,6 +457,7 @@ mod tests {
                 Arc::new(track),
                 GridSize::new(1).unwrap(),
                 Tuning::default(),
+                sim::Items::PutAway,
             )
             .karts()
             .next()
@@ -467,7 +474,12 @@ mod tests {
     fn the_picture_does_not_turn_with_a_kart_that_tumbles() {
         let source = include_str!("../../../tracks/house.toml");
         let track = Arc::new(Track::parse(source).unwrap());
-        let race = Race::new(track.clone(), GridSize::new(1).unwrap(), Tuning::default());
+        let race = Race::new(
+            track.clone(),
+            GridSize::new(1).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         let (_, kart) = race.karts().next().unwrap();
         let (position, forward) = (kart.body().position, kart.body().facing());
         assert!(slope(&track, kart, position, forward).abs() < 0.05);

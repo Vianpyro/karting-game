@@ -10,7 +10,7 @@ const SECOND: usize = TICKS_PER_SECOND as usize;
 
 fn setup(karts: usize) -> Setup {
     let grid = GridSize::new(karts).unwrap();
-    Setup::new(HOUSE, grid, Tuning::default()).unwrap()
+    Setup::new(HOUSE, grid, Tuning::default(), sim::Items::PutAway).unwrap()
 }
 
 fn kart(timeline: &Timeline, index: usize) -> KartId {
@@ -294,7 +294,13 @@ fn driving_from_a_change_forgets_it() {
 
 #[test]
 fn a_file_keeps_the_tuning_of_the_start() {
-    let setup = Setup::new(HOUSE, GridSize::new(1).unwrap(), slow()).unwrap();
+    let setup = Setup::new(
+        HOUSE,
+        GridSize::new(1).unwrap(),
+        slow(),
+        sim::Items::PutAway,
+    )
+    .unwrap();
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
     assert_eq!(recording.setup().tuning(), &slow());
@@ -304,7 +310,7 @@ fn a_file_keeps_the_tuning_of_the_start() {
 fn a_file_keeps_the_entrants() {
     let entrants: Vec<_> = (3..10).map(Entrant::of_place).collect();
     let grid = Grid::try_from(entrants).unwrap().shuffled(|_| 0);
-    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default()).unwrap();
+    let setup = Setup::new(HOUSE, grid.clone(), Tuning::default(), sim::Items::PutAway).unwrap();
     let bytes = Timeline::new(setup).recording().encode();
     let recording = Recording::decode(&bytes).unwrap();
     assert_eq!(recording.setup().entrants(), &grid);
@@ -336,7 +342,13 @@ fn a_race_run_elsewhere_is_recorded() {
     again.seek(usize::MAX);
     assert_eq!(again.race().fingerprint(), race.fingerprint());
 
-    let other = Setup::new(HOUSE, GridSize::new(3).unwrap(), slow()).unwrap();
+    let other = Setup::new(
+        HOUSE,
+        GridSize::new(3).unwrap(),
+        slow(),
+        sim::Items::PutAway,
+    )
+    .unwrap();
     let mut wrong = Recording::new(other);
     let mut race = recording.setup().race();
     for tick in 0..4 * SECOND {

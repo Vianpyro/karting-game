@@ -1,5 +1,5 @@
-//! Smoke and sparks. Each one is a square turned to the camera, whose shader follows a ray through
-//! a puff of smoke, or draws a spark as long as it is fast. They all share one material, so that the
+//! Smoke, sparks and bubbles. Each one is a square turned to the camera, whose shader follows a ray through
+//! a puff of smoke, or draws a spark as long as it is fast, or the skin of a bubble. They all share one material, so that the
 //! graphics card draws them together.
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
@@ -45,6 +45,8 @@ pub(crate) enum Paint {
     White,
     Blue,
     Orange,
+    /// Around its kart.
+    Bubble(KartId),
 }
 
 /// All that the shader knows of a particle beside its place.
@@ -65,9 +67,10 @@ impl From<Traits> for MeshTag {
             Paint::White => (1, 0),
             Paint::Blue => (2, 0),
             Paint::Orange => (3, 0),
+            Paint::Bubble(kart) => (4, kart.index() as u32),
         };
         let age = (traits.age.clamp(0.0, 1.0) * 255.0).round() as u32;
-        Self::new(kart << 18 | paint << 16 | u32::from(traits.seed) << 8 | age)
+        Self::new(kart << 19 | paint << 16 | u32::from(traits.seed) << 8 | age)
     }
 }
 
@@ -247,7 +250,11 @@ mod tests {
         };
         let grid = sim::GridSize::new(10).unwrap();
         let last = grid.karts().last().unwrap();
-        assert_eq!(tag(Paint::Smoke(last)), 9 << 18 | 0x5a << 8 | 255);
+        assert_eq!(tag(Paint::Smoke(last)), 9 << 19 | 0x5a << 8 | 255);
         assert_eq!(tag(Paint::Orange), 3 << 16 | 0x5a << 8 | 255);
+        assert_eq!(
+            tag(Paint::Bubble(last)),
+            9 << 19 | 4 << 16 | 0x5a << 8 | 255
+        );
     }
 }

@@ -273,7 +273,8 @@ fn restart(
     let setup = driving.recording().ok_or(ELSEWHERE)?.setup();
     let source = track.as_deref().unwrap_or(setup.source());
     let grid = grid.unwrap_or(setup.grid());
-    let setup = Setup::new(source, grid, bench.values(driving)).map_err(|e| e.to_string())?;
+    let setup = Setup::new(source, grid, bench.values(driving), setup.items())
+        .map_err(|e| e.to_string())?;
     Ok(Start {
         timeline: Timeline::new(setup),
         source: Source::Players,

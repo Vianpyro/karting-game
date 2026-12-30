@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use input::DriveInput;
 use sim::{
-    Body, Charge, Event, Grid, Kart, Motion, Race, Snapshot, TICKS_PER_SECOND, Tick, Tuning,
+    Body, Charge, Event, Grid, Items, Kart, Motion, Race, Snapshot, TICKS_PER_SECOND, Tick, Tuning,
 };
 use track::Track;
 
@@ -44,6 +44,7 @@ pub struct Tape {
     source: Arc<str>,
     track: Arc<Track>,
     grid: Grid,
+    items: Items,
     /// The karts of the players here.
     players: Range<usize>,
     /// In order, at least one.
@@ -68,6 +69,7 @@ impl Tape {
             source: setup.source.clone(),
             track: setup.track.clone(),
             grid: setup.grid.clone(),
+            items: setup.items(),
             players,
             states: vec![Still {
                 state: setup.race().snapshot(),
@@ -92,15 +94,18 @@ impl Tape {
         let known = self.events.partition_point(|(at, _)| *at < now);
         self.events.truncate(known);
         self.events.extend(events.iter().map(|event| (now, *event)));
-        // Shocks and returns to the road are sudden.
-        if !events.is_empty() {
+        let state = race.snapshot();
+        // Shocks and returns to the road are sudden, and so is what comes out of a box.
+        let last = before.as_ref().or(self.states.last());
+        let is_sudden = !events.is_empty() || last.is_none_or(|still| plays(&still.state, &state));
+        if is_sudden {
             self.states.extend(before);
         }
         let still = Still {
-            state: race.snapshot(),
+            state,
             asked: asked.to_vec(),
         };
-        if !events.is_empty() || now.since(self.last()) >= STRIDE {
+        if is_sudden || now.since(self.last()) >= STRIDE {
             self.states.push(still);
         } else {
             self.passing = Some(still);
@@ -143,7 +148,12 @@ impl Tape {
     }
 
     fn race(&self) -> Race {
-        Race::new(self.track.clone(), self.grid.clone(), Tuning::default())
+        Race::new(
+            self.track.clone(),
+            self.grid.clone(),
+            Tuning::default(),
+            self.items,
+        )
     }
 
     /// The place of the first state after a tick.
@@ -166,8 +176,15 @@ impl Tape {
             karts: karts
                 .map(|(from, to)| between(from, to, share, past))
                 .collect(),
+            boxes: from.boxes.clone(),
         }
     }
+}
+
+/// Whether an item was drawn, thrown or met between two states.
+fn plays(from: &Snapshot, to: &Snapshot) -> bool {
+    let mut karts = from.karts.iter().zip(&to.karts);
+    from.boxes != to.boxes || karts.any(|(from, to)| from.bag != to.bag)
 }
 
 /// `past` ticks after the first state.

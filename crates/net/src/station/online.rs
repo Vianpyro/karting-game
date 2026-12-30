@@ -13,7 +13,7 @@ use protocol::race::{Inputs, State, decode, encode};
 use protocol::room::{Hello, RoomView, ServerMessage, StationMessage};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, Connection, Endpoint, TransportConfig, VarInt};
-use sim::{Governance, GridSize, Player};
+use sim::{Governance, GridSize, Items, Player};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -173,6 +173,10 @@ impl Online {
     }
 
     /// Without effect unless this station is the host.
+    pub fn deal(&self, items: Items) {
+        let _ = self.wishes.try_send(StationMessage::Items(items));
+    }
+
     pub fn govern(&self, governance: Governance) {
         let _ = self.wishes.try_send(StationMessage::Govern(governance));
     }
@@ -425,7 +429,12 @@ mod tests {
     fn the_newest_state_of_the_newest_race_is_kept() {
         let track = Track::parse(include_str!("../../../../tracks/house.toml")).unwrap();
         let grid = GridSize::new(1).unwrap();
-        let start = Race::new(Arc::new(track), grid, Tuning::default());
+        let start = Race::new(
+            Arc::new(track),
+            grid,
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         let state = |race, ticks| {
             let mut run = start.clone();
             for _ in 0..ticks {

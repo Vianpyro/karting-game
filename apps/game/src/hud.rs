@@ -1,9 +1,10 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use sim::{LAPS, Race, Readiness};
+use sim::{Item, Kart, LAPS, Race, Readiness, Slot};
 
 use crate::Screen;
-use crate::paint::{GameFont, INK, PLAYERS};
+use crate::paint::{GameFont, INK, PAPER, PLAYERS};
+use crate::pictures::Pictures;
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Show, lap_of};
 use crate::screening::Reel;
@@ -15,15 +16,21 @@ use crate::views::{self, Sight, View};
 
 /// "GO" stays this long after the start.
 const GO: f32 = 1.0;
+/// How many items a second pass while one is drawn.
+const PASSING: f32 = 11.0;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<GameFont>()
         .init_resource::<Settings>()
+        .init_resource::<Pictures>()
         .add_systems(
             OnEnter(Screen::Race),
             spawn.in_set(Show).after(views::spawn),
         )
-        .add_systems(Update, write.run_if(resource_exists::<Driving>));
+        .add_systems(
+            Update,
+            (write, tell_items).run_if(resource_exists::<Driving>),
+        );
 }
 
 #[derive(Clone, Copy, Component)]
@@ -44,6 +51,10 @@ struct On(Entity);
 /// In the colour of the kart in the picture.
 #[derive(Component)]
 struct Chip;
+
+/// What the kart in the picture found in a box.
+#[derive(Component)]
+struct Found;
 
 fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &View), Added<View>>) {
     for (camera, view) in &views {
@@ -103,6 +114,32 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                         ),
                         text(Label::Rank, 5.0),
                     ],
+                ),
+                (
+                    Found,
+                    On(camera),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: vh(10),
+                        left: px(20),
+                        width: vh(12),
+                        height: vh(12),
+                        padding: UiRect::all(vh(1)),
+                        border: UiRect::all(vh(0.5)),
+                        border_radius: BorderRadius::all(vh(2)),
+                        ..default()
+                    },
+                    BackgroundColor(PAPER),
+                    BorderColor::all(INK),
+                    Visibility::Hidden,
+                    children![(
+                        ImageNode::default(),
+                        Node {
+                            width: percent(100),
+                            height: percent(100),
+                            ..default()
+                        },
+                    )],
                 ),
                 (corner(Val::Auto, px(20)), children![text(Label::Lap, 3.6)]),
                 text(Label::Centre, 12.0),
@@ -206,6 +243,47 @@ fn write(
         if text.0 != line {
             text.0 = line;
         }
+    }
+}
+
+fn tell_items(
+    driving: Res<Driving>,
+    pictures: Res<Pictures>,
+    views: Query<&View>,
+    mut found: Query<(&On, &Children, &mut Visibility), With<Found>>,
+    mut images: Query<&mut ImageNode>,
+) {
+    let race = driving.race();
+    for (on, children, mut shown) in &mut found {
+        let kart = views
+            .get(on.0)
+            .ok()
+            .and_then(|view| race.kart(view.shown()));
+        let item = kart.and_then(|kart| found_by(kart, race.clock()));
+        shown.set_if_neq(match item {
+            Some(_) => Visibility::Inherited,
+            None => Visibility::Hidden,
+        });
+        let Some(item) = item else { continue };
+        for child in children {
+            if let Ok(mut image) = images.get_mut(*child)
+                && image.image != *pictures.of(item)
+            {
+                image.image = pictures.of(item).clone();
+            }
+        }
+    }
+}
+
+/// They all pass while one is drawn.
+fn found_by(kart: &Kart, clock: f32) -> Option<Item> {
+    match kart.bag.slot {
+        Slot::Empty => None,
+        Slot::Drawing { .. } => {
+            let passed = (clock * PASSING) as usize;
+            Some(Item::ALL[passed % Item::ALL.len()])
+        }
+        Slot::Holding(item) => Some(item),
     }
 }
 

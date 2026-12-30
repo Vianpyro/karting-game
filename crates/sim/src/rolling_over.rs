@@ -34,7 +34,12 @@ fn plain(karts: usize) -> Race {
         .collect();
     let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]")).unwrap();
     let grid = GridSize::new(karts).unwrap();
-    let mut race = Race::new(Arc::new(track), grid, Tuning::default());
+    let mut race = Race::new(
+        Arc::new(track),
+        grid,
+        Tuning::default(),
+        crate::Items::PutAway,
+    );
     while race.clock() < 0.1 {
         race.step(|_| DriveInput::default());
     }

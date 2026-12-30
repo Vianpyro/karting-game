@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let track = Arc::new(Track::parse(&std::fs::read_to_string(file)?)?);
     let grid = GridSize::new(karts).ok_or("from one to ten karts")?;
-    let mut race = Race::new(track, grid, Tuning::default());
+    let mut race = Race::new(track, grid, Tuning::default(), sim::Items::PutAway);
     let mut tallies = vec![Tally::default(); karts];
     let mut contacts = 0;
     while race.karts().any(|(_, kart)| kart.finished().is_none()) && race.tick().count() < LONGEST {

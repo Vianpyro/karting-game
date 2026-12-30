@@ -5,7 +5,7 @@ mod common;
 use common::{COURSES, advance, crew, cups, grid, hosted};
 use proptest::prelude::*;
 use session::{DRAW, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId, Terms};
-use sim::{Governance, GridSize, Player, Stance, Wish};
+use sim::{Governance, GridSize, Items, Player, Stance, Wish};
 use track::GRID_PLACES;
 
 #[test]
@@ -120,6 +120,7 @@ fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
         cup: cups()[1].clone(),
         grid: grid(3),
         governance: Governance::Host,
+        items: Items::Out,
     };
     let (mut session, expected) = Session::moved(&COURSES, Lots::new(1), &terms, 2).unwrap();
     assert_eq!(session.terms(), terms);

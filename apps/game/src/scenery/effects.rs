@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
-use sim::{Boost, Event, Kart, KartEvent, KartId, Motion, Race, TICKS_PER_SECOND};
+use sim::{Boost, Event, Kart, KartEvent, KartId, Motion, Race, Slot, TICKS_PER_SECOND};
 
 use super::{Coat, Dress, coated, join, shown_if};
 use crate::dress::BRASS;
@@ -292,7 +292,7 @@ impl Flight<Fume> {
 }
 
 /// Three numbers from -1 to 1.
-fn scatter(seed: u32) -> [f32; 3] {
+pub(super) fn scatter(seed: u32) -> [f32; 3] {
     let mut bits = seed;
     array::from_fn(|_| {
         bits = (bits ^ bits >> 15).wrapping_add(0x9e37_79b9);
@@ -335,6 +335,10 @@ pub(crate) struct Ember {
 struct Before {
     airborne_since: Option<u32>,
     has_finished: bool,
+    /// Whether it has found nothing yet.
+    is_empty: bool,
+    has_bubble: bool,
+    is_spun_out: bool,
     ember: Option<Ember>,
 }
 
@@ -492,9 +496,31 @@ impl Effects {
                 let above = body.position + 1.6 * Vec3::Y;
                 self.burst(Stuff::Paper, 24, clock, above, body.velocity);
             }
+            let middle = body.position + 0.7 * Vec3::Y;
+            if earlier.is_empty && matches!(kart.bag.slot, Slot::Drawing { .. }) {
+                self.burst(Stuff::Paper, 10, clock, middle, body.velocity);
+            }
+            if after.is_spun_out && !earlier.is_spun_out {
+                self.burst(Stuff::Star, 8, clock, middle, body.velocity);
+            }
+            if earlier.has_bubble && !after.has_bubble {
+                self.pop(clock, middle, body.velocity);
+            }
             self.karts[id.index()] = after;
         }
         self.tick = now;
+    }
+
+    /// Drops from the skin of a bubble.
+    fn pop(&mut self, since: f32, middle: Vec3, along: Vec3) {
+        for velocity in self.ring(18, 1.5, 4.0) {
+            let drop = Fume::Spark {
+                heat: None,
+                beside: along,
+            };
+            let from = middle + velocity.normalize_or(Vec3::Y);
+            self.blow(drop, since, from, along + velocity);
+        }
     }
 
     /// The wheels of one side at a time.
@@ -573,6 +599,9 @@ fn before(race: &Race, id: KartId, kart: &Kart, airborne_since: Option<u32>) -> 
         airborne_since: matches!(kart.motion(), Motion::Airborne { .. })
             .then(|| airborne_since.unwrap_or(now)),
         has_finished: kart.finished().is_some(),
+        is_empty: kart.bag.slot == Slot::Empty,
+        has_bubble: kart.has_bubble(race.tick()),
+        is_spun_out: matches!(kart.motion(), Motion::SpunOut { .. }),
     }
 }
 
@@ -669,7 +698,13 @@ mod tests {
     use sim::{GridSize, Tuning};
 
     fn setup(karts: usize) -> Setup {
-        Setup::new(HOUSE, GridSize::new(karts).unwrap(), Tuning::default()).unwrap()
+        Setup::new(
+            HOUSE,
+            GridSize::new(karts).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap()
     }
 
     fn count(effects: &Effects, stuff: Stuff) -> usize {

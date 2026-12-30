@@ -2,8 +2,8 @@
 
 use std::ops::Index;
 
-use crate::Effect;
 use crate::signal::pace;
+use crate::{Effect, Trick};
 
 /// A part of the sound that can be changed apart from the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +55,8 @@ impl Layer {
             Effect::Count | Effect::Go => Self::Countdown,
             Effect::Lap | Effect::LastLap | Effect::Finish(_) => Self::Laps,
             Effect::Menu(_) => Self::Menu,
+            Effect::Trick(Trick::SpunOut) => Self::Impacts,
+            Effect::Trick(_) => Self::Boosts,
         }
     }
 }

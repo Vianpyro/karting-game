@@ -1,4 +1,5 @@
 use glam::Vec3;
+use track::{Spot, Way};
 
 /// Sums up the state of a race. Two races that differ have different ones, bar an accident.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,21 @@ impl Digest {
         for part in value.to_array() {
             self.float(part);
         }
+    }
+
+    /// The lap adds nothing, which keeps the fingerprints of races recorded before there were forks.
+    pub(crate) fn spot(&mut self, Spot { distance, way }: Spot) {
+        self.float(distance);
+        if let Way::Fork(index) = way {
+            self.word(u32::from(index));
+        }
+    }
+
+    /// From 0.0 to 1.0, for a draw.
+    pub(crate) fn share(self) -> f32 {
+        // The last bytes only reach the high bits.
+        let bits = (self.0 ^ self.0 >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        (bits >> 40) as f32 / (1 << 24) as f32
     }
 
     pub(crate) fn finish(self) -> Fingerprint {
