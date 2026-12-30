@@ -58,7 +58,7 @@ The game and the phone page speak English and French. A phone follows its own la
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
-The races follow the theme. In the light one, the toys are made of wood, felt and ceramic under a low sun. In the dark one, the same house is lit by strings of bulbs, a few lamps and the headlights of the karts. A setting shows plain colours in both themes, for slower PCs. Another one says whether the headlights light up everything, the road only or nothing, or lets the game choose from the frame rate (ADR-0027).
+The races follow the theme. In the light one, the toys are made of wood, felt and ceramic under a low sun. In the dark one, the same house is lit by strings of bulbs, a few lamps and the headlights of the karts. A setting shows plain colours in both themes, for slower PCs. On graphics cards that trace rays, it can also light the race with them, as an experiment and for a single view (ADR-0055). Another one says whether the headlights light up everything, the road only or nothing, or lets the game choose from the frame rate (ADR-0027).
 
 Each player can hold a button to see the standings in their view, Tab or right Ctrl on a keyboard, Y on a gamepad. Someone who has the keyboard alone can use either key. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
 

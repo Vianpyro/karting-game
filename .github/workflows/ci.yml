@@ -108,7 +108,7 @@ jobs:
       - name: Tests and coverage
         env:
           # What only shows, as in .cargo/mutants.toml.
-          SHOWN: (apps/game/(examples|src/(debug/(draw|mod|plot|windows|workshop_windows)|board|cardboard|dress|hud|input_display|lobby(/(code|help|leave|people|tiles))?|main|menu/panel|paint|scenery(/toys)?|sound(/(label|output))?|views)\.rs)|apps/server|crates/(net/src/testing\.rs|(net|sound)/examples))
+          SHOWN: (apps/game/(examples|src/(debug/(draw|mod|plot|windows|workshop_windows)|board|cardboard|dress|hud|input_display|lobby(/(code|help|leave|people|tiles))?|main|menu/panel|paint|rays(/(develop|grains))?|scenery(/toys)?|sound(/(label|output))?|views)\.rs)|apps/server|crates/(net/src/testing\.rs|(net|sound)/examples))
         run: |
           {
             echo '### Coverage'
