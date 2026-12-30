@@ -11,6 +11,7 @@ use game::rays::RaysPlugin;
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
+use game::tracks::Tracks;
 use game::{
     SERVER, Screen, board, debug, engine, hud, input_display, lobby, menu, pace, presence, race,
     races, screening, seen_sounds, spectate, views,
@@ -43,6 +44,9 @@ fn main() -> AppExit {
     }
     if let Some(races) = Races::of_the_player() {
         app.insert_resource(races);
+    }
+    if let Some(tracks) = Tracks::of_the_player() {
+        app.insert_resource(tracks);
     }
     app.insert_resource(if cfg!(debug_assertions) {
         Steps::All

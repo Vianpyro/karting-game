@@ -40,6 +40,16 @@ impl Look {
         }
     }
 
+    /// In two lines at most, whatever a player wrote.
+    pub(super) fn fitted(&self, name: &str) -> String {
+        let lines = self.lines(name);
+        let short = |line: &str| match line.chars().count() > self.letters {
+            true => line.chars().take(self.letters - 1).chain(['…']).collect(),
+            false => line.to_owned(),
+        };
+        lines.split('\n').map(short).collect::<Vec<_>>().join("\n")
+    }
+
     fn lines(&self, name: &str) -> String {
         let middle = name.len() / 2;
         let spaces = name.match_indices(' ').map(|(at, _)| at);

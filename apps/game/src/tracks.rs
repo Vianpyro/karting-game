@@ -3,13 +3,18 @@
 use std::fmt;
 use std::fs;
 use std::io;
+use std::mem;
 use std::path::PathBuf;
 
+use authority::Road;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::cardboard::Drawing;
+use crate::chart::Chart;
 use crate::files;
 
 /// What a new track starts from.
@@ -18,7 +23,7 @@ const EXTENSION: &str = "toml";
 /// Of a file, in bytes. A longer one could not be sent to a room.
 const LARGEST: u64 = 32_768;
 /// Of a name.
-const LETTERS: usize = 32;
+pub(crate) const LETTERS: usize = 32;
 
 /// Where they are.
 #[derive(Clone, Debug, Resource)]
@@ -77,8 +82,8 @@ impl fmt::Display for TrackName {
 impl TrackName {
     /// The same name when none of `others` has it, or else with the first free number.
     #[must_use]
-    pub fn unlike(self, others: &[Own]) -> Self {
-        let is_free = |name: &Self| others.iter().all(|own| own.name != *name);
+    pub(crate) fn unlike(self, others: &[Kept]) -> Self {
+        let is_free = |name: &Self| others.iter().all(|kept| kept.own.name != *name);
         if is_free(&self) {
             return self;
         }
@@ -90,6 +95,135 @@ impl TrackName {
         // One more than the tracks is always enough.
         let mut names = (2..=others.len() + 2).map(numbered);
         names.find(is_free).unwrap_or(self)
+    }
+}
+
+/// A track of the shelf, and what was found in it.
+#[derive(Debug)]
+pub(crate) struct Kept {
+    pub(crate) own: Own,
+    pub(crate) reading: Reading,
+}
+
+/// Reading a track takes as long as a few frames, so another thread does it.
+#[derive(Debug)]
+pub(crate) enum Reading {
+    Underway(Task<Option<(Road, Chart, Image)>>),
+    Done {
+        road: Road,
+        chart: Chart,
+        map: Handle<Image>,
+    },
+    /// It cannot be raced.
+    Failed,
+}
+
+impl Reading {
+    fn of(source: &str) -> Self {
+        let source = source.to_owned();
+        Self::Underway(
+            AsyncComputeTaskPool::get_or_init(default).spawn(async move {
+                let road = Road::read(&source)
+                    .inspect_err(|e| info!("a track of the player is not ready: {e}"))
+                    .ok()?;
+                let chart = Chart::of(road.track());
+                let map = chart.draw(road.track());
+                Some((road, chart, map))
+            }),
+        )
+    }
+
+    pub(crate) fn drawing(&self) -> Option<Drawing<'_>> {
+        match self {
+            Self::Done { chart, map, .. } => Some(Drawing::Own(chart, map)),
+            Self::Underway(_) | Self::Failed => None,
+        }
+    }
+
+    fn is_over(&self) -> bool {
+        matches!(self, Self::Underway(task) if task.is_finished())
+    }
+
+    fn finish(&mut self, images: &mut Assets<Image>) {
+        *self = match mem::replace(self, Self::Failed) {
+            Self::Underway(task) => match block_on(task) {
+                Some((road, chart, map)) => Self::Done {
+                    road,
+                    chart,
+                    map: images.add(map),
+                },
+                None => Self::Failed,
+            },
+            known => known,
+        };
+    }
+}
+
+/// The tracks of the disk, as the menu last saw them, and the one that new tracks start from.
+#[derive(Debug, Resource)]
+pub struct Shelf {
+    tracks: Vec<Kept>,
+    starter: Reading,
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Self {
+            tracks: Vec::new(),
+            starter: Reading::of(STARTER),
+        }
+    }
+}
+
+impl Shelf {
+    pub(crate) fn tracks(&self) -> &[Kept] {
+        &self.tracks
+    }
+
+    pub(crate) fn starter(&self) -> &Reading {
+        &self.starter
+    }
+
+    /// The track file of this one, when it can be raced.
+    pub(crate) fn raceable(&self, at: usize) -> Option<&str> {
+        let kept = self.tracks.get(at)?;
+        matches!(kept.reading, Reading::Done { .. }).then_some(&kept.own.source)
+    }
+
+    /// Looks at the disk again. What did not change is not read twice.
+    pub(crate) fn fill(&mut self, from: &Tracks) -> io::Result<()> {
+        let all = from.all()?;
+        let mut before = mem::take(&mut self.tracks);
+        let kept = all.into_iter().map(|own| {
+            let same = |kept: &Kept| kept.own.source == own.source && kept.own.file == own.file;
+            let reading = match before.iter().position(same) {
+                Some(at) => before.swap_remove(at).reading,
+                None => Reading::of(&own.source),
+            };
+            Kept { own, reading }
+        });
+        self.tracks = kept.collect();
+        Ok(())
+    }
+
+    pub(crate) fn place_of(&self, own: &Own) -> usize {
+        let mut tracks = self.tracks.iter();
+        let place = tracks.position(|kept| kept.own.file == own.file);
+        place.unwrap_or_default()
+    }
+
+    fn readings(&mut self) -> impl Iterator<Item = &mut Reading> {
+        let tracks = self.tracks.iter_mut().map(|kept| &mut kept.reading);
+        tracks.chain([&mut self.starter])
+    }
+}
+
+/// Puts on the shelf what other threads have read.
+pub(crate) fn settle(mut shelf: ResMut<Shelf>, mut images: ResMut<Assets<Image>>) {
+    let is_over = |reading: &mut Reading| reading.is_over();
+    if shelf.bypass_change_detection().readings().any(is_over) {
+        let over = shelf.readings().filter(|reading| reading.is_over());
+        over.for_each(|reading| reading.finish(&mut images));
     }
 }
 
@@ -178,15 +312,13 @@ fn read(file: &PathBuf) -> io::Result<(TrackName, String)> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use authority::Road;
-
+pub(crate) mod tests {
     use super::*;
 
-    struct Folder(PathBuf);
+    pub(crate) struct Folder(PathBuf);
 
     impl Folder {
-        fn new(name: &str) -> (Self, Tracks) {
+        pub(crate) fn new(name: &str) -> (Self, Tracks) {
             let path = std::env::temp_dir().join(format!("karting-{name}-{}", std::process::id()));
             (Self(path.clone()), Tracks(path))
         }
@@ -200,6 +332,34 @@ mod tests {
 
     fn name(name: &str) -> TrackName {
         name.to_owned().try_into().unwrap()
+    }
+
+    /// A shelf whose tracks are read, the last one not being a track. Names are as long as they can
+    /// be.
+    pub(crate) fn full(tracks: usize) -> Shelf {
+        let mut images = Assets::<Image>::default();
+        let mut shelf = Shelf::default();
+        shelf.tracks = (1..=tracks)
+            .map(|at| {
+                let source = if at == tracks { "nothing" } else { STARTER };
+                let long = [
+                    "Le grand tour du salon renversant",
+                    "Wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+                ];
+                let long: String = long[at % 2].chars().take(LETTERS).collect();
+                let own = Own {
+                    name: name(&long),
+                    source: source.into(),
+                    file: at.to_string().into(),
+                };
+                let reading = Reading::of(source);
+                Kept { own, reading }
+            })
+            .collect();
+        shelf
+            .readings()
+            .for_each(|reading| reading.finish(&mut images));
+        shelf
     }
 
     fn names(tracks: &Tracks) -> Vec<String> {
@@ -245,14 +405,17 @@ mod tests {
     #[test]
     fn a_copy_gets_the_first_free_number() {
         let (_folder, tracks) = Folder::new("copies");
+        let mut shelf = Shelf::default();
         let long = "x".repeat(32);
         for expected in ["House", "House 2", "House 3"] {
-            let free = name("House").unlike(&tracks.all().unwrap());
+            shelf.fill(&tracks).unwrap();
+            let free = name("House").unlike(shelf.tracks());
             assert_eq!(free.0, expected);
             tracks.add(free, STARTER).unwrap();
         }
         tracks.add(name(&long), STARTER).unwrap();
-        let free = name(&long).unlike(&tracks.all().unwrap());
+        shelf.fill(&tracks).unwrap();
+        let free = name(&long).unlike(shelf.tracks());
         assert_eq!(free.0, format!("{} 2", "x".repeat(30)));
     }
 

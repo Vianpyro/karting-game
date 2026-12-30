@@ -20,7 +20,7 @@ use super::curtain::Leaf;
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::{Panel, People};
-use super::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile, plugin};
+use super::{Answer, Card, Deed, Doubt, Draft, Entrance, Front, Mine, Rack, Then, Tile, plugin};
 use crate::cardboard::{EDGE, Sheet, Tiled};
 use crate::choice::tests::{offer_named, offer_of};
 use crate::choice::{Offer, Steps, read};
@@ -34,6 +34,7 @@ use crate::races::tests::{album, stocked};
 use crate::settings::{Settings, Theme};
 use crate::table::{Chance, Server, Standing, Table};
 use crate::texts::Language;
+use crate::tracks::tests::{Folder, full};
 use crate::versions::Versions;
 use crate::{Screen, engine, menu, race};
 
@@ -62,6 +63,7 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app.init_state::<Screen>()
         .insert_resource(offer)
         .insert_resource(album(7))
+        .insert_resource(full(7))
         .insert_resource(Chance(1))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(Settings::in_language(language).in_theme(theme))
@@ -74,8 +76,30 @@ fn game_with(offer: Offer, size: UVec2, language: Language, theme: Theme) -> App
     app
 }
 
-fn screens() -> [(Front, Hand); 13] {
+fn screens() -> [(Front, Hand); 22] {
+    let one = |at| Mine::One {
+        at,
+        deed: Deed::Rename,
+    };
+    let naming = Mine::Naming {
+        at: 0,
+        name: "Wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww".into(),
+    };
+    let deleting = Mine::Deleting {
+        at: 1,
+        answer: Doubt::Keep,
+    };
+    let mine = |mine| (Front::Mine(mine), Hand::Keyboard);
     [
+        (Front::Tiles(Tile::Tracks), Hand::Keyboard),
+        mine(Mine::List(0)),
+        mine(Mine::List(6)),
+        mine(Mine::Start(0)),
+        mine(one(0)),
+        mine(one(1)),
+        mine(one(6)),
+        mine(naming),
+        mine(deleting),
         (Front::Tiles(Tile::Play), Hand::Keyboard),
         (Front::Tiles(Tile::Garage), Hand::Keyboard),
         (Front::Tiles(Tile::Races), Hand::Keyboard),
@@ -473,6 +497,89 @@ fn a_race_of_the_disk_is_seen_from_its_page_and_back() {
     assert_eq!(*app.world().resource::<Front>(), Front::Races(0));
     app.update();
     assert_eq!(screen(&app), Screen::Lobby, "it is seen once");
+}
+
+#[test]
+fn a_player_makes_a_track_names_it_races_on_it_and_deletes_it() {
+    let (_folder, tracks) = Folder::new("made");
+    let mut app = game(UVec2::new(640, 360), Language::French, Theme::Light);
+    app.insert_resource(tracks.clone());
+    let front = |app: &App| app.world().resource::<Front>().clone();
+    let one = |at, deed| Front::Mine(Mine::One { at, deed });
+    show(&mut app, Front::Tiles(Tile::Tracks), Hand::Keyboard);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(front(&app), Front::Mine(Mine::List(0)));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(front(&app), Front::Mine(Mine::Start(0)));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(front(&app), one(0, Deed::Race));
+    let names = || {
+        let all = tracks.all().unwrap();
+        all.iter()
+            .map(|own| own.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(), ["Ma piste"]);
+
+    press(&mut app, KeyCode::ArrowRight);
+    press(&mut app, KeyCode::Enter);
+    let write = |app: &mut App, key_code, logical_key| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+    };
+    write(&mut app, KeyCode::Space, Key::Space);
+    write(&mut app, KeyCode::KeyA, Key::Character("à".into()));
+    write(&mut app, KeyCode::KeyA, Key::Character("à".into()));
+    write(&mut app, KeyCode::Backspace, Key::Backspace);
+    write(&mut app, KeyCode::Enter, Key::Enter);
+    assert_eq!(front(&app), one(0, Deed::Race));
+    assert_eq!(names(), ["Ma piste à"]);
+
+    let start = Instant::now();
+    while app.world().resource::<Table>().race().is_none() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "it is never read"
+        );
+        press(&mut app, KeyCode::Enter);
+    }
+    while *app.world().resource::<State<Screen>>().get() != Screen::Race {
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "it never starts"
+        );
+        app.update();
+    }
+    let raced = app.world().resource::<Driving>().source().to_owned();
+    assert_eq!(raced, tracks.all().unwrap()[0].source);
+    app.world_mut()
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Lobby);
+    app.update();
+    app.update();
+    assert_eq!(front(&app), one(0, Deed::Race), "back to its page");
+
+    let delete = Front::Mine(Mine::Deleting {
+        at: 0,
+        answer: Doubt::Keep,
+    });
+    show(&mut app, delete, Hand::Keyboard);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!((front(&app), names().len()), (one(0, Deed::Delete), 1));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::ArrowRight);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        (front(&app), names().len()),
+        (Front::Mine(Mine::List(0)), 0)
+    );
 }
 
 #[test]

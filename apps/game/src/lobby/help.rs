@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use super::front::{Front, Goal, Rack, Room};
 use super::hands::{Hand, Hands, Target};
+use super::mine::{Deed, Mine};
 use super::{Entrance, Format, Place, Tile};
 use crate::cardboard::{self, Workbench};
 use crate::texts::{Cap, Hint};
@@ -89,6 +90,7 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Play, Room::Stranded | Room::Home | Room::Refused) => Hint::Play,
                 (Tile::Play, Room::Member) => Hint::PlayTogether,
                 (Tile::Races, _) => Hint::Races,
+                (Tile::Tracks, _) => Hint::Tracks,
                 (Tile::Garage, _) => Hint::Garage,
                 (Tile::Update, _) => Hint::Download,
                 (Tile::Settings, _) => Hint::Settings,
@@ -97,7 +99,8 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
                 (Tile::Online(Entrance::Join), Room::Home) => Hint::Join,
                 (Tile::Online(_), Room::Member | Room::Guest | Room::Refused) => Hint::LeaveRoom,
             };
-            let change = matches!(tile, Tile::Play | Tile::Races) && place.can_change();
+            let change =
+                matches!(tile, Tile::Play | Tile::Races | Tile::Tracks) && place.can_change();
             let change = change.then_some((other, Hint::ChangeRace));
             let mut hints = vec![(press, does)];
             hints.extend(change);
@@ -131,6 +134,13 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             (other, Hint::KeepRace),
             (back, Hint::Back),
         ],
+        Front::Mine(Mine::Naming { .. }) => vec![(press, Hint::Choose), (back, Hint::Back)],
+        Front::Mine(Mine::One { deed, .. })
+            if *deed == Deed::Race && matches!(room, Room::Member | Room::Guest) =>
+        {
+            vec![(press, Hint::OnlyHere), (back, Hint::Back)]
+        }
+        Front::Mine(_) => vec![(press, Hint::Choose), (back, Hint::Back)],
         Front::Code(_) => match hand {
             Hand::Gamepad(_) | Hand::Phone(_) => {
                 vec![(press, Hint::Add), (other, Hint::Erase), (back, Hint::Back)]

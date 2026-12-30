@@ -8,6 +8,7 @@ use protocol::invitation::RoomCode;
 use sim::{Driver, Entrant, Vehicle, Wish};
 use sound::Touch;
 
+use super::mine::{Change, Counts, Mine, Spot};
 use crate::choice::Steps;
 use crate::menu::Page;
 use crate::settings::Row;
@@ -32,6 +33,8 @@ pub enum Front {
     Garage(Rack),
     /// The races that are over, on one of them.
     Races(usize),
+    /// The tracks of the players.
+    Mine(Mine),
     /// The code of a room is being typed.
     Code(Draft),
     Leaving {
@@ -48,6 +51,8 @@ pub enum Tile {
     Garage,
     /// The button on the first tile, which shows the races that are over.
     Races,
+    /// The button beside it, which shows the tracks of the players.
+    Tracks,
     /// Once in a room, both halves are one tile that leaves it.
     Online(Entrance),
     Settings,
@@ -208,6 +213,7 @@ pub(crate) struct Around {
     pub(crate) offered: Offered,
     /// How many are over and can be seen again.
     pub(crate) races: usize,
+    pub(crate) mine: Counts,
     /// Whether a press on a race votes for it, instead of starting it.
     pub(crate) votes: bool,
     pub(crate) columns: Columns,
@@ -230,6 +236,7 @@ pub(crate) enum Goal {
     Race(usize),
     /// The button of this race.
     Keep(usize),
+    Mine(Spot),
     /// Other cards of the same step, or other races.
     Leaf(Way),
     Rack(Rack),
@@ -293,6 +300,7 @@ pub(crate) enum Order {
     Watch(usize),
     /// Keeps a race for good, or not any more.
     Keep(usize),
+    Mine(Change),
     Create,
     Enter(RoomCode),
     CopyCode,
@@ -309,19 +317,19 @@ pub(crate) struct Reply {
 }
 
 impl Reply {
-    const NOTHING: Self = Self {
+    pub(super) const NOTHING: Self = Self {
         order: None,
         touch: None,
     };
 
-    fn heard(touch: Touch) -> Self {
+    pub(super) fn heard(touch: Touch) -> Self {
         Self {
             touch: Some(touch),
             ..Self::NOTHING
         }
     }
 
-    fn ask(order: Order, touch: Touch) -> Self {
+    pub(super) fn ask(order: Order, touch: Touch) -> Self {
         Self {
             order: Some(order),
             touch: Some(touch),
@@ -348,13 +356,13 @@ impl Tile {
         }
         match (around.columns, self, way) {
             (_, Self::Play, Down) | (Columns::One, Self::Online(_), Up) => Some(Self::Races),
-            (_, Self::Races, Up) | (Columns::Two, Self::Online(_) | Self::Garage, Left) => {
-                Some(Self::Play)
-            }
+            (_, Self::Races, Left) => Some(Self::Tracks),
+            (_, Self::Tracks, Right) => Some(Self::Races),
+            (_, Self::Races | Self::Tracks, Up)
+            | (Columns::Two, Self::Online(_) | Self::Garage, Left) => Some(Self::Play),
             (Columns::Two, Self::Races, Right) => Some(Self::Garage),
-            (Columns::Two, Self::Play, Right) | (Columns::One, Self::Races, Down) => {
-                Some(Self::Online(Create))
-            }
+            (Columns::Two, Self::Play, Right)
+            | (Columns::One, Self::Races | Self::Tracks, Down) => Some(Self::Online(Create)),
             (Columns::Two, Self::Online(_), Up) if around.has_update => Some(Self::Update),
             (Columns::One, Self::Update, Down) | (Columns::Two, Self::Update, Left) => {
                 Some(Self::Play)
@@ -402,7 +410,7 @@ impl Card {
 }
 
 /// The place of the card beside this one, among as many.
-fn beside(at: usize, count: usize, way: Way, columns: Columns) -> Option<usize> {
+pub(super) fn beside(at: usize, count: usize, way: Way, columns: Columns) -> Option<usize> {
     let first = at / LEAF * LEAF;
     let line = line(LEAF.min(count.checked_sub(first)?), columns);
     let next = match way {
@@ -415,7 +423,7 @@ fn beside(at: usize, count: usize, way: Way, columns: Columns) -> Option<usize> 
 }
 
 /// The place of the first card of the next leaf, or of the one before.
-fn turned(at: usize, count: usize, way: Way) -> Option<usize> {
+pub(super) fn turned(at: usize, count: usize, way: Way) -> Option<usize> {
     let leaf = match way {
         Way::Left | Way::Up => (at / LEAF).checked_sub(1)?,
         Way::Right | Way::Down => at / LEAF + 1,
@@ -512,6 +520,11 @@ impl Front {
                 let at = *at;
                 self.on_races(at, act, around)
             }
+            Self::Mine(mine) => {
+                let (front, reply) = mine.act(act, around);
+                *self = front;
+                reply
+            }
             Self::Code(_) => self.on_code(act),
             Self::Leaving { from, answer } => {
                 let (from, answer) = (*from, *answer);
@@ -536,6 +549,15 @@ impl Front {
         }
     }
 
+    /// Whether the keyboard writes something.
+    pub(crate) fn is_typing(&self) -> bool {
+        match self {
+            Self::Code(_) => true,
+            Self::Mine(mine) => mine.is_typing(),
+            _ => false,
+        }
+    }
+
     /// Whether this is the one that a press would act on.
     pub(crate) fn is_on(&self, goal: Goal) -> bool {
         match (self, goal) {
@@ -545,6 +567,7 @@ impl Front {
             (Self::Garage(on), Goal::Rack(rack)) => *on == rack,
             (Self::Choosing { card: on, .. }, Goal::Card(card)) => *on == card,
             (Self::Races(on), Goal::Race(at)) => *on == at,
+            (Self::Mine(mine), Goal::Mine(spot)) => mine.is_on(spot),
             (Self::Code(draft), Goal::Letter(at)) => draft.at == at,
             (Self::Leaving { answer, .. }, Goal::Stay) => *answer == Answer::Stay,
             (Self::Leaving { answer, .. }, Goal::Leave) => *answer != Answer::Stay,
@@ -571,7 +594,7 @@ impl Front {
     }
 
     fn on_tiles(&mut self, tile: Tile, act: Act, around: Around) -> Reply {
-        let is_on_the_race = matches!(tile, Tile::Play | Tile::Races);
+        let is_on_the_race = matches!(tile, Tile::Play | Tile::Races | Tile::Tracks);
         match act {
             Act::Move(way) => match tile.beside(way, around) {
                 Some(tile) => self.go(Self::Tiles(tile), Touch::Move),
@@ -627,6 +650,7 @@ impl Front {
                 Reply::ask(Order::EnterGarage, Touch::Press)
             }
             (Tile::Races, _) => self.go(Self::Races(0), Touch::Press),
+            (Tile::Tracks, _) => Reply::ask(Order::Mine(Change::Open), Touch::Press),
             (Tile::Settings, _) => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             (Tile::Update, _) => Reply::ask(Order::Download, Touch::Press),
             (Tile::Online(_), Room::Stranded) => Reply::heard(Touch::Refused),
@@ -885,6 +909,7 @@ mod tests {
             room,
             offered: ONE,
             races: 0,
+            mine: Counts::default(),
             votes: false,
             columns: Columns::Two,
             has_update: false,

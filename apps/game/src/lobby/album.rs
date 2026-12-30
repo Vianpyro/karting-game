@@ -32,9 +32,10 @@ pub(super) fn open(races: Option<Res<Races>>, mut album: ResMut<Album>, mut fron
     }
 }
 
-/// The menu starts from its first tile, except after a race that was seen again.
+/// The menu starts from its first tile, except after a race that was seen
+/// again, or that was on a track of the players.
 pub(super) fn close(projector: Res<Projector>, mut front: ResMut<Front>) {
-    if projector.0.is_none() {
+    if projector.0.is_none() && !matches!(*front, Front::Mine(_)) {
         *front = Front::default();
     }
 }

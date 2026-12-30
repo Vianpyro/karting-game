@@ -498,12 +498,11 @@ impl Kit<'_> {
             .spawn((node, BackgroundColor(self.palette().cut), parts))
             .with_children(|hole| {
                 if let Some(drawing) = drawing.into()
-                    && let Some(shown) = self.supplies.map_of(drawing)
-                    && let Some((chart, _)) = shown.drawing.drawn()
+                    && let Some((chart, picture)) = self.supplies.map_of(drawing)
                 {
                     let part = drawing.part(chart);
                     let size = part.size();
-                    let map = ImageNode::new(shown.picture.clone()).with_rect(part);
+                    let map = ImageNode::new(picture.clone()).with_rect(part);
                     let place = Node {
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
@@ -543,6 +542,8 @@ pub(crate) enum Marked {
 #[derive(Clone, Copy)]
 pub(crate) enum Drawing<'a> {
     Whole(&'a TrackId),
+    /// The map of a track that the game does not have.
+    Own(&'a Chart, &'a Handle<Image>),
     /// Of the first track.
     Start(Across),
 }
@@ -555,11 +556,14 @@ pub(crate) enum Across {
 }
 
 impl Supplies {
-    fn map_of(&self, drawing: Drawing) -> Option<&Map> {
-        match drawing {
+    fn map_of<'a>(&'a self, drawing: Drawing<'a>) -> Option<(&'a Chart, &'a Handle<Image>)> {
+        let map = match drawing {
+            Drawing::Own(chart, picture) => return Some((chart, picture)),
             Drawing::Whole(track) => self.maps.iter().find(|map| map.track == *track),
             Drawing::Start(_) => self.maps.first(),
-        }
+        }?;
+        let (chart, _) = map.drawing.drawn()?;
+        Some((chart, &map.picture))
     }
 }
 
@@ -567,7 +571,7 @@ impl Drawing<'_> {
     /// In metres on the ground.
     fn part(self, chart: &Chart) -> Rect {
         let (from, to) = match self {
-            Self::Whole(_) => (Vec2::splat(-1e4), Vec2::splat(1e4)),
+            Self::Whole(_) | Self::Own(..) => (Vec2::splat(-1e4), Vec2::splat(1e4)),
             Self::Start(_) => (vec2(40.0, -146.0), vec2(180.0, 14.0)),
         };
         chart.part(from, to)
@@ -575,7 +579,7 @@ impl Drawing<'_> {
 
     fn node(self, ratio: f32) -> Node {
         let (width, height) = match self {
-            Self::Whole(_) => (auto(), percent(84)),
+            Self::Whole(_) | Self::Own(..) => (auto(), percent(84)),
             Self::Start(Across::Height) => (auto(), percent(100)),
             Self::Start(Across::Width) => (percent(100), auto()),
         };
@@ -583,7 +587,7 @@ impl Drawing<'_> {
             width,
             height,
             max_width: match self {
-                Self::Whole(_) => percent(92),
+                Self::Whole(_) | Self::Own(..) => percent(92),
                 _ => auto(),
             },
             aspect_ratio: Some(ratio),

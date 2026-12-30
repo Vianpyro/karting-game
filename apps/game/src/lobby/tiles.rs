@@ -20,6 +20,7 @@ use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const RACES: Goal = Goal::Tile(Tile::Races);
+const TRACKS: Goal = Goal::Tile(Tile::Tracks);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
 
@@ -110,7 +111,7 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY, RACES])),
+            (Target(PLAY), Leans(vec![PLAY, RACES, TRACKS])),
             |card| {
                 self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
@@ -256,9 +257,10 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
                 position_type: PositionType::Absolute,
                 right: vmin(1.2),
                 bottom: vmin(1.2),
+                column_gap: vmin(2),
                 ..default()
             };
-            races(kit, hole, corner, texts);
+            corners(kit, hole, corner, texts);
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
         },
@@ -291,11 +293,15 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
     });
 }
 
-/// The button of the races that are over.
-fn races(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
+/// The buttons of what this computer keeps.
+fn corners(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
     parent.spawn(node).with_children(|place| {
-        kit.button(place, texts.races, RACES, ());
-        kit.mark(place, &[RACES], Marked::Hole);
+        for (goal, title) in [(TRACKS, texts.my_tracks), (RACES, texts.races)] {
+            place.spawn(Node::default()).with_children(|place| {
+                kit.button(place, title, goal, ());
+                kit.mark(place, &[goal], Marked::Hole);
+            });
+        }
     });
 }
 

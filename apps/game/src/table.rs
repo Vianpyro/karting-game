@@ -273,7 +273,6 @@ impl Table {
 
     /// Races on a track of the players of this screen, who are all in front of it: nobody votes.
     /// Without effect away from home, or while a race is under way.
-    #[allow(dead_code)]
     pub(crate) fn start_own(&mut self, road: Road) {
         if self.away.is_some() {
             return;
