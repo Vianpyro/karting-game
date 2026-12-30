@@ -65,7 +65,8 @@ impl Half {
                 right: KeyCode::ArrowRight,
                 drift: KeyCode::ShiftRight,
                 option: KeyCode::ControlRight,
-                item: KeyCode::Slash,
+                // Printed the same on every keyboard.
+                item: KeyCode::AltRight,
                 standings: KeyCode::ControlRight,
             },
         }
@@ -111,6 +112,15 @@ impl Device {
             Self::Keyboard(Half::Left) => Cap::E,
             Self::Keyboard(Half::Right) => Cap::RightCtrl,
             Self::Gamepad(_) => Cap::Y,
+        }
+    }
+
+    /// The key that uses an item in a race.
+    pub(crate) fn item(self) -> Cap {
+        match self {
+            Self::Keyboard(Half::Left) => Cap::E,
+            Self::Keyboard(Half::Right) => Cap::RightAlt,
+            Self::Gamepad(_) => Cap::X,
         }
     }
 }

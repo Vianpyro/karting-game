@@ -5,7 +5,7 @@ use sim::{Item, Kart, LAPS, Race, Readiness, Slot};
 use crate::Screen;
 use crate::paint::{GameFont, INK, PAPER, PLAYERS};
 use crate::pictures::Pictures;
-use crate::players::LocalPlayers;
+use crate::players::{Control, LocalPlayers};
 use crate::race::{Driving, Show, lap_of};
 use crate::screening::Reel;
 use crate::settings::Settings;
@@ -40,6 +40,8 @@ enum Label {
     Rank,
     Lap,
     Centre,
+    /// The key that uses what the player found.
+    Item,
     /// What comes after the race, for whoever has finished it.
     Next,
 }
@@ -141,6 +143,17 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
                         },
                     )],
                 ),
+                (
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: vh(22.5),
+                        left: px(20),
+                        width: vh(12),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    children![text(Label::Item, 2.4)],
+                ),
                 (corner(Val::Auto, px(20)), children![text(Label::Lap, 3.6)]),
                 text(Label::Centre, 12.0),
                 (
@@ -209,6 +222,14 @@ fn write(
 ) {
     let texts = settings.texts();
     let race = driving.race();
+    let key = |view: &View, kart: &Kart| {
+        let is_theirs = view.sight == Sight::Own && matches!(kart.bag.slot, Slot::Holding(_));
+        let player = next.players.as_ref()?.iter().nth(view.rank)?;
+        match player.control {
+            Control::Holding { device, .. } if is_theirs => Some((texts.lobby.cap)(device.item())),
+            Control::Holding { .. } | Control::Phone(_) => None,
+        }
+    };
     let ranking = race.ranking();
     for (on, mut color) in &mut chips {
         if let Ok(view) = views.get(on.0) {
@@ -231,6 +252,7 @@ fn write(
                 let clock = time.unwrap_or(race.clock()).max(0.0);
                 (texts.lap)(lap, LAPS, &minutes(clock, 1))
             }
+            Label::Item => key(view, kart).unwrap_or_default().into(),
             Label::Next if view.sight == Sight::Own && next.reel.is_none() => String::new(),
             Label::Next => next.line(view.rank, texts),
             Label::Centre => match time {

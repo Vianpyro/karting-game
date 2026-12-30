@@ -183,6 +183,8 @@ pub enum Cap {
     /// Change how a player accelerates, on each half of the keyboard and on a gamepad.
     E,
     RightCtrl,
+    /// Uses an item, as E and X do.
+    RightAlt,
     Y,
     /// Of the mouse, on what the hint is about.
     Click,
@@ -429,6 +431,7 @@ static ENGLISH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Right Ctrl",
+            Cap::RightAlt => "Right Alt",
             Cap::Y => "Y",
             Cap::Click => "Click",
             Cap::Paste => PASTE,
@@ -741,6 +744,7 @@ static FRENCH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Ctrl droite",
+            Cap::RightAlt => "Alt droite",
             Cap::Y => "Y",
             Cap::Click => "Clic",
             Cap::Paste => PASTE,

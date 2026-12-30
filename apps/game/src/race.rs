@@ -639,6 +639,13 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn whoever_brakes_throws_behind() {
+        assert_eq!(toss(Pedal::Brake), Throw::Backward);
+        assert_eq!(toss(Pedal::Accelerate), Throw::Forward);
+        assert_eq!(toss(Pedal::Coast), Throw::Forward);
+    }
+
+    #[test]
     fn a_driver_is_heard_from_the_first_tick() {
         let house = include_str!("../../../tracks/house.toml");
         let setup = Setup::new(

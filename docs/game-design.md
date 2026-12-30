@@ -112,14 +112,18 @@ The sounds tell how the kart behaves: the effort of the engine, the charge of a 
 
 | Item | Effect |
 |---|---|
-| Building brick | Dropped behind or thrown ahead; spins out the kart that hits it |
+| Building brick | Dropped behind or thrown ahead; spins out the kart that meets it |
 | Rubber ball | Rolls straight and bounces off edges |
 | Paper plane | Follows the next kart ahead |
 | Wind-up key | Short boost |
 | Soap bubble | Absorbs one hit |
 | Alarm clock | Slows every kart ahead for a moment |
 
-Item boxes are drawn with odds that depend on rank divided by grid size, so that they behave the same with three karts or ten. The last places get the stronger items, and speed is never changed in secret. The leader cannot draw the paper plane or the alarm clock.
+The key, the brick and the bubble are in the game. The ball, the paper plane and the alarm clock come later.
+
+The boxes are presents laid in rows across the road, each back one second after it was opened. An item takes a little over a second to come out, while pictures of all of them pass in the view of its player, and a kart carries one at a time. The same button uses all of them: E or right Alt on the keyboard, X on a gamepad, and a large button on a phone. A brick goes 45 m ahead of its kart, or falls behind for whoever brakes. It has the colour of the kart that threw it, follows the turns of the road and stays there until someone meets it. Each kart has one on the road at most. A bubble lasts ten seconds. The person who opens a room can put the boxes away in their settings, and they are there otherwise (ADR-0057).
+
+Items are drawn with odds that depend on rank divided by grid size, so that they behave the same with three karts or ten. The last places get the stronger items, and speed is never changed in secret. The leader cannot draw the paper plane or the alarm clock.
 
 After a hit, a kart cannot be hit again for two seconds. With ten karts, a player could otherwise be stopped continuously. A view warns its player when a paper plane is approaching.
 

@@ -418,7 +418,7 @@ mod tests {
     use input::{DriveInput, Steer};
     use protocol::{race::RaceId, room::RaceView};
     use replay::{Setup, Timeline};
-    use sim::{GridSize, Tuning};
+    use sim::{GridSize, TICKS_PER_SECOND, Tuning};
 
     use super::*;
 
@@ -470,6 +470,58 @@ mod tests {
     fn falls(heard: &[(u32, Effect)]) -> usize {
         let falls = heard.iter().filter(|(_, e)| *e == Effect::Fall);
         falls.count()
+    }
+
+    #[test]
+    fn what_comes_out_of_a_box_is_heard_once() {
+        let later = |tick: Tick, seconds| Tick::new(tick.count() + seconds * TICKS_PER_SECOND);
+        let grid = GridSize::new(2).unwrap();
+        let setup = Setup::new(HOUSE, grid, Tuning::default(), sim::Items::Out).unwrap();
+        let mut race = setup.race();
+        let mut follower = Follower {
+            views: 0..1,
+            ..Follower::default()
+        };
+        heard(&mut race, &mut follower, 480, AWAY);
+        let mut with = |change: &dyn Fn(&mut Racer, Tick)| {
+            let mut snapshot = race.snapshot();
+            for kart in &mut snapshot.karts {
+                kart.bag = Bag::default();
+                kart.motion = Motion::Rolling;
+            }
+            race.restore(&snapshot).unwrap();
+            follower.follow(&race, std::iter::empty());
+            // Longer than what a noise waits before it comes again.
+            snapshot.tick = later(snapshot.tick, 5);
+            race.restore(&snapshot).unwrap();
+            follower.follow(&race, std::iter::empty());
+            change(&mut snapshot.karts[0], race.tick());
+            race.restore(&snapshot).unwrap();
+            let told = effects(follower.follow(&race, std::iter::empty()));
+            let again = effects(follower.follow(&race, std::iter::empty()));
+            assert_eq!(again, []);
+            told
+        };
+        let opened = with(&|kart, now| {
+            let until = later(now, 1);
+            kart.bag.slot = Slot::Drawing { until };
+        });
+        assert_eq!(opened, [Effect::Trick(Trick::Opened)]);
+        let blown = with(&|kart, now| kart.bag.bubble_until = later(now, 5));
+        assert_eq!(blown, [Effect::Trick(Trick::Blown)]);
+        let spun_out = with(&|kart, now| {
+            let until = later(now, 1);
+            kart.motion = Motion::SpunOut { until };
+        });
+        assert_eq!(spun_out, [Effect::Trick(Trick::SpunOut)]);
+        let thrown = with(&|kart, now| {
+            kart.bag.brick = Some(sim::Brick {
+                spot: kart.progress.spot(),
+                offset: 0.0,
+                lands: now,
+            });
+        });
+        assert_eq!(thrown, [Effect::Trick(Trick::Thrown)]);
     }
 
     #[test]

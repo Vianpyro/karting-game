@@ -113,9 +113,7 @@ fn a_race_where_everything_is_thrown_fits_in_one_datagram() {
     let mut snapshot = race.snapshot();
     let far = Tick::new(3_000_000);
     snapshot.tick = far;
-    for back in &mut snapshot.boxes {
-        *back = far;
-    }
+    snapshot.boxes.fill(far);
     for kart in &mut snapshot.karts {
         kart.bag = Bag {
             slot: Slot::Drawing { until: far },

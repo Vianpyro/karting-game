@@ -43,3 +43,48 @@ pub(crate) fn throw(race: &Race, id: KartId, kart: &Kart, bend: f32) -> Option<T
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use sim::{GridSize, Items, Tuning};
+    use track::Track;
+
+    use super::*;
+
+    /// What the first kart does with an item, another one being this far ahead of it.
+    fn with(item: Item, ahead: f32, bend: f32) -> Option<Throw> {
+        let house = include_str!("../../../tracks/house.toml");
+        let track = Arc::new(Track::parse(house).unwrap());
+        let grid = GridSize::new(2).unwrap();
+        let mut race = Race::new(track, grid, Tuning::default(), Items::Out);
+        let karts: Vec<_> = race.grid().karts().collect();
+        race.place(karts[0], 40.0);
+        race.place(karts[1], 40.0 + ahead);
+        let mut snapshot = race.snapshot();
+        snapshot.karts[0].bag.slot = Slot::Holding(item);
+        race.restore(&snapshot).unwrap();
+        throw(&race, karts[0], race.kart(karts[0]).unwrap(), bend)
+    }
+
+    #[test]
+    fn a_key_waits_for_a_straight() {
+        assert_eq!(with(Item::Key, 100.0, 0.0), Some(Throw::Forward));
+        assert_eq!(with(Item::Key, 100.0, -0.6), None);
+    }
+
+    #[test]
+    fn a_brick_waits_for_someone() {
+        assert_eq!(with(Item::Brick, -7.0, 0.0), Some(Throw::Backward));
+        assert_eq!(with(Item::Brick, 20.0, 0.0), Some(Throw::Forward));
+        assert_eq!(with(Item::Brick, 7.0, 0.0), None);
+        assert_eq!(with(Item::Brick, 60.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_bubble_is_blown_at_once() {
+        assert_eq!(with(Item::Bubble, 100.0, 1.0), Some(Throw::Forward));
+    }
+}
