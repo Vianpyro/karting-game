@@ -334,6 +334,12 @@ fn spots(track: &Track, sun: Vec3, is_clear: impl Fn(Vec3, Vec3) -> bool) -> Vec
         Vec3::new(0.0, 2.2, 0.5),
     ];
     let sun = sun.normalize_or(Vec3::Y);
+    // The sun comes through the walls of a room.
+    let sunward = |from: Vec3| {
+        let room = track.interior();
+        let far = room.map_or(FAR, |room| 0.99 * room.exit(from, sun).min(FAR));
+        from + sun * far
+    };
     let eye = Framing::Kart.eye(0.0).translation;
     let samples = track.samples();
     let spacing = track.length() / samples.len() as f32;
@@ -350,7 +356,7 @@ fn spots(track: &Track, sun: Vec3, is_clear: impl Fn(Vec3, Vec3) -> bool) -> Vec
             let [eye, head] = [eye, CORNERS[4]].map(|at| kart.transform_point(at));
             let is_lit = CORNERS.iter().all(|corner| {
                 let corner = kart.transform_point(*corner);
-                is_clear(corner, corner + sun * FAR)
+                is_clear(corner, sunward(corner))
             });
             let is_seen = is_clear(eye, head);
             let light = (eye - road.position).normalize_or(Vec3::Y).dot(sun);
@@ -673,7 +679,8 @@ mod tests {
                 let nearest = (at / track.length() * samples.len() as f32).round() as usize;
                 let road = &samples[nearest % samples.len()];
                 let head = road.position + road.up() * 1.5;
-                assert!(is_clear(head, head + sun * 200.0), "{at} in {look:?}");
+                let far = 0.99 * track.interior().unwrap().exit(head, sun);
+                assert!(is_clear(head, head + sun * far), "{at} in {look:?}");
                 ways.push(road.forward);
                 let others = &spots[..n];
                 assert!(others.iter().all(|other| (at - other).abs() >= GAP), "{at}");

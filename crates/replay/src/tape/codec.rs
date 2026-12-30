@@ -16,8 +16,9 @@ use super::{LAST, Label, Standing, Still, Tape};
 use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
 
 const MAGIC: [u8; 4] = *b"TAPE";
-/// The second one adds the walls that karts hit, the third one the karts that drift alone.
-const FORMAT: u16 = 3;
+/// The second one adds the walls that karts hit, the third one the karts that drift alone,
+/// and the last one tracks that are decorated.
+const FORMAT: u16 = 4;
 /// Of the name of a track.
 const LONGEST_NAME: usize = 64;
 

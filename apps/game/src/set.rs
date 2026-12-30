@@ -438,9 +438,8 @@ pub(crate) mod tests {
         }
         let all = world.resource::<Assets<Mesh>>();
         delivered.push(all.len());
-        assert_eq!(delivered[..2], [0, 1], "the scenery goes alone");
         assert!(
-            delivered.len() > 3 && delivered.is_sorted(),
+            delivered[0] == 0 && delivered.len() > 3 && delivered.is_sorted(),
             "{delivered:?}"
         );
         let mut shown = world.query::<&Mesh3d>();

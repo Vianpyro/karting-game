@@ -58,6 +58,7 @@
   [#adr("0047", body: "0047")], [Players see their races again], [Accepted, to validate],
   [#adr("0048", body: "0048")], [A card shows its tracks in 3D while it is chosen], [Accepted, to validate],
   [#adr("0049", body: "0049")], [Karts drift alone with automatic driving], [Accepted, to validate],
+  [#adr("0050", body: "0050")], [Objects and paint dress a track], [Accepted, to validate],
   [#adr("0051", body: "0051")], [The tracks of a cup are a band in the Play tile], [Accepted, to validate],
   [#adr("0052", body: "0052")], [A lost station stays in the room, away], [Accepted, to validate],
   [#adr("0053", body: "0053")], [A race ends in the menu, which shows its results], [Accepted, to validate],
@@ -113,6 +114,7 @@
 #include "0047-tapes.typ"
 #include "0048-track-previews.typ"
 #include "0049-auto-drift.typ"
+#include "0050-decoration.typ"
 #include "0051-band-of-tracks.typ"
 #include "0052-away-stations.typ"
 #include "0053-results-in-the-menu.typ"

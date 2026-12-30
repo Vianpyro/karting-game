@@ -9,8 +9,8 @@ use bevy::window::PrimaryWindow;
 use sim::{Entrant, Vehicle};
 
 use super::toys::{Toy, kart_of};
-use super::{BRASS, GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
-use crate::dress::Coat;
+use super::{GLOW, Model, RUBBER, carried, coated, join, move_shadows, shown_if};
+use crate::dress::{BRASS, Coat};
 use crate::lobby::preview::Preview;
 use crate::matter::Matter;
 use crate::on_screen::{OnScreen, Seen};

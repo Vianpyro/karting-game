@@ -41,6 +41,7 @@ pub mod spectate;
 pub mod sunlight;
 pub mod table;
 pub mod texts;
+mod tiles;
 mod versions;
 pub mod views;
 
