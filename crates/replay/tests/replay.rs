@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use replay::{DecodeError, Divergence, Intervention, MAX_TICKS, Recording, Setup, Timeline};
 use sim::{Entrant, Grid, GridSize, KartId, TICKS_PER_SECOND, Tuning, Values};
@@ -28,10 +28,10 @@ fn inputs(tick: usize, karts: usize) -> Vec<DriveInput> {
                 1 => Pedal::Coast,
                 _ => Pedal::Accelerate,
             },
-            acceleration: if phase == 2 {
-                Acceleration::Manual
+            driving: if phase == 2 {
+                DrivingMode::Manual
             } else {
-                Acceleration::Automatic
+                DrivingMode::Automatic
             },
             drift: if phase > 4 { Button::Down } else { Button::Up },
             item: match phase {
@@ -242,7 +242,7 @@ fn a_damaged_file_is_refused() {
         refused(&changed)
     };
     assert_eq!(with(0, b"C"), DecodeError::NotARecording);
-    assert_eq!(with(4, &[9, 0]), DecodeError::Format(9));
+    assert_eq!(with(4, &[10, 0]), DecodeError::Format(10));
     assert_eq!(with(6, &[255; 4]), DecodeError::Invalid("track length"));
     assert_eq!(with(10, &[255]), DecodeError::Invalid("track text"));
     assert!(matches!(with(10, b"?"), DecodeError::Track(_)));

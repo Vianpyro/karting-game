@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::race::{
     Inputs, MAX_DATAGRAM, MAX_LEAD, RaceId, State, WireInput, WireInputError, decode, encode,
@@ -11,23 +11,29 @@ use sim::{GridSize, Race, SnapshotError, Tick, Tuning};
 use track::Track;
 
 fn race(karts: usize) -> Race {
-    let house = include_str!("../../../tracks/house.toml");
-    let track = Arc::new(Track::parse(house).unwrap());
-    Race::new(track, GridSize::new(karts).unwrap(), Tuning::default())
+    static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
+        let house = include_str!("../../../tracks/house.toml");
+        Arc::new(Track::parse(house).unwrap())
+    });
+    Race::new(
+        HOUSE.clone(),
+        GridSize::new(karts).unwrap(),
+        Tuning::default(),
+    )
 }
 
 fn input() -> impl Strategy<Value = DriveInput> {
     (
         -1.0_f32..=1.0,
         prop::sample::select(vec![Pedal::Coast, Pedal::Accelerate, Pedal::Brake]),
-        prop::sample::select(vec![Acceleration::Automatic, Acceleration::Manual]),
+        prop::sample::select(vec![DrivingMode::Automatic, DrivingMode::Manual]),
         prop::sample::select(vec![Button::Up, Button::Down]),
         prop::sample::select(vec![None, Some(Throw::Forward), Some(Throw::Backward)]),
     )
-        .prop_map(|(steer, pedal, acceleration, drift, item)| DriveInput {
+        .prop_map(|(steer, pedal, driving, drift, item)| DriveInput {
             steer: Steer::new(steer),
             pedal,
-            acceleration,
+            driving,
             drift,
             item,
         })

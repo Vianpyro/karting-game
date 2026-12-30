@@ -13,10 +13,11 @@ use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
 /// Each format. They must be read for ever, even once tracks are described another way.
-const FORMATS: [&[u8]; 3] = [
+const FORMATS: [&[u8]; 4] = [
     include_bytes!("tapes/1.tape"),
     include_bytes!("tapes/2.tape"),
     include_bytes!("tapes/3.tape"),
+    include_bytes!("tapes/4.tape"),
 ];
 
 fn start(karts: usize) -> Race {
@@ -140,7 +141,7 @@ fn a_file_is_small_and_keeps_its_label() {
     assert_eq!(Label::decode(&bytes).unwrap(), label());
     assert_eq!(tape.encode(&read).len(), bytes.len());
     let minute = bytes.len() as f32;
-    assert!(minute < 700_000.0, "{minute} bytes for six karts");
+    assert!(minute < 720_000.0, "{minute} bytes for six karts");
 }
 
 #[test]
@@ -384,12 +385,12 @@ fn everyone() -> (Tape, Label) {
 #[ignore = "writes the file that the next test reads"]
 fn write_the_file_of_this_format() {
     let (tape, label) = everyone();
-    std::fs::write("tests/tapes/3.tape", tape.encode(&label)).unwrap();
+    std::fs::write("tests/tapes/4.tape", tape.encode(&label)).unwrap();
 }
 
 #[test]
 fn every_format_is_still_read() {
-    let news = [(false, false), (true, false), (true, true)];
+    let news = [(false, false), (true, false), (true, true), (true, true)];
     for (file, news) in FORMATS.into_iter().zip(news) {
         assert_eq!(read(file), news);
     }
@@ -511,7 +512,7 @@ fn a_file_longer_than_half_an_hour_is_refused() {
 fn another_file_is_refused() {
     let refused = |bytes: &[u8]| Tape::decode(bytes).err();
     assert_eq!(refused(b"KART\x05\x00"), Some(DecodeError::NotARecording));
-    for format in [0, 4] {
+    for format in [0, 5] {
         let mut unknown = FORMATS[0].to_vec();
         unknown[4] = format;
         assert_eq!(refused(&unknown), Some(DecodeError::Format(format.into())));

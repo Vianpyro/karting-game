@@ -7,7 +7,7 @@ use sim::{Driver, Governance, LAPS, Quality, Readiness, Vehicle};
 use sound::Layer;
 use track::Name;
 
-use crate::devices::{Acceleration, Device, Half};
+use crate::devices::{Device, DrivingMode, Half};
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
@@ -155,7 +155,7 @@ pub struct LobbyTexts {
     pub phone: &'static str,
     pub relayed_phone: &'static str,
     pub elsewhere: &'static str,
-    pub acceleration: fn(Acceleration) -> &'static str,
+    pub driving: fn(DrivingMode) -> &'static str,
     pub without_place: &'static str,
     pub cap: fn(Cap) -> &'static str,
     pub hint: fn(Hint) -> &'static str,
@@ -405,9 +405,9 @@ static ENGLISH: Texts = Texts {
         phone: "Phone",
         relayed_phone: "Phone, by the server",
         elsewhere: "Other screen",
-        acceleration: |acceleration| match acceleration {
-            Acceleration::Automatic => "auto driving",
-            Acceleration::Manual => "manual driving",
+        driving: |driving| match driving {
+            DrivingMode::Automatic => "auto driving",
+            DrivingMode::Manual => "manual driving",
         },
         without_place: "no place yet",
         cap: |cap| match cap {
@@ -710,9 +710,9 @@ static FRENCH: Texts = Texts {
         phone: "Téléphone",
         relayed_phone: "Téléphone, serveur",
         elsewhere: "Autre écran",
-        acceleration: |acceleration| match acceleration {
-            Acceleration::Automatic => "conduite auto",
-            Acceleration::Manual => "conduite manuelle",
+        driving: |driving| match driving {
+            DrivingMode::Automatic => "conduite auto",
+            DrivingMode::Manual => "conduite manuelle",
         },
         without_place: "sans place",
         cap: |cap| match cap {

@@ -236,7 +236,7 @@ mod tests {
         pedal: Pedal::Accelerate,
         drift: input::Button::Up,
         item: None,
-        acceleration: input::Acceleration::Automatic,
+        driving: input::DrivingMode::Automatic,
     };
 
     fn race() -> Race {

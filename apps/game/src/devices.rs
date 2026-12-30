@@ -3,7 +3,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
-pub use input::Acceleration;
+pub use input::DrivingMode;
 use input::{Button, DriveInput, Pedal, Steer};
 
 use crate::texts::{Cap, LobbyTexts};
@@ -30,7 +30,7 @@ struct Keys {
     left: KeyCode,
     right: KeyCode,
     drift: KeyCode,
-    /// The acceleration, in the lobby.
+    /// The driving mode, in the lobby.
     option: KeyCode,
     /// In a race. In the menu, Tab goes to the next page.
     standings: KeyCode,
@@ -101,7 +101,7 @@ impl Half {
 }
 
 impl Device {
-    /// The key that changes the acceleration in the lobby.
+    /// The key that changes the driving mode in the lobby.
     pub(crate) fn option(self) -> Cap {
         match self {
             Self::Keyboard(Half::Left) => Cap::E,
@@ -114,7 +114,7 @@ impl Device {
 const PAD_ACCELERATE: [GamepadButton; 2] = [GamepadButton::South, GamepadButton::RightTrigger2];
 const PAD_BRAKE: [GamepadButton; 2] = [GamepadButton::East, GamepadButton::LeftTrigger2];
 const PAD_DRIFT: [GamepadButton; 2] = [GamepadButton::RightTrigger, GamepadButton::LeftTrigger];
-/// The acceleration in the lobby, and the standings in a race.
+/// The driving mode in the lobby, and the standings in a race.
 const PAD_OPTION: GamepadButton = GamepadButton::North;
 
 #[derive(SystemParam)]
@@ -141,7 +141,7 @@ impl Devices<'_, '_> {
     }
 
     /// A gamepad that is unplugged asks for nothing.
-    pub fn read(&self, device: Device, acceleration: Acceleration) -> Option<DriveInput> {
+    pub fn read(&self, device: Device, driving: DrivingMode) -> Option<DriveInput> {
         let (steer, accelerate, brake, drift) = match device {
             Device::Keyboard(half) => {
                 let Keys {
@@ -168,13 +168,13 @@ impl Devices<'_, '_> {
         };
         Some(DriveInput {
             steer: Steer::new(steer),
-            pedal: match acceleration {
+            pedal: match driving {
                 _ if brake => Pedal::Brake,
-                Acceleration::Automatic => Pedal::Accelerate,
-                Acceleration::Manual if accelerate => Pedal::Accelerate,
-                Acceleration::Manual => Pedal::Coast,
+                DrivingMode::Automatic => Pedal::Accelerate,
+                DrivingMode::Manual if accelerate => Pedal::Accelerate,
+                DrivingMode::Manual => Pedal::Coast,
             },
-            acceleration,
+            driving,
             drift: if drift { Button::Down } else { Button::Up },
             item: None,
         })
@@ -185,7 +185,7 @@ impl Devices<'_, '_> {
         let halves = [Half::Left, Half::Right].map(Device::Keyboard);
         let pads = self.pads.iter().map(|(pad, _)| Device::Gamepad(pad));
         let all = halves.into_iter().chain(pads);
-        all.filter_map(|device| self.read(device, Acceleration::Manual))
+        all.filter_map(|device| self.read(device, DrivingMode::Manual))
     }
 
     /// Devices whose drift button has just been pressed.

@@ -1,5 +1,5 @@
 use glam::Vec3;
-use input::{Acceleration, Button, DriveInput, Pedal};
+use input::{Button, DriveInput, DrivingMode, Pedal};
 use serde::{Deserialize, Serialize};
 use track::{Barrier, Sample, Spot, Track, Way};
 
@@ -98,7 +98,7 @@ pub struct Steered {
 }
 
 fn drifts_alone(input: DriveInput) -> bool {
-    input.acceleration == Acceleration::Automatic && input.pedal != Pedal::Brake
+    input.driving == DrivingMode::Automatic && input.pedal != Pedal::Brake
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -420,11 +420,11 @@ impl Kart {
             ..
         } = moment;
         let steer = input.steer.get();
-        let is_automatic = input.acceleration == Acceleration::Automatic;
+        let is_automatic = input.driving == DrivingMode::Automatic;
         let (drifter, wanted) = match self.motion {
             Motion::Drifting { side, by, .. } => {
                 let speed = self.body.speed();
-                let turning = Turning::of(speed, input.acceleration, chassis, tuning);
+                let turning = Turning::of(speed, input.driving, chassis, tuning);
                 let turn = match by {
                     Drifter::Player => side.towards(turning.drifting(side.towards(steer))),
                     Drifter::Kart => steer * turning.alone,
@@ -487,7 +487,7 @@ impl Kart {
         let (from, before) = (self.progress, self.body);
         let is_jumping = !track.has_ground(from.spot()) || flies && track.is_landing(from.spot());
         // The wheels in front leave the road first, which makes the kart dive.
-        if is_jumping && input.acceleration == Acceleration::Automatic {
+        if is_jumping && input.driving == DrivingMode::Automatic {
             self.body.level_with(&footing.road);
         }
         // Wheels that push towards a wall, or that catch the kart when it bounces off, would tip it.

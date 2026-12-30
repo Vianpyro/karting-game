@@ -11,7 +11,7 @@ use super::hands::{Hands, Target};
 use super::portraits::{self, Album, Likeness, Party};
 use crate::cardboard::{self, Kit, Workbench};
 use crate::choice::Offer;
-use crate::devices::{Acceleration, Device};
+use crate::devices::{Device, DrivingMode};
 use crate::paint::{INK, PAPER, PLAYERS};
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayer, LocalPlayers};
@@ -152,7 +152,7 @@ enum Below {
     /// That they are ready, or where they want to race.
     Said(String),
     /// How they accelerate, after the key that changes it. A phone has it on its page.
-    Acceleration(Cap, Acceleration),
+    Driving(Cap, DrivingMode),
 }
 
 /// Someone in the room.
@@ -233,18 +233,15 @@ impl People<'_> {
             Who::Here(rank, player) => (Some(*rank), &player.stance),
             Who::Elsewhere(player) => (None, &player.stance),
         };
-        let (name, keys, acceleration) = match who {
+        let (name, keys, driving) = match who {
             Who::Elsewhere(_) => (texts.elsewhere, "", None),
             Who::Here(_, player) => match player.control {
-                Control::Holding {
-                    device,
-                    acceleration,
-                } => {
+                Control::Holding { device, driving } => {
                     let keys = match device {
                         Device::Keyboard(half) => half.printed(self.hands.letters(language), texts),
                         Device::Gamepad(_) => "",
                     };
-                    let option = Below::Acceleration(device.option(), acceleration);
+                    let option = Below::Driving(device.option(), driving);
                     ((texts.device)(device), keys, Some(option))
                 }
                 Control::Phone(key) => {
@@ -268,7 +265,7 @@ impl People<'_> {
             readiness: stance.readiness(),
             name,
             keys,
-            below: said.map_or(acceleration.unwrap_or(Below::Nothing), Below::Said),
+            below: said.map_or(driving.unwrap_or(Below::Nothing), Below::Said),
         }
     }
 }
@@ -362,12 +359,12 @@ fn person(
                 Below::Said(said) => {
                     words.spawn((kit.text(said, below), TextLayout::no_wrap()));
                 }
-                Below::Acceleration(cap, acceleration) => {
+                Below::Driving(cap, driving) => {
                     words.spawn(option).with_children(|option| {
                         if !is_crowded {
                             kit.key(option, (texts.cap)(*cap), below);
                         }
-                        let says = kit.text((texts.acceleration)(*acceleration), below);
+                        let says = kit.text((texts.driving)(*driving), below);
                         option.spawn((says, TextLayout::no_wrap()));
                     });
                 }

@@ -6,7 +6,10 @@ use thiserror::Error;
 
 use crate::barrier::Barrier;
 use crate::build::{BoostPad, Gap, ItemRow, Tunnel, Visibility, Wall};
+use crate::decor::{Object, Stroke};
 use crate::fork::Fork;
+use crate::interior::Interior;
+use crate::props::Prop;
 use crate::road::{Curve, Station};
 use crate::{GRID_PLACES, HEADROOM, TUNNEL_SIDE, VERGE};
 
@@ -126,6 +129,18 @@ pub enum TrackError {
     Tunnel(f32),
     #[error("the wall at {0} m is off the lap, stands on a road or has a wrong size")]
     Wall(f32),
+    #[error("a track has at most 800 objects, not {0}")]
+    ObjectCount(usize),
+    #[error("a track has at most 200 strokes of paint, not {0}")]
+    StrokeCount(usize),
+    #[error("a track has at most 10 km of paint")]
+    TooMuchPaint,
+    #[error("the object at {0}, {1} touches a road or a wall, has nothing under it, or is wrong")]
+    Object(f32, f32),
+    #[error("the room does not hold the track, or something in its walls is wrong")]
+    Room,
+    #[error("stroke {0} is off its road or has a wrong width")]
+    Stroke(usize),
 }
 
 /// The road at one point of the lap.
@@ -249,6 +264,10 @@ pub struct Track {
     walls: Vec<Wall>,
     barriers: Vec<Barrier>,
     gaps: Vec<Gap>,
+    pub(crate) interior: Option<Interior>,
+    pub(crate) objects: Vec<Object>,
+    pub(crate) props: Vec<Prop>,
+    pub(crate) strokes: Vec<Stroke>,
 }
 
 impl Track {
@@ -288,6 +307,10 @@ impl Track {
             walls: Vec::new(),
             barriers: Vec::new(),
             gaps: Vec::new(),
+            interior: None,
+            objects: Vec::new(),
+            props: Vec::new(),
+            strokes: Vec::new(),
         };
         // No piece is too tight, and only circuits are made of points.
         if route == Route::Circuit
@@ -665,7 +688,17 @@ impl Track {
         })
     }
 
-    fn fork(&self, way: Way) -> Option<&Fork> {
+    /// The road this far from its own start, unless karts have to jump there.
+    pub fn paved(&self, way: Way, metres: f32) -> Option<Sample> {
+        let road = match self.fork(way) {
+            Some(fork) => fork.along(metres)?,
+            None => self.at(metres),
+        };
+        let distance = self.worth(way, metres);
+        self.has_ground(Spot { distance, way }).then_some(road)
+    }
+
+    pub(crate) fn fork(&self, way: Way) -> Option<&Fork> {
         match way {
             Way::Lap => None,
             Way::Fork(index) => self.forks.get(usize::from(index)),
@@ -690,11 +723,13 @@ impl Track {
     }
 
     fn check_buildings(&self) -> Result<(), TrackError> {
+        let roads = self.samples.iter().chain(self.forks().flatten());
+        let grounds: Vec<_> = roads.map(Ground::under).collect();
         for tunnel in &self.tunnels {
             let beside = |road: &Sample| road.half_width + VERGE;
             let stands = [-1.0, 1.0].iter().all(|side| {
                 [0.0, TUNNEL_SIDE].iter().all(|out| {
-                    self.is_free(tunnel.way, tunnel.from, tunnel.to, |road| {
+                    self.is_free(&grounds, tunnel.way, tunnel.from, tunnel.to, |road| {
                         road.across(side * (beside(road) + out))
                     })
                 })
@@ -709,7 +744,7 @@ impl Track {
                 && OFFSETS.contains(&wall.offset);
             let half = wall.thickness / 2.0;
             let stands = [-half, 0.0, half].iter().all(|out| {
-                self.is_free(wall.way, wall.from, wall.to, |road| {
+                self.is_free(&grounds, wall.way, wall.from, wall.to, |road| {
                     let position = wall.beside(road);
                     Sample { position, ..*road }.across(*out)
                 })
@@ -721,8 +756,15 @@ impl Track {
         Ok(())
     }
 
-    /// Whether a line beside a road touches none, whatever their heights.
-    fn is_free(&self, way: Way, from: f32, to: f32, line: impl Fn(&Sample) -> Vec3) -> bool {
+    /// Whether a line beside a road touches none of the `grounds`, whatever their heights.
+    fn is_free(
+        &self,
+        grounds: &[Ground],
+        way: Way,
+        from: f32,
+        to: f32,
+        line: impl Fn(&Sample) -> Vec3,
+    ) -> bool {
         let lap = 0.0..=self.length;
         let is_long_enough = from + SHORTEST <= to;
         if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
@@ -730,13 +772,7 @@ impl Track {
         }
         self.stretch(way, from, to).all(|road| {
             let at = line(road).xz();
-            let mut roads = self.samples.iter().chain(self.forks().flatten());
-            roads.all(|s| {
-                let from = at - s.position.xz();
-                let (across, level) = s.right.xz().normalize_and_length();
-                let ground = (s.half_width + VERGE) * level;
-                from.perp_dot(across).abs() > SPACING || from.dot(across).abs() > ground - TOLERANCE
-            })
+            grounds.iter().all(|ground| ground.is_beside(at))
         })
     }
 
@@ -755,6 +791,30 @@ impl Track {
             }
         }
         Ok(())
+    }
+}
+
+/// What a sample of a road covers with its verges, seen from above.
+struct Ground {
+    middle: Vec2,
+    across: Vec2,
+    half_width: f32,
+}
+
+impl Ground {
+    fn under(road: &Sample) -> Self {
+        let (across, level) = road.right.xz().normalize_and_length();
+        Self {
+            middle: road.position.xz(),
+            across,
+            half_width: (road.half_width + VERGE) * level - TOLERANCE,
+        }
+    }
+
+    /// Whether a point is out of it.
+    fn is_beside(&self, at: Vec2) -> bool {
+        let from = at - self.middle;
+        from.perp_dot(self.across).abs() > SPACING || from.dot(self.across).abs() > self.half_width
     }
 }
 

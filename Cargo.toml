@@ -4,7 +4,7 @@ members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crate
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
-version = "0.30.0"
+version = "0.32.0"
 edition = "2024"
 rust-version = "1.101.0"
 publish = false
@@ -79,6 +79,10 @@ unwrap_used = "deny"
 inherits = "release"
 codegen-units = 1
 lto = "fat"
+
+# It follows millions of rays when a race is prepared, and the tests prepare many.
+[profile.dev.package.sound]
+opt-level = 2
 
 # Linking the game takes most of the time of a mutant, and debug information most of the linking.
 [profile.mutants]

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Quat, Vec3};
-use input::{Acceleration, DriveInput, Pedal, Steer};
+use input::{DriveInput, DrivingMode, Pedal, Steer};
 use track::Track;
 
 use crate::{Event, GridSize, Kart, KartEvent, Motion, Race, TICKS_PER_SECOND, Tuning};
@@ -189,7 +189,7 @@ fn a_jump_is_missed_without_speed_and_cleared_with_it() {
 #[test]
 fn who_accelerates_by_hand_balances_the_kart_in_the_air() {
     let by_hand = |kart: &Kart, track: &Track| DriveInput {
-        acceleration: Acceleration::Manual,
+        driving: DrivingMode::Manual,
         ..back(kart, track)
     };
     let balanced = |kart: &Kart, track: &Track| {
@@ -221,9 +221,9 @@ fn who_accelerates_by_hand_balances_the_kart_in_the_air() {
 #[test]
 fn a_kart_that_misses_a_jump_starts_far_enough_to_clear_it() {
     for jump in [121.0, LIP, 886.0] {
-        for acceleration in [Acceleration::Automatic, Acceleration::Manual] {
+        for driving in [DrivingMode::Automatic, DrivingMode::Manual] {
             let input = |kart: &Kart, track: &Track| DriveInput {
-                acceleration,
+                driving,
                 ..back(kart, track)
             };
             let mut race = thrown(&started(&stairs()), jump - 1.5, 0.0, 10.0);
@@ -235,7 +235,7 @@ fn a_kart_that_misses_a_jump_starts_far_enough_to_clear_it() {
             let far = kart.progress().distance > jump + 22.0;
             assert!(
                 far && !events.contains(&KartEvent::Fell),
-                "{jump} {acceleration:?}: {events:?}"
+                "{jump} {driving:?}: {events:?}"
             );
         }
     }

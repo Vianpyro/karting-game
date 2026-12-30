@@ -33,8 +33,16 @@ exclude_re = [
   'ambience\.rs:.*(replace / with \* in square|replace square)',
   # Any large angle between two rays spreads them.
   "replace \\* with \\+ in dome",
-  # Where the toys stand is judged by eye.
-  "in (toys|are_close)|replace toys",
+  # What the toys look like is judged by eye. Their size is tested.
+  'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|Draw::paint)$',
+  # Any other draw would do.
+  "replace [-+*/^>|&]+ with .* in Lots::",
+  # A box is the same turned half way round, and what is near only saves time.
+  "replace \\+ with - in Room::corners|replace \\+ with \\* in Room::is_near",
+  # Around a place is the same on its other side.
+  "replace \\+ with - in Track::brushed",
+  # Any other draw would do for the piles of a fork.
+  'props\.rs:\d+:34: replace \+ with .* in Track::prop',
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Needs an NVIDIA card.
@@ -68,6 +76,8 @@ exclude_globs = [
   # Checked by the browser tests of the phone page.
   "apps/server/**",
   "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
+  "apps/game/src/scenery/{decor,interior}.rs",
+  "crates/shapes/src/fittings.rs",
   "apps/game/src/lobby/{code,help,leave,people,tiles}.rs",
   "apps/game/src/matter/noise.rs",
   "apps/game/src/sound.rs",

@@ -226,9 +226,9 @@ pub(crate) mod tests {
         let demo = asked(HOUSE);
         let road = &demo.running().unwrap().road;
         let at = |y| Vec3::new(40.0, y, 30.0);
-        assert!(road.is_clear(at(90.0), at(60.0)));
-        assert!(!road.is_clear(at(90.0), at(shapes::FLOOR - 0.5)));
-        assert!(road.is_clear(at(90.0), at(90.0)));
+        assert!(road.is_clear(at(60.0), at(20.0)));
+        assert!(!road.is_clear(at(60.0), at(shapes::FLOOR - 0.5)));
+        assert!(road.is_clear(at(60.0), at(60.0)));
     }
 
     #[test]

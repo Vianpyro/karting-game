@@ -4,7 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use glam::Vec3;
 use proptest::prelude::*;
-use track::{Spot, Track, TrackError, VERGE, Way};
+use track::{Masonry, Spot, Track, TrackError, VERGE, Way};
 
 const START: &str = "cell = [0, 0], facing = \"north\"";
 const STRAIGHT: &str = r#"{ shape = "straight" }"#;
@@ -258,6 +258,23 @@ fn what_stands_beside_neighbours_has_no_gap() {
             .beside(&track.at(100.0))
             .distance(track.at(100.0).position);
         assert!(is_close(middle, 6.5 + VERGE + 1.5));
+    }
+}
+
+#[test]
+fn a_wall_looks_like_what_the_file_says() {
+    let house = include_str!("../../../tracks/house.toml");
+    for (side, made_of) in [
+        ("wall", Masonry::Plaster),
+        ("books", Masonry::Books),
+        ("shelf", Masonry::Shelf),
+    ] {
+        let source = house
+            .replace("left = \"books\"", &format!("left = \"{side}\""))
+            .replace("left = \"shelf\"", &format!("left = \"{side}\""));
+        let track = Track::parse(&source).unwrap();
+        assert!(track.walls().iter().all(|wall| wall.made_of == made_of));
+        assert!(!track.walls().is_empty());
     }
 }
 

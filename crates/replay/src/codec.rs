@@ -1,7 +1,7 @@
 //! The file of a recording, little endian. It may come from anyone, so nothing is allocated from
 //! the sizes it announces, only from the bytes it holds.
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use sim::{
     Driver, Entrant, Fingerprint, Grid, GridSize, KNOBS, KartId, Tuning, TuningError, Values,
     Vehicle,
@@ -12,7 +12,7 @@ use track::{Track, TrackError};
 use crate::recording::{Intervention, MAX_TICKS, Recording, SECOND, Setup};
 
 const MAGIC: [u8; 4] = *b"KART";
-const FORMAT: u16 = 8;
+const FORMAT: u16 = 9;
 pub(crate) const MAX_SOURCE: usize = 65_536;
 const INPUT_BYTES: usize = 5;
 
@@ -131,7 +131,7 @@ fn put_tuning(out: &mut Vec<u8>, tuning: &Tuning) {
     }
 }
 
-/// Two bits for the pedal, one for drift, two for the item, one for the acceleration.
+/// Two bits for the pedal, one for drift, two for the item, one for the driving mode.
 pub(crate) fn flags(input: &DriveInput) -> u8 {
     let pedal = match input.pedal {
         Pedal::Coast => 0,
@@ -147,11 +147,11 @@ pub(crate) fn flags(input: &DriveInput) -> u8 {
         Some(Throw::Forward) => 1 << 3,
         Some(Throw::Backward) => 2 << 3,
     };
-    let acceleration = match input.acceleration {
-        Acceleration::Automatic => 0,
-        Acceleration::Manual => 1 << 5,
+    let driving = match input.driving {
+        DrivingMode::Automatic => 0,
+        DrivingMode::Manual => 1 << 5,
     };
-    pedal + drift + item + acceleration
+    pedal + drift + item + driving
 }
 
 pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
@@ -226,10 +226,10 @@ impl<'a> Reader<'a> {
                 2 => Pedal::Brake,
                 _ => return Err(DecodeError::Invalid("pedal")),
             },
-            acceleration: if flags & 1 << 5 == 0 {
-                Acceleration::Automatic
+            driving: if flags & 1 << 5 == 0 {
+                DrivingMode::Automatic
             } else {
-                Acceleration::Manual
+                DrivingMode::Manual
             },
             drift: if flags & 0b100 == 0 {
                 Button::Up

@@ -92,9 +92,9 @@ On each side of the road, two metres of ground slow the karts, unless they are b
 
 A kart can roll over, after a jump, a fall from the edge, a hard contact or full steering during a boost. If it lands on its wheels it drives on. Otherwise it goes back to the middle of the road after one second. While it waits there, it is seen through and the others pass through it. For the next two seconds it glows softly twice per second, and contacts push it without rolling it over. Braking in the air stops the kart from turning.
 
-Automatic acceleration holds a speed that leaves time for the turns. Manual acceleration goes on gaining speed, less and less, and slopes and boosts take it further, so its player has to let go or brake before a sharp turn. Every other bot drives that way (ADR-0044).
+Automatic driving holds a speed that leaves time for the turns. Manual driving goes on gaining speed, less and less, and slopes and boosts take it further, so its player has to let go or brake before a sharp turn. Every other bot drives that way (ADR-0044).
 
-With automatic acceleration, a drift never rolls a kart over. With manual acceleration it turns tighter, and does when it is held to its side for too long.
+With automatic driving, a drift never rolls a kart over. With manual driving it turns tighter, and does when it is held to its side for too long.
 
 The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
@@ -127,7 +127,7 @@ The first track is set in a house where the karts are toy-sized. The themes of t
 
 The camera leans with the slope of the road, so that it stays above it in a drop. It never turns with a kart that rolls over. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
-Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040). Some pieces have no road and are jumped over, and walls stop the karts that hit them. A track that does not come back to its start is a stage, raced once, and its three parts count as laps (ADR-0043).
+Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040). Some pieces have no road and are jumped over, and walls stop the karts that hit them. A kart is a toy of 6 cm, and the official tracks cross rooms of its real size, with walls, a ceiling, furniture and toys. Each room tells a story: the house is on moving day. Piles of books, cubes and cartons hold the roads up, and paint covers parts of the floor and of the road. None of it changes how a kart drives (ADR-0050). A track that does not come back to its start is a stage, raced once, and its three parts count as laps (ADR-0043).
 
 The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
 

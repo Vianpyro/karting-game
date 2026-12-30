@@ -1,4 +1,4 @@
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::phone::{DrivePacket, PACKET_LEN, PacketError, PhoneInput, Sequence, VERSION};
 use serde::Deserialize;
@@ -8,7 +8,7 @@ fn packet(sequence: u16, item_uses: u8) -> DrivePacket {
         sequence: Sequence(sequence),
         steer: Steer::new(-0.5),
         pedal: Pedal::Accelerate,
-        acceleration: Acceleration::Automatic,
+        driving: DrivingMode::Automatic,
         drift: Button::Down,
         item_uses,
         throw: Throw::Backward,
@@ -22,7 +22,7 @@ struct Vector {
     sequence: u16,
     steer: f32,
     pedal: String,
-    acceleration: String,
+    driving: String,
     drift: String,
     item_uses: u8,
     #[serde(rename = "throw")]
@@ -52,9 +52,9 @@ fn bytes_are_stable() {
                 "brake" => Pedal::Brake,
                 other => panic!("{other}"),
             },
-            acceleration: match vector.acceleration.as_str() {
-                "automatic" => Acceleration::Automatic,
-                "manual" => Acceleration::Manual,
+            driving: match vector.driving.as_str() {
+                "automatic" => DrivingMode::Automatic,
+                "manual" => DrivingMode::Manual,
                 other => panic!("{other}"),
             },
             drift: button(&vector.drift),
@@ -102,12 +102,12 @@ fn every_button_is_read_alone_and_with_the_others() {
     let buttons = [Button::Up, Button::Down];
     for drift in buttons {
         for standings in buttons {
-            for acceleration in [Acceleration::Automatic, Acceleration::Manual] {
+            for driving in [DrivingMode::Automatic, DrivingMode::Manual] {
                 for pedal in [Pedal::Coast, Pedal::Accelerate, Pedal::Brake] {
                     let packet = DrivePacket {
                         steer: Steer::STRAIGHT,
                         pedal,
-                        acceleration,
+                        driving,
                         drift,
                         standings,
                         ..packet(1, 0)

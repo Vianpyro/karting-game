@@ -38,7 +38,7 @@ pub enum Button {
 
 /// Whether the kart accelerates and drifts alone. By hand, a drift may tip it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Acceleration {
+pub enum DrivingMode {
     #[default]
     Automatic,
     Manual,
@@ -55,7 +55,7 @@ pub enum Throw {
 pub struct DriveInput {
     pub steer: Steer,
     pub pedal: Pedal,
-    pub acceleration: Acceleration,
+    pub driving: DrivingMode,
     pub drift: Button,
     pub item: Option<Throw>,
 }

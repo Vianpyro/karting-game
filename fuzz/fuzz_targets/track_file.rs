@@ -23,6 +23,15 @@ fuzz_target!(|source: &str| {
         for metre in 0..=track.length() as u32 {
             assert!(track.has_ground(track.way_back((metre as f32).into())));
         }
+        for object in track.objects() {
+            assert!(object.radius() > 0.0 && object.base.is_finite());
+        }
+        for prop in track.props() {
+            assert!(prop.height > 0.0 && prop.foot.is_finite());
+        }
+        for point in track.strokes().iter().flat_map(|stroke| &stroke.along) {
+            assert!(point.iter().all(|metres| metres.abs() <= 3_000.0));
+        }
         for spot in track.grid() {
             let place = track.place(spot.position, track.start());
             assert!(place.offset.abs() < spot.half_width);

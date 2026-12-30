@@ -3,7 +3,7 @@
 use std::array;
 
 use glam::{Quat, Vec3};
-use input::{Acceleration, DriveInput, Pedal};
+use input::{DriveInput, DrivingMode, Pedal};
 use track::{Sample, Spot, Track};
 
 use crate::body::Body;
@@ -241,17 +241,12 @@ pub struct Turning {
 }
 
 impl Turning {
-    pub(crate) fn of(
-        speed: f32,
-        acceleration: Acceleration,
-        chassis: &Chassis,
-        tuning: &Tuning,
-    ) -> Self {
+    pub(crate) fn of(speed: f32, driving: DrivingMode, chassis: &Chassis, tuning: &Tuning) -> Self {
         let upright =
             UPRIGHT * chassis.tipping() * tuning.gravity / speed.abs().max(tuning.full_lock_speed);
-        let fastest = match acceleration {
-            Acceleration::Automatic => upright,
-            Acceleration::Manual => f32::INFINITY,
+        let fastest = match driving {
+            DrivingMode::Automatic => upright,
+            DrivingMode::Manual => f32::INFINITY,
         };
         let drift = (tuning.drift_angle * tuning.grip).min(fastest);
         let range = tuning.drift_range * tuning.grip;
@@ -566,9 +561,9 @@ fn aim(demand: Demand, ground: Ground, speed: f32, climb: f32, tuning: &Tuning) 
         (Pedal::Accelerate, Ground::Verge) => return hold(tuning.verge_speed, tuning.engine),
         (Pedal::Coast, _) => return hold(0.0, tuning.rolling_drag),
     };
-    match demand.input.acceleration {
-        Acceleration::Automatic => held,
-        Acceleration::Manual => held.or(open, speed, climb),
+    match demand.input.driving {
+        DrivingMode::Automatic => held,
+        DrivingMode::Manual => held.or(open, speed, climb),
     }
 }
 
@@ -638,7 +633,7 @@ pub(crate) mod tests {
         input: DriveInput {
             steer: Steer::STRAIGHT,
             pedal: Pedal::Accelerate,
-            acceleration: Acceleration::Automatic,
+            driving: DrivingMode::Automatic,
             drift: Button::Up,
             item: None,
         },
@@ -942,7 +937,7 @@ pub(crate) mod tests {
         rig.body.steer = lock(6.0, &tuning);
         rig.run(with(Pedal::Coast), 0.3);
         let speed = rig.body.speed();
-        let turning = Turning::of(speed, Acceleration::Automatic, &rig.chassis, &tuning);
+        let turning = Turning::of(speed, DrivingMode::Automatic, &rig.chassis, &tuning);
         let turns = -rig.body.spin.y;
         assert!(
             (turns / turning.rolling - 1.0).abs() < 0.1,
@@ -1083,11 +1078,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_drift_turns_as_much_as_it_is_steered() {
-        let of = |acceleration| {
+        let of = |driving| {
             let tuning = Tuning::default();
-            Turning::of(24.0, acceleration, Vehicle::Clockwork.chassis(), &tuning)
+            Turning::of(24.0, driving, Vehicle::Clockwork.chassis(), &tuning)
         };
-        let (automatic, manual) = (of(Acceleration::Automatic), of(Acceleration::Manual));
+        let (automatic, manual) = (of(DrivingMode::Automatic), of(DrivingMode::Manual));
         assert!(automatic.drifting(1.0) <= automatic.upright + 1e-4);
         assert!(manual.drifting(1.0) > manual.upright);
         for turning in [automatic, manual] {
