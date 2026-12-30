@@ -64,6 +64,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_draw_is_the_same_on_every_computer() {
+        let drawn = |kart| {
+            let mut digest = Digest::new();
+            digest.word(240);
+            digest.word(kart);
+            digest.share() * (1 << 24) as f32
+        };
+        assert_eq!(
+            [0, 1, 2].map(drawn),
+            [10_144_017.0, 11_904_738.0, 1_272_538.0]
+        );
+    }
+
+    #[test]
     fn each_part_of_a_vector_counts() {
         let print = |vector| {
             let mut digest = Digest::new();

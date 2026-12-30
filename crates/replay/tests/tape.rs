@@ -6,8 +6,8 @@ use input::DriveInput;
 use proptest::prelude::*;
 use replay::{DecodeError, Label, Playback, Setup, Standing, Tape};
 use sim::{
-    Drifter, Driver, Entrant, Event, Grid, GridSize, KartEvent, Motion, Race, Slot,
-    TICKS_PER_SECOND, Tick, Tuning, Vehicle,
+    Bag, Brick, Drifter, Driver, Entrant, Event, Grid, GridSize, Item, KartEvent, Motion, Race,
+    Slot, TICKS_PER_SECOND, Tick, Tuning, Vehicle,
 };
 use track::Track;
 
@@ -282,6 +282,9 @@ fn a_file_keeps_every_event_and_every_motion() {
         Motion::Respawning {
             until: Tick::new(90),
         },
+        Motion::SpunOut {
+            until: Tick::new(90),
+        },
     ];
     for (motion, tick) in motions.iter().zip(50..) {
         let mut state = race.snapshot();
@@ -298,6 +301,45 @@ fn a_file_keeps_every_event_and_every_motion() {
         assert_eq!(playback.race().karts().next().unwrap().1.motion(), motion);
     }
     assert!(playback.is_over());
+}
+
+#[test]
+fn a_file_keeps_what_karts_hold() {
+    let mut race = start(1);
+    let mut tape = blank(&race, 1);
+    let until = Tick::new(200);
+    let brick = Brick {
+        spot: 30.0.into(),
+        offset: -1.5,
+        lands: until,
+    };
+    let slots = Item::ALL.map(Slot::Holding);
+    let slots = slots
+        .into_iter()
+        .chain([Slot::Empty, Slot::Drawing { until }]);
+    let bags = slots.zip([None, Some(brick)].into_iter().cycle());
+    let bags: Vec<_> = bags
+        .map(|(slot, brick)| Bag {
+            slot,
+            bubble_until: until,
+            brick,
+        })
+        .collect();
+    // A tape keeps a state out of six.
+    let ticks = || (48..).step_by(6).map(Tick::new);
+    for (bag, tick) in bags.iter().zip(ticks()) {
+        let mut state = race.snapshot();
+        state.tick = tick;
+        state.karts[0].bag = *bag;
+        race.restore(&state).unwrap();
+        tape.watch(&race, &[DriveInput::default()], &[]);
+    }
+    let bytes = tape.encode(&tape.label("house".into(), 0));
+    let mut playback = Playback::new(Arc::new(Tape::decode(&bytes).unwrap().0));
+    for (bag, tick) in bags.into_iter().zip(ticks()) {
+        playback.seek(tick);
+        assert_eq!(playback.race().karts().next().unwrap().1.bag, bag);
+    }
 }
 
 /// How many events a tape tells.

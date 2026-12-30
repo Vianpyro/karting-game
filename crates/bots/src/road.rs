@@ -288,6 +288,29 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
     }
 
     #[test]
+    fn a_brick_that_lies_ahead_is_to_avoid() {
+        let house = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let grid = GridSize::new(1).unwrap();
+        let items = sim::Items::Out;
+        let mut race = Race::new(Arc::new(house), grid, Tuning::default(), items);
+        // On a straight.
+        place(&mut race, 0, 40.0);
+        let mut state = race.snapshot();
+        state.karts[0].bag.brick = Some(sim::Brick {
+            spot: 50.0.into(),
+            offset: 2.0,
+            lands: race.tick(),
+        });
+        race.restore(&state).unwrap();
+        let seen: Vec<_> = road(&race, 0, 0.0, 25.0).to_avoid().collect();
+        let [(ahead, across)] = seen[..] else {
+            panic!("{seen:?}");
+        };
+        assert!((ahead - 10.0).abs() < 0.3, "{ahead}");
+        assert_eq!(across, 2.0);
+    }
+
+    #[test]
     fn a_kart_on_its_line_turns_with_the_road() {
         let mut race = ring(1, "");
         place(&mut race, 0, 100.0);

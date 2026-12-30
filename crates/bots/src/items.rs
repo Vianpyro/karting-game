@@ -54,8 +54,8 @@ mod tests {
 
     use super::*;
 
-    /// What the first kart does with an item, another one being this far ahead of it.
-    fn with(item: Item, ahead: f32, bend: f32) -> Option<Throw> {
+    /// The first kart holds an item, and another one is this far ahead of it and aside.
+    fn holding(item: Item, ahead: f32, aside: f32) -> Race {
         let house = include_str!("../../../tracks/house.toml");
         let track = Arc::new(Track::parse(house).unwrap());
         let grid = GridSize::new(2).unwrap();
@@ -65,8 +65,27 @@ mod tests {
         race.place(karts[1], 40.0 + ahead);
         let mut snapshot = race.snapshot();
         snapshot.karts[0].bag.slot = Slot::Holding(item);
+        snapshot.karts[0].motion = sim::Motion::Rolling;
+        let body = &mut snapshot.karts[1].body;
+        body.position += body.orientation * glam::Vec3::X * aside;
         race.restore(&snapshot).unwrap();
-        throw(&race, karts[0], race.kart(karts[0]).unwrap(), bend)
+        race
+    }
+
+    /// What the first kart does with an item, another one being this far ahead of it.
+    fn with(item: Item, ahead: f32, bend: f32) -> Option<Throw> {
+        let race = holding(item, ahead, 0.0);
+        let (id, kart) = race.karts().next().unwrap();
+        throw(&race, id, kart, bend)
+    }
+
+    #[test]
+    fn a_bot_throws_what_it_holds() {
+        let race = holding(Item::Brick, 20.0, 0.0);
+        let asked = crate::complete(&race, &[None, None]);
+        assert_eq!([asked[0].item, asked[1].item], [Some(Throw::Forward), None]);
+        let race = holding(Item::Brick, 20.0, 4.0);
+        assert_eq!(crate::complete(&race, &[None, None])[0].item, None);
     }
 
     #[test]

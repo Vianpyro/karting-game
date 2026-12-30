@@ -124,6 +124,7 @@ fn only_the_host_puts_the_items_away() {
     assert!(session.deal(guest, Items::PutAway).is_err());
     assert_eq!(session.items(), Items::Out);
     session.deal(host, Items::PutAway).unwrap();
+    assert_eq!(session.items(), Items::PutAway);
     assert_eq!(session.terms().items, Items::PutAway);
 }
 
@@ -133,7 +134,7 @@ fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
         cup: cups()[1].clone(),
         grid: grid(3),
         governance: Governance::Host,
-        items: Items::Out,
+        items: Items::PutAway,
     };
     let (mut session, expected) = Session::moved(&COURSES, Lots::new(1), &terms, 2).unwrap();
     assert_eq!(session.terms(), terms);

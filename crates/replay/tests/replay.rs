@@ -206,6 +206,17 @@ fn a_file_gives_the_same_race() {
     assert_eq!(opened.race().fingerprint(), timeline.race().fingerprint());
 }
 
+#[test]
+fn a_file_tells_whether_there_were_items() {
+    let grid = GridSize::new(1).unwrap();
+    for items in [sim::Items::Out, sim::Items::PutAway] {
+        let setup = Setup::new(HOUSE, grid, Tuning::default(), items).unwrap();
+        let bytes = Timeline::new(setup).recording().encode();
+        let read = Recording::decode(&bytes).unwrap();
+        assert_eq!(read.setup().items(), items);
+    }
+}
+
 /// Where the inputs start in a file.
 fn head(karts: usize) -> usize {
     let tuning = sim::KNOBS.len() * 4;

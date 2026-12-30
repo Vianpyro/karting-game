@@ -552,12 +552,39 @@ mod tests {
     }
 
     #[test]
+    fn a_brick_flies_in_an_arc_above_the_road() {
+        let race = race(1);
+        let brick = Brick {
+            spot: 80.0.into(),
+            offset: 1.0,
+            lands: race.tick,
+        };
+        for (left, height) in [
+            (1.0, 0.0),
+            (0.75, 0.75),
+            (0.5, 1.0),
+            (0.25, 0.75),
+            (0.0, 0.0),
+        ] {
+            let road = race.track.at(Spot::from(80.0 - THROW * left));
+            let above = brick.position(&race.track, left * FLIGHT) - road.across(1.0);
+            let expected = BRICK + ARC * height;
+            assert!(
+                (above.dot(road.up()) - expected).abs() < 1e-3,
+                "{left} {above}"
+            );
+        }
+    }
+
+    #[test]
     fn the_last_karts_draw_more_keys() {
         let keys = |rank: f32| {
             let drawn = (0..100).map(|n| Item::drawn(rank, n as f32 / 100.0));
             drawn.filter(|item| *item == Item::Key).count()
         };
         assert!(keys(1.0) > 2 * keys(0.0));
+        let bubbles = (0..80).filter(|n| Item::drawn(1.0, *n as f32 / 80.0) == Item::Bubble);
+        assert_eq!(bubbles.count(), 10);
         for item in Item::ALL {
             assert!((0..100).any(|n| Item::drawn(0.0, n as f32 / 100.0) == item));
         }
