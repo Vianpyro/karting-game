@@ -158,12 +158,12 @@ mod tests {
 
     #[test]
     fn a_pile_stands_in_no_road_and_in_nothing_else() {
-        let house = include_str!("../../../tracks/house.toml").to_owned();
-        let coaster = include_str!("../../../tracks/coaster.toml");
-        // It passes over itself.
-        let coaster = coaster.replacen("[lap]\n", "[lap]\nheld_by = [\"cartons\"]\n", 1);
-        for source in [house, coaster] {
-            let track = Track::parse(&source).unwrap();
+        for source in [
+            include_str!("../../../tracks/house.toml"),
+            include_str!("../../../tracks/coaster.toml"),
+            include_str!("../../../tracks/stairs.toml"),
+        ] {
+            let track = Track::parse(source).unwrap();
             assert!(track.props().len() > 30);
             let roads = || [track.samples()].into_iter().chain(track.forks()).flatten();
             for (i, prop) in track.props().iter().enumerate() {
@@ -178,8 +178,12 @@ mod tests {
                 assert!(!roads().any(is_through), "{prop:?}");
                 let others = track.props()[..i].iter().map(Prop::room);
                 let objects = track.objects().iter().map(crate::Object::room);
+                let treads = track.treads().map(|tread| tread.room());
                 assert!(
-                    !others.chain(objects).any(|other| other.meets(&room)),
+                    !others
+                        .chain(objects)
+                        .chain(treads)
+                        .any(|other| other.meets(&room)),
                     "{prop:?}"
                 );
             }

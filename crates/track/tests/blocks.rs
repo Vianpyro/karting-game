@@ -4,7 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use glam::Vec3;
 use proptest::prelude::*;
-use track::{Masonry, Spot, Track, TrackError, VERGE, Way};
+use track::{Casing, Masonry, Spot, Track, TrackError, VERGE, Way};
 
 const START: &str = "cell = [0, 0], facing = \"north\"";
 const STRAIGHT: &str = r#"{ shape = "straight" }"#;
@@ -258,6 +258,22 @@ fn what_stands_beside_neighbours_has_no_gap() {
             .beside(&track.at(100.0))
             .distance(track.at(100.0).position);
         assert!(is_close(middle, 6.5 + VERGE + 1.5));
+    }
+}
+
+#[test]
+fn a_tunnel_is_made_from_what_the_file_says() {
+    for (cover, casing) in [
+        ("tunnel", Casing::Carton),
+        ("shoebox", Casing::ShoeBox),
+        ("cupboard", Casing::Cupboard),
+    ] {
+        let covered = straight(&format!(", cover = \"{cover}\""));
+        let track = Track::parse(&file(START, &vec![covered; 9], "")).expect("a stage");
+        let [tunnel] = track.tunnels() else {
+            panic!("{:?}", track.tunnels());
+        };
+        assert_eq!(tunnel.casing, casing);
     }
 }
 

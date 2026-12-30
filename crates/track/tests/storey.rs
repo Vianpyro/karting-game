@@ -69,10 +69,14 @@ fn a_storey_has_a_sound_size_and_touches_no_road() {
 #[test]
 fn a_storey_stays_in_the_room() {
     let room = "[room]\nfrom = [-60, -345]\nto = [392, 48]\nheight = 150\npaper = \"red\"\n";
-    let landing = |west: f32| storey([west, 0.0], [-20.0, 30.0], 20.0, "");
-    assert!(within(&format!("{room}{}", landing(-60.0))).is_ok());
-    let refused = within(&format!("{room}{}", landing(-61.0))).err();
-    assert_eq!(refused, Some(TrackError::Storey(0)));
+    let landing = |west: f32, height: f32| {
+        let landing = storey([west, 0.0], [-20.0, 30.0], height, "");
+        within(&format!("{room}{landing}"))
+    };
+    assert!(landing(-60.0, 20.0).is_ok() && landing(-60.0, 149.0).is_ok());
+    for refused in [landing(-61.0, 20.0), landing(-60.0, 151.0)] {
+        assert_eq!(refused.err(), Some(TrackError::Storey(0)));
+    }
 }
 
 #[test]
