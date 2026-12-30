@@ -256,6 +256,9 @@ pub fn parts(object: &Object) -> Vec<Part> {
         ObjectKind::Stall => funfair::stall(&mut bench, paint),
         ObjectKind::Wheel => funfair::wheel(&mut bench, paint),
         ObjectKind::Carousel => funfair::carousel(&mut bench, paint),
+        ObjectKind::Boot => funfair::boot(&mut bench, paint),
+        ObjectKind::Umbrella => funfair::umbrella(&mut bench, paint),
+        ObjectKind::Plank => funfair::plank(&mut bench, paint),
     }
     bench.parts
 }
@@ -932,6 +935,8 @@ mod tests {
         }
         let house = track::Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
         check_planes("room", &crate::fittings(&house));
+        let stairs = track::Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        check_planes("storeys", &crate::storeys(&stairs));
     }
 
     #[test]

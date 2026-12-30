@@ -256,7 +256,7 @@ pub(crate) fn wheel(bench: &mut Workbench, paint: Paint) {
         }
         for n in 0..CABINS {
             let turn = around(n as f32);
-            let spoke = Vec3::new(0.006, REACH / 2.0, 0.004 + 0.0008 * n as f32);
+            let spoke = Vec3::new(0.006, REACH / 2.0, 0.004 + 0.00025 * n as f32);
             let middle = hub + turn * Vec3::Y * REACH / 2.0 + depth;
             bench.lean(Stuff::Wood, middle, spoke, turn);
         }
@@ -332,5 +332,65 @@ pub(crate) fn carousel(bench: &mut Workbench, paint: Paint) {
         for z in [-0.045, 0.045] {
             limb(0.0, -0.06, z, Vec3::new(0.018, 0.035, 0.009));
         }
+    }
+}
+
+/// Of rubber, with its toe towards +Z.
+pub(crate) fn boot(bench: &mut Workbench, paint: Paint) {
+    let rubber = Stuff::Ceramic(paint);
+    let leg = (Vec3::new(0.0, 0.0, -0.17), Quat::IDENTITY);
+    bench.spin(rubber, 18, leg, [(0.15, 0.06), (0.14, 0.4)]);
+    bench.spin(rubber, 18, leg, [(0.14, 0.4), (0.18, 0.94)]);
+    bench.spin(
+        Stuff::Ceramic(Paint::Cream),
+        18,
+        leg,
+        [(0.19, 0.92), (0.19, 0.992)],
+    );
+    bench.spin(Stuff::Tea, 18, leg, [(0.165, 0.95), (0.165, 1.0)]);
+    let toe = (Vec3::new(0.0, 0.0, 0.17), Quat::IDENTITY);
+    bench.spin(rubber, 18, toe, [(0.155, 0.06), (0.12, 0.27)]);
+    bench.cut(
+        rubber,
+        Vec3::new(0.0, 0.17, 0.0),
+        Vec3::new(0.135, 0.11, 0.17),
+        0.0,
+    );
+    bench.cut(
+        Stuff::Tea,
+        Vec3::new(0.0, 0.03, 0.0),
+        Vec3::new(0.165, 0.03, 0.335),
+        0.0,
+    );
+}
+
+/// Closed, on its point.
+pub(crate) fn umbrella(bench: &mut Workbench, paint: Paint) {
+    let cloth = Stuff::Thread(paint);
+    bench.spin(Stuff::Brass, 8, UPRIGHT, [(0.004, 0.0), (0.008, 0.08)]);
+    bench.spin(cloth, 12, UPRIGHT, [(0.012, 0.07), (0.05, 0.6)]);
+    bench.spin(cloth, 12, UPRIGHT, [(0.05, 0.6), (0.022, 0.72)]);
+    bench.spin(
+        Stuff::Thread(paint.next(3)),
+        12,
+        UPRIGHT,
+        [(0.052, 0.5), (0.053, 0.54)],
+    );
+    bench.spin(Stuff::Varnish, 10, UPRIGHT, [(0.01, 0.7), (0.01, 0.97)]);
+    let handle = Vec3::new(0.028, 0.985, 0.0);
+    bench.cut(Stuff::Varnish, handle, Vec3::new(0.042, 0.015, 0.012), 0.0);
+    bench.cut(
+        Stuff::Varnish,
+        Vec3::new(0.057, 0.94, 0.0),
+        Vec3::new(0.012, 0.035, 0.011),
+        0.0,
+    );
+}
+
+pub(crate) fn plank(bench: &mut Workbench, paint: Paint) {
+    bench.cut(Stuff::Wood, Vec3::Y * 0.5, Vec3::new(0.12, 0.5, 0.02), 0.0);
+    for height in [0.06, 0.94] {
+        let band = Vec3::new(0.122, 0.02, 0.022);
+        bench.cut(Stuff::Lacquer(paint), Vec3::Y * height, band, 0.0);
     }
 }

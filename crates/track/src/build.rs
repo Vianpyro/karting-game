@@ -62,6 +62,8 @@ pub enum Casing {
     Carton,
     /// The ghost train of the funfair.
     ShoeBox,
+    /// Where the coats are.
+    Cupboard,
 }
 
 /// What a wall looks like.

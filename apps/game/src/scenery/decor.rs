@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use shapes::{
     Block, FLOOR, Form, Kind, Part, Stuff, Turned, blocks, casings, facing, fittings, parts, pile,
+    storeys,
 };
 use track::{Casing, Masonry, Paint, Stroke, Surface, Tint, Track, Way};
 
@@ -27,7 +28,8 @@ pub(super) fn standing(track: &Track, dress: &Dress) -> impl Iterator<Item = Mes
     let built = blocks(track).flat_map(|block| built(&block, dress));
     let objects = track.objects().iter().flat_map(parts);
     let piles = track.props().iter().flat_map(pile);
-    let parts = objects.chain(piles).chain(casings(track));
+    let houses = casings(track).into_iter().chain(storeys(track));
+    let parts = objects.chain(piles).chain(houses);
     built.chain(parts.map(|part| draw(&part, dress)))
 }
 
@@ -42,6 +44,7 @@ fn built(Block { solid, kind }: &Block, dress: &Dress) -> Vec<Mesh> {
         Kind::Tunnel(Casing::ShoeBox) => {
             vec![cuboid(solid, coat(Stuff::Card(Paint::Plum), dress), PATCH)]
         }
+        Kind::Tunnel(Casing::Cupboard) => vec![cuboid(solid, dress.varnish, PATCH)],
         Kind::Wall(Masonry::Plaster) => vec![cuboid(solid, dress.wall, PATCH)],
         Kind::Wall(made_of) => facing(solid, *made_of)
             .iter()

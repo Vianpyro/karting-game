@@ -7,9 +7,11 @@ use track::{Casing, HEADROOM, Masonry, Sample, TUNNEL_SIDE, Track, VERGE};
 mod fittings;
 mod funfair;
 mod objects;
+mod storeys;
 
 pub use fittings::{casings, fittings};
 pub use objects::{Form, Part, Stuff, Turned, facing, parts, pile};
+pub use storeys::storeys;
 pub use track::{FLOOR, SLAB};
 
 /// Samples of a road that one solid covers. They are half a metre apart.
@@ -140,7 +142,8 @@ pub fn solids(track: &Track) -> Vec<Solid> {
     let blocks = blocks(track).map(|block| block.solid);
     let props = track.props().iter().flat_map(pile);
     let objects = track.objects().iter().flat_map(parts);
-    let objects = objects.chain(props).chain(casings(track));
+    let built = casings(track).into_iter().chain(storeys(track));
+    let objects = objects.chain(props).chain(built);
     let room = track.interior().map(fittings::shell);
     let objects: Vec<_> = objects
         .flat_map(|part| part.solids().collect::<Vec<_>>())

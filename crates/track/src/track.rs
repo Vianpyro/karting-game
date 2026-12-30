@@ -11,6 +11,7 @@ use crate::fork::Fork;
 use crate::interior::Interior;
 use crate::props::Prop;
 use crate::road::{Curve, Station};
+use crate::storey::Storey;
 use crate::{GRID_PLACES, HEADROOM, TUNNEL_SIDE, VERGE};
 
 pub(crate) const SPACING: f32 = 0.5;
@@ -139,6 +140,10 @@ pub enum TrackError {
     Object(f32, f32),
     #[error("the room does not hold the track, or something in its walls is wrong")]
     Room,
+    #[error("a track has at most 32 storeys, not {0}")]
+    StoreyCount(usize),
+    #[error("storey {0} touches a road, leaves the room or has a wrong size")]
+    Storey(usize),
     #[error("stroke {0} is off its road or has a wrong width")]
     Stroke(usize),
 }
@@ -265,6 +270,7 @@ pub struct Track {
     barriers: Vec<Barrier>,
     gaps: Vec<Gap>,
     pub(crate) interior: Option<Interior>,
+    pub(crate) storeys: Vec<Storey>,
     pub(crate) objects: Vec<Object>,
     pub(crate) props: Vec<Prop>,
     pub(crate) strokes: Vec<Stroke>,
@@ -308,6 +314,7 @@ impl Track {
             barriers: Vec::new(),
             gaps: Vec::new(),
             interior: None,
+            storeys: Vec::new(),
             objects: Vec::new(),
             props: Vec::new(),
             strokes: Vec::new(),

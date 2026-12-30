@@ -14,6 +14,7 @@ use crate::decor::{Objects, Stroke, check_counts};
 use crate::interior::Interior;
 use crate::props::PropKind;
 use crate::road::{Curve, Station};
+use crate::storey::{Storey, check_storeys};
 use crate::track::{Route, Track, TrackError, Way, check_forks};
 
 /// Half the side of a cell. Roads go from the middle of one side to the middle of another, so every
@@ -42,6 +43,8 @@ struct Definition {
     #[serde(default)]
     forks: Vec<Fork>,
     room: Option<Interior>,
+    #[serde(default)]
+    storeys: Vec<Storey>,
     #[serde(default)]
     objects: Vec<Objects>,
     #[serde(default)]
@@ -175,6 +178,7 @@ enum Lane {
 enum Cover {
     Tunnel,
     ShoeBox,
+    Cupboard,
 }
 
 impl Cover {
@@ -182,6 +186,7 @@ impl Cover {
         match self {
             Self::Tunnel => Casing::Carton,
             Self::ShoeBox => Casing::ShoeBox,
+            Self::Cupboard => Casing::Cupboard,
         }
     }
 }
@@ -412,6 +417,7 @@ impl Track {
         }
         check_forks(forks.len())?;
         check_counts(&definition.objects, &definition.strokes)?;
+        check_storeys(&definition.storeys)?;
         definition
             .room
             .as_ref()
@@ -443,7 +449,9 @@ impl Track {
                 .map_err(wrong)?;
         }
         track.build(built.tunnels, built.walls, built.gaps)?;
-        track.decorate(definition.room, definition.objects, definition.strokes)?;
+        track.settle(definition.room)?;
+        track.raise(definition.storeys)?;
+        track.decorate(definition.objects, definition.strokes)?;
         let roads = (0..).map(Way::Fork).zip(&definition.forks);
         track.prop(Way::Lap, &definition.lap.held_by);
         for (way, fork) in roads {
@@ -644,7 +652,7 @@ impl Laid {
             let ends = [run.start, run.end].map(|piece| self.start_of(piece));
             ends.map(|metres| track.worth(way, metres))
         };
-        for cover in [Cover::Tunnel, Cover::ShoeBox] {
+        for cover in [Cover::Tunnel, Cover::ShoeBox, Cover::Cupboard] {
             for run in runs(pieces, |piece| piece.cover == Some(cover)) {
                 let [from, to] = stretch(&run);
                 built.tunnels.push(Tunnel {

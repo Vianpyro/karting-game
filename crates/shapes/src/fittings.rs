@@ -188,6 +188,7 @@ pub fn casings(track: &Track) -> Vec<Part> {
         match tunnel.casing {
             Casing::Carton => carton(&road),
             Casing::ShoeBox => shoe_box(&road),
+            Casing::Cupboard => cupboard(&road),
         }
     });
     dressed.collect()
@@ -246,16 +247,54 @@ fn shoe_box(road: &[Sample]) -> Vec<Part> {
     parts
 }
 
+/// White frames around its ends, panels, and a door that was left open.
+fn cupboard(road: &[Sample]) -> Vec<Part> {
+    const POST: f32 = 0.9;
+    let mut parts = Vec::new();
+    for (end, way) in [(road.first(), -1.0), (road.last(), 1.0)] {
+        let Some(end) = end else { continue };
+        let mut bench = at_end(end, way, 0.0);
+        let half = end.half_width + VERGE + TUNNEL_SIDE;
+        let top = HEADROOM + 1.5 * SLAB;
+        let low = -SLAB - 6.0;
+        for side in [-1.0, 1.0] {
+            let post = Vec3::new(side * (half - 0.35), f32::midpoint(low, top), 0.1);
+            bench.cut(WHITE, post, Vec3::new(POST, (top - low) / 2.0, 0.35), 0.0);
+        }
+        let lintel = Vec3::new(half + POST, POST, 0.4);
+        bench.cut(WHITE, Vec3::new(0.0, top + POST * 0.6, 0.1), lintel, 0.0);
+        if way < 0.0 {
+            let leaf = Vec3::new(half * 0.75, (top - 0.3) / 2.0, 0.3);
+            let open = 1.25_f32;
+            let turn = Quat::from_rotation_y(-open);
+            let hinge = Vec3::new(half + 0.9, top / 2.0, 0.6);
+            let middle = hinge + turn * Vec3::X * leaf.x;
+            bench.lean(Stuff::Varnish, middle, leaf, turn);
+            for height in [0.27, -0.27] {
+                let panel = Vec3::new(leaf.x * 0.8, leaf.y * 0.42, 0.42);
+                let at = middle + Vec3::Y * height * 2.0 * leaf.y * 0.9;
+                bench.lean(Stuff::Varnish, at, panel, turn);
+            }
+        }
+        parts.append(&mut bench.parts);
+    }
+    parts
+}
+
+/// Works on the road at an end of a tunnel, or this high above it. +Z goes out.
+fn at_end(end: &Sample, way: f32, height: f32) -> Workbench {
+    let axes = glam::Mat3::from_cols(-end.right * way, end.up(), end.forward * way);
+    Workbench::new(
+        end.position + end.up() * height,
+        Quat::from_mat3(&axes),
+        1.0,
+    )
+}
+
 fn monster(end: &Sample, way: f32) -> Vec<Part> {
     const TEETH: usize = 9;
     const TALL: f32 = 2.6;
-    let turn = Quat::from_mat3(&glam::Mat3::from_cols(
-        -end.right * way,
-        end.up(),
-        end.forward * way,
-    ));
-    let foot = end.position + end.up() * (HEADROOM + SLAB / 2.0);
-    let mut bench = Workbench::new(foot, turn, 1.0);
+    let mut bench = at_end(end, way, HEADROOM + SLAB / 2.0);
     let half = end.half_width + VERGE + TUNNEL_SIDE + 0.5;
     let face = Vec3::new(0.0, TALL, 0.15);
     bench.cut(
@@ -293,9 +332,7 @@ fn monster(end: &Sample, way: f32) -> Vec<Part> {
 /// Four of them, open wider by `more`. The one below is flat under the road.
 fn flaps(end: &Sample, way: f32, more: f32) -> Vec<Part> {
     const LONG: f32 = 2.6;
-    let out = end.forward * way;
-    let turn = Quat::from_mat3(&glam::Mat3::from_cols(-end.right * way, end.up(), out));
-    let mut bench = Workbench::new(end.position, turn, 1.0);
+    let mut bench = at_end(end, way, 0.0);
     let half = end.half_width + VERGE + TUNNEL_SIDE;
     let top = HEADROOM + SLAB / 2.0;
     let slope = 0.5 + more;

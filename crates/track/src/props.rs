@@ -91,7 +91,8 @@ impl Track {
                 half,
                 heights: [base, top],
             };
-            let is_taken = self.objects.iter().any(|object| object.room().meets(&room))
+            let is_taken = self.treads().any(|tread| tread.room().meets(&room))
+                || self.objects.iter().any(|object| object.room().meets(&room))
                 || self.props.iter().any(|prop| prop.room().meets(&room))
                 || self.is_on_other_road(&room, way, metres);
             if !is_taken {
