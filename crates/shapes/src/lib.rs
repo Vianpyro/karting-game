@@ -17,6 +17,7 @@ const PIECE: usize = 8;
 /// How far each solid of a road or a wall goes into the next one. Straight ones would only touch, and a
 /// sound could pass between them.
 const SEAM: f32 = 0.005;
+const STEP: f32 = 0.05;
 
 /// What a solid stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +43,7 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
             .copied()
             .collect();
         let edge = |s: &Sample| s.half_width + VERGE;
-        let mut solids: Vec<_> = pieces(&road)
+        let mut solids: Vec<_> = stepped(pieces(&road))
             .map(|piece| {
                 let up = piece.turn * Vec3::Y;
                 Solid {
@@ -54,8 +55,8 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
             .collect();
         for side in [-1.0, 1.0] {
             let middle = |s: &Sample| s.across(side * (edge(s) + TUNNEL_SIDE / 2.0));
-            // As high as the outer edge of the roof, which leans with the road.
-            let top = |s: &Sample| middle(s).y + HEADROOM + SLAB;
+            // Just below the outer edge of the roof, which leans with the road.
+            let top = |s: &Sample| middle(s).y + HEADROOM + SLAB - STEP;
             solids.extend(upright(&road, TUNNEL_SIDE, middle, top, |_, _| FLOOR));
         }
         solids.into_iter().map(|solid| Block {
@@ -82,6 +83,17 @@ fn walls(track: &Track) -> impl Iterator<Item = Block> {
     })
 }
 
+/// Those that follow each other overlap in a turn. A little step between them keeps their tops apart.
+fn stepped(pieces: impl Iterator<Item = Solid>) -> impl Iterator<Item = Solid> {
+    pieces.enumerate().map(|(n, piece)| {
+        let up = piece.turn * Vec3::Y * STEP * (n % 2) as f32;
+        Solid {
+            centre: piece.centre + up,
+            ..piece
+        }
+    })
+}
+
 /// A wall straight up along a line beside the road, from what `foot` says is under it.
 fn upright(
     road: &[Sample],
@@ -90,7 +102,7 @@ fn upright(
     top: impl Fn(&Sample) -> f32,
     foot: impl Fn(Vec3, f32) -> f32,
 ) -> impl Iterator<Item = Solid> {
-    runs(road).map(move |run| {
+    let walls = runs(road).map(move |run| {
         let ends = [run[0], run[run.len() - 1]];
         let [from, to] = ends.map(|s| middle(&s).with_y(0.0));
         let along = to - from;
@@ -109,7 +121,8 @@ fn upright(
             ),
             turn: Quat::from_rotation_y(along.x.atan2(along.z)),
         }
-    })
+    });
+    stepped(walls)
 }
 
 /// Everything a sound meets.

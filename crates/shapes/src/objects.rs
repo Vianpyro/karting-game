@@ -359,19 +359,20 @@ pub fn facing(wall: &Solid, made_of: Masonry) -> Vec<Part> {
         }
         Masonry::Shelf => {
             const BOARD: f32 = 0.35;
+            const SIDE: f32 = 0.17;
             let floors = (height / 6.0).round().max(1.0);
             let room = (height - BOARD) / floors;
             for n in 0..=floors as usize {
-                let middle = Vec3::Y * (n as f32 * room + BOARD / 2.0);
-                let board = Vec3::new(half.x, BOARD / 2.0, half.z);
+                let middle = Vec3::new(0.0, n as f32 * room + BOARD / 2.0, -SIDE);
+                let board = Vec3::new(half.x - 0.02, BOARD / 2.0, half.z - SIDE);
                 bench.cut(Stuff::Varnish, middle, board, 0.0);
             }
-            let back = Vec3::new(0.1, half.y, half.z);
-            bench.cut(Stuff::Varnish, Vec3::Y * half.y, back, 0.0);
-            let side = Vec3::new(half.x, half.y, 0.17);
+            let back = Vec3::new(0.1, half.y - 0.02, half.z - SIDE - 0.02);
+            bench.cut(Stuff::Varnish, Vec3::new(0.0, half.y, -SIDE), back, 0.0);
+            let side = Vec3::new(half.x, half.y, SIDE);
             bench.cut(
                 Stuff::Varnish,
-                Vec3::new(0.0, half.y, half.z - 0.17),
+                Vec3::new(0.0, half.y, half.z - SIDE),
                 side,
                 0.0,
             );
@@ -429,20 +430,11 @@ fn opened(bench: &mut Workbench, paint: Paint) {
     let height = 0.98;
     for side in [-1.0, 1.0] {
         let x = Vec3::new(side * HALF.x, height / 2.0, 0.0);
-        bench.cut(
-            Stuff::Cardboard,
-            x,
-            Vec3::new(BOARD, height / 2.0, HALF.y),
-            0.0,
-        );
+        let deep = Vec3::new(BOARD, height / 2.0, HALF.y - BOARD);
+        bench.cut(Stuff::Cardboard, x, deep, 0.0);
         let z = Vec3::new(0.0, height / 2.0, side * HALF.y);
-        bench.cut(
-            Stuff::Cardboard,
-            z,
-            Vec3::new(HALF.x, height / 2.0, BOARD),
-            0.0,
-        );
-        // They hang outside.
+        let wide = Vec3::new(HALF.x - BOARD, height / 2.0, BOARD);
+        bench.cut(Stuff::Cardboard, z, wide, 0.0); // They hang outside.
         let slope = 0.45;
         let out = FLAP * f32::cos(slope);
         let down = height - FLAP * f32::sin(slope);
@@ -480,7 +472,7 @@ fn opened(bench: &mut Workbench, paint: Paint) {
 fn packet(bench: &mut Workbench, paint: Paint) {
     let half = Vec3::new(0.335, 0.5, 0.114);
     bench.cut(Stuff::Card(paint), Vec3::Y * 0.5, half, 0.0);
-    let band = Vec3::new(0.335, 0.1, 0.117);
+    let band = Vec3::new(0.338, 0.1, 0.117);
     bench.cut(Stuff::Card(Paint::Cream), Vec3::Y * 0.76, band, 0.0);
     let bowl = (
         Vec3::new(0.0, 0.36, -0.118),
@@ -500,7 +492,12 @@ fn frame(bench: &mut Workbench, paint: Paint) {
         let upright = Vec3::new(side * (0.4 - bar), 0.5, 0.0);
         bench.cut(Stuff::Varnish, upright, Vec3::new(bar, 0.5, 0.036), 0.0);
         let across = Vec3::new(0.0, 0.5 + side * (0.5 - bar), 0.0);
-        bench.cut(Stuff::Varnish, across, Vec3::new(0.4, bar, 0.034), 0.0);
+        bench.cut(
+            Stuff::Varnish,
+            across,
+            Vec3::new(0.4 - 2.0 * bar, bar, 0.034),
+            0.0,
+        );
     }
     bench.cut(
         Stuff::Paper,
@@ -555,12 +552,12 @@ fn sofa(bench: &mut Workbench, paint: Paint) {
     bench.cut(
         cloth,
         Vec3::new(0.0, 0.6, -0.44),
-        Vec3::new(1.25, 0.4, 0.12),
+        Vec3::new(1.24, 0.4, 0.12),
         0.0,
     );
     for side in [-1.0, 1.0] {
         let arm = Vec3::new(side * 1.17, 0.4, 0.0);
-        bench.cut(cloth, arm, Vec3::new(0.13, 0.3, 0.56), 0.0);
+        bench.cut(cloth, arm, Vec3::new(0.13, 0.305, 0.55), 0.0);
         let seat = Vec3::new(side * 0.51, 0.41, 0.12);
         bench.cut(cloth, seat, Vec3::new(0.5, 0.08, 0.43), 0.0);
         let back = Vec3::new(side * 0.51, 0.7, -0.26);
@@ -583,11 +580,11 @@ fn shelf(bench: &mut Workbench, paint: Paint) {
         bench.cut(Stuff::Varnish, upright, Vec3::new(BOARD, 0.5, 0.085), 0.0);
     }
     let back = Vec3::new(0.0, 0.5, -0.08);
-    bench.cut(Stuff::Varnish, back, Vec3::new(0.22, 0.5, 0.004), 0.0);
+    bench.cut(Stuff::Varnish, back, Vec3::new(0.21, 0.498, 0.004), 0.0);
     let room = (1.0 - 2.0 * BOARD) / FLOORS as f32;
     for n in 0..=FLOORS {
         let board = Vec3::Y * (BOARD + n as f32 * room);
-        bench.cut(Stuff::Varnish, board, Vec3::new(0.22, BOARD, 0.083), 0.0);
+        bench.cut(Stuff::Varnish, board, Vec3::new(0.209, BOARD, 0.083), 0.0);
         if n == FLOORS {
             break;
         }
@@ -613,7 +610,12 @@ fn book(bench: &mut Workbench, paint: Paint, (bottom, thick): (f32, f32), size: 
     }
     let middle = bottom + thick / 2.0;
     let back = turned * Vec3::X * (size.x - board) + Vec3::Y * middle;
-    bench.cut(cover, back, Vec3::new(board, thick / 2.0, size.y), turn);
+    bench.cut(
+        cover,
+        back,
+        Vec3::new(board, thick / 2.0 - 2.0 * board, size.y),
+        turn,
+    );
     let pages = Vec3::new(size.x * 0.95, thick / 2.0 - 2.0 * board, size.y * 0.95);
     bench.cut(Stuff::Paper, Vec3::Y * middle, pages, turn);
 }
@@ -628,7 +630,7 @@ fn cup(bench: &mut Workbench, paint: Paint) {
     let post = Vec3::new(0.035, 0.24, 0.07);
     bench.cut(glaze, Vec3::new(0.72, 0.55, 0.0), post, 0.0);
     for height in [0.34, 0.76] {
-        let bar = Vec3::new(0.14, 0.035, 0.07);
+        let bar = Vec3::new(0.14, 0.035, 0.066);
         bench.cut(glaze, Vec3::new(0.6, height, 0.0), bar, 0.0);
     }
 }
@@ -651,8 +653,8 @@ fn button(bench: &mut Workbench, paint: Paint) {
         [(0.38, 0.0), (0.38, 0.18)],
     );
     for (x, y) in CORNERS {
-        let hole = through(x * 0.12, y * 0.12, 0.19);
-        bench.spin(Stuff::Tea, 10, hole, [(0.065, 0.0), (0.065, 0.19)]);
+        let hole = through(x * 0.12, y * 0.12, 0.2);
+        bench.spin(Stuff::Tea, 10, hole, [(0.065, 0.0), (0.065, 0.2)]);
     }
 }
 
@@ -763,6 +765,138 @@ mod tests {
                 assert!((own - wall.half).max_element() < 0.03, "{made_of:?} {own}");
             }
         }
+    }
+
+    struct Face {
+        middle: Vec3,
+        normal: Vec3,
+        sides: [Vec3; 2],
+        is_round: bool,
+    }
+
+    impl Face {
+        fn all(part: &Part) -> Vec<Self> {
+            match part.form {
+                Form::Straight(solid) => (0..6)
+                    .map(|n| {
+                        let axis = |n: usize| solid.turn * Vec3::AXES[n % 3];
+                        let normal = axis(n) * if n < 3 { 1.0 } else { -1.0 };
+                        Self {
+                            middle: solid.centre + normal * solid.half[n % 3],
+                            normal,
+                            sides: [1, 2].map(|k| axis(n + k) * solid.half[(n + k) % 3]),
+                            is_round: false,
+                        }
+                    })
+                    .collect(),
+                Form::Turned(part) => [(part.outline[0], -1.0), (part.outline[1], 1.0)]
+                    .map(|(end, up)| Self {
+                        middle: part.foot + part.turn * Vec3::Y * end.y,
+                        normal: part.turn * Vec3::Y * up,
+                        sides: [Vec3::X, Vec3::Z].map(|side| part.turn * side * end.x),
+                        is_round: true,
+                    })
+                    .into(),
+            }
+        }
+
+        fn points(&self) -> impl Iterator<Item = Vec3> {
+            let at = |n: i32| [n % 11, n / 11].map(|k| (k as f32 - 5.0) / 5.5);
+            let is_on = move |[x, y]: &[f32; 2]| !self.is_round || x.hypot(*y) < 0.95;
+            (0..121)
+                .map(at)
+                .filter(is_on)
+                .map(|[x, y]| self.middle + self.sides[0] * x + self.sides[1] * y)
+        }
+
+        /// Its edges are left out.
+        fn holds(&self, at: Vec3) -> bool {
+            let from = at - self.middle;
+            let [x, y] = self.sides.map(|side| {
+                let length = side.length().max(1e-6);
+                from.dot(side / length).abs() / (length - 0.02).max(1e-6)
+            });
+            from.dot(self.normal).abs() < 0.003
+                && if self.is_round {
+                    x.hypot(y) < 1.0
+                } else {
+                    x < 1.0 && y < 1.0
+                }
+        }
+    }
+
+    fn is_inside(part: &Part, at: Vec3) -> bool {
+        match part.form {
+            Form::Straight(solid) => {
+                let own = solid.turn.inverse() * (at - solid.centre);
+                (solid.half - own.abs()).min_element() > 1e-3
+            }
+            Form::Turned(part) => {
+                let own = part.turn.inverse() * (at - part.foot);
+                let [bottom, top] = part.outline;
+                let share = (own.y - bottom.y) / (top.y - bottom.y);
+                (0.0..1.0).contains(&share)
+                    && own.x.hypot(own.z) < 0.97 * bottom.lerp(top, share).x - 1e-3
+            }
+        }
+    }
+
+    /// Two faces of a thing in the same place would flicker.
+    fn check_planes(name: &str, parts: &[Part]) {
+        let faces: Vec<_> = parts.iter().map(Face::all).collect();
+        for (one, other) in (0..parts.len()).flat_map(|n| (0..parts.len()).map(move |m| (n, m))) {
+            for (a, b) in faces[one]
+                .iter()
+                .flat_map(|a| faces[other].iter().map(move |b| (a, b)))
+            {
+                // Nobody sees what is below.
+                if one == other || a.normal.dot(b.normal) < 0.9995 || a.normal.y < -0.99 {
+                    continue;
+                }
+                let is_seen = |at: Vec3| {
+                    let before = at + a.normal * 0.01;
+                    b.holds(at) && !parts.iter().any(|part| is_inside(part, before))
+                };
+                let shared = a.points().find(|at| is_seen(*at));
+                let stuffs = [parts[one].stuff, parts[other].stuff];
+                assert_eq!(shared, None, "{name}: {stuffs:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_faces_share_a_place() {
+        for kind in ObjectKind::ALL {
+            let size = *kind.sizes().start();
+            check_planes(
+                &format!("{kind:?}"),
+                &parts(&Object {
+                    size,
+                    ..object(kind, 0.0)
+                }),
+            );
+        }
+        for kind in [PropKind::Books, PropKind::Cubes, PropKind::Cartons] {
+            let prop = Prop {
+                kind,
+                foot: Vec3::ZERO,
+                height: 7.0,
+                turn: 0.0,
+                half: Vec2::new(5.4, 3.6),
+                seed: 4,
+            };
+            check_planes(&format!("pile of {kind:?}"), &pile(&prop));
+        }
+        let wall = Solid {
+            centre: Vec3::ZERO,
+            half: Vec3::new(1.5, 8.5, 2.0),
+            turn: Quat::IDENTITY,
+        };
+        for made_of in [Masonry::Books, Masonry::Shelf] {
+            check_planes(&format!("wall of {made_of:?}"), &facing(&wall, made_of));
+        }
+        let house = track::Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        check_planes("room", &crate::fittings(&house));
     }
 
     #[test]

@@ -10,10 +10,12 @@ use track::{
 };
 
 use crate::objects::{Form, Part, Stuff, UPRIGHT, Workbench};
-use crate::{SLAB, pieces};
+use crate::{SLAB, pieces, stepped};
 
 /// Of wood painted white.
 const WHITE: Stuff = Stuff::Lacquer(Paint::Cream);
+/// Around a door.
+const CASING: f32 = 1.5;
 
 /// The windows, the doors, what runs along the walls, and the lamps.
 pub fn fittings(track: &Track) -> Vec<Part> {
@@ -49,12 +51,12 @@ fn window(room: &Interior, opening: &Opening) -> Vec<Part> {
     let tall = (opening.to - opening.from) / 2.0;
     let pane = Vec3::new(half, tall, 0.1);
     bench.cut(Stuff::Glass, Vec3::Y * middle, pane, 0.0);
-    for x in [-half, 0.0, half] {
-        let bar = Vec3::new(BAR, tall + BAR, 0.6);
+    for (x, more) in [(-half, BAR), (0.0, 0.0), (half, BAR)] {
+        let bar = Vec3::new(BAR, tall + more, 0.6);
         bench.cut(WHITE, Vec3::new(x, middle, 0.0), bar, 0.0);
     }
     for y in [opening.from, middle + tall * 0.4, opening.to] {
-        let bar = Vec3::new(half + BAR, BAR, 0.55);
+        let bar = Vec3::new(half - BAR, BAR, 0.55);
         bench.cut(WHITE, Vec3::Y * y, bar, 0.0);
     }
     let sill = Vec3::new(half + 2.0, 0.4, 1.9);
@@ -74,8 +76,12 @@ fn window(room: &Interior, opening: &Opening) -> Vec<Part> {
         let folds = (share * opening.width / FOLD).ceil() as usize;
         for fold in 0..folds {
             let x = side * (half + BEYOND - 1.0 - fold as f32 * FOLD);
-            let deep = if fold % 2 == 0 { 3.0 } else { 3.4 };
-            let outline = [(0.85, 0.4), (0.7, top)];
+            let (deep, cut) = if fold % 2 == 0 {
+                (3.0, 0.0)
+            } else {
+                (3.4, 0.05)
+            };
+            let outline = [(0.85, 0.4 + cut), (0.7, top - cut)];
             let foot = (Vec3::new(x, 0.0, deep), Quat::IDENTITY);
             bench.spin(cloth, 10, foot, outline);
         }
@@ -84,7 +90,6 @@ fn window(room: &Interior, opening: &Opening) -> Vec<Part> {
 }
 
 fn door(room: &Interior, opening: &Opening) -> Vec<Part> {
-    const CASING: f32 = 1.5;
     let mut bench = against(room, opening.wall, opening.at);
     let half = opening.width / 2.0;
     let (middle, tall) = (
@@ -110,7 +115,7 @@ fn door(room: &Interior, opening: &Opening) -> Vec<Part> {
         let post = Vec3::new(CASING / 2.0, tall + CASING, 0.8);
         bench.cut(WHITE, at, post, 0.0);
     }
-    let lintel = Vec3::new(half + CASING, CASING / 2.0, 0.78);
+    let lintel = Vec3::new(half, CASING / 2.0, 0.78);
     bench.cut(WHITE, Vec3::Y * (opening.to + CASING / 2.0), lintel, 0.0);
     let knob = (
         Vec3::new(half * 0.86, opening.from + 0.47 * 2.0 * tall, 0.4),
@@ -124,6 +129,11 @@ fn door(room: &Interior, opening: &Opening) -> Vec<Part> {
 /// The skirting, which the doors cut, and the moulding below the ceiling.
 fn boards(room: &Interior, wall: RoomSide) -> Vec<Part> {
     const SKIRTING: f32 = 1.4;
+    // Those of two walls cross in the corner.
+    let lower = match wall {
+        RoomSide::North | RoomSide::South => 0.03,
+        RoomSide::East | RoomSide::West => 0.0,
+    };
     let [start, end] = room.ends(wall);
     let is_door = |opening: &&Opening| opening.wall == wall && opening.kind == OpeningKind::Door;
     let mut doors: Vec<_> = room.openings.iter().filter(is_door).collect();
@@ -131,20 +141,20 @@ fn boards(room: &Interior, wall: RoomSide) -> Vec<Part> {
     let mut runs = vec![];
     let mut from = start;
     for door in doors {
-        runs.push([from, door.at - door.width / 2.0]);
-        from = door.at + door.width / 2.0;
+        runs.push([from, door.at - door.width / 2.0 - CASING / 2.0]);
+        from = door.at + door.width / 2.0 + CASING / 2.0;
     }
     runs.push([from, end]);
     let mut parts = Vec::new();
     for [from, to] in runs {
         let mut bench = against(room, wall, f32::midpoint(from, to));
         let board = Vec3::new((to - from) / 2.0, SKIRTING, 0.45);
-        bench.cut(WHITE, Vec3::Y * SKIRTING, board, 0.0);
+        bench.cut(WHITE, Vec3::Y * (SKIRTING - lower), board, 0.0);
         parts.append(&mut bench.parts);
     }
     let mut bench = against(room, wall, f32::midpoint(start, end));
     let moulding = Vec3::new((end - start) / 2.0, 1.0, 1.0);
-    bench.cut(WHITE, Vec3::Y * (room.height - 1.0), moulding, 0.0);
+    bench.cut(WHITE, Vec3::Y * (room.height - 1.0 - lower), moulding, 0.0);
     parts.append(&mut bench.parts);
     parts
 }
@@ -181,9 +191,9 @@ pub fn cartons(track: &Track) -> Vec<Part> {
                 .copied()
                 .collect();
             let mut parts = Vec::new();
-            for piece in pieces(&road) {
+            for piece in stepped(pieces(&road)) {
                 let up = piece.turn * Vec3::Y;
-                let half = Vec3::new(1.1, SLAB / 2.0 + 0.03, piece.half.z);
+                let half = Vec3::new(1.1, SLAB / 2.0 + 0.08, piece.half.z + 0.01);
                 parts.push(Part {
                     form: Form::Straight(Solid {
                         centre: piece.centre + up * (HEADROOM + SLAB),
