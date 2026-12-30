@@ -22,3 +22,11 @@ name = { en = "The stairs", fr = "L'escalier" }
 tracks = [
   { id = "stairs", name = { en = "The stairs", fr = "L'escalier" } },
 ]
+
+[[cups]]
+id = "kitchen"
+draft = true
+name = { en = "The kitchen", fr = "La cuisine" }
+tracks = [
+  { id = "kitchen", draft = true, name = { en = "The kitchen", fr = "La cuisine" } },
+]

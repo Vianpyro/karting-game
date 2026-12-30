@@ -7,10 +7,11 @@ use thiserror::Error;
 
 const SOURCE: &str = include_str!("../../../tracks/catalog.toml");
 /// Every track file of the game, by its id.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("house", include_str!("../../../tracks/house.toml")),
     ("coaster", include_str!("../../../tracks/coaster.toml")),
     ("stairs", include_str!("../../../tracks/stairs.toml")),
+    ("kitchen", include_str!("../../../tracks/kitchen.toml")),
 ];
 
 /// Never changes, unlike a name, since computers keep it.
