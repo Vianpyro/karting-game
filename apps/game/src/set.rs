@@ -317,7 +317,7 @@ pub(crate) mod tests {
         world.init_resource::<Stage>();
         world.init_resource::<Aimed>();
         world.insert_resource(grains);
-        world.insert_resource(Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap());
+        world.insert_resource(Table::new(&offer_of(1, Steps::Skipped), Chance(1)).unwrap());
         look(&mut world, Look::Flat);
         world
     }

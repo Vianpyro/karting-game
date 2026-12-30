@@ -16,17 +16,17 @@ pub enum Choice {
 /// Which steps a player goes through before a race.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
 pub enum Steps {
-    /// Those that offer something to choose.
+    /// None. The first tile shows what there is to race on.
     #[default]
-    OnlyChoices,
-    /// Those with a single card too, and with what is not finished. For whoever makes the game.
+    Skipped,
+    /// All of them, with what is not finished. For whoever makes the game.
     All,
 }
 
 impl Steps {
     fn drafts(self) -> Drafts {
         match self {
-            Self::OnlyChoices => Drafts::Left,
+            Self::Skipped => Drafts::Left,
             Self::All => Drafts::Kept,
         }
     }
@@ -57,7 +57,7 @@ impl Offer {
         self.catalog.cups()
     }
 
-    /// Where the chosen one is among them.
+    /// The place among them of the one that is aimed at.
     pub(crate) fn chosen(&self) -> usize {
         self.cup
     }
@@ -68,7 +68,7 @@ impl Offer {
         }
     }
 
-    /// Shows what the room races on.
+    /// Aims at what the room races on.
     pub(crate) fn follow(&mut self, cup: &CupId) {
         let place = self.cups().position(|listed| listed.id == *cup);
         self.cup = place.unwrap_or(self.cup);
@@ -153,7 +153,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_last_choice_is_found_again_and_a_lost_one_gives_the_first() {
-        let mut offer = offer_of(4, Steps::OnlyChoices);
+        let mut offer = offer_of(4, Steps::Skipped);
         assert_eq!(offer.chosen(), 0);
         offer.choose(2);
         assert_eq!(offer.cup().id, offer.cups().nth(2).unwrap().id);
@@ -169,7 +169,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_game_has_something_to_race_on() {
-        for steps in [Steps::OnlyChoices, Steps::All] {
+        for steps in [Steps::Skipped, Steps::All] {
             let offer = read(steps, None).unwrap();
             assert!(authority::Courses::of(offer.catalog()).is_ok());
         }

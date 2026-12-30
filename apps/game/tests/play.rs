@@ -206,8 +206,19 @@ impl Station {
     }
 
     /// By the tile that shows the room.
+    /// Right along the band of tracks, then past its Ready cell, to the room tile.
+    fn reach_room_tile(&mut self) -> &mut Self {
+        for _ in 0..10 {
+            if matches!(self.front(), Front::Tiles(Tile::Online(_))) {
+                break;
+            }
+            self.tap(KeyCode::ArrowRight);
+        }
+        self
+    }
+
     fn leave_room(&mut self) -> &mut Self {
-        self.tap(KeyCode::ArrowRight).tap(KeyCode::Enter)
+        self.reach_room_tile().tap(KeyCode::Enter)
     }
 
     fn front(&self) -> &Front {
@@ -419,7 +430,7 @@ fn only_the_first_player_of_a_computer_finds_their_kart_again() {
     };
     station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
     assert_eq!(wishes(&station), [Wish::default(); 2]);
-    station.tap(KeyCode::ArrowRight).tap(KeyCode::ArrowDown);
+    station.reach_room_tile().tap(KeyCode::ArrowDown);
     station.tap(KeyCode::Enter);
     assert!(matches!(station.front(), Front::Garage(_)));
     station.tap(KeyCode::KeyD).tap(KeyCode::ArrowDown);
@@ -843,10 +854,24 @@ async fn whoever_plays_alone_in_a_room_starts_at_once() {
     let voted = |s: &[&mut Station]| {
         let view = s[1].table().view().unwrap();
         let vote = Stance::Voted(view.cup.clone());
-        view.stations[0].iter().any(|player| player.stance == vote)
+        view.stations[0]
+            .players
+            .iter()
+            .any(|player| player.stance == vote)
     };
     Station::play_until(&mut both, "a vote for the next race", voted).await;
     assert_eq!(both[0].screen(), Screen::Lobby);
+}
+
+#[tokio::test]
+async fn a_friend_is_listed_as_soon_as_they_join_the_room() {
+    let [mut tv, mut computer] = online().await;
+    tv.tap(KeyCode::Space);
+    let code = open_room(&mut tv).await;
+    computer.tap(KeyCode::Space);
+    computer.write_code(&code.to_string().to_lowercase());
+    let listed = |s: &[&mut Station]| stations(s[0]) == [1, 1];
+    Station::play_until(&mut [&mut tv], "the friend before any press", listed).await;
 }
 
 #[tokio::test]

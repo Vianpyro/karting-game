@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use sim::{LAPS, Race, Readiness};
 
 use crate::Screen;
+use crate::cardboard;
 use crate::paint::{GameFont, INK, PLAYERS};
 use crate::players::LocalPlayers;
 use crate::race::{Driving, Show, lap_of};
@@ -45,6 +46,10 @@ struct On(Entity);
 #[derive(Component)]
 struct Chip;
 
+/// Shown in the middle while the server is silent.
+#[derive(Component)]
+struct Unlinked;
+
 fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &View), Added<View>>) {
     for (camera, view) in &views {
         let text = |label, size| {
@@ -70,6 +75,24 @@ fn spawn(mut commands: Commands, font: Res<GameFont>, views: Query<(Entity, &Vie
             align_items: AlignItems::Center,
             ..default()
         };
+        commands
+            .spawn((
+                DespawnOnExit(Screen::Race),
+                UiTargetCamera(camera),
+                On(camera),
+                Unlinked,
+                Visibility::Hidden,
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100),
+                    height: percent(100),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::top(percent(18)),
+                    ..default()
+                },
+            ))
+            .with_children(|icon| cardboard::unlinked(icon, 12.0));
         commands.spawn((
             DespawnOnExit(Screen::Race),
             UiTargetCamera(camera),
@@ -143,7 +166,10 @@ impl Next<'_> {
         if let Some(seconds) = room.wait.seconds() {
             return (texts.lobby.countdown)(seconds);
         }
-        let everyone: Vec<_> = room.stations.iter().flatten().collect();
+        let everyone: Vec<_> = room
+            .present()
+            .flat_map(|station| &station.players)
+            .collect();
         let count = everyone
             .iter()
             .filter(|one| one.stance.readiness() == Readiness::Ready)
@@ -169,10 +195,24 @@ fn write(
     views: Query<&View>,
     mut labels: Query<(&Label, &On, &mut Text)>,
     mut chips: Query<(&On, &mut BackgroundColor), With<Chip>>,
+    mut links: Query<(&On, &mut Visibility), With<Unlinked>>,
 ) {
     let texts = settings.texts();
     let race = driving.race();
     let ranking = race.ranking();
+    for (on, mut visibility) in &mut links {
+        let Ok(view) = views.get(on.0) else { continue };
+        let shown = view.shown();
+        let timed = race
+            .kart(shown)
+            .is_some_and(|kart| race.time_of(kart).is_some());
+        let lost = view.sight == Sight::Own && !timed && driving.is_waiting();
+        visibility.set_if_neq(if lost {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
+    }
     for (on, mut color) in &mut chips {
         if let Ok(view) = views.get(on.0) {
             color.set_if_neq(PLAYERS[view.shown().index()].into());
@@ -199,7 +239,7 @@ fn write(
             Label::Centre => match time {
                 _ if view.sight != Sight::Own => String::new(),
                 Some(time) => format!("{}\n{}", (texts.ordinal)(rank), minutes(time, 2)),
-                None if driving.is_waiting() => texts.lost.into(),
+                None if driving.is_waiting() => String::new(),
                 None => countdown(race, texts.go),
             },
         };

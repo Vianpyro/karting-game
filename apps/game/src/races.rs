@@ -295,7 +295,7 @@ pub(crate) mod tests {
         let (_folder, races) = Folder::new("added");
         for is_finished in [false, true] {
             let mut world = World::new();
-            let offer = offer_of(1, Steps::OnlyChoices);
+            let offer = offer_of(1, Steps::Skipped);
             let source = offer.cup().first().source.clone();
             world.insert_resource(races.clone());
             world.insert_resource(offer);

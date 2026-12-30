@@ -62,7 +62,7 @@ pub enum Refusal {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Presence {
+pub enum Presence {
     Here,
     /// Its karts wait for it until the end of the race.
     Away,
@@ -262,6 +262,9 @@ impl Session {
 
     /// For a friend, who has the code of the room.
     pub fn join(&mut self) -> Result<StationId, Refusal> {
+        if self.members.len() >= MAX_STATIONS && !self.is_racing_now() {
+            self.forget_away();
+        }
         if self.members.len() >= MAX_STATIONS {
             return Err(Refusal::Full);
         }
@@ -322,9 +325,9 @@ impl Session {
         self.audience.iter().flat_map(Audience::waiting)
     }
 
-    /// The station can no longer be reached. The owner of the queue and the viewers are expected
-    /// back, and karts are kept if a race is on.
-    pub fn lose(&mut self, station: StationId) {
+    /// The station leaves on purpose. It keeps its karts while a race is on, and is forgotten
+    /// otherwise.
+    pub fn leave(&mut self, station: StationId) {
         if let Some(audience) = &mut self.audience {
             audience.mark(station, Presence::Away);
         }
@@ -332,6 +335,18 @@ impl Session {
         match self.member_mut(station) {
             Some(member) if expected => member.presence = Presence::Away,
             _ => self.members.retain(|m| m.station != station),
+        }
+        self.close_if_empty();
+    }
+
+    /// The station can no longer be reached. It stays listed away until the next race, and its
+    /// karts are kept if a race is on.
+    pub fn lose(&mut self, station: StationId) {
+        if let Some(audience) = &mut self.audience {
+            audience.mark(station, Presence::Away);
+        }
+        if let Some(member) = self.member_mut(station) {
+            member.presence = Presence::Away;
         }
         self.close_if_empty();
     }
@@ -375,7 +390,7 @@ impl Session {
     /// Chooses how many karts race, from the next race on.
     pub fn resize(&mut self, by: StationId, grid: GridSize) -> Result<(), Refusal> {
         self.check_undrawn()?;
-        if self.governance == Governance::Host || self.member_mut(by).is_none() {
+        if self.governance == Governance::Host || !self.here().any(|m| m.station == by) {
             self.check_host(by)?;
         }
         self.grid = grid;
@@ -579,6 +594,33 @@ impl Session {
         let viewers = self.rotation(next).map_or(Vec::new(), |r| r.seated);
         let viewers = viewers.into_iter().map(|s| (s, 1));
         number(friends.chain(viewers)).collect()
+    }
+
+    /// Everyone in the room, in its order: the friends, here or away, then the viewers who have a
+    /// place.
+    pub fn listing(&self) -> Vec<(StationId, Presence)> {
+        let friends = self
+            .members
+            .iter()
+            .map(|m| (m.station, self.presence_of(m)));
+        let viewers = self.audience.iter().flat_map(Audience::seated);
+        friends
+            .chain(viewers.map(|station| (station, Presence::Here)))
+            .collect()
+    }
+
+    /// What an away friend said last. They take no place in the next race.
+    pub fn kept_players(&self, station: StationId) -> Vec<Player> {
+        let member = self.members.iter().find(|m| m.station == station);
+        member.map_or_else(Vec::new, |m| m.players.clone())
+    }
+
+    fn presence_of(&self, member: &Member) -> Presence {
+        match member.presence {
+            Presence::Here => Presence::Here,
+            Presence::Away if self.is_drawn(member.station) => Presence::Here,
+            Presence::Away => Presence::Away,
+        }
     }
 
     pub fn is_empty(&self) -> bool {

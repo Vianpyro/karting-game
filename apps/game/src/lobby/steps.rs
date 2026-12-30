@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use track::{Cup, Release};
 
 use super::curtain;
-use super::front::{Card, Goal, Way, line, opened};
+use super::front::{Card, Goal, LEAF, Way, line, opened};
 use super::hands::Target;
 use super::preview::{Pane, Shows};
 use super::tiles::Leans;
@@ -39,16 +39,17 @@ impl Look {
             across,
         }
     }
+}
 
-    fn lines(&self, name: &str) -> String {
-        let middle = name.len() / 2;
-        let spaces = name.match_indices(' ').map(|(at, _)| at);
-        match spaces.min_by_key(|at| at.abs_diff(middle)) {
-            Some(at) if name.chars().count() > self.letters => {
-                format!("{}\n{}", &name[..at], &name[at + 1..])
-            }
-            _ => name.to_owned(),
+/// A name of more letters is on two lines.
+pub(super) fn lines(name: &str, letters: usize) -> String {
+    let middle = name.len() / 2;
+    let spaces = name.match_indices(' ').map(|(at, _)| at);
+    match spaces.min_by_key(|at| at.abs_diff(middle)) {
+        Some(at) if name.chars().count() > letters => {
+            format!("{}\n{}", &name[..at], &name[at + 1..])
         }
+        _ => name.to_owned(),
     }
 }
 
@@ -89,7 +90,7 @@ pub(super) fn cups(
 ) {
     let texts = &language.texts().lobby;
     let all: Vec<_> = offer.cups().collect();
-    let (seen, sides) = opened(leaf, all.len());
+    let (seen, sides) = opened(leaf, all.len(), LEAF);
     let all = &all[seen.clone()];
     let seen: Vec<_> = seen.map(|cup| Goal::Card(Card::Cup(cup))).collect();
     let head = Node {
@@ -191,7 +192,7 @@ fn cup(
     };
     card.spawn(body).with_children(|body| {
         body.spawn(words).with_children(|words| {
-            let name = look.lines(language.of(&cup.name));
+            let name = lines(language.of(&cup.name), look.letters);
             kit.sticker(words, &name, look.title, ());
             let count = (texts.tracks)(tracks.len());
             words.spawn((kit.text(count, 2.6), TextLayout::no_wrap()));

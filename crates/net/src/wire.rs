@@ -26,6 +26,10 @@ pub(crate) fn connection_id(server: ServerNumber) -> ConnectionId {
     ConnectionId::new(&id)
 }
 
+/// The reason a station gives when it leaves a room on purpose, as opposed to a connection that
+/// is lost.
+pub(crate) const LEFT: &[u8] = b"left";
+
 pub(crate) async fn send(stream: &mut SendStream, message: &impl Serialize) -> Option<()> {
     let content = encode(message);
     let length = u32::try_from(content.len()).ok()?;

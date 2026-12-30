@@ -75,7 +75,6 @@ pub struct Texts {
     pub drift: &'static str,
     pub brake: &'static str,
     pub accelerate: &'static str,
-    pub lost: &'static str,
     /// The keys of a race that is seen again.
     pub film: &'static str,
     /// After a race: whether this player is ready for the next one, how many are, out of how many.
@@ -95,6 +94,8 @@ pub struct LobbyTexts {
     /// On this tile for a guest, and beside each player who said it.
     pub vote: &'static str,
     pub ready: &'static str,
+    /// The cell of whoever is ready without a vote.
+    pub abstain: &'static str,
     pub countdown: fn(u8) -> String,
     pub warming_up: &'static str,
     pub online: &'static str,
@@ -119,7 +120,6 @@ pub struct LobbyTexts {
     pub copied: &'static str,
     pub code: &'static str,
     pub type_code: &'static str,
-    pub change: &'static str,
     /// Over the step where the mode is chosen.
     pub mode: &'static str,
     pub grand_prix: &'static str,
@@ -197,7 +197,6 @@ pub enum Hint {
     Vote,
     Ready,
     Download,
-    ChangeRace,
     Garage,
     Karts,
     Drivers,
@@ -277,7 +276,6 @@ static ENGLISH: Texts = Texts {
     drift: "Drift",
     brake: "Brake",
     accelerate: "Gas",
-    lost: "Connection lost…",
     film: "Left and right: 5 s     Drift: camera     Esc or Select: back",
     next: |own, ready, players| match own {
         Readiness::Preparing => format!("Drift: ready for the next race ({ready}/{players})"),
@@ -306,6 +304,7 @@ static ENGLISH: Texts = Texts {
         start: "Start the race",
         vote: "Vote for it",
         ready: "Ready",
+        abstain: "Ready, no vote",
         countdown: |seconds| format!("Starts in {seconds}"),
         warming_up: "Warming up the engines",
         online: "Online",
@@ -382,7 +381,6 @@ static ENGLISH: Texts = Texts {
             Quality::Weight => "Weight",
         },
         leave_game: "Leave the game?",
-        change: "Change",
         mode: "Mode",
         grand_prix: "Grand Prix",
         about_grand_prix: "Among friends",
@@ -438,7 +436,6 @@ static ENGLISH: Texts = Texts {
             Hint::Vote => "Votes for this track",
             Hint::Download => "Opens the page of the new version",
             Hint::Ready => "Tells that you are ready, or takes it back",
-            Hint::ChangeRace => "Change",
             Hint::Garage => "Changes your kart and your driver",
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
@@ -581,7 +578,6 @@ static FRENCH: Texts = Texts {
     drift: "Dérapage",
     brake: "Frein",
     accelerate: "Gaz",
-    lost: "Connexion perdue…",
     film: "Gauche et droite : 5 s     Dérapage : caméra     Échap ou Select : retour",
     next: |own, ready, players| match own {
         Readiness::Preparing => format!("Dérapage : prêt pour la suivante ({ready}/{players})"),
@@ -610,6 +606,7 @@ static FRENCH: Texts = Texts {
         start: "Lancer la course",
         vote: "Voter",
         ready: "Prêt",
+        abstain: "Prêt, sans voter",
         countdown: |seconds| format!("Départ dans {seconds}"),
         warming_up: "Les moteurs chauffent",
         online: "En ligne",
@@ -686,7 +683,6 @@ static FRENCH: Texts = Texts {
             Quality::Weight => "Poids",
         },
         leave_game: "Quitter le jeu ?",
-        change: "Changer",
         mode: "Mode",
         grand_prix: "Grand Prix",
         about_grand_prix: "Entre amis",
@@ -742,7 +738,6 @@ static FRENCH: Texts = Texts {
             Hint::Vote => "Vote pour cette piste",
             Hint::Download => "Ouvre la page de la nouvelle version",
             Hint::Ready => "Vous êtes prêt, ou plus tout à fait",
-            Hint::ChangeRace => "Changer",
             Hint::Garage => "Change de kart et de pilote",
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",

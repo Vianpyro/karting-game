@@ -6,7 +6,7 @@ use authority::{Courses, Lots, Room};
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
-use protocol::room::{RaceView, StageView, StationMessage::*, Wait};
+use protocol::room::{RaceView, Reach, StageView, StationMessage::*, Wait};
 use session::{Refusal, StationId};
 use sim::{Governance, GridSize, Player, Race, Stance, Tick, Tuning};
 use track::{Catalog, CupId, Drafts, Track};
@@ -103,28 +103,27 @@ fn a_station_comes_back_to_its_karts() {
     let (mut room, ids) = room(&[1, 2]);
     start(&mut room, ids[0]).unwrap();
     room.lose(ids[1]);
-    assert!(room.view(ids[0]).unwrap().crews().eq([1]));
+    assert!(room.view(ids[0]).unwrap().crews().eq([1, 0]));
     let late = room.enter(key(9)).unwrap();
     assert_eq!(race(&room, late).karts, 0);
     assert!(room.state(late).is_some(), "it can watch");
     room.lose(late);
-    assert!(room.state(late).is_none());
+    assert!(
+        room.view(ids[0]).unwrap().crews().eq([1, 0, 0]),
+        "away until the race ends"
+    );
     assert_eq!(room.enter(key(1)).unwrap(), ids[1]);
     let race = race(&room, ids[1]);
     assert_eq!((race.first, race.karts, race.grid.size()), (1, 2, grid(3)));
 }
 
 #[test]
-fn a_station_lost_in_the_lobby_is_forgotten() {
+fn a_station_lost_in_the_lobby_is_listed_away_and_the_room_empties() {
     let (mut room, ids) = room(&[1, 2]);
     room.lose(ids[0]);
-    assert!(room.view(ids[0]).is_none());
-    assert_eq!(room.view(ids[1]).unwrap().host, 0, "the next one decides");
-    let room_mate = room.enter(key(0)).unwrap();
-    assert_ne!(room_mate, ids[0]);
+    let view = room.view(ids[1]).unwrap();
+    assert_eq!((view.stations[0].reach, view.host), (Reach::Away, 1));
     room.lose(ids[1]);
-    assert!(!room.is_empty());
-    room.lose(room_mate);
     assert!(room.is_empty());
 }
 
@@ -276,6 +275,27 @@ fn a_race_is_on_until_its_last_player_finishes() {
 }
 
 #[test]
+fn a_lost_station_stays_listed_away_until_the_next_race() {
+    let (mut room, ids) = room(&[1, 2]);
+    room.lose(ids[1]);
+    let view = room.view(ids[0]).unwrap();
+    let away = &view.stations[1];
+    assert_eq!((away.reach, away.players.len()), (Reach::Away, 2));
+    assert!(view.crews().eq([1, 0]));
+    assert_eq!(view.you, 0);
+    assert_eq!(room.enter(key(1)), Ok(ids[1]), "it comes back to its place");
+    let view = room.view(ids[0]).unwrap();
+    assert!(view.crews().eq([1, 2]));
+}
+
+#[test]
+fn a_station_that_leaves_is_forgotten_at_once() {
+    let (mut room, ids) = room(&[1, 2]);
+    room.leave(ids[1]);
+    assert!(room.view(ids[0]).unwrap().crews().eq([1]));
+}
+
+#[test]
 fn a_race_that_nobody_started_is_a_race_like_any_other() {
     let ready = Player {
         stance: Stance::Ready,
@@ -292,7 +312,12 @@ fn a_race_that_nobody_started_is_a_race_like_any_other() {
     room.tick();
     let view = room.view(ids[0]).unwrap();
     assert_eq!(view.wait, Wait::Hurrying(30));
-    assert_eq!(view.stations, [[Player::default()], [vote]]);
+    assert!(
+        view.stations
+            .iter()
+            .map(|s| s.players.clone())
+            .eq([vec![Player::default()], vec![vote]])
+    );
 
     room.receive(ids[0], Players(vec![ready])).unwrap();
     let mut told = Vec::new();

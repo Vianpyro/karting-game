@@ -4,7 +4,9 @@ mod common;
 
 use common::{COURSES, advance, crew, cups, grid, hosted};
 use proptest::prelude::*;
-use session::{DRAW, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId, Terms};
+use session::{
+    DRAW, Lots, MAX_STATIONS, NextPlayers, Presence, Refusal, Session, Stage, StationId, Terms,
+};
 use sim::{Governance, GridSize, Player, Stance, Wish};
 use track::GRID_PLACES;
 
@@ -99,13 +101,12 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
     });
     session.start(host, NextPlayers::Rotate).unwrap();
     session.lose(idle);
-    assert!(!session.has(idle), "it had nothing to come back to");
+    assert!(session.has(idle), "it is listed away until the race ends");
     session.lose(away);
     assert!(session.has(away));
     assert_eq!(session.line_up().count(), 1);
     assert!(session.come_back(away));
     assert_eq!(session.line_up().count(), 2);
-    assert!(!session.come_back(idle));
 
     session.lose(away);
     assert_eq!(session.back_to_lobby(away), Err(Refusal::NotHost));
@@ -142,7 +143,7 @@ fn a_station_lost_in_the_lobby_leaves_the_others() {
     let [first, second] = [(); 2].map(|()| session.join().unwrap());
     session.bring(second, crew(1)).unwrap();
     session.lose(first);
-    assert!(!session.has(first));
+    assert!(session.listing().contains(&(first, Presence::Away)));
     assert_eq!(session.host(), Some(second));
     session.start(second, NextPlayers::Rotate).unwrap();
     session.lose(second);

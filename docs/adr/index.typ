@@ -58,6 +58,8 @@
   [#adr("0047", body: "0047")], [Players see their races again], [Accepted, to validate],
   [#adr("0048", body: "0048")], [A card shows its tracks in 3D while it is chosen], [Accepted, to validate],
   [#adr("0049", body: "0049")], [Karts drift alone with automatic driving], [Accepted, to validate],
+  [#adr("0050", body: "0050")], [The tracks of a cup are a band in the Play tile], [Accepted, to validate],
+  [#adr("0051", body: "0051")], [A lost station stays in the room, away], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -109,3 +111,5 @@
 #include "0047-tapes.typ"
 #include "0048-track-previews.typ"
 #include "0049-auto-drift.typ"
+#include "0050-band-of-tracks.typ"
+#include "0051-away-stations.typ"

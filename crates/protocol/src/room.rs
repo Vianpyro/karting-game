@@ -46,8 +46,8 @@ pub enum StationMessage {
 /// The room as one station sees it, sent whole at each change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomView {
-    /// The players of each station, in the order of their numbers.
-    pub stations: Vec<Vec<Player>>,
+    /// Every station of the room, in the order of the stations.
+    pub stations: Vec<StationView>,
     /// Places of `stations`.
     pub you: u8,
     pub host: u8,
@@ -85,10 +85,34 @@ impl Wait {
 }
 
 impl RoomView {
-    /// How many play on each station.
-    pub fn crews(&self) -> impl Iterator<Item = usize> {
-        self.stations.iter().map(Vec::len)
+    /// How many play on each station, a station that is away having no place in the next race.
+    pub fn present(&self) -> impl Iterator<Item = &StationView> {
+        self.stations
+            .iter()
+            .filter(|station| station.reach == Reach::Here)
     }
+
+    pub fn crews(&self) -> impl Iterator<Item = usize> {
+        self.stations.iter().map(|station| match station.reach {
+            Reach::Here => station.players.len(),
+            Reach::Away => 0,
+        })
+    }
+}
+
+/// A station of the room, with those who play on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StationView {
+    /// Their players, with their votes. An away station keeps what it said last.
+    pub players: Vec<Player>,
+    pub reach: Reach,
+}
+
+/// Whether a station is connected. One that is not stays in the room until the next race.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reach {
+    Here,
+    Away,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

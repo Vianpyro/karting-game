@@ -3,6 +3,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use net::station::{Invitation, Road};
+use protocol::room::{Reach, StationView};
 use sim::{Player, Readiness, Stance, Wish};
 use track::GRID_PLACES;
 
@@ -134,10 +135,11 @@ pub(super) struct Listed(Vec<Person>);
 
 #[derive(PartialEq)]
 struct Person {
-    /// None until a place is free.
+    /// None until a place is free, and for someone away.
     place: Option<usize>,
     /// Among those of this screen, who can be dressed from here.
     rank: Option<usize>,
+    reach: Reach,
     readiness: Readiness,
     name: &'static str,
     /// What they drive with.
@@ -160,6 +162,20 @@ enum Who<'a> {
     /// By their rank on this screen.
     Here(usize, &'a LocalPlayer),
     Elsewhere(&'a Player),
+    /// Disconnected, and not in the next race.
+    Away(&'a Player),
+}
+
+/// The players of a station of the room, numbered as they play. Those of an away station are not.
+fn seats<'a>(
+    station: &'a StationView,
+    numbers: &mut impl Iterator<Item = usize>,
+) -> Vec<(Option<usize>, Who<'a>)> {
+    let seat = |player| match station.reach {
+        Reach::Here => (numbers.next(), Who::Elsewhere(player)),
+        Reach::Away => (None, Who::Away(player)),
+    };
+    station.players.iter().map(seat).collect()
 }
 
 #[derive(SystemParam)]
@@ -172,7 +188,7 @@ pub(super) struct People<'w> {
 }
 
 impl People<'_> {
-    /// Everyone in the room, in the order of the numbers.
+    /// Everyone in the room, in the order of the numbers. Those away have no number.
     fn all(&self) -> Vec<(Option<usize>, Who<'_>)> {
         let mut places = self.table.places();
         let first = places.start;
@@ -183,17 +199,19 @@ impl People<'_> {
         let Some(view) = self.table.view() else {
             return local;
         };
-        let elsewhere = |(place, player)| (Some(place), Who::Elsewhere(player));
         let you = usize::from(view.you);
-        let before = view.stations.iter().take(you).flatten();
-        let after = view.stations.iter().skip(you + 1).flatten();
         let next = first + local.iter().filter(|(place, _)| place.is_some()).count();
-        (0..)
-            .zip(before)
-            .map(elsewhere)
-            .chain(local)
-            .chain((next..).zip(after).map(elsewhere))
-            .collect()
+        let (before, after) = view.stations.split_at(you);
+        let mut numbers = 0..;
+        let before = before
+            .iter()
+            .flat_map(|station| seats(station, &mut numbers));
+        let mut numbers = next..;
+        let after = after
+            .iter()
+            .skip(1)
+            .flat_map(|station| seats(station, &mut numbers));
+        before.chain(local).chain(after).collect()
     }
 
     /// `mine` is what whoever comes first on this screen would have.
@@ -202,7 +220,7 @@ impl People<'_> {
         let all = self.all().into_iter().filter_map(|(place, who)| {
             let wish = match who {
                 Who::Here(_, player) => player.wish,
-                Who::Elsewhere(player) => player.wish,
+                Who::Elsewhere(player) | Who::Away(player) => player.wish,
             };
             let place = place.filter(|place| *place < GRID_PLACES)?;
             Some((place, wish.at(place)))
@@ -212,6 +230,18 @@ impl People<'_> {
             all.push((own, mine.at(own)));
         }
         Party { own, all }
+    }
+
+    /// What everyone says, with their number.
+    pub(super) fn stances(&self) -> Vec<(usize, Stance)> {
+        let all = self.all().into_iter().filter_map(|(place, who)| {
+            let stance = match who {
+                Who::Here(_, player) => &player.stance,
+                Who::Elsewhere(player) | Who::Away(player) => &player.stance,
+            };
+            Some((place?, stance.clone()))
+        });
+        all.collect()
     }
 
     fn said(&self, stance: &Stance, language: Language) -> Option<String> {
@@ -231,10 +261,14 @@ impl People<'_> {
         let texts = &language.texts().lobby;
         let (rank, stance) = match &who {
             Who::Here(rank, player) => (Some(*rank), &player.stance),
-            Who::Elsewhere(player) => (None, &player.stance),
+            Who::Elsewhere(player) | Who::Away(player) => (None, &player.stance),
+        };
+        let reach = match who {
+            Who::Away(_) => Reach::Away,
+            Who::Here(..) | Who::Elsewhere(_) => Reach::Here,
         };
         let (name, keys, acceleration) = match who {
-            Who::Elsewhere(_) => (texts.elsewhere, "", None),
+            Who::Elsewhere(_) | Who::Away(_) => (texts.elsewhere, "", None),
             Who::Here(_, player) => match player.control {
                 Control::Holding {
                     device,
@@ -258,13 +292,15 @@ impl People<'_> {
                 }
             },
         };
-        let said = match place {
-            None => Some(texts.without_place.into()),
-            Some(_) => self.said(stance, language),
+        let said = match (reach, place) {
+            (Reach::Away, _) => None,
+            (Reach::Here, None) => Some(texts.without_place.into()),
+            (Reach::Here, Some(_)) => self.said(stance, language),
         };
         Person {
             place,
             rank,
+            reach,
             readiness: stance.readiness(),
             name,
             keys,
@@ -397,6 +433,12 @@ fn portrait(kit: &Kit, row: &mut ChildSpawnerCommands, person: &Person, album: &
         bottom: vmin(-0.4),
         ..default()
     };
+    let corner_mark = Node {
+        position_type: PositionType::Absolute,
+        right: vmin(-0.3 * size.y),
+        bottom: vmin(-0.2 * size.y),
+        ..default()
+    };
     let edge = match person.rank {
         Some(_) => palette.paper,
         None => Color::NONE,
@@ -413,8 +455,14 @@ fn portrait(kit: &Kit, row: &mut ChildSpawnerCommands, person: &Person, album: &
             let size = 0.5 * size.y;
             badge(kit, corner, person.place, size);
         });
-        if person.readiness == Readiness::Ready {
-            tick(frame, 0.35 * size.y);
+        match (person.reach, person.readiness) {
+            (Reach::Away, _) => {
+                frame.spawn(corner_mark).with_children(|mark| {
+                    cardboard::unlinked(mark, 0.35 * size.y);
+                });
+            }
+            (Reach::Here, Readiness::Ready) => tick(frame, 0.35 * size.y),
+            (Reach::Here, _) => {}
         }
     });
 }

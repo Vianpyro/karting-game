@@ -206,7 +206,7 @@ mod tests {
 
     /// A race of this station against bots, which also drive for its players.
     fn station(players: usize, karts: isize) -> World {
-        let mut table = Table::new(&offer_of(1, Steps::OnlyChoices), Chance(1)).unwrap();
+        let mut table = Table::new(&offer_of(1, Steps::Skipped), Chance(1)).unwrap();
         table.govern(Governance::Host);
         table.bring(vec![Player::default(); players]);
         table.refresh();

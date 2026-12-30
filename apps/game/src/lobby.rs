@@ -2,6 +2,7 @@
 //! stay beside whatever takes the place of the tiles.
 
 mod album;
+mod band;
 mod code;
 mod curtain;
 pub(crate) mod demo;
@@ -31,6 +32,7 @@ use protocol::invitation::{RoomCode, RoomRequest};
 use protocol::pairing;
 use protocol::room::Wait;
 use sound::Touch;
+use track::CupId;
 
 use crate::Screen;
 use crate::cardboard::{self, Lift, Mark, Pace, Sheet, Workbench};
@@ -48,8 +50,8 @@ use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
 use crate::versions::{self, DOWNLOAD, Versions};
-use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room, can_change};
-pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
+use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room};
+pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Tile};
 pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
@@ -99,6 +101,7 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
+                    (band::tell, band::pin),
                     (code::tell, leave::tell, releases::tell, album::tell),
                     people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
@@ -344,9 +347,21 @@ impl Station<'_, '_> {
         }
     }
 
+    /// Nothing moves any more once the next race is drawn.
+    fn aim(&mut self, cup: usize) {
+        if self.table.is_drawn() || cup == self.offer.chosen() {
+            return;
+        }
+        self.offer.choose(cup);
+        if self.table.decides() {
+            self.table.choose(&self.offer.cup().id);
+        }
+    }
+
     fn obey(&mut self, order: Order, by: Controller) {
         match order {
-            Order::Start => {
+            Order::Start(cup) => {
+                self.aim(cup);
                 if self.room() == Room::Refused {
                     self.table.go_home();
                 }
@@ -364,11 +379,11 @@ impl Station<'_, '_> {
                     self.players.vote(player, cup);
                 }
             }
-            Order::Choose(cup, then) => {
-                self.offer.choose(cup);
-                self.table.choose(&self.offer.cup().id);
-                if then == Then::Race {
-                    self.obey(Order::Start, by);
+            Order::Aim(cup) => self.aim(cup),
+            Order::Abstain => {
+                self.players.need_one(by, self.settings.mine);
+                if let Some(player) = garage::player_of(&self.players, by) {
+                    self.players.abstain(player);
                 }
             }
             Order::Karts(more) => {
@@ -445,10 +460,6 @@ impl Place<'_> {
         votes(&self.table, &self.players)
     }
 
-    fn can_change(&self) -> bool {
-        can_change(self.room(), offered(&self.offer))
-    }
-
     fn room(&self) -> Room {
         room(&self.table, self.server.as_deref())
     }
@@ -510,6 +521,9 @@ fn act(
         station.obey(order, hands.controller());
         shown = Front::default();
     }
+    if shown == Front::Tiles(Tile::Ready) && !votes(&station.table, &station.players) {
+        shown = Front::default();
+    }
     // The tile that says why, and that goes back home.
     let is_refused = station.room() == Room::Refused;
     if is_refused
@@ -566,7 +580,7 @@ impl View {
         match (front, hand) {
             (Front::Tiles(_), _) => Self::Tiles,
             (Front::Settings(row), _) => Self::Page(Page::of(*row)),
-            (Front::Choosing { card, .. }, _) => match card {
+            (Front::Choosing(card), _) => match card {
                 Card::Mode(_) => Self::Modes,
                 Card::Cup(_) => Self::Cups(card.leaf()),
             },
@@ -622,10 +636,16 @@ fn open(mut commands: Commands) {
     commands.spawn((DespawnOnExit(Screen::Lobby), IsDefaultUiCamera, camera));
 }
 
-/// Shows where the host goes, or what was drawn.
-fn follow(table: Res<Table>, mut offer: ResMut<Offer>) {
-    if table.is_settled() && offer.cup().id != *table.cup() {
-        offer.follow(table.cup());
+/// Aims at the next race once it is known, and again if it changes. Players then look elsewhere if they
+/// like, until it is drawn.
+fn follow(table: Res<Table>, mut offer: ResMut<Offer>, mut last: Local<Option<(CupId, bool)>>) {
+    let known = table.is_settled();
+    let known = known.then(|| (table.cup().clone(), table.is_drawn()));
+    if *last != known {
+        if let Some((cup, _)) = &known {
+            offer.follow(cup);
+        }
+        *last = known;
     }
 }
 
@@ -635,7 +655,6 @@ struct Written {
     language: Language,
     theme: Theme,
     format: Format,
-    cup: usize,
 }
 
 /// Holds the views, and knows those that are not there yet.
@@ -655,7 +674,6 @@ fn write(
         language: settings.language(),
         theme: settings.theme(),
         format: *format,
-        cup: offer.chosen(),
     };
     if written.iter().any(|(_, before)| *before == now) {
         return;

@@ -8,8 +8,8 @@ use protocol::race::decode;
 use protocol::room::{Hello, ServerMessage, StationMessage};
 use quinn::crypto::rustls::{HandshakeData, QuicServerConfig};
 use quinn::{
-    AsyncUdpSocket, Connection, ConnectionId, ConnectionIdGenerator, Endpoint, EndpointConfig,
-    RecvStream, ServerConfig, TokioRuntime, TransportConfig, VarInt,
+    AsyncUdpSocket, Connection, ConnectionError, ConnectionId, ConnectionIdGenerator, Endpoint,
+    EndpointConfig, RecvStream, ServerConfig, TokioRuntime, TransportConfig, VarInt,
 };
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use tokio::sync::{mpsc, oneshot};
@@ -163,8 +163,16 @@ async fn serve(connection: Connection, rooms: Rooms) -> Option<()> {
         _ = listen_to(receiver, &room, station) => {}
         _ = take_datagrams(&connection, &room, station) => {}
     }
+    let left = connection.close_reason().is_some_and(|reason| {
+        matches!(reason, ConnectionError::ApplicationClosed(close) if close.reason == wire::LEFT)
+    });
     connection.close(VarInt::from_u32(0), &[]);
-    room.send(Notice::Lost(from)).await.ok()
+    let notice = if left {
+        Notice::Left(from)
+    } else {
+        Notice::Lost(from)
+    };
+    room.send(notice).await.ok()
 }
 
 /// None when the room ends meanwhile.

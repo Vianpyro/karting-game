@@ -46,7 +46,7 @@ fn main() -> AppExit {
     app.insert_resource(if cfg!(debug_assertions) {
         Steps::All
     } else {
-        Steps::OnlyChoices
+        Steps::Skipped
     });
     app.add_plugins((
         settings::plugin,

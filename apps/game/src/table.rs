@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn another_cup_keeps_the_grid_and_waits_for_the_next_race() {
-        let offer = offer_of(3, Steps::OnlyChoices);
+        let offer = offer_of(3, Steps::Skipped);
         let mut table = Table::new(&offer, Chance(1)).unwrap();
         let ids: Vec<_> = offer.cups().map(|cup| cup.id.clone()).collect();
         let sources: Vec<_> = offer.cups().map(|cup| &cup.first().source).collect();
