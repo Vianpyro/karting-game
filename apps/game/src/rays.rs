@@ -19,7 +19,7 @@ use bevy::solari::prelude::{RaytracingMesh3d, SolariLighting, SolariPlugins};
 use crate::direct::Direct;
 use crate::dress::{BULB, HEADLIGHT, dress};
 use crate::matter::Matter;
-use crate::scenery::Lantern;
+use crate::scenery::{Daylight, Lantern};
 use crate::settings::{Detail, Settings};
 use crate::sunlight::Toy;
 use crate::views::{View, layer_of};
@@ -234,6 +234,11 @@ fn renew(
     }
 }
 
+fn key(color: Color, matter: Matter) -> Key {
+    let color = color.to_linear().to_vec3().to_array();
+    (color.map(f32::to_bits), matter as u32)
+}
+
 /// Makes the twins of what is seen for the first time.
 fn twin(
     mut commands: Commands,
@@ -241,9 +246,13 @@ fn twin(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     toys: Res<Assets<Toy>>,
+    settings: Res<Settings>,
     seen: Query<(Entity, &Mesh3d, &MeshMaterial3d<Toy>, &InheritedVisibility), Without<Twinned>>,
 ) {
     let twins = &mut *twins;
+    let dress = dress(settings.look());
+    // The light of the sky goes through it.
+    let glass = key(dress.glass.0, dress.glass.1);
     for (entity, mesh, toy, visible) in &seen {
         if !visible.get() || toys.get(toy).is_none_or(Toy::is_only_depth) {
             continue;
@@ -261,25 +270,27 @@ fn twin(
         }
         commands.entity(entity).insert(Twinned(id));
         let parts = twins.meshes[&id].clone();
-        for (key, part) in &parts {
-            let paint = match twins.materials.get(key) {
+        for (paint_key, part) in &parts {
+            let paint = match twins.materials.get(paint_key) {
                 Some(paint) => paint.clone(),
                 None => {
-                    let mut paint = standard(*key);
-                    twins.put_on(key.1, &mut paint);
+                    let mut paint = standard(*paint_key);
+                    twins.put_on(paint_key.1, &mut paint);
                     let paint = materials.add(paint);
-                    twins.materials.insert(*key, paint.clone());
+                    twins.materials.insert(*paint_key, paint.clone());
                     paint
                 }
             };
-            commands.spawn((
+            let mut twin = commands.spawn((
                 ChildOf(entity),
                 Twin,
-                Traced(part.clone()),
                 Mesh3d(part.clone()),
                 MeshMaterial3d(paint),
                 RenderLayers::layer(LAYER),
             ));
+            if *paint_key != glass {
+                twin.insert(Traced(part.clone()));
+            }
         }
     }
 }
@@ -338,24 +349,36 @@ fn hang(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     lanterns: Query<(Entity, &Lantern), Without<Traced>>,
+    skies: Query<(Entity, &Daylight), Without<Traced>>,
 ) {
-    /// In metres.
-    const RADIUS: f32 = 0.6;
-    for (entity, lantern) in &lanterns {
-        let Vec3 { x, y, z } = dress(settings.look()).light.lamps * lantern.power / RADIUS.powi(2);
-        let ball = Sphere::new(RADIUS)
-            .mesh()
-            .ico(1)
-            .unwrap_or_else(|_| Sphere::new(RADIUS).into());
-        let ball = meshes.add(ready(ball));
-        let shine = materials.add(StandardMaterial {
-            base_color: Color::BLACK,
-            emissive: LinearRgba::rgb(x, y, z),
-            ..default()
-        });
+    let dress = dress(settings.look());
+    let shine = |color: Vec3| StandardMaterial {
+        base_color: Color::BLACK,
+        emissive: LinearRgba::rgb(color.x, color.y, color.z),
+        ..default()
+    };
+    for (entity, sky) in &skies {
+        let board = meshes.add(ready(
+            Rectangle::new(2.0 * sky.half.x, 2.0 * sky.half.y).into(),
+        ));
+        let light = materials.add(shine(dress.glass.0.to_linear().to_vec3() * SKYLIGHT));
         commands
             .entity(entity)
-            .insert((Traced(ball), MeshMaterial3d(shine)));
+            .insert((Traced(board), MeshMaterial3d(light)));
+    }
+    /// How much brighter the sky is than its window looks.
+    const SKYLIGHT: f32 = 16.0;
+    for (entity, lantern) in &lanterns {
+        let color = dress.light.lamps * lantern.power / lantern.radius.powi(2);
+        let ball = Sphere::new(lantern.radius)
+            .mesh()
+            .ico(1)
+            .unwrap_or_else(|_| Sphere::new(lantern.radius).into());
+        let ball = meshes.add(ready(ball));
+        let light = materials.add(shine(color));
+        commands
+            .entity(entity)
+            .insert((Traced(ball), MeshMaterial3d(light)));
     }
 }
 

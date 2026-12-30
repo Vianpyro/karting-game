@@ -233,6 +233,59 @@ type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 #[derive(Component)]
 pub(crate) struct Lantern {
     pub(crate) power: f32,
+    pub(crate) radius: f32,
+}
+
+impl Lantern {
+    /// Each around its globe, if the room has one there.
+    fn all(track: &Track, lamps: &[Lamp]) -> Vec<(Vec3, Self)> {
+        /// Of those that hang above any other track.
+        const RADIUS: f32 = 0.6;
+        let globes = track.interior().map_or(&[][..], |room| &room.lights);
+        lamps
+            .iter()
+            .enumerate()
+            .map(|(n, lamp)| {
+                let radius = globes.get(n).map_or(RADIUS, |globe| globe.radius + 0.1);
+                let power = lamp.power;
+                (lamp.at, Self { power, radius })
+            })
+            .collect()
+    }
+}
+
+/// The sky behind a window, so low that the sun passes above.
+#[derive(Component)]
+pub(crate) struct Daylight {
+    /// Across, then up.
+    pub(crate) half: Vec2,
+}
+
+/// Outside each window of the room, turned to it.
+fn daylight(track: &Track) -> Vec<(Transform, Daylight)> {
+    /// From the wall, in metres.
+    const AWAY: f32 = 40.0;
+    let Some(room) = track.interior() else {
+        return Vec::new();
+    };
+    room.openings
+        .iter()
+        .filter(|it| it.kind == track::OpeningKind::Window)
+        .map(|window| {
+            let inwards = window.wall.inwards();
+            let across = room.place(window.wall);
+            let at = match window.wall {
+                track::RoomSide::North | track::RoomSide::South => Vec2::new(window.at, across),
+                track::RoomSide::East | track::RoomSide::West => Vec2::new(across, window.at),
+            };
+            let at = at - inwards * AWAY;
+            let half = Vec2::new(window.width / 2.0 + AWAY, (window.from + AWAY) / 2.0);
+            let middle = Vec3::new(at.x, shapes::FLOOR + half.y, at.y);
+            let to_room = Vec3::new(inwards.x, 0.0, inwards.y);
+            let turned = Transform::from_translation(middle).looking_to(-to_room, Vec3::Y);
+            (turned, Daylight { half })
+        })
+        .collect()
 }
 
 /// Everything a race is drawn from that can be worked out beside the game.
@@ -243,7 +296,8 @@ pub(crate) struct Plan {
     bulbs: Option<Mesh>,
     pad: Mesh,
     pads: Vec<Transform>,
-    lanterns: Vec<Lamp>,
+    lanterns: Vec<(Vec3, Lantern)>,
+    daylight: Vec<(Transform, Daylight)>,
     karts: Vec<(Model, Built)>,
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
@@ -294,7 +348,8 @@ impl Plan {
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(PAD.into(), dress.boost),
             pads: pads.collect(),
-            lanterns: ceiling,
+            lanterns: Lantern::all(track, &ceiling),
+            daylight: daylight(track),
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
                 .collect(),
@@ -357,9 +412,11 @@ impl Plan {
             commands.spawn((within.clone(), pad.clone(), toy.clone(), at));
         }
 
-        for lamp in self.lanterns {
-            let at = Transform::from_translation(lamp.at);
-            let lantern = Lantern { power: lamp.power };
+        for (at, sky) in self.daylight {
+            commands.spawn((within.clone(), sky, at, Visibility::default()));
+        }
+        for (at, lantern) in self.lanterns {
+            let at = Transform::from_translation(at);
             commands.spawn((within.clone(), lantern, at, Visibility::default()));
         }
 
