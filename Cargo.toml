@@ -4,7 +4,7 @@ members = ["apps/game", "apps/server", "crates/authority", "crates/bots", "crate
 exclude = ["fuzz", "spikes"]
 
 [workspace.package]
-version = "0.31.1"
+version = "0.32.1"
 edition = "2024"
 rust-version = "1.101.0"
 publish = false
@@ -26,7 +26,7 @@ sound = { path = "crates/sound" }
 track = { path = "crates/track" }
 
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
-bevy = { version = "0.20.1", default-features = false, features = ["3d_bevy_render", "ui_bevy_render", "default_app", "default_platform", "system_clipboard"] }
+bevy = { version = "0.20.1", default-features = false, features = ["3d_bevy_render", "bevy_solari", "ui_bevy_render", "default_app", "default_platform", "system_clipboard"] }
 bevy_egui = { version = "0.43.2", default-features = false, features = ["default_fonts", "manage_clipboard", "render"] }
 directories = "6.0.0"
 discord-rich-presence = "1.2.0"

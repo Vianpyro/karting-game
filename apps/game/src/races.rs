@@ -244,7 +244,8 @@ pub(crate) mod tests {
     fn tape() -> Tape {
         let house = include_str!("../../../tracks/house.toml");
         let grid = GridSize::new(2).unwrap();
-        let setup = replay::Setup::new(house, grid, Tuning::default()).unwrap();
+        let setup =
+            replay::Setup::new(house, grid, Tuning::default(), sim::Items::PutAway).unwrap();
         Tape::new(&setup, 0..1)
     }
 

@@ -554,7 +554,12 @@ mod tests {
     fn the_best_placed_player_is_followed_to_the_finish() {
         let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
         let grid = GridSize::new(3).unwrap();
-        let mut race = Race::new(Arc::new(track), grid, Tuning::default());
+        let mut race = Race::new(
+            Arc::new(track),
+            grid,
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         assert_eq!(Course::of(&race, &(1..3)), Some(Course::Countdown));
         assert_eq!(Course::of(&race, &(0..0)), None);
         let mut laps = Vec::new();

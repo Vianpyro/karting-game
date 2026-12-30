@@ -25,11 +25,13 @@ use game::debug::tool::Profile;
 use game::devices::Device;
 use game::players::LocalPlayers;
 use game::race::{Driving, Inputs, ReadInputs};
+use game::rays::RaysPlugin;
 use game::settings::{Detail, Headlights, InputDisplay, SeenSounds, Settings, SoundShapes, Theme};
 use game::table::Table;
 use game::{
     Screen, board, debug, engine, hud, input_display, lobby, race, seen_sounds, spectate, views,
 };
+use sim::Governance;
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -89,8 +91,11 @@ fn main() {
     let mut passes = None;
     let mut held = None;
     let mut settings = Settings::default();
+    // Several players would have to vote first, and nobody does.
+    settings.governance = Governance::Host;
     for option in options {
         match option.as_str() {
+            "rays" => settings.detail = Detail::Traced,
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
             "standings" => held = Some(GamepadButton::North),
@@ -107,7 +112,7 @@ fn main() {
                 if profile.is_none() {
                     let all: Vec<_> = Profile::ALL.iter().map(|p| p.name()).collect();
                     eprintln!(
-                        "no-msaa, passes, inputs, standings, night, flat, road-lights, no-lights, sounds, hidden-sounds, shapes, or a profile: {}",
+                        "rays, no-msaa, passes, inputs, standings, night, flat, road-lights, no-lights, sounds, hidden-sounds, shapes, or a profile: {}",
                         all.join(", ")
                     );
                     std::process::exit(2);
@@ -144,6 +149,7 @@ fn main() {
         input_display::plugin,
         seen_sounds::plugin,
         debug::plugin,
+        RaysPlugin,
     ))
     .add_systems(
         FixedUpdate,
@@ -155,8 +161,9 @@ fn main() {
     .add_systems(
         Update,
         (aim, cut, record).run_if(resource_exists::<Driving>),
-    );
-
+    )
+    // The room only hears who decides once the first frame has asked for the race.
+    .add_systems(Update, start.run_if(not(resource_exists::<Driving>)));
     if let Some(profile) = profile {
         app.world_mut()
             .resource_mut::<Preferences>()
@@ -334,6 +341,10 @@ fn wait(
             drawing,
         });
     }
+}
+
+fn start(mut next: ResMut<NextState<Screen>>) {
+    next.set(Screen::Race);
 }
 
 /// Leaves every kart to the bots.

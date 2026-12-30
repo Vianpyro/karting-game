@@ -869,3 +869,21 @@ fn a_tunnel_keeps_clear_of_the_road_on_either_side() {
         );
     }
 }
+
+#[test]
+fn further_goes_round_a_lap_both_ways() {
+    let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+    let from = |distance: f32, metres| track.further(distance.into(), metres).distance;
+    assert_eq!(from(30.0, 45.0), 75.0);
+    assert_eq!(from(30.0, -2.5), 27.5);
+    assert!((from(track.length() - 5.0, 45.0) - 40.0).abs() < 0.01);
+    let fork = Spot {
+        distance: 30.0,
+        way: Way::Fork(0),
+    };
+    let there = Spot {
+        distance: 75.0,
+        ..fork
+    };
+    assert_eq!(track.further(fork, 45.0), there);
+}

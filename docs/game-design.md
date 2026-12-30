@@ -58,7 +58,7 @@ The game and the phone page speak English and French. A phone follows its own la
 
 The menus are light or dark, as the system asks until F8 changes it. The phone page always follows the phone.
 
-The races follow the theme. In the light one, the toys are made of wood, felt and ceramic under a low sun. In the dark one, the same house is lit by strings of bulbs, a few lamps and the headlights of the karts. A setting shows plain colours in both themes, for slower PCs. Another one says whether the headlights light up everything, the road only or nothing, or lets the game choose from the frame rate (ADR-0027).
+The races follow the theme. In the light one, the toys are made of wood, felt and ceramic under a low sun. In the dark one, the same house is lit by strings of bulbs, a few lamps and the headlights of the karts. A setting shows plain colours in both themes, for slower PCs. On graphics cards that trace rays, it can also light the race with them, as an experiment and for a single view (ADR-0055). Another one says whether the headlights light up everything, the road only or nothing, or lets the game choose from the frame rate (ADR-0027).
 
 Each player can hold a button to see the standings in their view, Tab or right Ctrl on a keyboard, Y on a gamepad. Someone who has the keyboard alone can use either key. The phone has one of its own. It also shows the rank of its player while they drive, then the standings with the times once they have finished, or while they wait for the next race.
 
@@ -96,6 +96,8 @@ Automatic driving holds a speed that leaves time for the turns. Manual driving g
 
 With automatic driving, a drift never rolls a kart over. With manual driving it turns tighter, and does when it is held to its side for too long.
 
+The wheels of a drifting kart smoke first, with a few white sparks. Once the drift is worth a small boost they burn in blue, with a light at each wheel, small bolts of lightning and many more sparks, while the smoke thins out. A large boost turns all of it orange, larger and denser, and each new level starts with a flash. A boost lights the pipes with a burst of fire, blue where it comes out and torn at its end, which draws back just before the boost is over. Karts throw toys around them too: scraps of felt when a wheel is on the verge, brass stars from a hard contact, and paper at the finish. A jump lands in smoke. All this stays low or goes quickly, so that it never hides the road, and it does not change how anything drives.
+
 The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points
@@ -110,14 +112,18 @@ The sounds tell how the kart behaves: the effort of the engine, the charge of a 
 
 | Item | Effect |
 |---|---|
-| Building brick | Dropped behind or thrown ahead; spins out the kart that hits it |
+| Building brick | Dropped behind or thrown ahead; spins out the kart that meets it |
 | Rubber ball | Rolls straight and bounces off edges |
 | Paper plane | Follows the next kart ahead |
 | Wind-up key | Short boost |
 | Soap bubble | Absorbs one hit |
 | Alarm clock | Slows every kart ahead for a moment |
 
-Item boxes are drawn with odds that depend on rank divided by grid size, so that they behave the same with three karts or ten. The last places get the stronger items, and speed is never changed in secret. The leader cannot draw the paper plane or the alarm clock.
+The key, the brick and the bubble are in the game. The ball, the paper plane and the alarm clock come later.
+
+The boxes are presents laid in rows across the road, each back one second after it was opened. An item takes a little over a second to come out, while pictures of all of them pass in the view of its player, and a kart carries one at a time. The same button uses all of them: E or right Alt on the keyboard, X on a gamepad, and a large button on a phone. A brick goes 45 m ahead of its kart, or falls behind for whoever brakes. It has the colour of the kart that threw it, follows the turns of the road and stays there until someone meets it. Each kart has one on the road at most. A bubble lasts ten seconds. The person who opens a room can put the boxes away in their settings, and they are there otherwise (ADR-0057).
+
+Items are drawn with odds that depend on rank divided by grid size, so that they behave the same with three karts or ten. The last places get the stronger items, and speed is never changed in secret. The leader cannot draw the paper plane or the alarm clock.
 
 After a hit, a kart cannot be hit again for two seconds. With ten karts, a player could otherwise be stopped continuously. A view warns its player when a paper plane is approaching.
 
@@ -127,7 +133,7 @@ The first track is set in a house where the karts are toy-sized. The themes of t
 
 The camera leans with the slope of the road, so that it stays above it in a drop. It never turns with a kart that rolls over. Each track is a data file with its own scenery script, so no rule depends on the theme.
 
-Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040). Some pieces have no road and are jumped over, and walls stop the karts that hit them. A kart is a toy of 6 cm, and the official tracks cross rooms of its real size, with walls, a ceiling, furniture and toys. Each room tells a story: the house is on moving day. Piles of books, cubes and cartons hold the roads up, and paint covers parts of the floor and of the road. None of it changes how a kart drives (ADR-0050). A track that does not come back to its start is a stage, raced once, and its three parts count as laps (ADR-0043).
+Tracks are made of pieces laid on a grid: straights, turns, and shifts to the side, each of which can climb. Slopes, banking and width ease from one piece into the next (ADR-0040). Some pieces have no road and are jumped over, and walls stop the karts that hit them. A kart is a toy of 6 cm, and the official tracks cross rooms of its real size, with walls, a ceiling, furniture and toys. Each room tells a story: the house is on moving day, the roller coaster is the funfair of a child in their bedroom, and on the stairs the toys escape by night to a party in the hall. Piles of books, cubes, cartons and board games hold the roads up, and paint covers parts of the floor and of the road. None of it changes how a kart drives (ADR-0050, ADR-0056). A track that does not come back to its start is a stage, raced once, and its three parts count as laps (ADR-0043).
 
 The width of the road changes along a lap, and from one track to another. Wide parts leave room for ten karts to overtake, and narrow ones make them fight for the line.
 

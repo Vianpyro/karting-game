@@ -13,12 +13,13 @@ use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 use directories::ProjectDirs;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
-use sim::{Governance, Wish};
+use sim::{Governance, Items, Wish};
 use sound::Layer;
 
 pub use card::Card;
 pub use frames::{Focus, Frames, Moment, Rate};
 pub use levels::{Levels, Preset, Volume};
+pub(crate) use picture::Rays;
 pub use picture::{Detail, Headlights, Look};
 pub use seen::{SeenSounds, SoundShapes};
 
@@ -123,11 +124,12 @@ impl From<WindowTheme> for Theme {
     }
 }
 
-/// What the system asks for.
+/// What the system asks for, and what it can do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct System {
     language: Language,
     theme: Theme,
+    rays: Rays,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Resource, Serialize, Deserialize)]
@@ -153,6 +155,8 @@ pub struct Settings {
     pub discord: DiscordStatus,
     /// In the rooms of which this computer is the host.
     pub governance: Governance,
+    /// The same.
+    pub items: Items,
     pub frames: Frames,
     pub background_sound: BackgroundSound,
     /// None for the one the system chooses.
@@ -198,6 +202,7 @@ pub enum Row {
     Previews,
     Discord,
     Governance,
+    Items,
     Frames(Moment),
     BackgroundSound,
     Card,
@@ -219,7 +224,7 @@ impl Settings {
         match row {
             Row::Language => self.language = Some(self.language().next()),
             Row::Theme => self.theme = Some(self.theme().other()),
-            Row::Detail => self.detail = self.detail.other(),
+            Row::Detail => self.detail = turned(Detail::offered(self.system.rays), self.detail, by),
             Row::Headlights => self.headlights = turned(&Headlights::ALL, self.headlights, by),
             Row::Inputs => self.inputs = self.inputs.other(),
             Row::SeenSounds => self.seen_sounds = turned(&SeenSounds::ALL, self.seen_sounds, by),
@@ -230,6 +235,12 @@ impl Settings {
                 self.governance = match self.governance {
                     Governance::Together => Governance::Host,
                     Governance::Host => Governance::Together,
+                }
+            }
+            Row::Items => {
+                self.items = match self.items {
+                    Items::Out => Items::PutAway,
+                    Items::PutAway => Items::Out,
                 }
             }
             Row::Frames(moment) => self.frames.turn(moment, by),
@@ -291,6 +302,14 @@ impl Settings {
 
     pub fn look(&self) -> Look {
         Look::of(self.theme(), self.detail)
+    }
+
+    pub(crate) fn rays(&self) -> Rays {
+        self.system.rays
+    }
+
+    pub(crate) fn find_rays(&mut self, rays: Rays) {
+        self.system.rays = rays;
     }
 
     pub fn texts(&self) -> &'static Texts {
@@ -560,6 +579,22 @@ mod tests {
     }
 
     #[test]
+    fn rays_are_only_offered_by_a_card_that_traces_them() {
+        let turns = |rays| {
+            let mut settings = Settings::default();
+            settings.find_rays(rays);
+            [1, 1, 1].map(|by| {
+                settings.turn(Row::Detail, by, &[]);
+                settings.detail
+            })
+        };
+        use Detail::{Full, Plain, Traced};
+        assert_eq!(turns(Rays::Unable), [Plain, Full, Plain]);
+        assert_eq!(turns(Rays::FromNextStart), [Traced, Plain, Full]);
+        assert_eq!(turns(Rays::Ready), [Traced, Plain, Full]);
+    }
+
+    #[test]
     fn sliders_put_a_line_where_they_are() {
         let mut settings = Settings::default();
         settings.put(Row::Volume, 0.32);
@@ -609,6 +644,7 @@ mod tests {
             Row::Previews,
             Row::Discord,
             Row::Governance,
+            Row::Items,
             Row::Frames(Moment::Menus),
             Row::Frames(Moment::Race),
             Row::Frames(Moment::Background),

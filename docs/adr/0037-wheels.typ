@@ -45,7 +45,7 @@ Weight becomes a fifth quality, so a vehicle now has 15 points in all. The heavi
 
 A player who chose nothing gets the clockwork, which never rolls over in a turn. Before, the vehicle followed from the place on the grid, and a beginner could get the tractor. Bots still take turns with every vehicle. The computer remembers the vehicle and the driver of the first player who holds one of its devices.
 
-The body touches the ground at twelve points. Under the edge of the road, a wheel or a point of the body is pushed out by the side of the road instead of being lifted through it. A kart whose body touches it while no driven wheel does is stranded. After one second it goes back to the middle of the road where it is, waits as after a fall, and is protected for two seconds, during which contacts push it without turning it. In the air, the brake stops the rotation of a kart and steering does nothing.
+The body touches the ground at twelve points. Under the edge of the road, a wheel or a point of the body is pushed out by the side of the road instead of being lifted through it. A kart whose body touches it while no driven wheel does is stranded, and one that then lies on its side stays so when it hops or when a wheel brushes the road. After one second it goes back to the middle of the road where it is, waits as after a fall, and is protected for two seconds, during which contacts push it without turning it. In the air, the brake stops the rotation of a kart and steering does nothing.
 
 Three limits on the sideways force keep beginners on their wheels:
 

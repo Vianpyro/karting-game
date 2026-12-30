@@ -1,6 +1,7 @@
 //! Drives a kart from what a player could see. Nothing is remembered from one tick to the next, so
 //! a bot can take any kart over at any time, and a station finds what the server decides.
 
+mod items;
 mod reflex;
 mod road;
 mod style;
@@ -62,6 +63,7 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
     };
     DriveInput {
         driving,
+        item: items::throw(race, id, kart, sight.bend),
         ..reflex::steer_and_push(sight, kart.motion(), is_boosted, turning, tuning)
     }
 }

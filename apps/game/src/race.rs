@@ -4,19 +4,20 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bevy::input::InputSystems;
 use bevy::prelude::*;
-use input::DriveInput;
+use input::{DriveInput, Pedal, Throw};
 use prediction::{Prediction, Progress};
 use protocol::race::RaceId;
 use protocol::room::{RaceView, StageView};
 #[cfg(any(test, feature = "workshop"))]
 use replay::Timeline;
 use replay::{Playback, Recording, Setup, Tape};
-use sim::{Body, Event, Governance, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tick, Tuning};
+use sim::{Body, Event, Governance, Items, Kart, KartId, LAPS, Race, TICKS_PER_SECOND, Tick};
 
 use crate::Screen;
 use crate::choice::{self, Offer};
-use crate::devices::Devices;
+use crate::devices::{Device, Devices};
 use crate::phones::Phones;
 use crate::players::{Control, LocalPlayers};
 use crate::races::Projector;
@@ -47,6 +48,7 @@ pub fn plugin(app: &mut App) {
         ))
         .init_resource::<LocalPlayers>()
         .init_resource::<Inputs>()
+        .init_resource::<Pressed>()
         .add_message::<Happened>()
         .add_systems(
             OnEnter(Screen::Race),
@@ -60,6 +62,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             OnEnter(Screen::Lobby),
             (|mut table: ResMut<Table>| table.leave_race()).run_if(resource_exists::<Table>),
+        )
+        .add_systems(
+            PreUpdate,
+            press.after(InputSystems).run_if(resource_exists::<Driving>),
         )
         .add_systems(
             FixedUpdate,
@@ -76,7 +82,7 @@ pub fn plugin(app: &mut App) {
         .configure_sets(FixedUpdate, Advance.after(ReadInputs))
         .add_systems(
             Update,
-            govern.run_if(resource_exists::<Table>.and_then(resource_exists::<Settings>)),
+            (govern, deal).run_if(resource_exists::<Table>.and_then(resource_exists::<Settings>)),
         )
         .add_systems(
             Update,
@@ -149,10 +155,20 @@ struct Live {
 }
 
 impl Driving {
+    /// Reads the track of the race again.
+    #[cfg(test)]
     pub(crate) fn live(view: &RaceView, recorded: bool) -> Option<Self> {
-        let setup = Setup::new(&view.track, view.grid.clone(), Tuning::default());
-        let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
-        let setup = setup.ok()?;
+        let setup = Setup::new(
+            &view.track,
+            view.grid.clone(),
+            sim::Tuning::default(),
+            view.items,
+        );
+        Self::begun(setup.ok()?, view, recorded)
+    }
+
+    /// `setup` is what the race starts from.
+    fn begun(setup: Setup, view: &RaceView, recorded: bool) -> Option<Self> {
         let first = usize::from(view.first);
         let karts = first..first + usize::from(view.karts);
         if karts.end > setup.grid().get() {
@@ -402,7 +418,12 @@ fn begin(
         table.refresh();
     }
     let recorded = table.is_home();
-    match table.race().and_then(|race| Driving::live(race, recorded)) {
+    let driving = table.race().and_then(|race| {
+        let setup = table.setup(race);
+        let setup = setup.inspect_err(|e| error!("the track cannot be used: {e}"));
+        Driving::begun(setup.ok()?, race, recorded)
+    });
+    match driving {
         Some(driving) => commands.insert_resource(driving),
         None => next.set(Screen::Lobby),
     }
@@ -424,13 +445,35 @@ fn read_devices(
     phones: Option<Res<Phones>>,
     players: Res<LocalPlayers>,
     mut inputs: ResMut<Inputs>,
+    mut pressed: ResMut<Pressed>,
 ) {
     inputs.0.clear();
     let read = players.iter().map(|player| match player.control {
-        Control::Holding { device, driving } => devices.read(device, driving),
+        Control::Holding { device, driving } => {
+            let input = devices.read(device, driving)?;
+            let item = pressed.0.contains(&device).then(|| toss(input.pedal));
+            Some(DriveInput { item, ..input })
+        }
         Control::Phone(key) => phones.as_ref()?.0.take(key),
     });
     inputs.0.extend(read);
+    pressed.0.clear();
+}
+
+/// The devices whose item button was pressed since the last tick, which a frame may come without.
+#[derive(Default, Resource)]
+struct Pressed(Vec<Device>);
+
+fn press(devices: Devices, mut pressed: ResMut<Pressed>) {
+    pressed.0.extend(devices.throwing());
+}
+
+/// Ahead, or behind for whoever brakes. Another button would be one more to learn.
+fn toss(pedal: Pedal) -> Throw {
+    match pedal {
+        Pedal::Brake => Throw::Backward,
+        Pedal::Accelerate | Pedal::Coast => Throw::Forward,
+    }
 }
 
 pub(crate) fn advance(
@@ -480,6 +523,13 @@ fn govern(settings: Res<Settings>, mut table: ResMut<Table>, mut told: Local<Gov
     if *told != settings.governance && !table.is_drawn() {
         *told = settings.governance;
         table.govern(*told);
+    }
+}
+
+fn deal(settings: Res<Settings>, mut table: ResMut<Table>, mut told: Local<Items>) {
+    if *told != settings.items && !table.is_drawn() {
+        *told = settings.items;
+        table.deal(*told);
     }
 }
 
@@ -545,8 +595,7 @@ fn follow(
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 pub(crate) mod tests {
-    use input::Pedal;
-    use sim::{GridSize, Tick};
+    use sim::{GridSize, Tick, Tuning};
 
     use super::*;
 
@@ -558,6 +607,7 @@ pub(crate) mod tests {
             grid: GridSize::new(2).unwrap().into(),
             first: 0,
             karts: 1,
+            items: Items::PutAway,
         };
         let mut driving = Driving::live(&view, false).unwrap();
         let mut race = driving.race().clone();
@@ -573,9 +623,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn whoever_brakes_throws_behind() {
+        assert_eq!(toss(Pedal::Brake), Throw::Backward);
+        assert_eq!(toss(Pedal::Accelerate), Throw::Forward);
+        assert_eq!(toss(Pedal::Coast), Throw::Forward);
+    }
+
+    #[test]
     fn a_driver_is_heard_from_the_first_tick() {
         let house = include_str!("../../../tracks/house.toml");
-        let setup = Setup::new(house, GridSize::new(1).unwrap(), Tuning::default()).unwrap();
+        let setup = Setup::new(
+            house,
+            GridSize::new(1).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap();
         let driving = Driving::workshop(Timeline::new(setup));
         let kart = driving.race().karts().next().unwrap().0;
         let pressing = |pedal| DriveInput {

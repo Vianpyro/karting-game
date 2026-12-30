@@ -95,8 +95,15 @@ struct Kart {
     motion: Motion,
     progress: Progress,    // laps completed, distance from the line
     finished: Option<Tick>,
-    effects: Effects,      // expiry ticks: boost, shield, slowed, protected
-    item: ItemSlot,
+    boost_until: Tick,
+    protected_until: Tick,
+    bag: Bag,
+}
+
+struct Bag {
+    slot: Slot,
+    bubble_until: Tick,
+    brick: Option<Brick>,  // the last one thrown, until someone meets it
 }
 
 enum Motion {
@@ -108,14 +115,14 @@ enum Motion {
     Respawning { until: Tick },
 }
 
-enum ItemSlot {
+enum Slot {
     Empty,
     Drawing { until: Tick },
     Holding(Item),
 }
 ```
 
-A kart cannot drift while spun out or hold an item while one is being drawn. Boost, shield, slowing and the protection after a hit can overlap with any motion. They are therefore expiry ticks in `Effects`, and an expired tick needs no cleanup.
+A kart cannot drift while spun out or hold an item while one is being drawn. A boost, a bubble and the protection after a hit can overlap with any motion. They are therefore expiry ticks, and an expired tick needs no cleanup. What comes out of a box follows from the state of the race (#adr("0057")).
 
 == Station
 

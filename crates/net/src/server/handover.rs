@@ -14,7 +14,7 @@ use futures_util::{SinkExt, StreamExt};
 use protocol::invitation::{self, EntryRefusal, RoomCode, RoomReply, RoomRequest};
 use protocol::pairing::{PairRequest, StationKey};
 use serde::{Deserialize, Serialize};
-use sim::{Governance, GridSize};
+use sim::{Governance, GridSize, Items};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -25,7 +25,7 @@ use super::{Shared, finish, limited, receive_request};
 use crate::front::frame::Place;
 
 /// Of `MovedRoom`. A server that does not know it gets no room.
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 /// Longer than a station may take to answer a phone.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// A room keeps its race for 15 minutes at most.
@@ -38,6 +38,7 @@ pub(super) struct MovedRoom {
     pub(super) cup: CupId,
     pub(super) grid: GridSize,
     pub(super) governance: Governance,
+    pub(super) items: Items,
     /// In the order of their arrival.
     pub(super) stations: Vec<StationKey>,
 }
@@ -142,6 +143,7 @@ impl Departure {
             cup: terms.cup,
             grid: terms.grid,
             governance: terms.governance,
+            items: terms.items,
             stations: room.stations().collect(),
         };
         let Ok(moved) = serde_json::to_string(&moved) else {

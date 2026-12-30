@@ -275,7 +275,7 @@ mod tests {
     /// Karts at rest on the road, this far from the start line.
     pub(crate) fn at_rest(places: &[f32]) -> Race {
         let grid = GridSize::new(places.len()).unwrap();
-        let mut race = Race::new(house(), grid, Tuning::default());
+        let mut race = Race::new(house(), grid, Tuning::default(), sim::Items::PutAway);
         for (kart, place) in grid.karts().zip(places) {
             race.place(kart, *place);
         }

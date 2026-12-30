@@ -32,6 +32,8 @@ struct Keys {
     drift: KeyCode,
     /// The driving mode, in the lobby.
     option: KeyCode,
+    /// In a race, where the driving mode does not change.
+    item: KeyCode,
     /// In a race. In the menu, Tab goes to the next page.
     standings: KeyCode,
 }
@@ -53,6 +55,7 @@ impl Half {
                 right: KeyCode::KeyD,
                 drift: KeyCode::Space,
                 option: KeyCode::KeyE,
+                item: KeyCode::KeyE,
                 standings: KeyCode::Tab,
             },
             Self::Right => Keys {
@@ -62,6 +65,8 @@ impl Half {
                 right: KeyCode::ArrowRight,
                 drift: KeyCode::ShiftRight,
                 option: KeyCode::ControlRight,
+                // Printed the same on every keyboard.
+                item: KeyCode::AltRight,
                 standings: KeyCode::ControlRight,
             },
         }
@@ -109,6 +114,15 @@ impl Device {
             Self::Gamepad(_) => Cap::Y,
         }
     }
+
+    /// The key that uses an item in a race.
+    pub(crate) fn item(self) -> Cap {
+        match self {
+            Self::Keyboard(Half::Left) => Cap::E,
+            Self::Keyboard(Half::Right) => Cap::RightAlt,
+            Self::Gamepad(_) => Cap::X,
+        }
+    }
 }
 
 const PAD_ACCELERATE: [GamepadButton; 2] = [GamepadButton::South, GamepadButton::RightTrigger2];
@@ -116,6 +130,7 @@ const PAD_BRAKE: [GamepadButton; 2] = [GamepadButton::East, GamepadButton::LeftT
 const PAD_DRIFT: [GamepadButton; 2] = [GamepadButton::RightTrigger, GamepadButton::LeftTrigger];
 /// The driving mode in the lobby, and the standings in a race.
 const PAD_OPTION: GamepadButton = GamepadButton::North;
+const PAD_ITEM: GamepadButton = GamepadButton::West;
 
 #[derive(SystemParam)]
 pub struct Devices<'w, 's> {
@@ -207,6 +222,11 @@ impl Devices<'_, '_> {
         }
     }
 
+    /// Devices whose item button has just been pressed.
+    pub fn throwing(&self) -> Vec<Device> {
+        self.pressing(|half| half.keys().item, |pad| pad.just_pressed(PAD_ITEM))
+    }
+
     pub fn changing_option(&self) -> Vec<Device> {
         self.pressing(
             |half| half.keys().option,
@@ -242,6 +262,7 @@ impl Devices<'_, '_> {
                 option,
                 // Tab turns the pages for both halves.
                 standings: _,
+                item: _,
             } = half.keys();
             self.keys
                 .any_just_pressed([accelerate, brake, left, right, drift, option])

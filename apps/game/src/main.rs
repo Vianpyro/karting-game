@@ -7,6 +7,7 @@ use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use game::choice::Steps;
 use game::phones::{self, Phones};
 use game::races::Races;
+use game::rays::RaysPlugin;
 use game::settings::{self, Settings, SettingsFile};
 use game::sound::{self, Output};
 use game::table::Server;
@@ -55,7 +56,7 @@ fn main() -> AppExit {
         lobby::plugin,
         phones::plugin,
         (race::plugin, races::plugin),
-        views::plugin,
+        (views::plugin, RaysPlugin),
         (spectate::plugin, screening::plugin),
         hud::plugin,
         board::plugin,

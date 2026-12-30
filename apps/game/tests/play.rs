@@ -887,7 +887,10 @@ async fn whoever_plays_alone_in_a_room_starts_at_once() {
     let together = |s: &[&mut Station]| s.iter().all(|s| stations(s).len() == 2);
     Station::play_until(&mut both, "both in the room", together).await;
     both[1].tap(KeyCode::Enter);
-    let racing = |s: &[&mut Station]| s[1].screen() == Screen::Race;
+    let racing = |s: &[&mut Station]| {
+        // The television starts a race instead of voting until it hears of the other player.
+        s[1].screen() == Screen::Race && stations(s[0]) == [0, 1]
+    };
     Station::play_until(&mut both, "the race", racing).await;
     assert_eq!(both[1].devices(), [LEFT]);
     assert_eq!(both[0].screen(), Screen::Lobby);

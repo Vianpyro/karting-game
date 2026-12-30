@@ -74,7 +74,7 @@ fn prediction(room: &RoomView) -> Prediction {
     let view = race_of(room).unwrap();
     let track = Arc::new(Track::parse(&view.track).unwrap());
     let first = usize::from(view.first);
-    let race = Race::new(track, view.grid.clone(), Tuning::default());
+    let race = Race::new(track, view.grid.clone(), Tuning::default(), view.items);
     Prediction::new(view.id, race, first..first + usize::from(view.karts))
 }
 
@@ -289,6 +289,9 @@ async fn everyone_chooses_the_size_of_the_grid_unless_the_host_decides() {
     first.resize(GridSize::new(4).unwrap());
     let seen = room(&second, "another grid", |room| room.grid != GridSize::FULL).await;
     assert_eq!(seen.grid.get(), 4);
+    first.deal(sim::Items::PutAway);
+    let is_away = |room: &RoomView| room.items == sim::Items::PutAway;
+    room(&second, "a race without items", is_away).await;
 }
 
 #[tokio::test]

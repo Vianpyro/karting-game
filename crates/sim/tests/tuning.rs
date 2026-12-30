@@ -114,7 +114,12 @@ fn a_grid_keeps_its_size() {
 #[test]
 fn each_kart_drives_with_the_character_of_its_vehicle() {
     let grid = Grid::filled([], GridSize::FULL);
-    let race = Race::new(common::house(), grid, Tuning::default());
+    let race = Race::new(
+        common::house(),
+        grid,
+        Tuning::default(),
+        sim::Items::PutAway,
+    );
     for (id, entrant) in race.grid().karts().zip(race.entrants().entrants()) {
         let tuning = race.tuning_of(id);
         let wanted = Tuning::default().suited(entrant.vehicle.character());

@@ -212,7 +212,7 @@ fn prediction(room: &Room, station: StationId) -> Prediction {
     let first = usize::from(view.first);
     Prediction::new(
         view.id,
-        Race::new(track, view.grid, Tuning::default()),
+        Race::new(track, view.grid, Tuning::default(), view.items),
         first..first + usize::from(view.karts),
     )
 }

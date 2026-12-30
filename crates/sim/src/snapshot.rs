@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::Track;
 
+use crate::items::LONGEST;
 use crate::kart::Kart;
 use crate::race::GridSize;
 use crate::time::Tick;
@@ -14,6 +15,8 @@ const LAST_TICK: Tick = Tick(1 << 31);
 pub struct Snapshot {
     pub tick: Tick,
     pub karts: Vec<Kart>,
+    /// When each item box is there again.
+    pub boxes: Vec<Tick>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -29,11 +32,21 @@ impl Snapshot {
         self.tick
     }
 
-    pub(crate) fn check(&self, grid: GridSize, track: &Track) -> Result<(), SnapshotError> {
+    pub(crate) fn check(
+        &self,
+        grid: GridSize,
+        boxes: usize,
+        track: &Track,
+    ) -> Result<(), SnapshotError> {
         if self.karts.len() != grid.get() {
             return Err(SnapshotError::Grid(self.karts.len()));
         }
         if self.tick > LAST_TICK
+            || self.boxes.len() != boxes
+            || self
+                .boxes
+                .iter()
+                .any(|back| *back > self.tick.after(LONGEST))
             || !self
                 .karts
                 .iter()
@@ -65,8 +78,9 @@ mod tests {
             let snapshot = Snapshot {
                 tick: Tick(tick),
                 karts,
+                boxes: Vec::new(),
             };
-            snapshot.check(GridSize::new(2).unwrap(), &track)
+            snapshot.check(GridSize::new(2).unwrap(), 0, &track)
         };
         let nan = f32::NAN;
         let drift = |charge| Motion::Drifting {

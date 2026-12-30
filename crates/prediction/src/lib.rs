@@ -245,6 +245,7 @@ mod tests {
             Arc::new(track),
             GridSize::new(2).unwrap(),
             Tuning::default(),
+            sim::Items::PutAway,
         )
     }
 

@@ -14,6 +14,8 @@ pub enum PropKind {
     Books,
     Cubes,
     Cartons,
+    /// Boxes of board games.
+    Games,
 }
 
 /// A pile that reaches the bottom of a road.
@@ -36,11 +38,14 @@ const GAPS: [f32; 2] = [9.0, 17.0];
 const LEAST: f32 = 0.4;
 
 impl PropKind {
+    pub const ALL: [Self; 4] = [Self::Books, Self::Cubes, Self::Cartons, Self::Games];
+
     fn half(self) -> Vec2 {
         match self {
             Self::Books => Vec2::new(4.6, 3.2),
             Self::Cubes => Vec2::new(2.2, 2.2),
             Self::Cartons => Vec2::new(5.4, 3.6),
+            Self::Games => Vec2::new(5.4, 3.6),
         }
     }
 }
@@ -86,7 +91,8 @@ impl Track {
                 half,
                 heights: [base, top],
             };
-            let is_taken = self.objects.iter().any(|object| object.room().meets(&room))
+            let is_taken = self.treads().any(|tread| tread.room().meets(&room))
+                || self.objects.iter().any(|object| object.room().meets(&room))
                 || self.props.iter().any(|prop| prop.room().meets(&room))
                 || self.is_on_other_road(&room, way, metres);
             if !is_taken {
@@ -152,12 +158,12 @@ mod tests {
 
     #[test]
     fn a_pile_stands_in_no_road_and_in_nothing_else() {
-        let house = include_str!("../../../tracks/house.toml").to_owned();
-        let coaster = include_str!("../../../tracks/coaster.toml");
-        // It passes over itself.
-        let coaster = coaster.replacen("[lap]\n", "[lap]\nheld_by = [\"cartons\"]\n", 1);
-        for source in [house, coaster] {
-            let track = Track::parse(&source).unwrap();
+        for source in [
+            include_str!("../../../tracks/house.toml"),
+            include_str!("../../../tracks/coaster.toml"),
+            include_str!("../../../tracks/stairs.toml"),
+        ] {
+            let track = Track::parse(source).unwrap();
             assert!(track.props().len() > 30);
             let roads = || [track.samples()].into_iter().chain(track.forks()).flatten();
             for (i, prop) in track.props().iter().enumerate() {
@@ -172,8 +178,12 @@ mod tests {
                 assert!(!roads().any(is_through), "{prop:?}");
                 let others = track.props()[..i].iter().map(Prop::room);
                 let objects = track.objects().iter().map(crate::Object::room);
+                let treads = track.treads().map(|tread| tread.room());
                 assert!(
-                    !others.chain(objects).any(|other| other.meets(&room)),
+                    !others
+                        .chain(objects)
+                        .chain(treads)
+                        .any(|other| other.meets(&room)),
                     "{prop:?}"
                 );
             }

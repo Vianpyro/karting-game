@@ -7,6 +7,7 @@ use crate::body::Body;
 use crate::chassis::Chassis;
 use crate::event::{BoostCause, KartEvent};
 use crate::fingerprint::Digest;
+use crate::items::Bag;
 use crate::race::LAPS;
 use crate::time::{STEP, Tick, ticks};
 use crate::tuning::Tuning;
@@ -19,7 +20,15 @@ const SETTLED: f32 = 1.0;
 /// A kart that rubs the ground and goes slower than this despite its engine is caught on something,
 /// in metres per second.
 const HANGING: f32 = 1.0;
+/// A stranded kart that leans further than this is still down, as the cosine of the angle from the
+/// road.
+const LYING: f32 = 0.5;
+/// A faster one may still land on its wheels, in metres per second. A driven wheel that brushes the
+/// road throws one that is down at up to 6.
+const TUMBLING: f32 = 8.0;
 const MOST_LAPS: u32 = 10_000;
+/// How quickly a kart that was hit slows down, for each second.
+const SPUN: f32 = 1.8;
 /// A slower kart touches a wall without a shock.
 const BUMP: f32 = 1.0;
 /// How far from a length of 1 an orientation may be.
@@ -126,6 +135,10 @@ pub enum Motion {
     Respawning {
         until: Tick,
     },
+    /// Hit by a brick, it slows down without its driver.
+    SpunOut {
+        until: Tick,
+    },
 }
 
 /// Where a kart is in the race. A later progress is greater.
@@ -172,6 +185,7 @@ pub struct Kart {
     /// Nothing tips the kart before.
     pub protected_until: Tick,
     pub finished: Option<Tick>,
+    pub bag: Bag,
 }
 
 impl Kart {
@@ -188,6 +202,7 @@ impl Kart {
             steered: None,
             protected_until: Tick::default(),
             finished: None,
+            bag: Bag::default(),
         }
     }
 
@@ -234,6 +249,9 @@ impl Kart {
             Motion::Rolling | Motion::Drifting { .. } | Motion::Settling => {
                 self.change_drift(input, moment, &mut |_| {});
                 Some(self.weigh(input, moment, self.footing(moment)))
+            }
+            Motion::SpunOut { .. } => {
+                Some(self.weigh(DriveInput::default(), moment, self.footing(moment)))
             }
             _ => None,
         }
@@ -295,6 +313,14 @@ impl Kart {
                 self.steered = None;
                 self.advance(input, moment, report);
             }
+            Motion::SpunOut { until } if now < until => {
+                self.body.velocity *= 1.0 - SPUN * STEP;
+                self.advance(DriveInput::default(), moment, report);
+            }
+            Motion::SpunOut { .. } => {
+                self.motion = Motion::Rolling;
+                self.advance(input, moment, report);
+            }
             Motion::Rolling | Motion::Drifting { .. } | Motion::Settling => {
                 self.change_drift(input, moment, report);
                 self.advance(input, moment, report);
@@ -324,7 +350,7 @@ impl Kart {
         }
     }
 
-    fn boost(&mut self, seconds: f32, now: Tick) {
+    pub(crate) fn boost(&mut self, seconds: f32, now: Tick) {
         self.boost_until = self.boost_until.max(now.after(seconds));
     }
 
@@ -500,7 +526,9 @@ impl Kart {
         let place = track.place(self.body.position, from.spot());
         self.progress.move_to(place.spot(), track);
 
-        if flies {
+        if self.lies_on(&footing.road) {
+            self.strand(moment, report);
+        } else if flies {
             self.fly(from.spot(), place.height, moment, report);
         } else {
             if matches!(self.motion, Motion::Airborne { .. }) {
@@ -540,6 +568,13 @@ impl Kart {
             self.motion = Motion::Airborne { left: from };
             report(KartEvent::LeftGround);
         }
+    }
+
+    /// Whether a stranded kart is still down, even if it hops or if a wheel brushes the road.
+    fn lies_on(&self, road: &Sample) -> bool {
+        matches!(self.motion, Motion::Stranded { .. })
+            && (self.body.orientation * Vec3::Y).dot(road.up()) < LYING
+            && self.body.velocity.length() < TUMBLING
     }
 
     fn strand(&mut self, moment: Moment, report: &mut impl FnMut(KartEvent)) {
@@ -604,6 +639,7 @@ impl Kart {
             steered,
             protected_until,
             finished,
+            bag,
         } = *self;
         let past = |tick: Tick| tick <= now;
         let soon = |tick: Tick| tick <= now.after(LONGEST_WAIT);
@@ -614,7 +650,7 @@ impl Kart {
             Motion::Drifting { charge, .. } => past(Tick(charge.0)),
             Motion::Airborne { left } => is_on(left),
             Motion::Stranded { since } => past(since),
-            Motion::Respawning { until } => soon(until),
+            Motion::Respawning { until } | Motion::SpunOut { until } => soon(until),
         };
         motion
             && body.position.is_finite()
@@ -629,6 +665,7 @@ impl Kart {
             && steered.is_none_or(|steered| past(steered.since))
             && soon(protected_until)
             && finished.is_none_or(past)
+            && bag.is_possible(now, track)
     }
 
     /// Takes every field apart, so that a new one cannot be forgotten.
@@ -641,6 +678,7 @@ impl Kart {
             steered,
             protected_until,
             finished,
+            bag,
         } = *self;
         let Body {
             position,
@@ -674,7 +712,7 @@ impl Kart {
             }
             Motion::Airborne { left } => {
                 digest.word(4);
-                digest_spot(digest, left);
+                digest.spot(left);
             }
             Motion::Respawning { until } => {
                 digest.word(5);
@@ -685,10 +723,14 @@ impl Kart {
                 digest.word(since.0);
             }
             Motion::Settling => digest.word(7),
+            Motion::SpunOut { until } => {
+                digest.word(9);
+                digest.word(until.0);
+            }
         }
         digest.word(protected_until.0);
         digest.word(progress.laps.cast_unsigned());
-        digest_spot(digest, progress.spot());
+        digest.spot(progress.spot());
         digest.word(boost_until.0);
         if let Some(Steered { side, since }) = steered {
             digest.float(side.towards(1.0));
@@ -696,14 +738,7 @@ impl Kart {
         }
         // A race never finishes at tick 0.
         digest.word(finished.map_or(0, |at| at.0));
-    }
-}
-
-fn digest_spot(digest: &mut Digest, Spot { distance, way }: Spot) {
-    digest.float(distance);
-    // The lap adds nothing, which keeps the fingerprints of races recorded before there were forks.
-    if let Way::Fork(index) = way {
-        digest.word(u32::from(index));
+        bag.digest(digest);
     }
 }
 

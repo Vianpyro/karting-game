@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use session::{
     DRAW, Lots, MAX_STATIONS, NextPlayers, Presence, Refusal, Session, Stage, StationId, Terms,
 };
-use sim::{Governance, GridSize, Player, Stance, Wish};
+use sim::{Governance, GridSize, Items, Player, Stance, Wish};
 use track::GRID_PLACES;
 
 #[test]
@@ -116,11 +116,26 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
 }
 
 #[test]
+fn only_the_host_puts_the_items_away() {
+    let mut session = hosted();
+    let host = session.join().unwrap();
+    let guest = session.join().unwrap();
+    assert_eq!(session.host(), Some(host));
+    assert_eq!(session.items(), Items::Out);
+    assert!(session.deal(guest, Items::PutAway).is_err());
+    assert_eq!(session.items(), Items::Out);
+    session.deal(host, Items::PutAway).unwrap();
+    assert_eq!(session.items(), Items::PutAway);
+    assert_eq!(session.terms().items, Items::PutAway);
+}
+
+#[test]
 fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
     let terms = Terms {
         cup: cups()[1].clone(),
         grid: grid(3),
         governance: Governance::Host,
+        items: Items::PutAway,
     };
     let (mut session, expected) = Session::moved(&COURSES, Lots::new(1), &terms, 2).unwrap();
     assert_eq!(session.terms(), terms);
@@ -404,4 +419,14 @@ fn each_race_draws_who_starts_where() {
             assert!(races.iter().any(|places| places[kart] == place));
         }
     }
+}
+
+#[test]
+fn a_track_is_found_by_the_file_that_it_was_read_from() {
+    for cup in cups() {
+        let course = COURSES.find(&cup).unwrap();
+        let found = COURSES.read_from(course.source()).unwrap();
+        assert!(std::sync::Arc::ptr_eq(found.track(), course.track()));
+    }
+    assert!(COURSES.read_from("another file").is_none());
 }

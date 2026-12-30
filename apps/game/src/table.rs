@@ -14,8 +14,9 @@ use protocol::invitation::{EntryRefusal, RoomCode, RoomRequest};
 use protocol::pairing::StationKey;
 use protocol::race::RaceId;
 use protocol::room::{RaceView, RoomView, StageView, StationMessage, Wait};
-use sim::{Governance, GridSize, Player};
-use track::{CupId, GRID_PLACES};
+use replay::Setup;
+use sim::{Governance, GridSize, Items, Player, Tuning};
+use track::{CupId, GRID_PLACES, TrackError};
 
 use crate::choice::Offer;
 
@@ -165,7 +166,16 @@ impl Table {
         view.is_some_and(|view| matches!(view.wait, Wait::Drawing { .. }))
     }
 
-    /// Chooses who decides, at home and in the room of which this station is the host.
+    /// Chooses whether the next races have items, at home and in the room of which this station is
+    /// the host.
+    pub fn deal(&mut self, items: Items) {
+        self.home.tell(StationMessage::Items(items));
+        if let Some(online) = &self.away {
+            online.deal(items);
+        }
+    }
+
+    /// The same, about who decides.
     pub fn govern(&mut self, governance: Governance) {
         self.home.tell(StationMessage::Govern(governance));
         if let Some(online) = &self.away {
@@ -189,6 +199,22 @@ impl Table {
         }
         let next = self.courses.find(self.cup());
         next.unwrap_or(self.home.room.next()).source()
+    }
+
+    /// What a race of the room starts from. Its track is only read again when this game does not have
+    /// it, as reading one can take as long as a frame.
+    pub(crate) fn setup(&self, race: &RaceView) -> Result<Setup, TrackError> {
+        let (source, grid, tuning) = (&race.track, race.grid.clone(), Tuning::default());
+        match self.courses.read_from(source) {
+            Some(course) => Ok(Setup::on(
+                course.track().clone(),
+                source,
+                grid,
+                tuning,
+                race.items,
+            )),
+            None => Setup::new(source, grid, tuning, race.items),
+        }
     }
 
     /// The places of the local players in the race, or in the next one.
@@ -385,5 +411,29 @@ mod tests {
         assert_eq!(table.race().unwrap().grid.entrants()[0], wish.at(0));
         assert_eq!(table.track(), sources[2], "the race goes on");
         assert_eq!(table.cup(), &ids[0]);
+    }
+
+    #[test]
+    fn a_race_starts_from_the_track_that_the_game_has_read() {
+        let offer = offer_of(3, Steps::Skipped);
+        let mut table = Table::new(&offer, Chance(1)).unwrap();
+        table.choose(&offer.cups().nth(2).unwrap().id.clone());
+        table.bring(vec![Player::default()]);
+        table.start();
+        table.refresh();
+        let mut race = table.race().unwrap().clone();
+        let known = |table: &Table, race: &RaceView| {
+            let setup = table.setup(race).unwrap();
+            assert_eq!(setup.source(), race.track);
+            assert_eq!(setup.entrants(), &race.grid);
+            let mut courses = offer.cups().filter_map(|cup| table.courses.find(&cup.id));
+            courses.any(|course| std::ptr::eq(&**course.track(), setup.track()))
+        };
+        assert!(known(&table, &race));
+
+        race.track.push('\n');
+        assert!(!known(&table, &race), "the room has a file of its own");
+        race.track = "nothing".into();
+        assert!(table.setup(&race).is_err());
     }
 }

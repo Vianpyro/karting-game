@@ -34,6 +34,7 @@ pub(crate) fn race(track: &Arc<Track>, karts: usize) -> Race {
         track.clone(),
         GridSize::new(karts).unwrap(),
         Tuning::default(),
+        sim::Items::PutAway,
     )
 }
 

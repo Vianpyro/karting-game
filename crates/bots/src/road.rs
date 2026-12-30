@@ -144,18 +144,25 @@ impl<'a> Road<'a> {
         track.at(way_on(track, self.kart, self.style, metres))
     }
 
-    /// How far ahead and across the road the karts to avoid are.
+    /// How far ahead and across the road the karts and the bricks to avoid are.
     fn to_avoid(&self) -> impl Iterator<Item = (f32, f32)> {
         let me = self.kart.body();
+        let track = self.race.track();
+        let bricks = self.race.karts().filter_map(|(_, kart)| kart.bag.brick);
+        let bricks = bricks.filter_map(move |brick| {
+            let ahead = (brick.position(track, 0.0) - me.position).dot(me.facing());
+            is_close(ahead, self.speed).then_some((ahead, brick.offset))
+        });
         let others = self.race.karts().filter(|(id, _)| *id != self.id);
-        others.filter_map(move |(_, other)| {
+        let karts = others.filter_map(move |(_, other)| {
             let ahead = (other.body().position - me.position).dot(me.facing());
             let closing = self.speed - other.body().speed();
             is_close(ahead, closing).then(|| {
-                let road = self.race.track().at(other.progress().spot());
+                let road = track.at(other.progress().spot());
                 (ahead, across(other, road))
             })
-        })
+        });
+        karts.chain(bricks)
     }
 
     /// Its lane, or a free one beside the kart that is on it.
@@ -250,7 +257,12 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             .collect();
         let track = Track::curved(&format!("theme = \"test\"\npoints = [{points}]\n{extra}"));
         let grid = GridSize::new(karts).unwrap();
-        Race::new(Arc::new(track.unwrap()), grid, Tuning::default())
+        Race::new(
+            Arc::new(track.unwrap()),
+            grid,
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
     }
 
     fn road(race: &Race, index: usize, lane: f32, speed: f32) -> Road<'_> {
@@ -273,6 +285,29 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
 
     fn is_near(a: f32, b: f32) -> bool {
         (a - b).abs() < 0.02 * b.abs().max(1.0)
+    }
+
+    #[test]
+    fn a_brick_that_lies_ahead_is_to_avoid() {
+        let house = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
+        let grid = GridSize::new(1).unwrap();
+        let items = sim::Items::Out;
+        let mut race = Race::new(Arc::new(house), grid, Tuning::default(), items);
+        // On a straight.
+        place(&mut race, 0, 40.0);
+        let mut state = race.snapshot();
+        state.karts[0].bag.brick = Some(sim::Brick {
+            spot: 50.0.into(),
+            offset: 2.0,
+            lands: race.tick(),
+        });
+        race.restore(&state).unwrap();
+        let seen: Vec<_> = road(&race, 0, 0.0, 25.0).to_avoid().collect();
+        let [(ahead, across)] = seen[..] else {
+            panic!("{seen:?}");
+        };
+        assert!((ahead - 10.0).abs() < 0.3, "{ahead}");
+        assert_eq!(across, 2.0);
     }
 
     #[test]
@@ -334,7 +369,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let coaster = include_str!("../../../tracks/coaster.toml");
         let track = Arc::new(Track::parse(coaster).unwrap());
         let grid = GridSize::new(2).unwrap();
-        let mut race = Race::new(track.clone(), grid, Tuning::default());
+        let mut race = Race::new(track.clone(), grid, Tuning::default(), sim::Items::PutAway);
         place(&mut race, 0, 0.0);
         let climb = |at: f32| {
             let forward = track.at(at).forward;
@@ -361,7 +396,7 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
         let stairs = include_str!("../../../tracks/stairs.toml");
         let track = Arc::new(Track::parse(stairs).unwrap());
         let grid = GridSize::new(2).unwrap();
-        let mut race = Race::new(track, grid, Tuning::default());
+        let mut race = Race::new(track, grid, Tuning::default(), sim::Items::PutAway);
         place(&mut race, 0, 0.0);
         place(&mut race, 1, 95.0);
         assert_eq!(road(&race, 1, 0.0, 25.0).fastest(), 38.0);
@@ -384,7 +419,12 @@ points = [{ at = [-16, 0, 78], width = 8 }, { at = [-46, 0, 66], width = 8 }]
             ..Default::default()
         };
         let grid = GridSize::new(1).unwrap();
-        let mut race = Race::new(track.clone(), grid, Tuning::new(values).unwrap());
+        let mut race = Race::new(
+            track.clone(),
+            grid,
+            Tuning::new(values).unwrap(),
+            sim::Items::PutAway,
+        );
         let turning = race.turning(race.grid().kart(0).unwrap(), 20.0);
         let grip = turning.drift + turning.tighter / 2.0;
         let turn = |at: f32| angle(track.at(at).forward, track.at(at + 8.0).forward).abs() / 8.0;

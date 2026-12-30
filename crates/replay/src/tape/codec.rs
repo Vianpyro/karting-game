@@ -7,18 +7,21 @@ use std::sync::Arc;
 use glam::{Quat, Vec3};
 use input::{DriveInput, Steer};
 use sim::{
-    Body, Boost, BoostCause, Charge, Drifter, Event, Grid, GridSize, Kart, KartEvent, KartId,
-    Motion, Progress, Side, Snapshot, Tick,
+    Bag, Body, Boost, BoostCause, Brick, Charge, Drifter, Event, Grid, GridSize, Item, Items, Kart,
+    KartEvent, KartId, Motion, Progress, Side, Slot, Snapshot, Tick,
 };
-use track::{Track, Way};
+use track::{Spot, Track, Way};
 
 use super::{LAST, Label, Standing, Still, Tape};
-use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, put_length};
+use crate::codec::{DecodeError, MAX_SOURCE, Reader, flags, items, put_length};
 
 const MAGIC: [u8; 4] = *b"TAPE";
 /// The second one adds the walls that karts hit, the third one the karts that drift alone,
-/// and the last one tracks that are decorated.
-const FORMAT: u16 = 4;
+/// the fourth one tracks that are decorated, the fifth one tracks with storeys, and the last one
+/// items.
+const FORMAT: u16 = 6;
+/// The first one with items.
+const WITH_ITEMS: u16 = 6;
 /// Of the name of a track.
 const LONGEST_NAME: usize = 64;
 
@@ -49,6 +52,7 @@ impl Tape {
         for (one, place) in Vec::from(self.grid.clone()) {
             out.extend([one.vehicle as u8, one.driver as u8, place]);
         }
+        out.push(items(self.items));
         put_length(&mut out, self.states.len());
         put_length(&mut out, self.events.len());
         for Still { state, asked } in &self.states {
@@ -57,6 +61,12 @@ impl Tape {
                 put_kart(&mut out, kart, state.tick);
                 put_short(&mut out, input.steer.get(), TURN);
                 out.push(flags(input));
+                if self.items == Items::Out {
+                    put_bag(&mut out, &kart.bag, state.tick);
+                }
+            }
+            for back in &state.boxes {
+                put_left(&mut out, *back, state.tick);
             }
         }
         for (tick, event) in &self.events {
@@ -68,7 +78,7 @@ impl Tape {
 
     pub fn decode(bytes: &[u8]) -> Result<(Self, Label), DecodeError> {
         let mut reader = Reader(bytes);
-        let label = reader.label()?;
+        let (format, label) = reader.head()?;
         let length = reader.length(MAX_SOURCE, "track length")?;
         let source = reader.text(length)?;
         let track = Arc::new(Track::parse(source)?);
@@ -82,12 +92,18 @@ impl Tape {
             .map(|_| Ok::<_, DecodeError>((reader.entrant()?, reader.byte()?)))
             .collect();
         let grid = Grid::try_from(karts?).map_err(|_| DecodeError::Invalid("grid"))?;
+        let items = if format < WITH_ITEMS {
+            Items::PutAway
+        } else {
+            reader.items()?
+        };
         let states = reader.length(LAST.count() as usize, "number of states")?;
         let events = reader.length(usize::MAX, "number of events")?;
         let mut tape = Self {
             source: source.into(),
             track,
             grid,
+            items,
             players,
             states: Vec::new(),
             passing: None,
@@ -108,10 +124,16 @@ impl Tape {
             }
             let (mut karts, mut asked) = (Vec::new(), Vec::new());
             for _ in 0..size.get() {
-                karts.push(reader.kart_at(tick)?);
+                let mut kart = reader.kart_at(tick)?;
                 asked.push(reader.asked()?);
+                if items == Items::Out {
+                    kart.bag = reader.bag(tick)?;
+                }
+                karts.push(kart);
             }
-            let state = Snapshot { tick, karts };
+            let boxes: Result<_, _> = race.boxes().map(|_| reader.left(tick)).collect();
+            let boxes = boxes?;
+            let state = Snapshot { tick, karts, boxes };
             race.restore(&state)
                 .map_err(|_| DecodeError::Invalid("state"))?;
             tape.states.push(Still { state, asked });
@@ -136,7 +158,7 @@ impl Tape {
 impl Label {
     /// From the start of the file of a tape, without reading the rest.
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        Reader(bytes).label()
+        Ok(Reader(bytes).head()?.1)
     }
 }
 
@@ -166,8 +188,8 @@ fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
         steered: _,
         protected_until,
         finished,
+        bag: _,
     } = kart;
-    let left = |until: &Tick| until.since(now).clamp(0, u16::MAX.into()) as u16;
     for part in body.position.to_array() {
         out.extend(part.to_le_bytes());
     }
@@ -191,18 +213,56 @@ fn put_kart(out: &mut Vec<u8>, kart: &Kart, now: Tick) {
         Motion::Airborne { .. } => (5, 0),
         Motion::Stranded { since } => (6, since.count()),
         Motion::Respawning { until } => (7, until.count()),
+        Motion::SpunOut { until } => (10, until.count()),
     };
     out.push(kind);
     out.extend(more.to_le_bytes());
     out.extend((progress.laps as i16).to_le_bytes());
-    out.extend(progress.distance.to_le_bytes());
-    out.push(match progress.way {
+    put_spot(out, progress.spot());
+    put_left(out, *boost_until, now);
+    put_left(out, *protected_until, now);
+    out.extend(finished.map_or(NEVER, Tick::count).to_le_bytes());
+}
+
+fn put_left(out: &mut Vec<u8>, until: Tick, now: Tick) {
+    let left = until.since(now).clamp(0, u16::MAX.into()) as u16;
+    out.extend(left.to_le_bytes());
+}
+
+fn put_spot(out: &mut Vec<u8>, spot: Spot) {
+    out.extend(spot.distance.to_le_bytes());
+    out.push(match spot.way {
         Way::Lap => 0,
         Way::Fork(fork) => fork + 1,
     });
-    out.extend(left(boost_until).to_le_bytes());
-    out.extend(left(protected_until).to_le_bytes());
-    out.extend(finished.map_or(NEVER, Tick::count).to_le_bytes());
+}
+
+fn put_bag(out: &mut Vec<u8>, bag: &Bag, now: Tick) {
+    let Bag {
+        slot,
+        bubble_until,
+        brick,
+    } = bag;
+    match slot {
+        Slot::Empty => out.push(0),
+        Slot::Drawing { until } => {
+            out.push(1);
+            put_left(out, *until, now);
+        }
+        Slot::Holding(item) => out.push(2 + *item as u8),
+    }
+    put_left(out, *bubble_until, now);
+    out.push(brick.is_some().into());
+    if let Some(Brick {
+        spot,
+        offset,
+        lands,
+    }) = brick
+    {
+        put_spot(out, *spot);
+        out.extend(offset.to_le_bytes());
+        put_left(out, *lands, now);
+    }
 }
 
 fn put_event(out: &mut Vec<u8>, event: &Event) {
@@ -255,7 +315,8 @@ impl<'a> Reader<'a> {
         text.map_err(|_| DecodeError::Invalid("text"))
     }
 
-    fn label(&mut self) -> Result<Label, DecodeError> {
+    /// The format, then what a list shows.
+    fn head(&mut self) -> Result<(u16, Label), DecodeError> {
         if self.take::<4>() != Ok(MAGIC) {
             return Err(DecodeError::NotARecording);
         }
@@ -275,11 +336,12 @@ impl<'a> Reader<'a> {
                 })
             })
             .collect();
-        Ok(Label {
+        let label = Label {
             raced_at,
             track,
             standings: standings?,
-        })
+        };
+        Ok((format, label))
     }
 
     fn tick(&mut self) -> Result<Tick, DecodeError> {
@@ -317,10 +379,7 @@ impl<'a> Reader<'a> {
         let progress = Progress {
             laps: i16::from_le_bytes(self.take()?).into(),
             distance: self.float()?,
-            way: match self.byte()? {
-                0 => Way::Lap,
-                fork => Way::Fork(fork - 1),
-            },
+            way: self.way()?,
         };
         let drifting = |by, side| Motion::Drifting {
             side,
@@ -342,20 +401,61 @@ impl<'a> Reader<'a> {
             7 => Motion::Respawning { until: more },
             8 => drifting(Drifter::Kart, Side::Left),
             9 => drifting(Drifter::Kart, Side::Right),
+            10 => Motion::SpunOut { until: more },
             _ => return Err(DecodeError::Invalid("motion")),
-        };
-        let mut left = || -> Result<Tick, DecodeError> {
-            let left = u16::from_le_bytes(self.take()?);
-            Ok(Tick::new(now.count().saturating_add(left.into())))
         };
         Ok(Kart {
             body,
             motion,
             progress,
-            boost_until: left()?,
+            boost_until: self.left(now)?,
             steered: None,
-            protected_until: left()?,
+            protected_until: self.left(now)?,
             finished: self.some_tick()?,
+            bag: Bag::default(),
+        })
+    }
+
+    fn left(&mut self, now: Tick) -> Result<Tick, DecodeError> {
+        let left = u16::from_le_bytes(self.take()?);
+        Ok(Tick::new(now.count().saturating_add(left.into())))
+    }
+
+    fn way(&mut self) -> Result<Way, DecodeError> {
+        Ok(match self.byte()? {
+            0 => Way::Lap,
+            fork => Way::Fork(fork - 1),
+        })
+    }
+
+    fn bag(&mut self, now: Tick) -> Result<Bag, DecodeError> {
+        let slot = match self.byte()? {
+            0 => Slot::Empty,
+            1 => Slot::Drawing {
+                until: self.left(now)?,
+            },
+            kind => {
+                let item = Item::ALL.get(usize::from(kind) - 2);
+                Slot::Holding(*item.ok_or(DecodeError::Invalid("item"))?)
+            }
+        };
+        let bubble_until = self.left(now)?;
+        let brick = match self.byte()? {
+            0 => None,
+            1 => Some(Brick {
+                spot: Spot {
+                    distance: self.float()?,
+                    way: self.way()?,
+                },
+                offset: self.float()?,
+                lands: self.left(now)?,
+            }),
+            _ => return Err(DecodeError::Invalid("brick")),
+        };
+        Ok(Bag {
+            slot,
+            bubble_until,
+            brick,
         })
     }
 

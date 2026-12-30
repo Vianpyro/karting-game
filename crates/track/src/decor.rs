@@ -90,6 +90,21 @@ pub enum ObjectKind {
     Sofa,
     /// With books in it.
     Shelf,
+    Desk,
+    Chair,
+    Bed,
+    Wardrobe,
+    Pillow,
+    /// For toys.
+    Chest,
+    /// Of a funfair, like the last two.
+    Stall,
+    Wheel,
+    Carousel,
+    /// Of rubber.
+    Boot,
+    Umbrella,
+    Plank,
 }
 
 /// What a kind is like when it is one metre high.
@@ -103,7 +118,7 @@ struct Traits {
 }
 
 impl ObjectKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 31] = [
         Self::Cube,
         Self::Tower,
         Self::Pencil,
@@ -123,6 +138,18 @@ impl ObjectKind {
         Self::Table,
         Self::Sofa,
         Self::Shelf,
+        Self::Desk,
+        Self::Chair,
+        Self::Bed,
+        Self::Wardrobe,
+        Self::Pillow,
+        Self::Chest,
+        Self::Stall,
+        Self::Wheel,
+        Self::Carousel,
+        Self::Boot,
+        Self::Umbrella,
+        Self::Plank,
     ];
 
     fn traits(self) -> Traits {
@@ -151,6 +178,18 @@ impl ObjectKind {
             Self::Table => traits([2.4, 3.1], Some([2.4, 3.1]), 9.0..=14.0),
             Self::Sofa => traits([1.3, 0.56], None, 26.0..=30.0),
             Self::Shelf => traits([0.22, 0.085], Some([0.22, 0.085]), 40.0..=66.0),
+            Self::Desk => traits([1.1, 0.52], Some([1.1, 0.52]), 24.0..=28.0),
+            Self::Chair => traits([0.24, 0.24], None, 28.0..=31.0),
+            Self::Bed => traits([0.58, 1.2], None, 26.0..=30.0),
+            Self::Wardrobe => traits([0.36, 0.17], Some([0.36, 0.17]), 58.0..=66.0),
+            Self::Pillow => traits([2.3, 1.6], Some([1.8, 1.1]), 3.6..=5.0),
+            Self::Chest => traits([0.95, 0.51], Some([0.95, 0.5]), 14.0..=18.0),
+            Self::Stall => traits([0.5, 0.375], None, 9.0..=14.0),
+            Self::Wheel => traits([0.46, 0.15], None, 24.0..=34.0),
+            Self::Carousel => traits([0.46, 0.46], None, 14.0..=24.0),
+            Self::Boot => traits([0.2, 0.36], None, 9.0..=12.0),
+            Self::Umbrella => traits([0.07, 0.054], None, 26.0..=30.0),
+            Self::Plank => traits([0.122, 0.022], None, 10.0..=20.0),
         }
     }
 
@@ -161,14 +200,22 @@ impl ObjectKind {
 
     /// Whether a wall of the road can stand on it.
     fn carries_walls(self) -> bool {
-        matches!(self, Self::Table)
+        matches!(self, Self::Table | Self::Desk)
     }
 
     /// Whether it looks as if it could have fallen there.
     fn may_lie(self) -> bool {
         matches!(
             self,
-            Self::Cube | Self::Pencil | Self::Cup | Self::Button | Self::Reel | Self::Packet
+            Self::Cube
+                | Self::Pencil
+                | Self::Cup
+                | Self::Button
+                | Self::Reel
+                | Self::Packet
+                | Self::Boot
+                | Self::Umbrella
+                | Self::Plank
         )
     }
 }
@@ -375,23 +422,27 @@ pub struct Brush<'a> {
 }
 
 impl Track {
-    /// Comes after everything that is built.
-    pub(crate) fn decorate(
-        &mut self,
-        interior: Option<Interior>,
-        objects: Vec<Objects>,
-        strokes: Vec<Stroke>,
-    ) -> Result<(), TrackError> {
+    /// Comes after the roads and what is built on them.
+    pub(crate) fn settle(&mut self, interior: Option<Interior>) -> Result<(), TrackError> {
         if let Some(interior) = interior {
             interior.check(self)?;
             self.interior = Some(interior);
         }
+        Ok(())
+    }
+
+    /// Comes after everything that is built.
+    pub(crate) fn decorate(
+        &mut self,
+        objects: Vec<Objects>,
+        strokes: Vec<Stroke>,
+    ) -> Result<(), TrackError> {
         for row in objects {
             for [x, z, turn, size] in row.at {
                 let at = Vec2::new(x, z);
                 let wrong = TrackError::Object(x, z);
                 let base = match row.on {
-                    Rest::Floor => FLOOR,
+                    Rest::Floor => self.ground(at),
                     Rest::Top => match self.top_under(at, f32::MAX) {
                         Some(top) => top,
                         None => return Err(wrong),
@@ -438,11 +489,13 @@ impl Track {
         tops.max_by(f32::total_cmp)
     }
 
-    /// The height of what is there below a road: a piece of furniture, or else the floor.
+    /// The height of what is there below a road: a piece of furniture, or else the ground.
     pub fn footing(&self, at: Vec2, below: f32) -> f32 {
+        let ground = self.ground(at);
+        let ground = if ground <= below { ground } else { FLOOR };
         let carries = |object: &&Object| object.kind.carries_walls() && object.holds(at);
         let tops = self.objects.iter().filter(carries).map(Object::top);
-        tops.filter(|top| *top <= below).fold(FLOOR, f32::max)
+        tops.filter(|top| *top <= below).fold(ground, f32::max)
     }
 
     /// What a brush would add. The same seed gives the same objects.
@@ -492,6 +545,7 @@ impl Track {
                     object.at = first.at + lots.around(away);
                 }
                 object.at = Vec2::new(tenth(object.at.x), tenth(object.at.y));
+                object.base = self.ground(object.at);
                 let room = object.room();
                 let mut others = self.objects.iter().chain(&laid);
                 let is_free = !others.any(|other| other.room().meets(&room))
@@ -521,7 +575,8 @@ impl Track {
             .interior
             .as_ref()
             .is_none_or(|interior| interior.holds(room.corners(), object.top()));
-        is_inside && !self.is_on_road(&room) && !self.is_in_wall(object, &room)
+        let is_in_steps = self.treads().any(|tread| tread.room().meets(&room));
+        is_inside && !is_in_steps && !self.is_on_road(&room) && !self.is_in_wall(object, &room)
     }
 
     fn is_on_road(&self, room: &Room) -> bool {

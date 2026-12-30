@@ -421,8 +421,17 @@ fn what_lies_on_its_side_is_long_and_low() {
 }
 
 #[test]
-fn no_two_objects_of_the_house_answer_each_other_across_the_road() {
-    let track = Track::parse(HOUSE).unwrap();
+fn no_two_objects_answer_each_other_across_the_road() {
+    for source in [
+        HOUSE,
+        include_str!("../../../tracks/coaster.toml"),
+        include_str!("../../../tracks/stairs.toml"),
+    ] {
+        check_mirrors(&Track::parse(source).unwrap());
+    }
+}
+
+fn check_mirrors(track: &Track) {
     let mut near = Vec::new();
     for object in track.objects() {
         let on_the_ground = |metre: &u32| {

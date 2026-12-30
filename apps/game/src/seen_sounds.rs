@@ -336,7 +336,12 @@ mod tests {
 
     /// Two karts on the grid of the house, once the race has started.
     fn race() -> Race {
-        let setup = Setup::new(HOUSE, GridSize::new(2).unwrap(), Tuning::default());
+        let setup = Setup::new(
+            HOUSE,
+            GridSize::new(2).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         let mut race = setup.unwrap().race();
         (0..400).for_each(|_| go(&mut race));
         race
@@ -573,7 +578,12 @@ mod tests {
     }
 
     fn setup_of_bots() -> Race {
-        let setup = Setup::new(HOUSE, GridSize::new(4).unwrap(), Tuning::default());
+        let setup = Setup::new(
+            HOUSE,
+            GridSize::new(4).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        );
         setup.unwrap().race()
     }
 
@@ -585,6 +595,7 @@ mod tests {
             grid: GridSize::new(3).unwrap().into(),
             first: 1,
             karts: 1,
+            items: sim::Items::PutAway,
         };
         Driving::live(&view, false).unwrap()
     }

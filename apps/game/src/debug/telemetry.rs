@@ -201,7 +201,13 @@ mod tests {
 
     fn timeline(karts: usize) -> Option<Timeline> {
         let house = include_str!("../../../../tracks/house.toml");
-        let setup = Setup::new(house, GridSize::new(karts)?, Tuning::default()).ok()?;
+        let setup = Setup::new(
+            house,
+            GridSize::new(karts)?,
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .ok()?;
         Some(Timeline::new(setup))
     }
 

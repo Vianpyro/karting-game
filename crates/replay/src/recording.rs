@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use input::DriveInput;
-use sim::{Event, Fingerprint, Grid, GridSize, KartId, Race, TICKS_PER_SECOND, Tuning};
+use sim::{Event, Fingerprint, Grid, GridSize, Items, KartId, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, TrackError};
 
 /// Half an hour. What comes after is raced but not recorded.
@@ -18,16 +18,35 @@ pub struct Setup {
     pub(crate) track: Arc<Track>,
     pub(crate) grid: Grid,
     tuning: Tuning,
+    items: Items,
 }
 
 impl Setup {
-    pub fn new(source: &str, grid: impl Into<Grid>, tuning: Tuning) -> Result<Self, TrackError> {
-        Ok(Self {
+    pub fn new(
+        source: &str,
+        grid: impl Into<Grid>,
+        tuning: Tuning,
+        items: Items,
+    ) -> Result<Self, TrackError> {
+        let track = Arc::new(Track::parse(source)?);
+        Ok(Self::on(track, source, grid, tuning, items))
+    }
+
+    /// On a track that was already read from `source`.
+    pub fn on(
+        track: Arc<Track>,
+        source: &str,
+        grid: impl Into<Grid>,
+        tuning: Tuning,
+        items: Items,
+    ) -> Self {
+        Self {
             source: source.into(),
-            track: Arc::new(Track::parse(source)?),
+            track,
             grid: grid.into(),
             tuning,
-        })
+            items,
+        }
     }
 
     pub fn source(&self) -> &str {
@@ -46,13 +65,22 @@ impl Setup {
         &self.grid
     }
 
+    pub fn items(&self) -> Items {
+        self.items
+    }
+
     pub fn tuning(&self) -> &Tuning {
         &self.tuning
     }
 
     /// At its start.
     pub fn race(&self) -> Race {
-        Race::new(self.track.clone(), self.grid.clone(), self.tuning)
+        Race::new(
+            self.track.clone(),
+            self.grid.clone(),
+            self.tuning,
+            self.items,
+        )
     }
 }
 

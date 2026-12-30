@@ -453,6 +453,7 @@ impl Station<'_, '_> {
             Order::Create => {
                 self.go(RoomRequest::Create);
                 self.table.govern(self.settings.governance);
+                self.table.deal(self.settings.items);
                 self.table.choose(&self.offer.cup().id);
             }
             Order::Enter(code) => self.go(RoomRequest::Join { code }),

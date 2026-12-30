@@ -3,7 +3,7 @@
 use bevy::prelude::Resource;
 use protocol::invitation::EntryRefusal;
 use serde::{Deserialize, Serialize};
-use sim::{Driver, Governance, LAPS, Quality, Readiness, Vehicle};
+use sim::{Driver, Governance, Items, LAPS, Quality, Readiness, Vehicle};
 use sound::Layer;
 use track::Name;
 
@@ -12,7 +12,7 @@ use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
     BackgroundSound, Detail, DiscordStatus, Headlights, InputDisplay, Moment, Preset, Previews,
-    Rate, Row, SeenSounds, SoundShapes, Theme,
+    Rate, Rays, Row, SeenSounds, SoundShapes, Theme,
 };
 use crate::versions::Late;
 
@@ -187,6 +187,8 @@ pub enum Cap {
     /// Change how a player accelerates, on each half of the keyboard and on a gamepad.
     E,
     RightCtrl,
+    /// Uses an item, as E and X do.
+    RightAlt,
     Y,
     /// Of the mouse, on what the hint is about.
     Click,
@@ -237,7 +239,7 @@ pub struct MenuTexts {
     /// The name of this language.
     pub language: &'static str,
     pub theme: fn(Theme) -> &'static str,
-    pub(crate) detail: fn(Detail) -> &'static str,
+    pub(crate) detail: fn(Detail, Rays) -> &'static str,
     pub(crate) headlights: fn(Headlights) -> &'static str,
     pub inputs: fn(InputDisplay) -> &'static str,
     pub seen_sounds: fn(SeenSounds) -> &'static str,
@@ -245,6 +247,7 @@ pub struct MenuTexts {
     pub previews: fn(Previews) -> &'static str,
     pub discord: fn(DiscordStatus) -> &'static str,
     pub governance: fn(Governance) -> &'static str,
+    pub items: fn(Items) -> &'static str,
     pub rate: fn(Rate) -> String,
     pub background_sound: fn(BackgroundSound) -> &'static str,
     pub system_card: &'static str,
@@ -433,6 +436,7 @@ static ENGLISH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Right Ctrl",
+            Cap::RightAlt => "Right Alt",
             Cap::Y => "Y",
             Cap::Click => "Click",
             Cap::Paste => PASTE,
@@ -486,6 +490,7 @@ static ENGLISH: Texts = Texts {
             Row::Previews => "Animated previews",
             Row::Discord => "Discord status",
             Row::Governance => "Who chooses the races",
+            Row::Items => "Item boxes",
             Row::Frames(Moment::Menus) => "Frames in the menus",
             Row::Frames(Moment::Race) => "Frames in a race",
             Row::Frames(Moment::Background) => "Frames in the background",
@@ -521,9 +526,12 @@ static ENGLISH: Texts = Texts {
             Theme::Light => "Light",
             Theme::Dark => "Dark",
         },
-        detail: |detail| match detail {
-            Detail::Full => "Real materials",
-            Detail::Plain => "Plain colours, faster",
+        detail: |detail, rays| match (detail, rays) {
+            // Kept from another graphics card.
+            (Detail::Full, _) | (Detail::Traced, Rays::Unable) => "Real materials",
+            (Detail::Traced, Rays::FromNextStart) => "Ray tracing, once the game restarts",
+            (Detail::Traced, Rays::Ready) => "Ray tracing, experimental",
+            (Detail::Plain, _) => "Plain colours, faster",
         },
         headlights: |headlights| match headlights {
             Headlights::Everywhere => "On everything",
@@ -555,6 +563,10 @@ static ENGLISH: Texts = Texts {
         governance: |governance| match governance {
             Governance::Together => "Everyone, by voting",
             Governance::Host => "The host",
+        },
+        items: |items| match items {
+            Items::Out => "On the tracks",
+            Items::PutAway => "Put away",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} per second", hertz.get()),
@@ -738,6 +750,7 @@ static FRENCH: Texts = Texts {
             Cap::Rt => "RT",
             Cap::E => "E",
             Cap::RightCtrl => "Ctrl droite",
+            Cap::RightAlt => "Alt droite",
             Cap::Y => "Y",
             Cap::Click => "Clic",
             Cap::Paste => PASTE,
@@ -791,6 +804,7 @@ static FRENCH: Texts = Texts {
             Row::Previews => "Aperçus animés",
             Row::Discord => "Statut Discord",
             Row::Governance => "Qui choisit les courses",
+            Row::Items => "Boîtes à objets",
             Row::Frames(Moment::Menus) => "Images dans les menus",
             Row::Frames(Moment::Race) => "Images en course",
             Row::Frames(Moment::Background) => "Images en arrière-plan",
@@ -826,9 +840,12 @@ static FRENCH: Texts = Texts {
             Theme::Light => "Clair",
             Theme::Dark => "Sombre",
         },
-        detail: |detail| match detail {
-            Detail::Full => "Vraies matières",
-            Detail::Plain => "Couleurs unies, plus rapide",
+        detail: |detail, rays| match (detail, rays) {
+            // Kept from another graphics card.
+            (Detail::Full, _) | (Detail::Traced, Rays::Unable) => "Vraies matières",
+            (Detail::Traced, Rays::FromNextStart) => "Ray tracing, au prochain lancement",
+            (Detail::Traced, Rays::Ready) => "Ray tracing, expérimental",
+            (Detail::Plain, _) => "Couleurs unies, plus rapide",
         },
         headlights: |headlights| match headlights {
             Headlights::Everywhere => "Sur tout",
@@ -860,6 +877,10 @@ static FRENCH: Texts = Texts {
         governance: |governance| match governance {
             Governance::Together => "Tous, en votant",
             Governance::Host => "L'hôte",
+        },
+        items: |items| match items {
+            Items::Out => "Sur les circuits",
+            Items::PutAway => "Rangées",
         },
         rate: |rate| match rate {
             Rate::Limited(hertz) => format!("{} par seconde", hertz.get()),

@@ -11,6 +11,7 @@ use crate::contact::collide;
 use crate::entrant::Grid;
 use crate::event::{Event, KartEvent};
 use crate::fingerprint::{Digest, Fingerprint};
+use crate::items::Items;
 use crate::kart::{Kart, Moment};
 use crate::snapshot::{Snapshot, SnapshotError};
 use crate::time::Tick;
@@ -77,18 +78,21 @@ impl KartId {
 
 #[derive(Clone, Debug)]
 pub struct Race {
-    track: Arc<Track>,
+    pub(crate) track: Arc<Track>,
     grid: Grid,
     /// Before the character of each vehicle.
     tuning: Tuning,
     /// What each kart drives with.
     suited: Vec<Tuning>,
-    tick: Tick,
+    pub(crate) tick: Tick,
     pub(crate) karts: Vec<Kart>,
+    items: Items,
+    /// When each box of the track is there again. Empty without items.
+    pub(crate) boxes: Vec<Tick>,
 }
 
 impl Race {
-    pub fn new(track: Arc<Track>, grid: impl Into<Grid>, tuning: Tuning) -> Self {
+    pub fn new(track: Arc<Track>, grid: impl Into<Grid>, tuning: Tuning, items: Items) -> Self {
         let grid = grid.into();
         let spots = track.grid();
         let karts = grid
@@ -96,6 +100,10 @@ impl Race {
             .iter()
             .map(|place| Kart::on_grid(&spots[*place], &track))
             .collect();
+        let boxes = match items {
+            Items::Out => vec![Tick::default(); track.item_boxes().len()],
+            Items::PutAway => Vec::new(),
+        };
         Self {
             track,
             suited: suited(&grid, &tuning),
@@ -103,6 +111,8 @@ impl Race {
             tuning,
             tick: Tick::default(),
             karts,
+            items,
+            boxes,
         }
     }
 
@@ -113,13 +123,14 @@ impl Race {
 
     /// As [`Self::again`], with other entrants.
     pub fn with(&self, grid: Grid) -> Self {
-        Self::new(self.track.clone(), grid, self.tuning)
+        Self::new(self.track.clone(), grid, self.tuning, self.items)
     }
 
     /// Asks for the input of each kart, then moves them all by one tick. A kart that has finished
     /// is not asked, and coasts.
     pub fn step(&mut self, mut input: impl FnMut(KartId) -> DriveInput) -> Vec<Event> {
         let mut events = Vec::new();
+        let mut thrown = Vec::with_capacity(self.karts.len());
         let now = self.tick;
         let moment = |id: KartId| Moment {
             track: &self.track,
@@ -134,6 +145,7 @@ impl Race {
                 Some(_) => DriveInput::default(),
                 None => input(id),
             };
+            thrown.push(input.item);
             kart.step(input, moment(id), &mut |event| {
                 events.push(Event::Kart(id, event));
             });
@@ -150,6 +162,7 @@ impl Race {
                 });
             }
         }
+        self.play_items(&thrown);
         self.tick.0 += 1;
         for (index, kart) in self.karts.iter_mut().enumerate() {
             if kart.finished.is_none() && kart.progress().laps >= LAPS {
@@ -205,14 +218,16 @@ impl Race {
         Snapshot {
             tick: self.tick,
             karts: self.karts.clone(),
+            boxes: self.boxes.clone(),
         }
     }
 
     /// Goes to the state of another copy of this race.
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<(), SnapshotError> {
-        snapshot.check(self.grid(), &self.track)?;
+        snapshot.check(self.grid(), self.boxes.len(), &self.track)?;
         self.tick = snapshot.tick;
         self.karts.clone_from(&snapshot.karts);
+        self.boxes.clone_from(&snapshot.boxes);
         Ok(())
     }
 
@@ -238,6 +253,10 @@ impl Race {
             self.chassis_of(id),
             self.tuning_of(id),
         )
+    }
+
+    pub fn items(&self) -> Items {
+        self.items
     }
 
     pub fn grid(&self) -> GridSize {
@@ -276,6 +295,7 @@ impl Race {
         for kart in &self.karts {
             kart.digest(&mut digest);
         }
+        self.boxes.iter().for_each(|back| digest.word(back.0));
         digest.finish()
     }
 

@@ -9,7 +9,7 @@ use std::mem;
 use std::ops::Range;
 
 use sim::{
-    Entrant, Event, Governance, Grid, GridSize, KartId, Player, Race, Readiness, Stance,
+    Entrant, Event, Governance, Grid, GridSize, Items, KartId, Player, Race, Readiness, Stance,
     TICKS_PER_SECOND, Tick, Tuning,
 };
 use thiserror::Error;
@@ -118,6 +118,7 @@ pub struct Terms {
     /// How many karts race at least. Bots drive those that no player has.
     pub grid: GridSize,
     pub governance: Governance,
+    pub items: Items,
 }
 
 #[derive(Debug)]
@@ -131,6 +132,7 @@ pub struct Session {
     /// How many karts race at least. Bots drive those that no player has.
     grid: GridSize,
     governance: Governance,
+    items: Items,
     stage: Stage,
     wait: Wait,
     lots: Lots,
@@ -200,6 +202,7 @@ impl Session {
             next: 0,
             grid: GridSize::FULL,
             governance: Governance::default(),
+            items: Items::default(),
             stage: Stage::Lobby,
             wait: Wait::Gathering,
             lots,
@@ -219,6 +222,7 @@ impl Session {
             course: courses.find(&terms.cup)?.clone(),
             grid: terms.grid,
             governance: terms.governance,
+            items: terms.items,
             ..Self::new(courses, lots)
         };
         let expected = (0..stations.min(MAX_STATIONS)).map(|_| {
@@ -239,6 +243,7 @@ impl Session {
             cup: self.course.cup.clone(),
             grid: self.grid(),
             governance: self.governance,
+            items: self.items,
         }
     }
 
@@ -249,6 +254,10 @@ impl Session {
 
     pub fn governance(&self) -> Governance {
         self.governance
+    }
+
+    pub fn items(&self) -> Items {
+        self.items
     }
 
     pub fn stage(&self) -> &Stage {
@@ -414,6 +423,14 @@ impl Session {
         Ok(())
     }
 
+    /// Chooses whether the next races have items.
+    pub fn deal(&mut self, by: StationId, items: Items) -> Result<(), Refusal> {
+        self.check_undrawn()?;
+        self.check_host(by)?;
+        self.items = items;
+        Ok(())
+    }
+
     /// The karts of the next race. There are never fewer than players.
     pub fn grid(&self) -> GridSize {
         // Both kinds of start seat as many people.
@@ -537,7 +554,12 @@ impl Session {
         let seats = line_up.into_iter();
         self.stage = Stage::Race(Box::new(Racing {
             course: self.course.clone(),
-            race: Race::new(self.course.track.clone(), grid, Tuning::default()),
+            race: Race::new(
+                self.course.track.clone(),
+                grid,
+                Tuning::default(),
+                self.items,
+            ),
             seats: seats
                 .map(|(station, karts)| Seats { station, karts })
                 .collect(),

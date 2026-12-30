@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let track = Arc::new(Track::parse(HOUSE)?);
     let grid = GridSize::new(KARTS.into()).ok_or("ten karts fit")?;
 
-    let mut race = Race::new(track.clone(), grid, Tuning::default());
+    let mut race = Race::new(track.clone(), grid, Tuning::default(), sim::Items::PutAway);
     let mut costs = Vec::with_capacity(ticks);
     for tick in 0..ticks {
         let start = Instant::now();
@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     show("one tick of ten karts", costs);
 
-    let mut race = Race::new(track.clone(), grid, Tuning::default());
+    let mut race = Race::new(track.clone(), grid, Tuning::default(), sim::Items::PutAway);
     let mut costs = Vec::with_capacity(ticks);
     for _ in 0..ticks {
         let start = Instant::now();
@@ -84,7 +84,12 @@ fn replays(players: u8, track: &Arc<Track>) -> Result<Vec<Duration>, Box<dyn Err
     let Some(StageView::Race(view)) = room.view(station).map(|view| view.stage) else {
         return Err("the race is on".into());
     };
-    let race = Race::new(track.clone(), view.grid, Tuning::default());
+    let race = Race::new(
+        track.clone(),
+        view.grid,
+        Tuning::default(),
+        sim::Items::PutAway,
+    );
     let mut prediction = Prediction::new(view.id, race, 0..players.into());
     let mut costs = Vec::with_capacity(ticks);
     for tick in 0..ticks {

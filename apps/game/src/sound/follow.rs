@@ -9,9 +9,9 @@ use std::ops::Range;
 
 use bevy::prelude::*;
 use input::{DriveInput, Pedal};
-use sim::{Boost, Kart as Racer, KartId, LAPS, Motion, Race};
+use sim::{Bag, Boost, Kart as Racer, KartId, LAPS, Motion, Race, Slot, Tick};
 use sound::{
-    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Listener, Place, ROAD, Whereabouts, Whose,
+    Cue, Effect, Finish, GRAVEL, Hum, KARTS, Kart, Listener, Place, ROAD, Trick, Whereabouts, Whose,
 };
 
 use crate::race::Driving;
@@ -36,6 +36,7 @@ enum Noise {
     Landing(usize),
     Fall(usize),
     Contact(usize, usize),
+    Trick(usize, Trick),
 }
 
 /// How far a kart is in the race. A later stage is greater.
@@ -81,6 +82,7 @@ fn finish(ahead: usize, karts: usize) -> Finish {
 struct Seen {
     motion: Motion,
     boost: f32,
+    bag: Bag,
     /// The furthest one, so that a correction or a kart that turns back does not repeat it.
     stage: Stage,
 }
@@ -133,7 +135,9 @@ impl Follower {
                     .then(|| stage.effect(id, race))
                     .flatten();
                 stage = stage.max(before.stage);
+                let tricks = self.tricks(id.index(), &before, kart, race.tick());
                 let effects = moved.into_iter().chain(boosted).chain(arrived);
+                let effects = effects.chain(tricks);
                 cues.extend(effects.map(|effect| Cue {
                     kart: Some(id.index()),
                     effect,
@@ -142,6 +146,7 @@ impl Follower {
             seen.push(Seen {
                 motion: kart.motion(),
                 boost,
+                bag: kart.bag,
                 stage,
             });
         }
@@ -185,6 +190,41 @@ impl Follower {
             (Airborne { .. }, _) => self.is_new(Noise::Landing(kart)).then_some(Effect::Landing),
             _ => None,
         }
+    }
+
+    fn tricks(&mut self, kart: usize, before: &Seen, now: &Racer, tick: Tick) -> Vec<Effect> {
+        let (old, new) = (before.bag, now.bag);
+        let is_ours = self.views.contains(&kart);
+        let is_drawn = matches!(
+            (old.slot, new.slot),
+            (Slot::Drawing { .. }, Slot::Holding(_))
+        );
+        let was_opened = old.slot == Slot::Empty && matches!(new.slot, Slot::Drawing { .. });
+        let is_spun = |motion| matches!(motion, Motion::SpunOut { .. });
+        // One that ends by itself pops too.
+        let had_bubble = tick < old.bubble_until.next().next();
+        let tricks = [
+            (Trick::Opened, was_opened),
+            (Trick::Drawn, is_drawn && is_ours),
+            (
+                Trick::Thrown,
+                new.brick
+                    .is_some_and(|new| old.brick.is_none_or(|old| old.lands != new.lands)),
+            ),
+            (
+                Trick::Blown,
+                !(tick < old.bubble_until) && now.has_bubble(tick),
+            ),
+            (Trick::Popped, had_bubble && !now.has_bubble(tick)),
+            (
+                Trick::SpunOut,
+                !is_spun(before.motion) && is_spun(now.motion()),
+            ),
+        ];
+        let heard = tricks
+            .into_iter()
+            .filter(|(trick, happens)| *happens && self.is_new(Noise::Trick(kart, *trick)));
+        heard.map(|(trick, _)| Effect::Trick(trick)).collect()
     }
 
     fn has_waited(&self, noise: Noise) -> bool {
@@ -378,14 +418,20 @@ mod tests {
     use input::{DriveInput, Steer};
     use protocol::{race::RaceId, room::RaceView};
     use replay::{Setup, Timeline};
-    use sim::{GridSize, Tuning};
+    use sim::{GridSize, TICKS_PER_SECOND, Tuning};
 
     use super::*;
 
     const HOUSE: &str = include_str!("../../../../tracks/house.toml");
 
     fn setup(karts: usize) -> Setup {
-        Setup::new(HOUSE, GridSize::new(karts).unwrap(), Tuning::default()).unwrap()
+        Setup::new(
+            HOUSE,
+            GridSize::new(karts).unwrap(),
+            Tuning::default(),
+            sim::Items::PutAway,
+        )
+        .unwrap()
     }
 
     fn first() -> KartId {
@@ -424,6 +470,57 @@ mod tests {
     fn falls(heard: &[(u32, Effect)]) -> usize {
         let falls = heard.iter().filter(|(_, e)| *e == Effect::Fall);
         falls.count()
+    }
+
+    #[test]
+    fn what_comes_out_of_a_box_is_heard_once() {
+        let later = |tick: Tick, seconds| Tick::new(tick.count() + seconds * TICKS_PER_SECOND);
+        let grid = GridSize::new(2).unwrap();
+        let setup = Setup::new(HOUSE, grid, Tuning::default(), sim::Items::Out).unwrap();
+        let mut race = setup.race();
+        let mut follower = Follower {
+            views: 0..1,
+            ..Follower::default()
+        };
+        heard(&mut race, &mut follower, 480, AWAY);
+        let mut with = |change: &dyn Fn(&mut Racer, Tick)| {
+            let mut snapshot = race.snapshot();
+            let mut listen = |snapshot: &mut sim::Snapshot| {
+                snapshot.tick = Tick::new(snapshot.tick.count() + 1);
+                race.restore(snapshot).unwrap();
+                effects(follower.follow(&race, std::iter::empty()))
+            };
+            for kart in &mut snapshot.karts {
+                kart.bag = Bag::default();
+                kart.motion = Motion::Rolling;
+            }
+            listen(&mut snapshot);
+            let now = snapshot.tick;
+            change(&mut snapshot.karts[0], now);
+            let told = listen(&mut snapshot);
+            assert_eq!(listen(&mut snapshot), []);
+            told
+        };
+        let opened = with(&|kart, now| {
+            let until = later(now, 1);
+            kart.bag.slot = Slot::Drawing { until };
+        });
+        assert_eq!(opened, [Effect::Trick(Trick::Opened)]);
+        let blown = with(&|kart, now| kart.bag.bubble_until = later(now, 5));
+        assert_eq!(blown, [Effect::Trick(Trick::Blown)]);
+        let spun_out = with(&|kart, now| {
+            let until = later(now, 1);
+            kart.motion = Motion::SpunOut { until };
+        });
+        assert_eq!(spun_out, [Effect::Trick(Trick::SpunOut)]);
+        let thrown = with(&|kart, now| {
+            kart.bag.brick = Some(sim::Brick {
+                spot: kart.progress.spot(),
+                offset: 0.0,
+                lands: now,
+            });
+        });
+        assert_eq!(thrown, [Effect::Trick(Trick::Thrown)]);
     }
 
     #[test]
@@ -681,6 +778,7 @@ mod tests {
             grid: GridSize::new(3).unwrap().into(),
             first: 1,
             karts: 1,
+            items: sim::Items::PutAway,
         };
         let driving = Driving::live(&view, false).unwrap();
         let camera = Transform::from_xyz(3.0, 40.0, 5.0);
@@ -706,6 +804,7 @@ mod tests {
             grid: GridSize::new(3).unwrap().into(),
             first: 0,
             karts: 1,
+            items: sim::Items::PutAway,
         };
         let driving = Driving::live(&view, false).unwrap();
         let race = driving.race();
@@ -746,6 +845,7 @@ mod tests {
             grid: GridSize::new(5).unwrap().into(),
             first: 1,
             karts: 2,
+            items: sim::Items::PutAway,
         };
         let driving = Driving::live(&view, false).unwrap();
         let bodies: Vec<_> = driving
