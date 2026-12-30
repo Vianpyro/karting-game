@@ -34,7 +34,7 @@ exclude_re = [
   # Any large angle between two rays spreads them.
   "replace \\* with \\+ in dome",
   # What the toys look like is judged by eye. Their size is tested.
-  "in (parts|cube|book|cup|button)$",
+  'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|Draw::paint)$',
   # Any other draw would do.
   "replace [-+*/^>|&]+ with .* in Lots::",
   # They depend on the computer. The browser tests connect through them.
