@@ -21,7 +21,9 @@ import bevy_render::view::View;
 /// Pictures that are remembered at most.
 const LONGEST: f32 = 48.0;
 /// Light brighter than this is a grain more than a lamp.
-const DAZZLING: f32 = 12.0;
+const DAZZLING: f32 = 40.0;
+/// The brightest that a lamp looks.
+const GLARE: f32 = 3.0;
 const WEIGHTS = array<f32, 3>(0.375, 0.25, 0.0625);
 
 fn size() -> vec2<i32> { return vec2<i32>(textureDimensions(surfaces)); }
@@ -57,6 +59,13 @@ fn unpacked(flat: vec2<f32>) -> vec3<f32> {
     return normalize(way);
 }
 
+/// The light that a surface got in this picture, without its colour.
+fn arrived(at: vec2<i32>) -> vec3<f32> {
+    if any(shine(at) > vec3(0.0)) { return vec3(0.0); }
+    let got = max(textureLoad(raw, at, 0).rgb, vec3(0.0)) / paint(at);
+    return got * min(1.0, DAZZLING / max(brightness(got), 1e-4));
+}
+
 /// Adds the new light to what is remembered of the same place.
 @compute @workgroup_size(8, 8)
 fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -69,9 +78,7 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let N = normal(at);
-    var new_light = max(textureLoad(raw, at, 0).rgb - shine(at), vec3(0.0)) / paint(at);
-    let bright = brightness(new_light);
-    new_light *= min(1.0, DAZZLING / max(bright, 1e-4));
+    let new_light = arrived(at);
     let square = brightness(new_light) * brightness(new_light);
 
     let motion = textureLoad(motions, at, 0).rg * vec2<f32>(size());
@@ -98,6 +105,26 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
     if total > 0.01 {
         known /= total;
         length = min(known.a + 1.0, LONGEST);
+        // A shadow that moves leaves a trail unless the memory stays near what is seen around.
+        var mean = vec3(0.0);
+        var squares = vec3(0.0);
+        var count = 0.0;
+        for (var y = -3; y <= 3; y++) {
+            for (var x = -3; x <= 3; x++) {
+                let near = at + vec2(x, y);
+                if any(near < vec2(0)) || any(near >= size()) || dot(normal(near), N) < 0.85 { continue; }
+                let seen = arrived(near);
+                mean += seen;
+                squares += seen * seen;
+                count += 1.0;
+            }
+        }
+        mean /= count;
+        let spread = sqrt(max(squares / count - mean * mean, vec3(0.0)));
+        let kept = clamp(known.rgb, mean - spread, mean + spread);
+        let moved = abs(brightness(kept) - brightness(known.rgb)) / max(brightness(known.rgb), 0.01);
+        length = max(1.0, length * (1.0 - saturate(moved)));
+        known = vec4(kept, known.a);
     }
     let fresh = 1.0 / length;
     textureStore(out, at, vec4(mix(known.rgb, new_light, fresh), length));
@@ -207,7 +234,12 @@ fn color(at: vec2<i32>) -> vec3<f32> {
     if textureLoad(depths, at, 0) == 0.0 {
         return textureLoad(raw, at, 0).rgb;
     }
-    return shown(textureLoad(light, at, 0).rgb * paint(at) + shine(at));
+    let shining = shine(at);
+    if any(shining > vec3(0.0)) {
+        // A lamp lights more than the picture can show.
+        return shown(shining * min(1.0, GLARE / brightness(shining)));
+    }
+    return shown(textureLoad(light, at, 0).rgb * paint(at));
 }
 
 /// Puts the colours back, then mixes the last pictures, each drawn from a slightly different place.

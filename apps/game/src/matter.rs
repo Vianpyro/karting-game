@@ -56,7 +56,7 @@ struct Grain {
 }
 
 impl Matter {
-    const GRAINED: [Self; 12] = [
+    pub(crate) const GRAINED: [Self; 12] = [
         Self::Wood,
         Self::Felt,
         Self::Lacquer,
@@ -171,7 +171,8 @@ impl Matter {
         grain
     }
 
-    fn layer(self, side: usize) -> Vec<u8> {
+    /// The pixels of its texture, then of each smaller copy.
+    pub(crate) fn layer(self, side: usize) -> Vec<u8> {
         bake(side, self.metres(), |at| self.grain(at))
     }
 }
@@ -270,6 +271,18 @@ impl Texel {
     }
 }
 
+pub(crate) fn sampler() -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 4,
+        ..default()
+    }
+}
+
 /// Holds every layer, but nothing yet in them.
 fn blank(side: usize) -> Image {
     Image {
@@ -292,15 +305,7 @@ fn blank(side: usize) -> Image {
             dimension: Some(TextureViewDimension::D2Array),
             ..default()
         }),
-        sampler: ImageSampler::Descriptor(ImageSamplerDescriptor {
-            address_mode_u: ImageAddressMode::Repeat,
-            address_mode_v: ImageAddressMode::Repeat,
-            mag_filter: ImageFilterMode::Linear,
-            min_filter: ImageFilterMode::Linear,
-            mipmap_filter: ImageFilterMode::Linear,
-            anisotropy_clamp: 4,
-            ..default()
-        }),
+        sampler: ImageSampler::Descriptor(sampler()),
         asset_usage: RenderAssetUsages::RENDER_WORLD,
         ..default()
     }

@@ -87,13 +87,11 @@ fn main() {
     let mut cuts = Vec::new();
     let mut passes = None;
     let mut held = None;
-    #[cfg(feature = "raytracing")]
-    let mut rays = false;
     let mut settings = Settings::default();
     for option in options {
         match option.as_str() {
             #[cfg(feature = "raytracing")]
-            "rays" => rays = true,
+            "rays" => settings.detail = Detail::Traced,
             "no-msaa" => cuts.push(Cut::Msaa),
             "passes" => passes = Some(Passes::default()),
             "standings" => held = Some(GamepadButton::North),
@@ -161,9 +159,7 @@ fn main() {
     );
 
     #[cfg(feature = "raytracing")]
-    if rays {
-        app.add_plugins(game::rays::plugin);
-    }
+    app.add_plugins(game::rays::plugin);
     if let Some(profile) = profile {
         app.world_mut()
             .resource_mut::<Preferences>()

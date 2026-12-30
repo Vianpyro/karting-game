@@ -1,6 +1,7 @@
 //! Takes the grain out of a picture lit by rays, then gives it the colours of the game.
 
 use bevy::asset::{AssetServer, embedded_asset, load_embedded_asset};
+use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::diagnostic::FrameCount;
@@ -50,7 +51,14 @@ pub(super) fn plugin(app: &mut App) {
                 keep.in_set(RenderSystems::PrepareResources),
             ),
         )
-        .add_systems(Core3d, develop.in_set(Core3dSystems::EarlyPostProcess));
+        .add_systems(
+            Core3d,
+            // What is seen through comes after, as it has no surface that the filter knows.
+            develop
+                .after(main_opaque_pass_3d)
+                .before(main_transparent_pass_3d)
+                .in_set(Core3dSystems::MainPass),
+        );
 }
 
 #[derive(Resource)]

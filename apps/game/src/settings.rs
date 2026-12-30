@@ -219,7 +219,7 @@ impl Settings {
         match row {
             Row::Language => self.language = Some(self.language().next()),
             Row::Theme => self.theme = Some(self.theme().other()),
-            Row::Detail => self.detail = self.detail.other(),
+            Row::Detail => self.detail = turned(Detail::ALL, self.detail, by),
             Row::Headlights => self.headlights = turned(&Headlights::ALL, self.headlights, by),
             Row::Inputs => self.inputs = self.inputs.other(),
             Row::SeenSounds => self.seen_sounds = turned(&SeenSounds::ALL, self.seen_sounds, by),

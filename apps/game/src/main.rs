@@ -66,6 +66,8 @@ fn main() -> AppExit {
         debug::plugin,
     ))
     .add_systems(Update, toggle_fullscreen);
+    #[cfg(feature = "raytracing")]
+    app.add_plugins(game::rays::plugin);
     let card = app.world().resource::<Settings>().card.clone();
     app.insert_resource(Output::open(card.as_ref()));
     let chosen = std::env::var("KARTING_SERVER").ok();

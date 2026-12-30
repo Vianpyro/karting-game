@@ -9,35 +9,55 @@ use bevy::camera::{CameraMainTextureUsages, Exposure, Hdr};
 use bevy::light::EnvironmentMapLight;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
+use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
     TextureViewDimension,
 };
+use bevy::render::renderer::RenderDevice;
 use bevy::solari::prelude::{RaytracingMesh3d, SolariLighting, SolariPlugins};
 
 use crate::direct::Direct;
-use crate::dress::dress;
+use crate::dress::{BULB, HEADLIGHT, dress};
 use crate::matter::Matter;
-use crate::settings::Settings;
+use crate::settings::{Detail, Settings};
 use crate::sunlight::Toy;
-use crate::views::View;
+use crate::views::{View, layer_of};
 
 /// Far from those of the views.
 const LAYER: usize = 40;
 const SKY: usize = 8;
 
 mod develop;
+mod grains;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((SolariPlugins, develop::plugin))
+    app.add_plugins((SolariPlugins, develop::plugin, grains::plugin))
         .init_resource::<Twins>()
-        .add_systems(Update, (light, equip))
+        .add_systems(
+            Update,
+            (
+                (light, equip).run_if(are_on),
+                undo.run_if(condition_changed_to(false, are_on)),
+                forget,
+            ),
+        )
         .add_systems(
             PostUpdate,
-            (twin, show)
+            (twin, flare, show)
                 .chain()
+                .run_if(are_on)
                 .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         );
+}
+
+/// Whether the player asks for rays, on a graphics card that traces them.
+fn are_on(settings: Res<Settings>, device: Option<Res<RenderDevice>>) -> bool {
+    settings.detail == Detail::Traced
+        && device.is_some_and(|it| {
+            it.features()
+                .contains(SolariPlugins::required_wgpu_features())
+        })
 }
 
 /// A colour and a material.
@@ -47,14 +67,43 @@ type Key = ([u32; 3], u32);
 struct Twins {
     meshes: HashMap<AssetId<Mesh>, Vec<(Key, Handle<Mesh>)>>,
     materials: HashMap<Key, Handle<StandardMaterial>>,
+    /// Those of each material, once they are made.
+    grains: HashMap<u32, [Handle<Image>; 3]>,
 }
+
+impl Twins {
+    fn put_on(&self, matter: u32, material: &mut StandardMaterial) {
+        let Some([tones, normals, roughness]) = self.grains.get(&matter) else {
+            return;
+        };
+        material.base_color = Color::from(material.base_color.to_linear() * 2.0).with_alpha(1.0);
+        material.base_color_texture = Some(tones.clone());
+        material.normal_map_texture = Some(normals.clone());
+        material.metallic_roughness_texture = Some(roughness.clone());
+        (material.perceptual_roughness, material.metallic) = (1.0, 1.0);
+    }
+}
+
+/// Drawn with the materials of Bevy in place of its parent.
+#[derive(Component)]
+struct Twin;
 
 /// Has its twins.
 #[derive(Component)]
 struct Twinned;
 
+/// What the rays meet, unless it is hidden.
 #[derive(Component)]
-struct Twin(Handle<Mesh>);
+struct Traced(Handle<Mesh>);
+
+/// How much more a lamp lights than its colour tells, to give as much as those of the game.
+fn power(color: LinearRgba) -> f32 {
+    match Color::from(color) {
+        BULB => 14.0,
+        HEADLIGHT => 40.0,
+        _ => 1.0,
+    }
+}
 
 fn standard((color, matter): Key) -> StandardMaterial {
     let [red, green, blue] = color.map(f32::from_bits);
@@ -62,7 +111,7 @@ fn standard((color, matter): Key) -> StandardMaterial {
     if matter == Matter::Bulb as u32 {
         return StandardMaterial {
             base_color: Color::BLACK,
-            emissive: color,
+            emissive: color * power(color),
             ..default()
         };
     }
@@ -75,6 +124,9 @@ fn standard((color, matter): Key) -> StandardMaterial {
     StandardMaterial {
         base_color: color.into(),
         perceptual_roughness: roughness,
+        // The road is seen from below too.
+        double_sided: true,
+        cull_mode: None,
         metallic: if matter == Matter::Metal as u32 {
             1.0
         } else {
@@ -82,6 +134,16 @@ fn standard((color, matter): Key) -> StandardMaterial {
         },
         ..default()
     }
+}
+
+/// Where the texture goes across a triangle, and on which side of it is up.
+fn tangent([a, b, c]: [Vec3; 3], [u, v, w]: [Vec2; 3]) -> Vec4 {
+    let (along, aside) = (b - a, c - a);
+    let (first, second) = (v - u, w - u);
+    let area = first.perp_dot(second);
+    let across = (along * second.y - aside * first.y) * area.signum();
+    // Its bitangent is the other way on a texture seen in a mirror.
+    across.extend(if area < 0.0 { -1.0 } else { 1.0 })
 }
 
 /// A mesh for each colour, since rays know the materials but not the colours of the vertices.
@@ -128,7 +190,25 @@ fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
             Mesh::ATTRIBUTE_UV_0,
             corners.iter().map(|at| uvs[*at]).collect::<Vec<_>>(),
         )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; count])
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_TANGENT,
+            corners
+                .chunks_exact(3)
+                .flat_map(|corners| {
+                    let [a, b, c] = [0, 1, 2].map(|n| Vec3::from(positions[corners[n]]));
+                    let [u, v, w] = [0, 1, 2].map(|n| Vec2::from(uvs[corners[n]]));
+                    let way = tangent([a, b, c], [u, v, w]);
+                    [0, 1, 2].map(|n| {
+                        let normal = Vec3::from(normals[corners[n]]);
+                        let flat = way
+                            .truncate()
+                            .reject_from(normal)
+                            .normalize_or(normal.any_orthonormal_vector());
+                        flat.extend(way.w).to_array()
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
         .with_inserted_indices(Indices::U32((0..count as u32).collect()))
     };
     parts
@@ -156,7 +236,6 @@ fn twin(
             let Some(parts) = meshes.get(id).map(split) else {
                 continue;
             };
-            info!("a twin of {} parts", parts.len());
             let parts = parts
                 .into_iter()
                 .map(|(key, part)| (key, meshes.add(part)))
@@ -164,31 +243,138 @@ fn twin(
             twins.meshes.insert(id, parts);
         }
         commands.entity(entity).insert(Twinned);
-        for (key, part) in &twins.meshes[&id] {
-            let paint = twins
-                .materials
-                .entry(*key)
-                .or_insert_with(|| materials.add(standard(*key)));
+        let parts = twins.meshes[&id].clone();
+        for (key, part) in &parts {
+            let paint = match twins.materials.get(key) {
+                Some(paint) => paint.clone(),
+                None => {
+                    let mut paint = standard(*key);
+                    twins.put_on(key.1, &mut paint);
+                    let paint = materials.add(paint);
+                    twins.materials.insert(*key, paint.clone());
+                    paint
+                }
+            };
             commands.spawn((
                 ChildOf(entity),
-                Twin(part.clone()),
+                Twin,
+                Traced(part.clone()),
                 Mesh3d(part.clone()),
-                MeshMaterial3d(paint.clone()),
+                MeshMaterial3d(paint),
                 RenderLayers::layer(LAYER),
             ));
         }
     }
 }
 
+/// Flames and sparks already have a material of Bevy, and give light too.
+fn flare(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    painted: Query<
+        (
+            Entity,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+            Has<Traced>,
+        ),
+        (
+            Without<Twin>,
+            Or<(Changed<MeshMaterial3d<StandardMaterial>>, Without<Traced>)>,
+        ),
+    >,
+) {
+    /// How much more they light than their colour tells.
+    const POWER: f32 = 6.0;
+    for (entity, mesh, material, is_ready) in &painted {
+        let Some(color) = materials
+            .get(material)
+            .map(|it| (it.base_color, it.emissive))
+        else {
+            continue;
+        };
+        if color.1 == LinearRgba::BLACK
+            && let Some(mut material) = materials.get_mut(material)
+        {
+            material.emissive = color.0.to_linear() * POWER;
+        }
+        if is_ready {
+            continue;
+        }
+        if let Some(mut mesh) = meshes.get_mut(mesh)
+            && !mesh.contains_attribute(Mesh::ATTRIBUTE_TANGENT)
+        {
+            let count = mesh.count_vertices();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; count]);
+            let order: Vec<u32> = match mesh.indices() {
+                Some(indices) => indices.iter().map(|at| at as u32).collect(),
+                None => (0..count as u32).collect(),
+            };
+            mesh.insert_indices(Indices::U32(order));
+        }
+        commands.entity(entity).insert((
+            Traced(mesh.0.clone()),
+            RenderLayers::from_layers(&[0, LAYER]),
+        ));
+    }
+}
+
+/// Lets go of the twins of what is gone.
+fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
+    for event in gone.read() {
+        if let AssetEvent::Removed { id } = event {
+            twins.meshes.remove(id);
+        }
+    }
+}
+
+/// Back to the light of everyone, in the middle of a race too.
+fn undo(
+    mut commands: Commands,
+    mut twins: ResMut<Twins>,
+    lit: Query<(Entity, &View), With<SolariLighting>>,
+    added: Query<Entity, Or<(With<Twin>, With<Sun>)>>,
+    twinned: Query<Entity, With<Twinned>>,
+    flares: Query<Entity, (With<Traced>, Without<Twin>)>,
+) {
+    for (camera, view) in &lit {
+        commands
+            .entity(camera)
+            .remove_with_requires::<SolariLighting>()
+            .remove::<(develop::Developed, TemporalJitter, EnvironmentMapLight)>()
+            .insert((
+                Direct,
+                Msaa::Sample4,
+                CameraMainTextureUsages::default(),
+                Exposure::default(),
+                RenderLayers::from_layers(&[0, layer_of(view.rank)]),
+            ));
+    }
+    added.iter().for_each(|it| commands.entity(it).despawn());
+    for entity in &twinned {
+        commands.entity(entity).remove::<Twinned>();
+    }
+    for entity in &flares {
+        commands
+            .entity(entity)
+            .remove::<(Traced, RaytracingMesh3d, RenderLayers)>();
+    }
+    twins.meshes.clear();
+}
+
 /// Rays meet what is hidden too, unless it leaves their world.
 fn show(
     mut commands: Commands,
-    changed: Query<(Entity, &Twin, &InheritedVisibility), Changed<InheritedVisibility>>,
+    changed: Query<
+        (Entity, &Traced, &InheritedVisibility),
+        Or<(Added<Traced>, Changed<InheritedVisibility>)>,
+    >,
 ) {
-    for (entity, twin, visible) in &changed {
+    for (entity, traced, visible) in &changed {
         let mut entity = commands.entity(entity);
         if visible.get() {
-            entity.insert(RaytracingMesh3d(twin.0.clone()));
+            entity.insert(RaytracingMesh3d(traced.0.clone()));
         } else {
             entity.remove::<RaytracingMesh3d>();
         }
@@ -278,17 +464,26 @@ fn equip(
     mut commands: Commands,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
-    cameras: Query<Entity, Added<View>>,
+    twins: Res<Twins>,
+    loom: Option<Res<grains::Loom>>,
+    cameras: Query<(Entity, &View), Without<SolariLighting>>,
 ) {
-    for camera in &cameras {
+    if !cameras.is_empty() && twins.grains.is_empty() && loom.is_none() {
+        grains::start(&mut commands);
+    }
+    for (camera, view) in &cameras {
         let sky = images.add(sky(&settings));
         commands.entity(camera).remove::<Direct>().insert((
             Hdr,
             Msaa::Off,
             CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
-            SolariLighting::default(),
+            SolariLighting {
+                // Finds the few lamps that matter among thousands.
+                restir: true,
+                ..default()
+            },
             develop::Developed,
-            RenderLayers::layer(LAYER),
+            RenderLayers::from_layers(&[LAYER, layer_of(view.rank)]),
             // Light goes through as it is.
             Exposure {
                 ev100: -(1.2_f32.log2()),

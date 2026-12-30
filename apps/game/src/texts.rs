@@ -518,6 +518,7 @@ static ENGLISH: Texts = Texts {
         },
         detail: |detail| match detail {
             Detail::Full => "Real materials",
+            Detail::Traced => "Real materials and light, experimental",
             Detail::Plain => "Plain colours, faster",
         },
         headlights: |headlights| match headlights {
@@ -822,6 +823,7 @@ static FRENCH: Texts = Texts {
         },
         detail: |detail| match detail {
             Detail::Full => "Vraies matières",
+            Detail::Traced => "Vraies matières et lumière, à l’essai",
             Detail::Plain => "Couleurs unies, plus rapide",
         },
         headlights: |headlights| match headlights {
