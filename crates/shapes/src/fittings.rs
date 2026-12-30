@@ -10,7 +10,7 @@ use track::{
 };
 
 use crate::objects::{Form, Part, Stuff, UPRIGHT, Workbench};
-use crate::{SLAB, pieces, stepped};
+use crate::{SLAB, pieces, stepped, upright};
 
 /// Of wood painted white.
 const WHITE: Stuff = Stuff::Lacquer(Paint::Cream);
@@ -219,29 +219,32 @@ fn carton(road: &[Sample]) -> Vec<Part> {
 
 /// A lid, and a monster above each way in.
 fn shoe_box(road: &[Sample]) -> Vec<Part> {
-    /// No lower than the roof, which it would show through.
-    const RIM: f32 = SLAB;
-    const LID: Stuff = Stuff::Card(Paint::Orange);
-    let mut parts = Vec::new();
-    for piece in stepped(pieces(road)) {
-        let side = piece.half.x + TUNNEL_SIDE / 2.0 + 0.45;
-        let top = HEADROOM + 1.5 * SLAB;
-        let mut lay = |middle: Vec3, half: Vec3| {
-            let centre = piece.centre + piece.turn * middle;
-            let form = Form::Straight(Solid {
-                centre,
-                half,
-                ..piece
-            });
-            parts.push(Part { form, stuff: LID });
-        };
-        let long = piece.half.z;
-        lay(Vec3::Y * (top + 0.1), Vec3::new(side + 0.1, 0.12, long));
-        for way in [-1.0, 1.0] {
-            let rim = Vec3::new(way * side, top - RIM / 2.0, 0.0);
-            lay(rim, Vec3::new(0.12, RIM / 2.0, long));
-        }
-    }
+    /// No lower than the roof.
+    const RIM: f32 = 1.5 * SLAB;
+    const THICK: f32 = 0.3;
+    let top = HEADROOM + 1.5 * SLAB;
+    let plate = stepped(pieces(road)).map(|piece| Solid {
+        centre: piece.centre + piece.turn * Vec3::Y * (top + 0.1),
+        half: Vec3::new(piece.half.x + TUNNEL_SIDE / 2.0, 0.12, piece.half.z),
+        ..piece
+    });
+    let rims = [-1.0, 1.0].into_iter().flat_map(|side| {
+        let out = VERGE + TUNNEL_SIDE + THICK / 2.0;
+        let middle = move |s: &Sample| s.across(side * (s.half_width + out));
+        let high = move |s: &Sample| middle(s).y + top + 0.2;
+        upright(road, THICK, middle, high, |_, _| FLOOR).map(|solid| Solid {
+            centre: solid.centre + Vec3::Y * (solid.half.y - RIM / 2.0),
+            half: solid.half.with_y(RIM / 2.0),
+            ..solid
+        })
+    });
+    let mut parts: Vec<_> = plate
+        .chain(rims)
+        .map(|solid| Part {
+            form: Form::Straight(solid),
+            stuff: Stuff::Card(Paint::Orange),
+        })
+        .collect();
     for (end, way) in [(road.first(), -1.0), (road.last(), 1.0)] {
         parts.extend(end.into_iter().flat_map(|end| monster(end, way)));
     }
