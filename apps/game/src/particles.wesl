@@ -14,9 +14,12 @@ import bevy_pbr::render::{
 
 /// As in particles.rs.
 const SMOKE: u32 = 0;
-const SMALL: u32 = 2;
-const LARGE: u32 = 3;
-const BUBBLE: u32 = 4;
+const BUBBLE: u32 = 1;
+const SPARK: u32 = 2;
+const BOLT: u32 = 3;
+const GLOW: u32 = 4;
+const BLUE: u32 = 1;
+const ORANGE: u32 = 2;
 
 /// Of the ray through a puff.
 const STEPS: u32 = 8;
@@ -46,6 +49,7 @@ struct Particle {
     /// From 0 to 1, then what tells it apart, from 0 to 1 too.
     @location(6) @interpolate(flat) life: vec2<f32>,
     @location(7) @interpolate(flat) paint: u32,
+    @location(8) @interpolate(flat) heat: u32,
 }
 
 /// The light of the headlights that a puff catches.
@@ -79,6 +83,7 @@ fn vertex(in: Vertex) -> Particle {
 
     var out: Particle;
     out.paint = (tag >> 16u) & 7u;
+    out.heat = tag >> 19u;
     out.life = vec2(f32(tag & 255u), f32((tag >> 8u) & 255u)) / 255.0;
     out.place = corner;
 
@@ -88,7 +93,7 @@ fn vertex(in: Vertex) -> Particle {
     let facing = to_eye / away;
     let radius = length(model[0].xyz);
     out.middle = vec4(middle, radius);
-    if out.paint == SMOKE || out.paint == BUBBLE {
+    if out.paint == SMOKE || out.paint == BUBBLE || out.paint == GLOW {
         let right = normalize(cross(vec3(0.0, 1.0, 0.0), facing));
         let up = cross(facing, right);
         // In front of the puff, so that the road does not cut it.
@@ -178,21 +183,67 @@ fn bubble(in: Particle) -> vec4<f32> {
 }
 
 /// On the screen, since the film would make a light this strong pale.
-fn heat(paint: u32) -> vec3<f32> {
-    if paint == SMALL { return vec3(0.02, 0.42, 1.0); }
-    if paint == LARGE { return vec3(1.0, 0.2, 0.01); }
+fn hue(heat: u32) -> vec3<f32> {
+    if heat == BLUE { return vec3(0.02, 0.5, 1.0); }
+    if heat == ORANGE { return vec3(1.0, 0.36, 0.01); }
     return vec3(1.0, 0.75, 0.42);
 }
 
+/// Light adds to what is behind. `core` is the part of it that is white.
+fn shining(in: Particle, light: f32, core: f32) -> vec4<f32> {
+    if light + core < 0.01 { discard; }
+    return vec4(hue(in.heat) * light + vec3(core), min(0.35 * light + 0.6 * core, 1.0));
+}
+
+/// A needle, pointed at both ends, that twinkles.
 fn spark(in: Particle) -> vec4<f32> {
-    // Pointed behind, round ahead.
-    let ahead = in.place.x * 0.5 + 0.5;
-    let wide = mix(0.15, 1.0, ahead) * sqrt(saturate((1.0 - ahead) * 6.0));
-    let core = saturate(1.0 - abs(in.place.y) / max(wide, 0.001));
-    let glow = smoothstep(0.0, 0.5, core) * ahead * (1.0 - in.life.x * in.life.x);
-    if glow < 0.01 { discard; }
-    let color = mix(heat(in.paint), vec3(1.0), 0.8 * smoothstep(0.55, 1.0, core * ahead));
-    return vec4(color * glow, glow * 0.6);
+    let along = 1.0 - in.place.x * in.place.x;
+    let core = saturate(1.0 - abs(in.place.y) / max(along * along, 0.001));
+    let left = 1.0 - in.life.x * in.life.x;
+    let twinkle = 0.7 + 0.3 * sin((in.life.x * 9.0 + in.life.y * 7.0) * 6.2832);
+    let light = smoothstep(0.0, 0.6, core) * left * twinkle;
+    return shining(in, light, 0.85 * light * smoothstep(0.35, 0.9, core));
+}
+
+/// From 0 to 1, the same for the same numbers.
+fn drawn(n: f32, seed: f32) -> f32 {
+    return fract(sin(n * 12.9898 + seed * 78.233) * 43758.547);
+}
+
+/// How far a point is from a broken line that leaves the wheel, across the square. The line jumps
+/// to another shape half way through its life.
+fn away_from_bolt(in: Particle) -> f32 {
+    let at = in.place.x * 0.5 + 0.5;
+    let corner = at * 7.0;
+    let shape = in.life.y * 31.0 + floor(in.life.x * 2.0);
+    let side = mix(drawn(floor(corner), shape), drawn(floor(corner) + 1.0, shape), fract(corner));
+    return abs(in.place.y - (side - 0.5) * 1.3 * min(at * 5.0, 1.0));
+}
+
+fn bolt(in: Particle) -> vec4<f32> {
+    let away = away_from_bolt(in);
+    let at = in.place.x * 0.5 + 0.5;
+    let left = sqrt(saturate(1.0 - at)) * (1.0 - in.life.x);
+    let halo = pow(saturate(1.0 - away / 0.6), 3.0);
+    let line = smoothstep(0.16, 0.04, away);
+    return shining(in, (0.7 * halo + line) * left, line * left);
+}
+
+/// How far the light reaches in this direction, from 0 to 1. Each glow has its own rays.
+fn reach(in: Particle) -> f32 {
+    let way = in.place / max(length(in.place), 0.001);
+    let rays = textureSampleLevel(billows, repeated, vec3(way * 0.8, in.life.y * 7.0), 0.0).r;
+    return 0.3 + 0.7 * smoothstep(0.35, 0.75, rays);
+}
+
+fn glow(in: Particle) -> vec4<f32> {
+    let away = length(in.place);
+    if away >= 1.0 { discard; }
+    let left = 1.0 - in.life.x;
+    let soft = pow(1.0 - away, 2.5);
+    let rays = pow(saturate(1.0 - away / reach(in)), 1.6);
+    let core = smoothstep(0.3, 0.0, away);
+    return shining(in, (0.5 * soft + 0.8 * rays) * left, 0.8 * core * left);
 }
 
 @if(!FLAT)
@@ -200,10 +251,12 @@ fn spark(in: Particle) -> vec4<f32> {
 fn fragment(in: Particle) -> @location(0) vec4<f32> {
     if in.paint == SMOKE { return puff(in); }
     if in.paint == BUBBLE { return bubble(in); }
+    if in.paint == BOLT { return bolt(in); }
+    if in.paint == GLOW { return glow(in); }
     return spark(in);
 }
 
-/// Clouds cut out of paper and plain diamonds, which cost next to nothing.
+/// Clouds cut out of paper plain diamonds and broken lines, which cost next to nothing.
 @if(FLAT)
 @fragment
 fn fragment(in: Particle) -> @location(0) vec4<f32> {
@@ -216,6 +269,15 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
         if edge > 1.0 { discard; }
         return select(vec4(0.1, 0.13, 0.15, 0.12), vec4(0.75, 0.92, 1.0, 1.0), edge > 0.93);
     }
+    if in.paint == BOLT {
+        if away_from_bolt(in) > 0.2 * (1.0 - in.life.x) { discard; }
+        return vec4(mix(hue(in.heat), vec3(1.0), 0.5), 1.0);
+    }
+    if in.paint == GLOW {
+        let away = length(in.place) / (reach(in) * (1.0 - 0.5 * in.life.x));
+        if away > 0.8 { discard; }
+        return vec4(mix(vec3(1.0), hue(in.heat), smoothstep(0.3, 0.35, away)), 1.0);
+    }
     if abs(in.place.x) + abs(in.place.y) > 1.0 - in.life.x { discard; }
-    return vec4(heat(in.paint), 1.0);
+    return vec4(hue(in.heat), 1.0);
 }
