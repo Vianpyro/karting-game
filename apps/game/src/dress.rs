@@ -32,6 +32,8 @@ pub struct Dress {
     pub glow: [Coat; 2],
     pub tunnel: Coat,
     pub wall: Coat,
+    /// Paler than plaster, since only the light of the floor reaches it.
+    pub ceiling: Coat,
     pub boost: Coat,
 }
 
@@ -82,6 +84,7 @@ pub fn dress(look: Look) -> Dress {
             glow: [(PAPER, Ceramic); 2],
             tunnel: (code(0xc99a62), Card),
             wall: (code(0xe3d6bc), Plaster),
+            ceiling: (shining(1.35, 1.6, 2.0), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
         },
         Look::Night => Dress {
@@ -110,6 +113,7 @@ pub fn dress(look: Look) -> Dress {
             glow: [(BULB, Bulb), (shining(2.6, 3.4, 4.6), Bulb)],
             tunnel: (code(0xa87c50), Card),
             wall: (code(0x8f8aa3), Plaster),
+            ceiling: (code(0xc9c4dc), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
         },
         Look::Flat => Dress {
@@ -138,6 +142,7 @@ pub fn dress(look: Look) -> Dress {
             glow: [(code(0xfff3d0), Bulb), (code(0xe6f5ff), Bulb)],
             tunnel: (code(0xc9b8ff), Card),
             wall: (code(0xfff0c4), Plaster),
+            ceiling: (code(0xffffff), Plaster),
             boost: (code(0xffc033), Bulb),
         },
     }

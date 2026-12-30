@@ -49,7 +49,7 @@ pub(super) fn walls(room: &Interior, dress: &Dress) -> Mesh {
     let [east, south] = room.to;
     let sides = [Vec3::X * (east - west), Vec3::Z * (south - north)];
     let corner = Vec3::new(west, room.ceiling(), north);
-    sheet(&mut quads, corner, sides, Vec3::NEG_Y, dress.wall);
+    sheet(&mut quads, corner, sides, Vec3::NEG_Y, dress.ceiling);
     quads.mesh()
 }
 

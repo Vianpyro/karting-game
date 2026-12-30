@@ -240,7 +240,9 @@ fn build(
     let places = karts.iter().map(Placed::in_the_open);
     shadows.place(places, Reach::Everything, &mut buffers);
     shadows.seat(0..karts.len());
-    commands.spawn(shadows.scenery(&mut toys));
+    for tile in shadows.scenery(&mut toys) {
+        commands.spawn(tile);
+    }
     commands.insert_resource(shadows);
 
     let behind = |kart: &Transform| {

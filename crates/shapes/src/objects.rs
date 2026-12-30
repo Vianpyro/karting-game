@@ -148,10 +148,10 @@ pub fn parts(object: &Object) -> Vec<Part> {
         Pose::Standing => (foot, turn),
         // Its height goes along the floor.
         Pose::Lying => {
-            let middle = Vec3::new(object.size / 2.0, (object.top() - object.base) / 2.0, 0.0);
+            let middle = Vec3::new(0.0, (object.top() - object.base) / 2.0, -object.size / 2.0);
             (
                 foot + turn * middle,
-                turn * Quat::from_rotation_z(FRAC_PI_2),
+                turn * Quat::from_rotation_x(FRAC_PI_2),
             )
         }
     };

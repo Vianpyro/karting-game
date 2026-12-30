@@ -57,13 +57,13 @@ fn window(room: &Interior, opening: &Opening) -> Vec<Part> {
         let bar = Vec3::new(half + BAR, BAR, 0.55);
         bench.cut(WHITE, Vec3::Y * y, bar, 0.0);
     }
-    let sill = Vec3::new(half + 2.0, 0.4, 2.2);
+    let sill = Vec3::new(half + 2.0, 0.4, 1.9);
     bench.cut(WHITE, Vec3::Y * (opening.from - BAR), sill, 0.0);
 
     let top = (opening.to + BEYOND).min(room.height - 1.0);
     let cloth = Stuff::Thread(room.paper.next(4));
     let rod = (
-        Vec3::new(-half - BEYOND, top, 1.6),
+        Vec3::new(-half - BEYOND, top, 3.2),
         Quat::from_rotation_z(-FRAC_PI_2),
     );
     let long = 2.0 * (half + BEYOND);
@@ -74,7 +74,7 @@ fn window(room: &Interior, opening: &Opening) -> Vec<Part> {
         let folds = (share * opening.width / FOLD).ceil() as usize;
         for fold in 0..folds {
             let x = side * (half + BEYOND - 1.0 - fold as f32 * FOLD);
-            let deep = if fold % 2 == 0 { 1.4 } else { 1.8 };
+            let deep = if fold % 2 == 0 { 3.0 } else { 3.4 };
             let outline = [(0.85, 0.4), (0.7, top)];
             let foot = (Vec3::new(x, 0.0, deep), Quat::IDENTITY);
             bench.spin(cloth, 10, foot, outline);
@@ -207,7 +207,7 @@ pub fn cartons(track: &Track) -> Vec<Part> {
 fn flaps(end: &Sample, way: f32, more: f32) -> Vec<Part> {
     const LONG: f32 = 2.6;
     let out = end.forward * way;
-    let turn = Quat::from_mat3(&glam::Mat3::from_cols(end.right * way, end.up(), out));
+    let turn = Quat::from_mat3(&glam::Mat3::from_cols(-end.right * way, end.up(), out));
     let mut bench = Workbench::new(end.position, turn, 1.0);
     let half = end.half_width + VERGE + TUNNEL_SIDE;
     let top = HEADROOM + SLAB / 2.0;

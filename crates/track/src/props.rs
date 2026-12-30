@@ -112,7 +112,7 @@ impl Track {
         roads.any(|(other, road)| {
             road.iter().enumerate().step_by(COARSE).any(|(i, s)| {
                 let is_own = other == way && (i as f32 * SPACING - metres).abs() < OWN;
-                !is_own && room.meets(&around(s))
+                !is_own && room.is_near(s) && room.meets(&around(s))
             })
         })
     }
