@@ -214,6 +214,24 @@ fn a_brush_lays_the_same_objects_for_the_same_seed() {
 }
 
 #[test]
+fn only_what_could_fall_lies_on_its_side() {
+    let track = object("").unwrap();
+    let gesture = [Vec2::new(-300.0, 20.0), Vec2::new(-300.0, -60.0)];
+    let fallen = |kind| {
+        let kinds = [kind];
+        let brush = Brush {
+            kinds: &kinds,
+            ..BRUSH
+        };
+        let laid = track.brushed(&brush, &gesture, 1);
+        assert!(laid.len() > 3, "{kind:?}");
+        laid.iter().any(|object| object.pose == Pose::Lying)
+    };
+    assert!(fallen(ObjectKind::Cube) && fallen(ObjectKind::Pencil));
+    assert!(!fallen(ObjectKind::Ball) && !fallen(ObjectKind::Books));
+}
+
+#[test]
 fn a_brush_spreads_its_objects_within_its_reach() {
     let track = object("").unwrap();
     let spot = Vec2::new(-300.0, 0.0);

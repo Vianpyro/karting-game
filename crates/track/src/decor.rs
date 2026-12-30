@@ -650,6 +650,7 @@ mod tests {
         assert!(here.meets(&room(2.9, 0.0, low)) && !here.meets(&room(3.1, 0.0, low)));
         assert!(here.meets(&room(3.0, 45.0, low)) && !here.meets(&room(3.2, 45.0, low)));
         assert!(!here.meets(&room(0.0, 0.0, [1.0, 2.0])));
+        assert!(!here.meets(&room(0.0, 0.0, [-1.0, 0.0])));
         assert!(here.meets(&room(0.0, 0.0, [0.9, 2.0])));
     }
 
