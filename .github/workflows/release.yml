@@ -85,7 +85,8 @@ jobs:
           # Players may not have the C library of Visual Studio.
           - { system: windows, os: windows-latest, program: karting.exe, rustflags: -C target-feature=+crt-static }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # On a slow macOS runner, linking the whole game at once takes the job past an hour.
+    timeout-minutes: 100
     permissions:
       contents: read
       id-token: write
