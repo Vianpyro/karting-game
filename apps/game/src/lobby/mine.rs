@@ -541,7 +541,7 @@ impl Writer<'_> {
                 }
             };
             self.kit.hole(card, share(), drawing, (), |_| {});
-            self.kit.sticker(card, &look.fitted(name), look.title, ());
+            self.kit.sticker(card, &look.lines(name), look.title, ());
         });
     }
 

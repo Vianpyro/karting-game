@@ -18,7 +18,7 @@ use crate::chart::Chart;
 use crate::files;
 
 /// What a new track starts from.
-pub const STARTER: &str = include_str!("../../../tracks/starter.toml");
+pub const STARTER: &str = include_str!("starter.toml");
 const EXTENSION: &str = "toml";
 /// Of a file, in bytes. A longer one could not be sent to a room.
 const LARGEST: u64 = 32_768;
