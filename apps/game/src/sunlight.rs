@@ -30,6 +30,7 @@ use track::GRID_PLACES;
 use crate::ambience::Ambience;
 use crate::headlights::Reach;
 use crate::settings::Look;
+use crate::tiles::tiles;
 
 const MAP: TextureFormat = TextureFormat::Depth16Unorm;
 /// Every graphics card can do this much.
@@ -257,8 +258,9 @@ pub struct Casts {
     /// The corners of the scenery, seen from the sun.
     low: Vec3,
     high: Vec3,
-    scenery: Mesh,
-    relief: Mesh,
+    /// In tiles.
+    scenery: Vec<Mesh>,
+    reliefs: Vec<Mesh>,
     karts: Vec<Mesh>,
 }
 
@@ -272,13 +274,14 @@ impl Casts {
                 .inverse(),
         );
         let (low, high) = bounds(&scenery, sun_from_world);
+        let scenery = tiles(&scenery);
         Self {
             look,
             light,
             sun_from_world,
             low,
             high,
-            relief: relief(&scenery),
+            reliefs: scenery.iter().map(relief).collect(),
             scenery,
             karts: karts
                 .into_iter()
@@ -294,9 +297,9 @@ pub struct Shadows {
     toy: Toy,
     sun_from_world: Mat4,
     map_from_sun: Mat4,
-    scenery: Handle<Mesh>,
+    scenery: Vec<Handle<Mesh>>,
     /// The scenery without anything but its shape.
-    relief: Handle<Mesh>,
+    reliefs: Vec<Handle<Mesh>>,
     shapes: Vec<Handle<Mesh>>,
     /// Which of them cast a shadow, in the order of the places of the grid.
     seated: Vec<usize>,
@@ -319,7 +322,7 @@ impl Shadows {
             low,
             high,
             scenery,
-            relief,
+            reliefs,
             karts,
         } = casts;
         let size = high - low;
@@ -366,8 +369,8 @@ impl Shadows {
             },
             sun_from_world,
             map_from_sun,
-            scenery: keep(scenery),
-            relief: keep(relief),
+            scenery: scenery.into_iter().map(&mut keep).collect(),
+            reliefs: reliefs.into_iter().map(&mut keep).collect(),
             shapes: karts.into_iter().map(keep).collect(),
             seated: Vec::new(),
         }
@@ -399,16 +402,19 @@ impl Shadows {
     }
 
     /// The scenery, whose depth is drawn first so that no hidden surface is lit.
-    pub fn scenery(&self, toys: &mut Assets<Toy>) -> impl Bundle {
+    pub fn scenery(&self, toys: &mut Assets<Toy>) -> impl Iterator<Item = impl Bundle> {
         let depth = Toy {
             writes: Writes::Depth,
             ..self.toy()
         };
-        (
-            Mesh3d(self.scenery.clone()),
-            MeshMaterial3d(toys.add(self.toy())),
-            children![(Mesh3d(self.relief.clone()), MeshMaterial3d(toys.add(depth)))],
-        )
+        let [color, depth] = [self.toy(), depth].map(|toy| MeshMaterial3d(toys.add(toy)));
+        self.scenery
+            .iter()
+            .zip(&self.reliefs)
+            .map(move |(tile, relief)| {
+                let relief = (Mesh3d(relief.clone()), depth.clone());
+                (Mesh3d(tile.clone()), color.clone(), children![relief])
+            })
     }
 
     /// Tells the graphics card about the karts, in the order of their places.
@@ -681,7 +687,7 @@ fn cast(
     );
     let recorder = context.diagnostic_recorder();
     let toy = &shadows.toy;
-    let scenery = vec![&shadows.scenery];
+    let scenery: Vec<_> = shadows.scenery.iter().collect();
     let seated = shadows.seated.iter();
     let karts: Vec<_> = seated
         .filter_map(|kart| shadows.shapes.get(*kart))
@@ -742,11 +748,12 @@ fn cast(
             pass.draw_indexed(first..first + indices, base, instance..instance + 1);
             Some(())
         };
+        let count = shapes.len();
         let drawn = (0..).zip(shapes).filter_map(&mut draw).count();
         if let Some(span) = span {
             span.end(&mut pass);
         }
-        if caster == Caster::Scenery && drawn > 0 {
+        if caster == Caster::Scenery && drawn == count {
             *done = Some(map.id());
         }
     }
@@ -809,7 +816,9 @@ pub(crate) mod tests {
                 &mut buffers,
             );
             shadows.seat(0..2);
-            commands.spawn(shadows.scenery(&mut toys));
+            for tile in shadows.scenery(&mut toys) {
+                commands.spawn(tile);
+            }
             commands.spawn((
                 lens(),
                 Direct,
@@ -938,7 +947,7 @@ pub(crate) mod tests {
         let roof = Mesh::from(Plane3d::default().mesh().size(20.0, 20.0));
         let roof = roof.translated_by(Vec3::Y / 2.0);
         let roof = world.resource_mut::<Assets<Mesh>>().add(roof);
-        world.resource_mut::<Shadows>().scenery = roof;
+        world.resource_mut::<Shadows>().scenery = vec![roof];
         compare(&develop(&mut app), &before);
     }
 
@@ -1093,7 +1102,10 @@ pub(crate) mod tests {
             &mut Assets::default(),
             &mut Assets::default(),
         );
-        let scenery = shadows.scenery(&mut world.resource_mut::<Assets<Toy>>());
+        let scenery = {
+            let mut toys = world.resource_mut::<Assets<Toy>>();
+            shadows.scenery(&mut toys).next().unwrap()
+        };
         let scenery = world.spawn(scenery).id();
         let depth = world.get::<Children>(scenery).unwrap()[0];
         let way = |entity| {
