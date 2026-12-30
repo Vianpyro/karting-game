@@ -404,3 +404,13 @@ fn each_race_draws_who_starts_where() {
         }
     }
 }
+
+#[test]
+fn a_track_is_found_by_the_file_that_it_was_read_from() {
+    for cup in cups() {
+        let course = COURSES.find(&cup).unwrap();
+        let found = COURSES.read_from(course.source()).unwrap();
+        assert!(std::sync::Arc::ptr_eq(found.track(), course.track()));
+    }
+    assert!(COURSES.read_from("another file").is_none());
+}
