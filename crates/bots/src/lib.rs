@@ -43,9 +43,8 @@ fn drive(race: &Race, id: KartId, kart: &Kart, style: Style) -> DriveInput {
         return reflex::start(-race.clock(), style.reaction, tuning);
     }
     let road = Road::seen_from(race, id, kart, style);
-    let balances = style.driving == DrivingMode::Manual && road.is_balanced_by_braking();
     if let Motion::Airborne { .. } = kart.motion()
-        && (balances || kart.body().spin.length() > TUMBLES)
+        && kart.body().spin.length() > TUMBLES
     {
         return DriveInput {
             pedal: Pedal::Brake,

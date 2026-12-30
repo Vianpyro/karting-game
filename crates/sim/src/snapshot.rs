@@ -88,7 +88,7 @@ mod tests {
             charge: Charge::held(charge),
             by: crate::Drifter::Player,
         };
-        let possible: [(u32, Change); 10] = [
+        let possible: [(u32, Change); 11] = [
             (1 << 31, &|_| {}),
             (9, &|k| {
                 k.motion = Motion::OnGrid {
@@ -102,6 +102,7 @@ mod tests {
             (9, &|k| k.protected_until = Tick(2409)),
             (9, &|k| k.motion = Motion::Rolling),
             (9, &|k| k.motion = Motion::Settling),
+            (9, &|k| k.motion = Motion::Landing),
             (9, &|k| k.finished = Some(Tick(9))),
         ];
         for (index, (tick, change)) in possible.into_iter().enumerate() {
