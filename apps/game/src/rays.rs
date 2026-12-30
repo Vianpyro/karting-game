@@ -528,8 +528,8 @@ fn equip(
         Msaa::Off,
         CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
         SolariLighting {
-            // Finds the few lamps that matter among thousands.
-            restir: true,
+            // Neighbours that share their lamps leave clouds the filter cannot smooth.
+            restir: false,
             ..default()
         },
         develop::Developed,
