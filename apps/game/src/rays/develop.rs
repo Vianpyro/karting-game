@@ -10,14 +10,19 @@ use bevy::prelude::*;
 use bevy::render::camera::{ExtractedCamera, TemporalJitter};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
-    sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer,
+    sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer, uniform_buffer_sized,
 };
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
+use bevy::render::storage::GpuShaderBuffer;
 use bevy::render::texture::{CachedTexture, TextureCache};
 use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
-use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource};
+use bevy::solari::scene::RaytracingSceneBindings;
+
+use crate::sunlight::Shadows;
 
 const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const PASSES: [&str; 7] = [
@@ -38,12 +43,18 @@ pub(super) struct Developed;
 
 pub(super) fn plugin(app: &mut App) {
     embedded_asset!(app, "develop.wesl");
+    embedded_asset!(app, "beams.wesl");
     app.add_plugins(ExtractComponentPlugin::<Developed>::default());
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
     };
     render
-        .add_systems(RenderStartup, prepare)
+        .add_systems(
+            RenderStartup,
+            prepare
+                .after(init_gpu_resource::<RaytracingSceneBindings>)
+                .run_if(resource_exists::<RaytracingSceneBindings>),
+        )
         .add_systems(
             Render,
             (
@@ -66,6 +77,8 @@ struct Darkroom {
     layout: BindGroupLayoutDescriptor,
     smoothly: Sampler,
     passes: [CachedComputePipelineId; PASSES.len()],
+    beams: CachedComputePipelineId,
+    beams_layout: BindGroupLayoutDescriptor,
 }
 
 fn prepare(
@@ -73,6 +86,7 @@ fn prepare(
     device: Res<RenderDevice>,
     assets: Res<AssetServer>,
     pipelines: Res<PipelineCache>,
+    scene: Res<RaytracingSceneBindings>,
 ) {
     let picture = || texture_2d(TextureSampleType::Float { filterable: true });
     let written = || texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly);
@@ -105,7 +119,30 @@ fn prepare(
             ..default()
         })
     });
+    let beams_layout = BindGroupLayoutDescriptor::new(
+        "beams",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                uniform_buffer::<ViewUniform>(true),
+                uniform_buffer_sized(false, None),
+                texture_2d(TextureSampleType::Uint),
+                texture_depth_2d(),
+                picture(),
+                written(),
+            ),
+        ),
+    );
+    let beams = pipelines.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("beams".into()),
+        layout: vec![scene.bind_group_layout.clone(), beams_layout.clone()],
+        shader: load_embedded_asset!(assets.as_ref(), "beams.wesl"),
+        entry_point: Some("beams".into()),
+        ..default()
+    });
     commands.insert_resource(Darkroom {
+        beams,
+        beams_layout,
         layout,
         smoothly: device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
@@ -192,6 +229,9 @@ fn develop(
     darkroom: Option<Res<Darkroom>>,
     pipelines: Res<PipelineCache>,
     uniforms: Res<ViewUniforms>,
+    scene: Option<Res<RaytracingSceneBindings>>,
+    shadows: Option<Res<Shadows>>,
+    buffers: Res<RenderAssets<GpuShaderBuffer>>,
     device: Res<RenderDevice>,
     mut context: RenderContext,
 ) {
@@ -222,6 +262,13 @@ fn develop(
         drawn.motion_vectors_view(),
     )
     else {
+        return;
+    };
+    let (Some(beams), Some(scene), Some(sun)) = (
+        pipelines.get_compute_pipeline(darkroom.beams),
+        scene.as_ref().and_then(|it| it.bind_group.as_ref()),
+        shadows.and_then(|it| buffers.get(it.sun())),
+    ) else {
         return;
     };
     let shown = target.post_process_write();
@@ -295,7 +342,7 @@ fn develop(
             "compose",
             compose,
             turn(
-                work,
+                other,
                 new_places,
                 old_picture,
                 shown.destination,
@@ -303,6 +350,18 @@ fn develop(
             ),
         ),
     ];
+    let beams_group = device.create_bind_group(
+        "beams",
+        &pipelines.get_bind_group_layout(&darkroom.beams_layout),
+        &BindGroupEntries::sequential((
+            uniform.clone(),
+            sun.buffer.as_entire_binding(),
+            surfaces,
+            depths,
+            work,
+            other,
+        )),
+    );
     let size = target.main_texture().size();
     let recorder = context.diagnostic_recorder();
     let recorder = recorder.as_deref();
@@ -313,6 +372,14 @@ fn develop(
             timestamp_writes: None,
         });
     for (name, pipeline, group) in &turns {
+        if *name == "compose" {
+            let span = recorder.time_span(&mut pass, "beams");
+            pass.set_pipeline(beams);
+            pass.set_bind_group(0, scene, &[]);
+            pass.set_bind_group(1, &beams_group, &[offset.offset]);
+            pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            span.end(&mut pass);
+        }
         let span = recorder.time_span(&mut pass, *name);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[offset.offset]);

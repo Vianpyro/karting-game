@@ -226,6 +226,12 @@ fn lie(pad: &track::Sample) -> Transform {
 /// A kart that is seen through, for a rehearsal without any.
 type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 
+/// A lamp of the house, too high to be seen.
+#[derive(Component)]
+pub(crate) struct Lantern {
+    pub(crate) power: f32,
+}
+
 /// Everything a race is drawn from that can be worked out beside the game.
 pub(crate) struct Plan {
     distance: Color,
@@ -234,6 +240,7 @@ pub(crate) struct Plan {
     bulbs: Option<Mesh>,
     pad: Mesh,
     pads: Vec<Transform>,
+    lanterns: Vec<Lamp>,
     karts: Vec<(Model, Built)>,
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
@@ -256,7 +263,8 @@ impl Plan {
             at: *at,
             power: BULB_POWER,
         });
-        let around = Surroundings::new(Space::new(solids(track)), lamps.chain(ceiling));
+        let lamps = lamps.chain(ceiling.iter().copied());
+        let around = Surroundings::new(Space::new(solids(track)), lamps);
         let around = Arc::new(around);
 
         // The blocks come first because they hide the road.
@@ -281,6 +289,7 @@ impl Plan {
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(PAD.into(), dress.boost),
             pads: pads.collect(),
+            lanterns: ceiling,
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
                 .collect(),
@@ -339,6 +348,12 @@ impl Plan {
         let pad = Mesh3d(keep(self.pad));
         for at in self.pads {
             commands.spawn((within.clone(), pad.clone(), toy.clone(), at));
+        }
+
+        for lamp in self.lanterns {
+            let at = Transform::from_translation(lamp.at);
+            let lantern = Lantern { power: lamp.power };
+            commands.spawn((within.clone(), lantern, at, Visibility::default()));
         }
 
         let mut glow = |color| {

@@ -380,6 +380,11 @@ impl Shadows {
         }
     }
 
+    #[cfg(feature = "raytracing")]
+    pub(crate) fn sun(&self) -> &Handle<ShaderBuffer> {
+        &self.toy.sun
+    }
+
     pub(crate) fn seated(&self) -> &[usize] {
         &self.seated
     }

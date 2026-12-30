@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraMainTextureUsages, Exposure, Hdr};
 use bevy::light::EnvironmentMapLight;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
@@ -20,6 +20,7 @@ use bevy::solari::prelude::{RaytracingMesh3d, SolariLighting, SolariPlugins};
 use crate::direct::Direct;
 use crate::dress::{BULB, HEADLIGHT, dress};
 use crate::matter::Matter;
+use crate::scenery::Lantern;
 use crate::settings::{Detail, Settings};
 use crate::sunlight::Toy;
 use crate::views::{View, layer_of};
@@ -44,10 +45,14 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            (twin, flare, show)
-                .chain()
-                .run_if(are_on)
-                .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            (
+                (renew, twin, flare, hang)
+                    .chain()
+                    .before(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate),
+                show.after(VisibilitySystems::VisibilityPropagate),
+            )
+                .run_if(are_on),
         );
 }
 
@@ -88,9 +93,9 @@ impl Twins {
 #[derive(Component)]
 struct Twin;
 
-/// Has its twins.
+/// Has the twins of this mesh.
 #[derive(Component)]
-struct Twinned;
+struct Twinned(AssetId<Mesh>);
 
 /// What the rays meet, unless it is hidden.
 #[derive(Component)]
@@ -217,6 +222,23 @@ fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
         .collect()
 }
 
+/// A digit that turns becomes another shape.
+fn renew(
+    mut commands: Commands,
+    turned: Query<(Entity, &Mesh3d, &Twinned, &Children), Changed<Mesh3d>>,
+    twins: Query<(), With<Twin>>,
+) {
+    for (entity, mesh, twinned, children) in &turned {
+        if mesh.id() == twinned.0 {
+            continue;
+        }
+        commands.entity(entity).remove::<Twinned>();
+        for child in children.iter().filter(|child| twins.contains(*child)) {
+            commands.entity(child).despawn();
+        }
+    }
+}
+
 /// Makes the twins of what is seen for the first time.
 fn twin(
     mut commands: Commands,
@@ -242,7 +264,7 @@ fn twin(
                 .collect();
             twins.meshes.insert(id, parts);
         }
-        commands.entity(entity).insert(Twinned);
+        commands.entity(entity).insert(Twinned(id));
         let parts = twins.meshes[&id].clone();
         for (key, part) in &parts {
             let paint = match twins.materials.get(key) {
@@ -305,19 +327,53 @@ fn flare(
         if let Some(mut mesh) = meshes.get_mut(mesh)
             && !mesh.contains_attribute(Mesh::ATTRIBUTE_TANGENT)
         {
-            let count = mesh.count_vertices();
-            mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; count]);
-            let order: Vec<u32> = match mesh.indices() {
-                Some(indices) => indices.iter().map(|at| at as u32).collect(),
-                None => (0..count as u32).collect(),
-            };
-            mesh.insert_indices(Indices::U32(order));
+            *mesh = ready(mesh.clone());
         }
         commands.entity(entity).insert((
             Traced(mesh.0.clone()),
             RenderLayers::from_layers(&[0, LAYER]),
         ));
     }
+}
+
+/// The lamps of the house, that only rays meet.
+fn hang(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    lanterns: Query<(Entity, &Lantern), Without<Traced>>,
+) {
+    /// In metres.
+    const RADIUS: f32 = 0.6;
+    for (entity, lantern) in &lanterns {
+        let Vec3 { x, y, z } = dress(settings.look()).light.lamps * lantern.power / RADIUS.powi(2);
+        let ball = Sphere::new(RADIUS)
+            .mesh()
+            .ico(1)
+            .unwrap_or_else(|_| Sphere::new(RADIUS).into());
+        let ball = meshes.add(ready(ball));
+        let shine = materials.add(StandardMaterial {
+            base_color: Color::BLACK,
+            emissive: LinearRgba::rgb(x, y, z),
+            ..default()
+        });
+        commands
+            .entity(entity)
+            .insert((Traced(ball), MeshMaterial3d(shine)));
+    }
+}
+
+/// With all that the rays read.
+fn ready(mut mesh: Mesh) -> Mesh {
+    let count = mesh.count_vertices();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; count]);
+    let order: Vec<u32> = match mesh.indices() {
+        Some(indices) => indices.iter().map(|at| at as u32).collect(),
+        None => (0..count as u32).collect(),
+    };
+    mesh.insert_indices(Indices::U32(order));
+    mesh
 }
 
 /// Lets go of the twins of what is gone.
