@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use track::Track;
 
-use crate::items::REFILL;
+use crate::items::LONGEST;
 use crate::kart::Kart;
 use crate::race::GridSize;
 use crate::time::Tick;
@@ -46,7 +46,7 @@ impl Snapshot {
             || self
                 .boxes
                 .iter()
-                .any(|back| *back > self.tick.after(REFILL))
+                .any(|back| *back > self.tick.after(LONGEST))
             || !self
                 .karts
                 .iter()
