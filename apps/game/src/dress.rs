@@ -21,7 +21,15 @@ pub struct Dress {
     /// The sides of the road, down to its slab.
     pub side: Coat,
     pub planks: [Coat; 4],
-    pub toys: [Coat; 4],
+    /// In the order of [`track::Paint`].
+    pub paints: [Color; 8],
+    pub wood: Coat,
+    /// Of furniture.
+    pub varnish: Coat,
+    /// What is seen through the windows.
+    pub glass: Coat,
+    /// Of the lamps of a room, warm then cold.
+    pub glow: [Coat; 2],
     pub tunnel: Coat,
     pub wall: Coat,
     pub boost: Coat,
@@ -40,8 +48,13 @@ const fn shining(red: f32, green: f32, blue: f32) -> Color {
 pub const BULB: Color = shining(5.0, 2.1, 0.5);
 pub const HEADLIGHT: Color = shining(7.0, 5.6, 3.6);
 
+pub const PAPER: Color = code(0xefe6d2);
+pub const TEA: Color = code(0x5a3420);
+pub const TAPE: Color = code(0xb08650);
+pub const BRASS: Color = Color::srgb(0.95, 0.71, 0.2);
+
 pub fn dress(look: Look) -> Dress {
-    use Matter::{Bulb, Card, Ceramic, Felt, Lacquer, Plaster, Sugar, Wood};
+    use Matter::{Bulb, Card, Ceramic, Felt, Plaster, Sugar, Wood};
     match look {
         Look::Workshop => Dress {
             light: Light {
@@ -59,12 +72,14 @@ pub fn dress(look: Look) -> Dress {
             kerbs: [(code(0xc4553c), Sugar), (code(0xf1e6cf), Sugar)],
             side: (code(0x8a5a34), Wood),
             planks: [0xa9713f, 0x9c6436, 0xb57c48, 0xa36b3b].map(|c| (code(c), Wood)),
-            toys: [
-                (code(0xd9482f), Lacquer),
-                (code(0x3f9a94), Ceramic),
-                (code(0xe0a33c), Card),
-                (code(0xd2a06a), Wood),
-            ],
+            paints: [
+                0xd9482f, 0xdd7434, 0xe0a33c, 0x6f9a4a, 0x3f9a94, 0x3f6fa5, 0x8a4f7d, 0xf1e6cf,
+            ]
+            .map(code),
+            wood: (code(0xd2a06a), Wood),
+            varnish: (code(0x7d4a2a), Wood),
+            glass: (shining(1.7, 2.0, 2.4), Bulb),
+            glow: [(PAPER, Ceramic); 2],
             tunnel: (code(0xc99a62), Card),
             wall: (code(0xe3d6bc), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
@@ -85,12 +100,14 @@ pub fn dress(look: Look) -> Dress {
             kerbs: [(code(0xb8485f), Sugar), (code(0xd9d3e6), Sugar)],
             side: (code(0x6b4630), Wood),
             planks: [0x7d5136, 0x71482f, 0x875a3d, 0x784d33].map(|c| (code(c), Wood)),
-            toys: [
-                (code(0xc4412f), Lacquer),
-                (code(0x4f8fa5), Ceramic),
-                (code(0xd99a35), Card),
-                (code(0xa9744a), Wood),
-            ],
+            paints: [
+                0xc4412f, 0xc96a2f, 0xd99a35, 0x5a8a50, 0x3f8a8a, 0x4a6aa8, 0x7f4a80, 0xd9d3e6,
+            ]
+            .map(code),
+            wood: (code(0xa9744a), Wood),
+            varnish: (code(0x5e3823), Wood),
+            glass: (code(0x2a3a6b), Bulb),
+            glow: [(BULB, Bulb), (shining(2.6, 3.4, 4.6), Bulb)],
             tunnel: (code(0xa87c50), Card),
             wall: (code(0x8f8aa3), Plaster),
             boost: (shining(3.4, 1.7, 0.25), Bulb),
@@ -111,12 +128,14 @@ pub fn dress(look: Look) -> Dress {
             kerbs: [(code(0xff5d73), Sugar), (code(0xffffff), Sugar)],
             side: (code(0x2b2d6b), Wood),
             planks: [0xffb65c, 0xffb157, 0xffba63, 0xffb35a].map(|c| (code(c), Wood)),
-            toys: [
-                (code(0xff8f6b), Lacquer),
-                (code(0x6fd6c4), Ceramic),
-                (code(0xffd75e), Card),
-                (code(0x8fb8ff), Wood),
-            ],
+            paints: [
+                0xff6b6b, 0xff8f6b, 0xffd75e, 0x6fd68a, 0x6fd6c4, 0x8fb8ff, 0xc79bff, 0xfff0c4,
+            ]
+            .map(code),
+            wood: (code(0xffcf9a), Wood),
+            varnish: (code(0xd98f5a), Wood),
+            glass: (code(0xe6f5ff), Bulb),
+            glow: [(code(0xfff3d0), Bulb), (code(0xe6f5ff), Bulb)],
             tunnel: (code(0xc9b8ff), Card),
             wall: (code(0xfff0c4), Plaster),
             boost: (code(0xffc033), Bulb),

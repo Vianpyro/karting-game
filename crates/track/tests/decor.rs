@@ -1,0 +1,317 @@
+#![allow(clippy::unwrap_used)]
+
+use glam::Vec2;
+use proptest::prelude::*;
+use track::{
+    Brush, FLOOR, Object, ObjectKind, Paint, SLAB, Surface, Track, TrackError, VERGE, Way,
+};
+
+const HOUSE: &str = include_str!("../../../tracks/house.toml");
+
+/// The house without its own decoration, then with this one.
+fn dressed(decor: &str) -> Result<Track, TrackError> {
+    let roads = HOUSE.split("\n[[objects]]").next().unwrap();
+    let roads = roads.split("\n[[strokes]]").next().unwrap();
+    Track::parse(&format!("{roads}\n{decor}"))
+}
+
+fn object(at: &str) -> Result<Track, TrackError> {
+    dressed(&format!(
+        "[[objects]]\nkind = \"cube\"\npaint = \"red\"\nat = [{at}]"
+    ))
+}
+
+fn stroke(on: &str, width: &str, along: &str) -> Result<Track, TrackError> {
+    dressed(&format!(
+        "[[strokes]]\non = {on}\npaint = \"blue\"\nwidth = {width}\nalong = [{along}]"
+    ))
+}
+
+#[test]
+fn objects_come_from_the_file() {
+    let track = object("[-40, 20.5, 45, 6], [-60, 0, 0, 4]").unwrap();
+    let first = Object {
+        kind: ObjectKind::Cube,
+        paint: Paint::Red,
+        at: Vec2::new(-40.0, 20.5),
+        turn: 45.0,
+        size: 6.0,
+    };
+    assert_eq!(track.objects().len(), 2);
+    assert_eq!(track.objects()[0], first);
+}
+
+#[test]
+fn strokes_come_from_the_file() {
+    for (on, surface) in [
+        ("\"floor\"", Surface::Floor),
+        ("\"lap\"", Surface::Lap),
+        ("{ fork = 0 }", Surface::Fork(0)),
+    ] {
+        let track = stroke(on, "2", "[10, -3], [30, 3]").unwrap();
+        let [stroke] = track.strokes() else {
+            panic!("{on}")
+        };
+        assert_eq!((stroke.on, stroke.paint), (surface, Paint::Blue));
+        assert_eq!(stroke.along, [[10.0, -3.0], [30.0, 3.0]]);
+    }
+}
+
+#[test]
+fn objects_keep_clear_of_the_road_and_have_a_sound_size() {
+    // The first straight goes north from the first cell, with its side 10 m away.
+    assert!(object("[-15, 0, 0, 6]").is_ok());
+    for wrong in [
+        "[0, 0, 0, 10]",
+        "[-13, 0, 0, 6]",
+        "[-40, 0, 360, 6]",
+        "[-40, 0, -1, 6]",
+        "[-40, 0, 0, 0.5]",
+        "[-40, 0, 0, 31]",
+        "[-1300, 0, 0, 6]",
+        "[-40, nan, 0, 6]",
+        "[-40, 0, 0, inf]",
+    ] {
+        let refused = object(wrong);
+        assert!(matches!(refused, Err(TrackError::Object(..))), "{wrong}");
+    }
+}
+
+#[test]
+fn an_object_may_stand_under_a_road_that_it_does_not_reach() {
+    let track = object("[0, 0, 0, 5.8]").unwrap();
+    assert!(FLOOR + 5.8 < track.at(10.0).position.y - SLAB);
+    assert!(object("[0, 0, 0, 6]").is_err());
+}
+
+#[test]
+fn an_object_does_not_reach_the_low_side_of_a_road_that_leans() {
+    let coaster = include_str!("../../../tracks/coaster.toml");
+    let bare = coaster.split("\n[[strokes]]").next().unwrap();
+    let road = Track::parse(bare).unwrap().at(320.0);
+    let under = |size: f32| {
+        let [x, z] = [road.position.x, road.position.z];
+        let row = format!(
+            "[[objects]]\nkind = \"pencil\"\npaint = \"red\"\nat = [[{x}, {z}, 0, {size}]]"
+        );
+        Track::parse(&format!("{bare}\n{row}"))
+    };
+    let lowest = road.position.y - road.half_width * road.right.y.abs() - SLAB;
+    let room = lowest - FLOOR;
+    assert!(road.right.y.abs() > 0.3 && room < 29.8, "{road:?}");
+    assert!(under(room - 0.8).is_ok());
+    assert!(under(room - 0.2).is_err());
+}
+
+#[test]
+fn an_object_stays_out_of_what_goes_down_to_the_floor() {
+    let track = object("").unwrap();
+    let (tunnel, wall) = (track.tunnels()[0], track.walls()[0]);
+    let beside_wall = track.at(f32::midpoint(wall.from, wall.to));
+    let beside_tunnel = track.at(f32::midpoint(tunnel.from, tunnel.to));
+    for (road, thickness) in [(beside_wall, 3.0), (beside_tunnel, 1.0)] {
+        let small = |away: f32| {
+            let radius = 0.73;
+            let out = road.half_width + VERGE + thickness + radius + away;
+            let middle = Vec2::new(road.position.x, road.position.z);
+            let left = -Vec2::new(road.right.x, road.right.z).normalize();
+            let at = middle + left * out;
+            object(&format!("[{}, {}, 0, 1]", at.x, at.y))
+        };
+        assert!(small(-thickness / 2.0).is_err() && small(-0.2).is_err());
+        assert!(small(0.2).is_ok(), "{road:?}");
+    }
+}
+
+#[test]
+fn strokes_stay_on_their_surface() {
+    let length = object("").unwrap().length();
+    let beyond = format!("[0, 0], [{}, 0]", length + 1.0);
+    for (on, width, along) in [
+        ("\"lap\"", "2", beyond.as_str()),
+        ("\"lap\"", "2", "[-1, 0], [5, 0]"),
+        ("\"lap\"", "2", "[0, 0], [5, 11]"),
+        ("{ fork = 0 }", "2", "[0, 0], [500, 0]"),
+        ("{ fork = 1 }", "2", "[0, 0], [5, 0]"),
+        ("\"floor\"", "0", "[0, 0], [5, 0]"),
+        ("\"floor\"", "13", "[0, 0], [5, 0]"),
+        ("\"floor\"", "nan", "[0, 0], [5, 0]"),
+        ("\"floor\"", "2", "[0, 0], [1300, 0]"),
+        ("\"floor\"", "2", "[0, 0]"),
+        ("\"floor\"", "2", ""),
+    ] {
+        let refused = stroke(on, width, along);
+        assert_eq!(refused.err(), Some(TrackError::Stroke(0)), "{on} {along}");
+    }
+}
+
+#[test]
+fn a_track_has_a_limited_amount_of_decoration() {
+    let many = |count: usize| vec!["[-40, 0, 0, 5]"; count].join(",");
+    assert_eq!(object(&many(800)).unwrap().objects().len(), 800);
+    assert_eq!(object(&many(801)).err(), Some(TrackError::ObjectCount(801)));
+
+    let strokes = |count: usize| {
+        let one =
+            "[[strokes]]\non = \"floor\"\npaint = \"red\"\nwidth = 1\nalong = [[0, 0], [9, 0]]\n";
+        dressed(&one.repeat(count))
+    };
+    assert_eq!(strokes(200).unwrap().strokes().len(), 200);
+    assert_eq!(strokes(201).err(), Some(TrackError::StrokeCount(201)));
+
+    let there_and_back = |times: usize| vec!["[0, 0], [1000, 0]"; times].join(",");
+    assert!(stroke("\"floor\"", "1", &there_and_back(5)).is_ok());
+    for along in [
+        there_and_back(6),
+        "[0, 0], [nan, 0]".into(),
+        "[0, 0], [inf, 0]".into(),
+    ] {
+        let refused = stroke("\"floor\"", "1", &along);
+        assert_eq!(refused.err(), Some(TrackError::TooMuchPaint));
+    }
+}
+
+#[test]
+fn a_road_is_paved_from_its_own_start_but_not_in_a_jump() {
+    let house = Track::parse(HOUSE).unwrap();
+    let fork = house.forks().next().unwrap();
+    let start = house.paved(Way::Fork(0), 0.0).unwrap();
+    assert!(start.position.distance(fork[0].position) < 1e-3);
+    assert_eq!(house.paved(Way::Fork(0), 9_999.0), None);
+    let tenth = house.paved(Way::Lap, 10.0).unwrap();
+    assert_eq!(tenth, house.at(10.0));
+
+    let stairs = Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+    let paved = |metre: &u32| stairs.paved(Way::Lap, *metre as f32).is_some();
+    let missing = (1..stairs.length() as u32).filter(|metre| !paved(metre));
+    assert!((50..70).contains(&missing.count()));
+}
+
+const BRUSH: Brush = Brush {
+    kinds: &ObjectKind::ALL,
+    paints: &Paint::ALL,
+    sizes: 3.0..=9.0,
+    reach: 12.0,
+    gap: 1.0,
+};
+
+#[test]
+fn a_brush_lays_the_same_objects_for_the_same_seed() {
+    let track = object("").unwrap();
+    let gesture = [Vec2::new(-30.0, 20.0), Vec2::new(-30.0, -60.0)];
+    let laid = track.brushed(&BRUSH, &gesture, 1);
+    assert!((8..60).contains(&laid.len()), "{}", laid.len());
+    assert_eq!(laid, track.brushed(&BRUSH, &gesture, 1));
+    assert_ne!(laid, track.brushed(&BRUSH, &gesture, 2));
+    let kinds = |kind| laid.iter().any(|object| object.kind == kind);
+    assert!(
+        ObjectKind::ALL
+            .into_iter()
+            .filter(|kind| kinds(*kind))
+            .count()
+            > 3
+    );
+}
+
+#[test]
+fn a_brush_spreads_its_objects_within_its_reach() {
+    let track = object("").unwrap();
+    let spot = Vec2::new(-300.0, 0.0);
+    let brush = Brush {
+        kinds: &[ObjectKind::Pencil],
+        sizes: 4.0..=8.0,
+        ..BRUSH
+    };
+    let laid: Vec<_> = (0..400)
+        .flat_map(|seed| track.brushed(&brush, &[spot], seed))
+        .collect();
+    assert_eq!(laid.len(), 400);
+    let count = |is: &dyn Fn(&Object) -> bool| laid.iter().filter(|object| is(object)).count();
+    let away = |object: &Object| object.at.distance(spot);
+    assert_eq!(count(&|object| away(object) > brush.reach + 0.8), 0);
+    // A quarter of a disc is within half of its reach.
+    assert!((60..140).contains(&count(&|object| away(object) < brush.reach / 2.0)));
+    for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+        let quarter = |object: &Object| {
+            let from = (object.at - spot) * Vec2::new(x, y);
+            from.x > 0.0 && from.y > 0.0
+        };
+        assert!((60..140).contains(&count(&quarter)), "{x} {y}");
+    }
+    assert!((60..140).contains(&count(&|object| object.turn < 90.0)));
+    assert!((60..140).contains(&count(&|object| object.turn >= 270.0)));
+    assert_eq!(count(&|object| !(4.0..=8.0).contains(&object.size)), 0);
+    for size in [4.0, 6.0, 8.0] {
+        assert!(count(&|object| object.size == size) > 20, "{size}");
+    }
+}
+
+#[test]
+fn a_brush_follows_the_whole_gesture() {
+    let track = object("").unwrap();
+    let brush = Brush {
+        reach: 0.0,
+        sizes: 1.0..=1.0,
+        gap: 0.0,
+        ..BRUSH
+    };
+    let [from, to] = [-250.0, -200.0].map(|x| Vec2::new(x, 0.0));
+    let mut laid: Vec<_> = track.brushed(&brush, &[from, to], 1);
+    laid.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+    let places: Vec<_> = laid.iter().map(|object| object.at.x).collect();
+    assert!(places[0] == from.x && (to.x - 3.0..=to.x).contains(&places[places.len() - 1]));
+    assert!(
+        places.windows(2).all(|pair| pair[1] - pair[0] < 5.0),
+        "{places:?}"
+    );
+}
+
+#[test]
+fn the_palette_goes_around() {
+    assert_eq!(Paint::Red.next(3), Paint::Green);
+    assert_eq!(Paint::Orange.next(2), Paint::Green);
+    assert_eq!(Paint::Cream.next(1), Paint::Red);
+}
+
+#[test]
+fn a_brush_with_nothing_on_it_lays_nothing() {
+    let track = object("").unwrap();
+    let bare = Brush {
+        kinds: &[],
+        ..BRUSH
+    };
+    assert!(track.brushed(&bare, &[Vec2::new(-40.0, 0.0)], 1).is_empty());
+    assert!(track.brushed(&BRUSH, &[], 1).is_empty());
+}
+
+#[test]
+fn a_brush_stops_at_the_limit_and_leaves_what_is_there() {
+    let track = object(&vec!["[-400, 0, 0, 5]"; 799].join(",")).unwrap();
+    let gesture = [Vec2::new(-60.0, 100.0), Vec2::new(-60.0, -100.0)];
+    assert_eq!(track.brushed(&BRUSH, &gesture, 1).len(), 1);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(12))]
+
+    #[test]
+    fn whatever_a_brush_lays_can_be_read_again(
+        seed in any::<u64>(),
+        from in prop::array::uniform2(-150.0_f32..150.0),
+        to in prop::array::uniform2(-150.0_f32..150.0),
+    ) {
+        let track = object("[-40, 20, 0, 6]").unwrap();
+        let laid = track.brushed(&BRUSH, &[from.into(), to.into()], seed);
+        let all: Vec<_> = track.objects().iter().chain(&laid).collect();
+        for (i, one) in all.iter().enumerate() {
+            for other in &all[..i] {
+                prop_assert!(one.at.distance(other.at) >= one.radius() + other.radius() + BRUSH.gap);
+            }
+        }
+        let rows = laid.iter().map(|o| format!(
+            "[[objects]]\nkind = \"{}\"\npaint = \"red\"\nat = [[{}, {}, {}, {}]]\n",
+            format!("{:?}", o.kind).to_lowercase(), o.at.x, o.at.y, o.turn, o.size,
+        ));
+        prop_assert!(dressed(&rows.collect::<String>()).is_ok());
+    }
+}
