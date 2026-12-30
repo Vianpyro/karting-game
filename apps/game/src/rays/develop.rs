@@ -13,12 +13,13 @@ use bevy::prelude::*;
 use bevy::render::camera::{ExtractedCamera, TemporalJitter};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
     sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer, uniform_buffer_sized,
 };
 use bevy::render::render_resource::*;
-use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
+use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::storage::GpuShaderBuffer;
 use bevy::render::texture::{CachedTexture, TextureCache};
 use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
@@ -44,14 +45,66 @@ const PASSES: [&str; 7] = [
 #[require(TemporalJitter)]
 pub(super) struct Developed;
 
+/// As in beams.wesl.
+const GLOWS: usize = 64;
+
+/// A small ball of light that moves.
+#[derive(Clone, Copy, Default, ShaderType)]
+pub(super) struct Glow {
+    pub(super) position: Vec3,
+    pub(super) radius: f32,
+    pub(super) color: Vec3,
+}
+
+/// Those that light the picture. The first one without a radius ends them.
+#[derive(Clone, ExtractResource, Resource, ShaderType)]
+#[extract_app(RenderApp)]
+pub(super) struct Glows {
+    all: [Glow; GLOWS],
+}
+
+impl Default for Glows {
+    fn default() -> Self {
+        Self::nearest([])
+    }
+}
+
+impl Glows {
+    /// What comes after the last place is left out.
+    pub(super) fn nearest(glows: impl IntoIterator<Item = Glow>) -> Self {
+        let mut all = [Glow::default(); GLOWS];
+        for (place, glow) in all.iter_mut().zip(glows) {
+            *place = glow;
+        }
+        Self { all }
+    }
+}
+
+#[derive(Default, Resource)]
+struct Lit(UniformBuffer<Glows>);
+
+fn send(
+    glows: Res<Glows>,
+    mut lit: ResMut<Lit>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+) {
+    lit.0.set(glows.clone());
+    lit.0.write_buffer(&device, &queue);
+}
+
 pub(super) fn plugin(app: &mut App) {
     embedded_asset!(app, "develop.wesl");
     embedded_asset!(app, "beams.wesl");
-    app.add_plugins(ExtractComponentPlugin::<Developed>::default());
+    app.init_resource::<Glows>().add_plugins((
+        ExtractComponentPlugin::<Developed>::default(),
+        ExtractResourcePlugin::<Glows>::default(),
+    ));
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
     };
     render
+        .init_resource::<Lit>()
         .add_systems(
             RenderStartup,
             prepare
@@ -62,7 +115,7 @@ pub(super) fn plugin(app: &mut App) {
             Render,
             (
                 shift.in_set(RenderSystems::PrepareViews),
-                keep.in_set(RenderSystems::PrepareResources),
+                (keep, send).in_set(RenderSystems::PrepareResources),
             ),
         )
         .add_systems(
@@ -134,6 +187,7 @@ fn prepare(
                 texture_depth_2d(),
                 picture(),
                 written(),
+                uniform_buffer::<Glows>(false),
             ),
         ),
     );
@@ -232,6 +286,7 @@ struct Loaded<'w> {
     scene: Option<Res<'w, RaytracingSceneBindings>>,
     shadows: Option<Res<'w, Shadows>>,
     buffers: Res<'w, RenderAssets<GpuShaderBuffer>>,
+    lit: Res<'w, Lit>,
 }
 
 fn develop(
@@ -255,6 +310,7 @@ fn develop(
         scene,
         shadows,
         buffers,
+        lit,
     } = loaded;
     let Some(darkroom) = darkroom else { return };
     let passes = darkroom
@@ -286,10 +342,11 @@ fn develop(
     else {
         return;
     };
-    let (Some(beams), Some(scene), Some(sun)) = (
+    let (Some(beams), Some(scene), Some(sun), Some(glows)) = (
         pipelines.get_compute_pipeline(darkroom.beams),
         scene.as_ref().and_then(|it| it.bind_group.as_ref()),
         shadows.and_then(|it| buffers.get(it.sun())),
+        lit.0.binding(),
     ) else {
         return;
     };
@@ -383,6 +440,7 @@ fn develop(
             depths,
             work,
             other,
+            glows,
         )),
     );
     let size = target.main_texture().size();
@@ -408,5 +466,22 @@ fn develop(
         pass.set_bind_group(0, group, &[offset.offset, offset_before.offset]);
         pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
         span.end(&mut pass);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_glow_without_a_radius_ends_the_others() {
+        let glow = |radius| Glow {
+            radius,
+            ..default()
+        };
+        let some = Glows::nearest([glow(1.0), glow(2.0)]);
+        assert_eq!([0, 1, 2].map(|n| some.all[n].radius), [1.0, 2.0, 0.0]);
+        let many = Glows::nearest((1..=GLOWS + 6).map(|n| glow(n as f32)));
+        assert_eq!(many.all[GLOWS - 1].radius, GLOWS as f32);
     }
 }

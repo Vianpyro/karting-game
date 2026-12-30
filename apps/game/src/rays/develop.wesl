@@ -64,7 +64,6 @@ fn unpacked(flat: vec2<f32>) -> vec3<f32> {
 
 /// The light that a surface got in this picture, without its colour.
 fn arrived(at: vec2<i32>) -> vec3<f32> {
-    if any(shine(at) > vec3(0.0)) { return vec3(0.0); }
     let got = max(textureLoad(raw, at, 0).rgb, vec3(0.0)) / paint(at);
     return got * min(1.0, DAZZLING / max(brightness(got), 1e-4));
 }
@@ -75,7 +74,8 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = vec2<i32>(id.xy);
     if any(at >= size()) { return; }
     let z = away(at);
-    if z == 0.0 {
+    // What shines gets no light, and would leave a dark place where it was.
+    if z == 0.0 || any(shine(at) > vec3(0.0)) {
         textureStore(out, at, vec4(0.0));
         textureStore(out_too, at, vec4(0.0));
         return;
@@ -121,6 +121,7 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
             if x == 0 && y == 0 { continue; }
             if any(near < vec2(0)) || any(near >= size()) || dot(normal(near), N) < 0.85 { continue; }
             if abs(away(near) - z) > 0.2 + 0.1 * z { continue; }
+            if any(shine(near) > vec3(0.0)) { continue; }
             let seen = arrived(near);
             mean += seen;
             squares += seen * seen;

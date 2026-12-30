@@ -4,10 +4,13 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraMainTextureUsages, Exposure, Hdr};
 use bevy::light::EnvironmentMapLight;
+use bevy::material::OpaqueRendererMethod;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::pbr::DefaultOpaqueRendererMethod;
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
@@ -31,8 +34,12 @@ const SKY: usize = 8;
 mod develop;
 mod grains;
 
+use develop::{Glow, Glows};
+
 pub fn plugin(app: &mut App) {
     app.add_plugins((SolariPlugins, develop::plugin, grains::plugin))
+        // The plugins of the rays change it for every camera, and the usual one would draw no spark.
+        .insert_resource(DefaultOpaqueRendererMethod::forward())
         .init_resource::<Twins>()
         .add_systems(
             Update,
@@ -51,6 +58,9 @@ pub fn plugin(app: &mut App) {
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),
                 show.after(VisibilitySystems::VisibilityPropagate),
+                gather
+                    .after(TransformSystems::Propagate)
+                    .after(VisibilitySystems::VisibilityPropagate),
             )
                 .run_if(are_on),
         );
@@ -99,7 +109,7 @@ struct Traced(Handle<Mesh>);
 /// How much more a lamp lights than its colour tells, to give as much as those of the game.
 fn power(color: LinearRgba) -> f32 {
     match Color::from(color) {
-        BULB => 14.0,
+        BULB => 30.0,
         HEADLIGHT => 40.0,
         _ => 1.0,
     }
@@ -112,6 +122,7 @@ fn standard((color, matter): Key) -> StandardMaterial {
         return StandardMaterial {
             base_color: Color::BLACK,
             emissive: color * power(color),
+            opaque_render_method: OpaqueRendererMethod::Deferred,
             ..default()
         };
     }
@@ -124,6 +135,7 @@ fn standard((color, matter): Key) -> StandardMaterial {
     StandardMaterial {
         base_color: color.into(),
         perceptual_roughness: roughness,
+        opaque_render_method: OpaqueRendererMethod::Deferred,
         // The road is seen from below too.
         double_sided: true,
         cull_mode: None,
@@ -289,51 +301,71 @@ fn twin(
     }
 }
 
-type Painted = (
-    Entity,
-    &'static Mesh3d,
-    &'static MeshMaterial3d<StandardMaterial>,
-    Has<Traced>,
-);
+/// A flame or a spark. No ray meets it, since what moves so fast leaves a trail in the filter.
+#[derive(Component)]
+struct Flare;
+
 type New = (
     Without<Twin>,
-    Or<(Changed<MeshMaterial3d<StandardMaterial>>, Without<Traced>)>,
+    Or<(Changed<MeshMaterial3d<StandardMaterial>>, Without<Flare>)>,
+    Without<Traced>,
 );
 
 /// Flames and sparks already have a material of Bevy, and give light too.
 fn flare(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    painted: Query<Painted, New>,
+    painted: Query<(Entity, &MeshMaterial3d<StandardMaterial>, Has<Flare>), New>,
 ) {
     /// How much more they light than their colour tells.
     const POWER: f32 = 6.0;
-    for (entity, mesh, material, is_ready) in &painted {
-        let Some(color) = materials
+    for (entity, material, is_ready) in &painted {
+        if materials
             .get(material)
-            .map(|it| (it.base_color, it.emissive))
-        else {
-            continue;
-        };
-        if color.1 == LinearRgba::BLACK
+            .is_some_and(|it| it.emissive == LinearRgba::BLACK)
             && let Some(mut material) = materials.get_mut(material)
         {
-            material.emissive = color.0.to_linear() * POWER;
+            material.emissive = material.base_color.to_linear() * POWER;
+            material.opaque_render_method = OpaqueRendererMethod::Deferred;
         }
-        if is_ready {
-            continue;
+        if !is_ready {
+            commands
+                .entity(entity)
+                .insert((Flare, RenderLayers::from_layers(&[0, LAYER])));
         }
-        if let Some(mut mesh) = meshes.get_mut(mesh)
-            && !mesh.contains_attribute(Mesh::ATTRIBUTE_TANGENT)
-        {
-            *mesh = ready(mesh.clone());
-        }
-        commands.entity(entity).insert((
-            Traced(mesh.0.clone()),
-            RenderLayers::from_layers(&[0, LAYER]),
-        ));
     }
+}
+
+/// Tells the filter where the flames and the sparks are.
+fn gather(
+    mut glows: ResMut<Glows>,
+    materials: Res<Assets<StandardMaterial>>,
+    eyes: Query<&GlobalTransform, With<SolariLighting>>,
+    flares: Query<
+        (
+            &GlobalTransform,
+            &Aabb,
+            &MeshMaterial3d<StandardMaterial>,
+            &InheritedVisibility,
+        ),
+        With<Flare>,
+    >,
+) {
+    let Ok(eye) = eyes.single() else { return };
+    let mut seen: Vec<_> = flares
+        .iter()
+        .filter(|(.., visible)| visible.get())
+        .filter_map(|(at, bounds, material, _)| {
+            Some(Glow {
+                position: at.transform_point(bounds.center.into()),
+                radius: bounds.half_extents.element_product().cbrt(),
+                color: materials.get(material)?.emissive.to_vec3(),
+            })
+        })
+        .collect();
+    let away = |glow: &Glow| glow.position.distance_squared(eye.translation());
+    seen.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    *glows = Glows::nearest(seen);
 }
 
 /// The lamps of the house, that only rays meet.
@@ -356,6 +388,7 @@ fn hang(
         let shine = materials.add(StandardMaterial {
             base_color: Color::BLACK,
             emissive: LinearRgba::rgb(x, y, z),
+            opaque_render_method: OpaqueRendererMethod::Deferred,
             ..default()
         });
         commands
@@ -385,6 +418,9 @@ fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
     }
 }
 
+/// Flames, sparks, lamps and the sky.
+type Lights = (Or<(With<Traced>, With<Flare>)>, Without<Twin>);
+
 /// Nothing stays for the rays once the race is over.
 fn undo(
     mut commands: Commands,
@@ -392,7 +428,7 @@ fn undo(
     suns: Query<Entity, With<Sun>>,
     added: Query<Entity, With<Twin>>,
     twinned: Query<Entity, With<Twinned>>,
-    flares: Query<Entity, (With<Traced>, Without<Twin>)>,
+    lights: Query<Entity, Lights>,
 ) {
     for entity in suns.iter().chain(&added) {
         commands.entity(entity).despawn();
@@ -400,10 +436,10 @@ fn undo(
     for entity in &twinned {
         commands.entity(entity).remove::<Twinned>();
     }
-    for entity in &flares {
+    for entity in &lights {
         commands
             .entity(entity)
-            .remove::<(Traced, RaytracingMesh3d, RenderLayers)>();
+            .remove::<(Traced, Flare, RaytracingMesh3d, RenderLayers)>();
     }
     twins.meshes.clear();
 }
