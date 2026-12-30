@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer};
 use proptest::prelude::*;
 use sim::{BoostCause, Event, GridSize, KartEvent, LAPS, Motion, Race, TICKS_PER_SECOND, Tuning};
 use track::{Track, Way};
@@ -85,11 +85,11 @@ fn a_bot_that_accelerates_by_hand_holds_back_in_a_drift() {
     let mut seen = [0, 0];
     while race.clock() < 30.0 {
         let inputs = bots::complete(&race, &[]);
-        assert_eq!(inputs[0].acceleration, Acceleration::Automatic);
+        assert_eq!(inputs[0].driving, DrivingMode::Automatic);
         let (_, bold) = race.karts().nth(1).unwrap();
         let drifts = matches!(bold.motion(), Motion::Drifting { .. });
         if matches!(bold.motion(), Motion::Rolling) || drifts {
-            let by_hand = inputs[1].acceleration == Acceleration::Manual;
+            let by_hand = inputs[1].driving == DrivingMode::Manual;
             assert_eq!(by_hand, !drifts, "{:?}", bold.motion());
             seen[usize::from(drifts)] += 1;
         }
@@ -141,7 +141,7 @@ fn a_bot_that_accelerates_by_hand_lands_on_its_wheels() {
         let upright = (bold.body().orientation * glam::Vec3::Y).dot(road.up());
         if let Motion::Airborne { .. } = bold.motion() {
             // The game helps the others.
-            assert_eq!(inputs[1].acceleration, Acceleration::Manual);
+            assert_eq!(inputs[1].driving, DrivingMode::Manual);
             let brakes = inputs[1].pedal == Pedal::Brake;
             braked += u32::from(brakes);
             dived += u32::from(!brakes);

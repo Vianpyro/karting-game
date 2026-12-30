@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use proptest::prelude::*;
 use protocol::race::{
     Inputs, MAX_DATAGRAM, MAX_LEAD, RaceId, State, WireInput, WireInputError, decode, encode,
@@ -20,14 +20,14 @@ fn input() -> impl Strategy<Value = DriveInput> {
     (
         -1.0_f32..=1.0,
         prop::sample::select(vec![Pedal::Coast, Pedal::Accelerate, Pedal::Brake]),
-        prop::sample::select(vec![Acceleration::Automatic, Acceleration::Manual]),
+        prop::sample::select(vec![DrivingMode::Automatic, DrivingMode::Manual]),
         prop::sample::select(vec![Button::Up, Button::Down]),
         prop::sample::select(vec![None, Some(Throw::Forward), Some(Throw::Backward)]),
     )
-        .prop_map(|(steer, pedal, acceleration, drift, item)| DriveInput {
+        .prop_map(|(steer, pedal, driving, drift, item)| DriveInput {
             steer: Steer::new(steer),
             pedal,
-            acceleration,
+            driving,
             drift,
             item,
         })

@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{PrimaryWindow, WindowCloseRequested};
-use game::devices::{Acceleration, Device, Half};
+use game::devices::{Device, DrivingMode, Half};
 use game::lobby::{Answer, Entrance, Front, Tile};
 use game::phones::{self, Phones};
 use game::players::{Control, LocalPlayers, Looking};
@@ -407,7 +407,7 @@ fn a_station_holds_at_most_ten_players() {
 }
 
 #[test]
-fn a_card_shows_the_key_that_changes_the_acceleration() {
+fn a_card_shows_the_key_that_changes_the_driving() {
     let mut station = Station::new();
     station.tap(KeyCode::Space);
     assert!(station.shows("E") && station.shows("conduite auto"));
@@ -462,11 +462,11 @@ fn two_halves_of_a_keyboard_drive_two_karts() {
         .resource::<LocalPlayers>()
         .iter()
         .filter_map(|p| match p.control {
-            Control::Holding { acceleration, .. } => Some(acceleration),
+            Control::Holding { driving, .. } => Some(driving),
             Control::Phone(_) => None,
         })
         .collect();
-    assert_eq!(modes, [Acceleration::Automatic, Acceleration::Manual]);
+    assert_eq!(modes, [DrivingMode::Automatic, DrivingMode::Manual]);
 
     station.press(KeyCode::KeyA).press(KeyCode::ShiftRight);
     let [left, right] = station.inputs()[..] else {
@@ -668,7 +668,7 @@ fn phones_play_while_connected_and_at_most_ten() {
     players.follow_phones(&[BRUNO]);
     let holding = Control::Holding {
         device: LEFT,
-        acceleration: Acceleration::Automatic,
+        driving: DrivingMode::Automatic,
     };
     let now: Vec<_> = players.iter().map(|player| player.control).collect();
     assert_eq!(now, [holding, Control::Phone(BRUNO)]);

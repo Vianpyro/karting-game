@@ -421,20 +421,20 @@ fieldset input:focus-visible + span {
   display: none;
 }
 
-[data-acceleration="manual"] [data-button="accelerate"] {
+[data-driving="manual"] [data-button="accelerate"] {
   --size: 8rem;
   display: grid;
   right: 3rem;
   bottom: 1.5rem;
 }
 
-[data-acceleration="manual"] [data-button="drift"] {
+[data-driving="manual"] [data-button="drift"] {
   --size: 6.5rem;
   right: 3.75rem;
   bottom: 9.6rem;
 }
 
-[data-acceleration="manual"] [data-button="brake"] {
+[data-driving="manual"] [data-button="brake"] {
   right: 11.6rem;
 }
 
@@ -452,7 +452,7 @@ fieldset input:focus-visible + span {
   bottom: 2rem;
 }
 
-#drive[data-steering="tilt"][data-acceleration="automatic"] [data-button="brake"] {
+#drive[data-steering="tilt"][data-driving="automatic"] [data-button="brake"] {
   --size: 9rem;
   right: 3.5rem;
   bottom: 2rem;

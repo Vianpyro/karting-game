@@ -234,7 +234,7 @@ fn join(
         touched.write(Touched(Touch::Press));
     }
     for device in devices.changing_option().into_iter().filter(is_free) {
-        players.change_acceleration(device);
+        players.change_driving(device);
     }
 }
 

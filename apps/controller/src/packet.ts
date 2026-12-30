@@ -16,7 +16,7 @@ export type Packet = {
   steer: number;
   pedal: keyof typeof PEDALS;
   /** Whether the kart accelerates and drifts alone. By hand, a drift may tip it. */
-  acceleration: "automatic" | "manual";
+  driving: "automatic" | "manual";
   drift: "up" | "down";
   itemUses: number;
   throw: keyof typeof THROWS;
@@ -33,7 +33,7 @@ export function encode(packet: Packet): Uint8Array<ArrayBuffer> {
   bytes.setInt16(3, Math.sign(steps) * Math.round(Math.abs(steps)), true);
   const drift = packet.drift === "down" ? DRIFT_BIT : 0;
   const standings = packet.standings === "down" ? STANDINGS_BIT : 0;
-  const manual = packet.acceleration === "manual" ? MANUAL_BIT : 0;
+  const manual = packet.driving === "manual" ? MANUAL_BIT : 0;
   bytes.setUint8(5, PEDALS[packet.pedal] + manual + drift + standings);
   bytes.setUint8(6, packet.itemUses);
   bytes.setUint8(7, THROWS[packet.throw]);

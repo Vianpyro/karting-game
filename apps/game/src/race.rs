@@ -425,10 +425,7 @@ fn read_devices(
 ) {
     inputs.0.clear();
     let read = players.iter().map(|player| match player.control {
-        Control::Holding {
-            device,
-            acceleration,
-        } => devices.read(device, acceleration),
+        Control::Holding { device, driving } => devices.read(device, driving),
         Control::Phone(key) => phones.as_ref()?.0.take(key),
     });
     inputs.0.extend(read);

@@ -81,13 +81,11 @@ fn code(online: &Online) -> RoomCode {
     }
 }
 
-/// The host decides, and starts where the room is.
-fn start(host: &Online) {
-    let Link::Open { room, .. } = host.link() else {
-        panic!("the room is open");
-    };
+/// The host decides, and starts where the room is, once back in it.
+async fn start(host: &Online) {
+    let lobby = room(host, "the host in the lobby", |r| !is_race(r)).await;
     host.govern(Governance::Host);
-    host.start(room.cup);
+    host.start(lobby.cup);
 }
 
 fn is_race(room: &RoomView) -> bool {
@@ -119,7 +117,7 @@ async fn a_waiting_room_moves_with_its_code_and_its_host() {
         },
         join
     );
-    start(&host);
+    start(&host).await;
     room(&friend, "the race", is_race).await;
     let late = enter(&front.server, join, 1);
     room(&late, "the new server", |r| r.stations.len() == 3).await;
@@ -131,7 +129,7 @@ async fn a_race_ends_where_it_started() {
     let old = first(&front).await;
     let host = enter(&front.server, RoomRequest::Create, 1);
     room(&host, "the room", |r| r.crews().eq([1])).await;
-    start(&host);
+    start(&host).await;
     room(&host, "the race", is_race).await;
     let join = RoomRequest::Join { code: code(&host) };
 
@@ -149,7 +147,7 @@ async fn a_race_ends_where_it_started() {
     host.back_to_lobby();
     told(&old, "the room to leave", |s| s["rooms"] == 0).await;
     room(&late, "the lobby", |r| !is_race(r) && r.crews().eq([1, 1])).await;
-    start(&host);
+    start(&host).await;
     room(&late, "the next race", is_race).await;
     assert_eq!(status(&new).await["rooms"], 2);
 }

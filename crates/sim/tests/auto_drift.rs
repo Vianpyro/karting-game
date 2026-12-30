@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use input::{Acceleration, Button, DriveInput, Pedal, Steer};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer};
 use sim::{
     Boost, BoostCause, Drifter, Entrant, Event, Grid, KartEvent, Motion, Race, Side,
     TICKS_PER_SECOND, Tuning, Values, Vehicle,
@@ -14,7 +14,7 @@ use sim::{
 const RIGHT: DriveInput = DriveInput {
     steer: Steer::STRAIGHT,
     pedal: Pedal::Accelerate,
-    acceleration: Acceleration::Automatic,
+    driving: DrivingMode::Automatic,
     drift: Button::Up,
     item: None,
 };
@@ -86,7 +86,7 @@ fn a_kart_does_not_drift_alone_unless_all_of_it_asks_for_it() {
         ..steered(1.0)
     };
     let by_hand = DriveInput {
-        acceleration: Acceleration::Manual,
+        driving: DrivingMode::Manual,
         ..steered(1.0)
     };
     for input in [steered(0.75), brakes, by_hand] {

@@ -1,6 +1,6 @@
 //! The driving packet a phone sends to its station 60 times per second.
 
-use input::{Acceleration, Button, DriveInput, Pedal, Steer, Throw};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use thiserror::Error;
 
 pub const VERSION: u8 = 2;
@@ -17,7 +17,7 @@ pub struct DrivePacket {
     pub sequence: Sequence,
     pub steer: Steer,
     pub pedal: Pedal,
-    pub acceleration: Acceleration,
+    pub driving: DrivingMode,
     pub drift: Button,
     /// Counts the uses of an item and wraps around. A single press could be lost with its packet.
     pub item_uses: u8,
@@ -66,9 +66,9 @@ impl DrivePacket {
             Button::Down => bit,
         };
         let buttons = bit(self.drift, DRIFT_BIT) + bit(self.standings, STANDINGS_BIT);
-        let acceleration = match self.acceleration {
-            Acceleration::Automatic => 0,
-            Acceleration::Manual => MANUAL_BIT,
+        let driving = match self.driving {
+            DrivingMode::Automatic => 0,
+            DrivingMode::Manual => MANUAL_BIT,
         };
         let throw = match self.throw {
             Throw::Forward => 0,
@@ -80,7 +80,7 @@ impl DrivePacket {
             seq_high,
             steer_low,
             steer_high,
-            pedal + acceleration + buttons,
+            pedal + driving + buttons,
             self.item_uses,
             throw,
         ]
@@ -125,10 +125,10 @@ impl DrivePacket {
             sequence: Sequence(u16::from_le_bytes([seq_low, seq_high])),
             steer: Steer::new(f32::from(steer) / f32::from(STEER_STEPS)),
             pedal,
-            acceleration: if controls & MANUAL_BIT == 0 {
-                Acceleration::Automatic
+            driving: if controls & MANUAL_BIT == 0 {
+                DrivingMode::Automatic
             } else {
-                Acceleration::Manual
+                DrivingMode::Manual
             },
             drift: button(DRIFT_BIT),
             item_uses,
@@ -194,7 +194,7 @@ impl PhoneInput {
                 DriveInput {
                     steer: newest.steer,
                     pedal: newest.pedal,
-                    acceleration: newest.acceleration,
+                    driving: newest.driving,
                     drift: newest.drift,
                     item,
                 }
