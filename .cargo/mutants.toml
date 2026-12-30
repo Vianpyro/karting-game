@@ -37,6 +37,8 @@ exclude_re = [
   'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|game|Draw::paint)$',
   # Any other draw would do.
   "replace [-+*/^>|&]+ with .* in Lots::",
+  # A box is the same turned half way round, and what is near only saves time.
+  "replace \\+ with - in Room::corners|replace \\+ with \\* in Room::is_near",
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Needs an NVIDIA card.
