@@ -441,6 +441,9 @@ fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
     }
 }
 
+/// Flames, sparks, lamps and the sky.
+type Lights = (Or<(With<Traced>, With<Flare>)>, Without<Twin>);
+
 /// Nothing stays for the rays once the race is over.
 fn undo(
     mut commands: Commands,
@@ -448,7 +451,7 @@ fn undo(
     suns: Query<Entity, With<Sun>>,
     added: Query<Entity, With<Twin>>,
     twinned: Query<Entity, With<Twinned>>,
-    flares: Query<Entity, (Or<(With<Traced>, With<Flare>)>, Without<Twin>)>,
+    lights: Query<Entity, Lights>,
 ) {
     for entity in suns.iter().chain(&added) {
         commands.entity(entity).despawn();
@@ -456,7 +459,7 @@ fn undo(
     for entity in &twinned {
         commands.entity(entity).remove::<Twinned>();
     }
-    for entity in &flares {
+    for entity in &lights {
         commands
             .entity(entity)
             .remove::<(Traced, Flare, RaytracingMesh3d, RenderLayers)>();

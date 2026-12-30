@@ -260,6 +260,10 @@ impl Lantern {
 
 /// The sky behind a window, so low that the sun passes above.
 #[derive(Component)]
+#[cfg_attr(
+    not(feature = "raytracing"),
+    expect(dead_code, reason = "only the rays read it so far")
+)]
 pub(crate) struct Daylight {
     /// Across, then up.
     pub(crate) half: Vec2,
