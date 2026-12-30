@@ -13,10 +13,10 @@ pieces = [
   # Over the sink.
   { shape = "straight", rise = 2 },
   { shape = { jump = { cells = 1 } }, rise = -2 },
-  { shape = "straight", rise = -1, width = "wide" },
-  { shape = "straight", rise = -1, width = "wide" },
-  { shape = "straight", rise = 1, width = "wide" },
-  { shape = "straight", rise = 1, width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
+  { shape = "straight", width = "wide" },
   { shape = "straight", width = "wide" },
   # The corner of the worktop.
   { shape = { turn = { to = "right", size = 3, lean = "slight" } }, width = "wide", left = "wall" },
