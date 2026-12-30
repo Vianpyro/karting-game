@@ -25,6 +25,7 @@ use crate::settings::{Look, Rays, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::tiles::tiles;
 use crate::views::Chase;
+use effects::Thrown;
 use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
@@ -32,6 +33,7 @@ use toys::{Toy, kart_of};
 use wheels::{Built, Rolls};
 
 mod decor;
+pub(crate) mod effects;
 mod interior;
 pub(crate) mod showroom;
 pub(crate) mod speed;
@@ -301,6 +303,7 @@ pub(crate) struct Plan {
     karts: Vec<(Model, Built)>,
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
+    thrown: Thrown,
     showpiece: Showpiece,
     places: Places,
     clearance: Clearance,
@@ -359,6 +362,7 @@ impl Plan {
             riders: Rider::all()
                 .map(|rider| (rider, rider.shape(look)))
                 .collect(),
+            thrown: Thrown::new(&dress),
             showpiece: Showpiece::new(look),
             places: Places::new(track, &around),
             clearance: Clearance::new(track),
@@ -490,6 +494,9 @@ impl Plan {
                     }
                 });
         }
+        for piece in self.thrown.pieces(&mut keep) {
+            commands.spawn((within.clone(), piece, toy.clone()));
+        }
         for (rider, shape) in self.riders {
             commands.spawn((
                 within.clone(),
@@ -571,13 +578,21 @@ pub(crate) fn seat_karts(
     }
 }
 
+type Fire = (Without<Spark>, Without<Model>, Without<Rider>);
+
+/// How long a flame is, for a kart in this place on the grid.
+fn flicker(clock: f32, place: usize) -> f32 {
+    let at = clock * 41.0 + place as f32 * 1.7;
+    1.0 + 0.22 * at.sin() + 0.12 * (at * 2.3).sin()
+}
+
 pub(crate) fn move_karts(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     paints: Res<SparkPaints>,
     mut models: Query<(&Model, &mut Transform, &mut Rolls)>,
     mut riders: Query<(&Rider, &mut Transform), Without<Model>>,
-    mut flames: Query<(&Flame, &mut Visibility), Without<Spark>>,
+    mut flames: Query<(&Flame, &mut Visibility, &mut Transform), Fire>,
     mut sparks: Query<(
         &Spark,
         &mut Visibility,
@@ -601,8 +616,12 @@ pub(crate) fn move_karts(
                 *at = placed * Transform::from_translation(kart_of(vehicle).seat);
             }
         }
-        for (_, mut flame) in flames.iter_mut().filter(|(flame, _)| flame.0 == id.index()) {
+        for (_, mut flame, mut at) in flames
+            .iter_mut()
+            .filter(|(flame, ..)| flame.0 == id.index())
+        {
             flame.set_if_neq(shown_if(kart.is_boosted(race.tick())));
+            at.scale.y = flicker(race.clock(), id.index());
         }
         for (_, mut spark, mut paint) in sparks
             .iter_mut()

@@ -96,6 +96,8 @@ Automatic driving holds a speed that leaves time for the turns. Manual driving g
 
 With automatic driving, a drift never rolls a kart over. With manual driving it turns tighter, and does when it is held to its side for too long.
 
+Karts throw toys around them: tufts of cotton in a drift and after a jump, scraps of felt when a wheel is on the verge, brass stars from a hard contact, and paper at the finish. They stay low or go quickly, so that they never hide the road, and they do not change how anything drives.
+
 The sounds tell how the kart behaves: the effort of the engine, the charge of a drift, the ground under the wheels, boosts, landings, contacts and falls (ADR-0024). Players hear their own engine over all the others, and each change of gear, on the way out of corners as at the start. Short tunes of wooden bars, which never change, tell each new lap, the last one, and the finish: first, on the podium, further back or last. The tyres squeal in a drift, higher and louder as it charges, with a hint of electricity. Walls send echoes back, a covered road lingers, and a kart behind a wall is muffled (ADR-0025). They stay low and muffled, and vary all the time so that a long evening does not tire.
 
 ## Races and points

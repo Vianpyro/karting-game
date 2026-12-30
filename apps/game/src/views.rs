@@ -19,7 +19,8 @@ pub(crate) use crate::layout::cell;
 use crate::layout::field;
 use crate::matter;
 use crate::on_screen::OnScreen;
-use crate::race::{Driving, Follow, Show};
+use crate::race::{Driving, Follow, Happened, Show};
+use crate::scenery::effects::Effects;
 use crate::set::{self, Stage};
 use crate::settings::Settings;
 use crate::spectate::Picture;
@@ -48,6 +49,8 @@ pub fn plugin(app: &mut App) {
     .init_resource::<Settings>()
     .init_resource::<Dimmer>()
     .init_resource::<Stage>()
+    .init_resource::<Effects>()
+    .add_message::<Happened>()
     .add_systems(Startup, keep_lights_unsorted)
     .add_systems(
         OnEnter(Screen::Race),
@@ -73,6 +76,7 @@ pub fn plugin(app: &mut App) {
                     scenery::seat_karts,
                     scenery::move_karts,
                     scenery::speed::tell,
+                    scenery::effects::throw,
                     scenery::paint_karts,
                     scenery::wheels::roll,
                     scenery::move_shadows,
