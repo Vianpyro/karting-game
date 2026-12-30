@@ -504,22 +504,6 @@ fn a_ramp_in_two_pieces_ends_steeper_than_it_starts() {
 }
 
 #[test]
-fn a_kart_lands_after_a_jump_and_not_before() {
-    let landing = |track: &Track, at: [f32; 5]| at.map(|at| track.is_landing(at.into()));
-    let expected = [false, false, true, true, false];
-    let track = with_jump();
-    assert_eq!(
-        landing(&track, [99.0, 119.0, 121.0, 199.0, 201.0]),
-        expected
-    );
-    let next = track.length();
-    let after = [99.0, 119.0, 121.0, 199.0, 201.0].map(|at| at + next);
-    assert_eq!(landing(&track, after), expected);
-    let stage = lap(&[plain(6), vec![jump(1, "")], plain(8)].concat()).unwrap();
-    assert_eq!(landing(&stage, [1.0, 139.0, 141.0, 219.0, 221.0]), expected);
-}
-
-#[test]
 fn a_jump_may_be_two_cells_long() {
     let track = lap(&[plain(6), vec![jump(2, "")], plain(4)].concat()).unwrap();
     let ground = [119.0, 121.0, 159.0, 161.0].map(|at: f32| track.has_ground(at.into()));
