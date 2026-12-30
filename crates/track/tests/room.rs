@@ -43,6 +43,7 @@ fn a_room_holds_the_whole_track() {
         "from = [-54, -152]\nto = [213, 228]\nheight = 14",
         "from = [213, 228]\nto = [-54, -152]\nheight = 83",
         "from = [-54, -152]\nto = [1100, 228]\nheight = 83",
+        "from = [-550, -152]\nto = [560, 228]\nheight = 83",
         "from = [-54, -152]\nto = [213, 228]\nheight = nan",
         "from = [-54, nan]\nto = [213, 228]\nheight = 83",
     ] {
@@ -56,6 +57,26 @@ fn objects_stay_in_the_room() {
         |x: f32| format!("[[objects]]\nkind = \"cube\"\npaint = \"red\"\nat = [[{x}, 0, 0, 4]]");
     assert!(within(SIZE, &row(-51.9)).is_ok());
     assert!(within(SIZE, &row(-52.1)).is_err());
+}
+
+#[test]
+fn a_room_leaves_the_verge_and_the_height_that_karts_need() {
+    let pieces = ["{ shape = \"straight\" }"; 9].join(", ");
+    let room = |west: f32, height: f32| {
+        Track::parse(&format!(
+            "theme = \"test\"\n[lap]\nfrom = {{ cell = [0, 0], facing = \"north\" }}\npieces = [{pieces}]\n\
+             [room]\nfrom = [{west}, -300]\nto = [30, 50]\nheight = {height}\npaper = \"red\""
+        ))
+    };
+    // The road is 13 m wide and 7 m above the floor.
+    assert!(room(-8.6, 40.0).is_ok() && room(-8.4, 40.0).is_err());
+    assert!(room(-20.0, 13.1).is_ok() && room(-20.0, 12.9).is_err());
+}
+
+#[test]
+fn each_wall_looks_towards_the_room() {
+    let ways = RoomSide::ALL.map(|side| side.inwards().to_array());
+    assert_eq!(ways, [[0.0, 1.0], [-1.0, 0.0], [0.0, -1.0], [1.0, 0.0]]);
 }
 
 #[test]
@@ -79,6 +100,11 @@ fn openings_fit_in_their_wall_beside_each_other() {
     ] {
         assert_eq!(openings(&wrong).err(), Some(TrackError::Room), "{wrong}");
     }
+    // Its frame needs a metre more than its half.
+    assert!(openings(&window(-130.9, 40.0, 20.0, 60.0)).is_ok());
+    assert!(openings(&window(-131.1, 40.0, 20.0, 60.0)).is_err());
+    let [one, other] = [-30.0, 30.0].map(|at| window(at, 40.0, 20.0, 60.0));
+    assert!(openings(&format!("{one}, {other}")).is_ok());
     let beside = |at: f32| openings(&format!("{sound}, {}", window(at, 40.0, 20.0, 60.0)));
     assert!(beside(40.0).is_ok() && beside(39.0).is_err());
     assert!(openings(&format!("{sound}, {}", sound.replace("west", "east"))).is_ok());
@@ -105,6 +131,76 @@ fn lamps_are_in_the_room_with_a_sound_power() {
         lamp("[10, 40, 20]", 2.0, 20_000.0),
     ] {
         assert_eq!(refused.err(), Some(TrackError::Room));
+    }
+}
+
+#[test]
+fn a_room_has_at_most_64_openings_and_lamps() {
+    let lamp = "{ at = [10, 40, 20], radius = 1, power = 900, tint = \"warm\" }";
+    let lamps = |count| {
+        within(
+            SIZE,
+            &format!("lights = [{}]", vec![lamp; count].join(", ")),
+        )
+    };
+    assert!(lamps(64).is_ok());
+    assert_eq!(lamps(65).err(), Some(TrackError::Room));
+}
+
+#[test]
+fn piles_follow_their_road_unevenly() {
+    let pieces = |rise: &str, count: usize| {
+        vec![format!("{{ shape = \"straight\"{rise} }}"); count].join(", ")
+    };
+    let track = |rise: &str, count: usize| {
+        Track::parse(&format!(
+            "theme = \"test\"\n[lap]\nfrom = {{ cell = [0, 0], facing = \"north\" }}\nheld_by = [\"cubes\"]\npieces = [{}]",
+            pieces(rise, count)
+        ))
+        .unwrap()
+    };
+    let flat = track("", 48);
+    let props = flat.props();
+    assert!(
+        props
+            .iter()
+            .all(|prop| (prop.height - 7.0 + SLAB).abs() < 1e-3)
+    );
+    let share = |is: &dyn Fn(&track::Prop) -> bool| {
+        props.iter().filter(|prop| is(prop)).count() as f32 / props.len() as f32
+    };
+    // Up to 1.5 m aside and a seventh of a right angle turned, on both sides alike.
+    let turned = |prop: &track::Prop| (prop.turn + 180.0).rem_euclid(180.0);
+    let from = |prop: &track::Prop| turned(prop).min(180.0 - turned(prop));
+    assert!(
+        props
+            .iter()
+            .all(|prop| prop.foot.x.abs() <= 1.5 && from(prop) < 14.4)
+    );
+    assert!((0.3..0.7).contains(&share(&|prop| prop.foot.x > 0.0)));
+    assert!((0.3..0.7).contains(&share(&|prop| turned(prop) < 90.0)));
+    assert!(share(&|prop| prop.foot.x.abs() > 0.75) > 0.3);
+    assert!(share(&|prop| from(prop) > 7.0) > 0.3);
+    let gaps: Vec<_> = (props.windows(2))
+        .map(|pair| pair[0].foot.z - pair[1].foot.z)
+        .collect();
+    assert!(gaps.iter().all(|gap| (8.9..17.1).contains(gap)), "{gaps:?}");
+    assert!(gaps.iter().any(|gap| *gap < 11.0) && gaps.iter().any(|gap| *gap > 15.0));
+
+    // Under a slope, they stop at the lowest place of the road over them.
+    let climb = track(", rise = 1", 38);
+    let slope = climb.at(600.0).forward.y;
+    assert!(slope > 0.05);
+    let there = |prop: &&track::Prop| (-700.0..-500.0).contains(&prop.foot.z);
+    let above: Vec<_> = climb.props().iter().filter(there).collect();
+    assert!(above.len() > 5);
+    for prop in above {
+        let road = climb.samples().iter().min_by(|a, b| {
+            let away = |s: &track::Sample| (s.position.z - prop.foot.z).abs();
+            away(a).total_cmp(&away(b))
+        });
+        let gap = road.unwrap().position.y - SLAB - prop.foot.y - prop.height;
+        assert!((gap - prop.half.y * slope).abs() < 0.05, "{gap}");
     }
 }
 
@@ -151,6 +247,7 @@ fn a_way_out_of_the_room_ends_at_the_first_wall_or_at_the_ceiling() {
         ([0.0, 1.0, 0.0], 80.0),
         ([0.0, 0.0, -1.0], 180.0),
         ([0.0, 0.8, 0.6], 100.0),
+        ([-0.6, -0.8, 0.0], 3.75),
     ] {
         assert!((room.exit(from, way.into()) - far).abs() < 1e-3, "{way:?}");
     }

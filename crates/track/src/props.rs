@@ -75,7 +75,7 @@ impl Track {
             // The lowest place of the road over it, which may lean and climb.
             let drop = half.x * road.right.y.abs() + half.y * road.forward.y.abs();
             let top = at.y - drop - SLAB;
-            let base = self.footing(at.xz(), top + LEAST);
+            let base = self.footing(at.xz(), top);
             let height = top - base;
             if height < LEAST {
                 continue;
@@ -126,5 +126,104 @@ impl Prop {
             half: self.half,
             heights: [self.foot.y, self.foot.y + self.height],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_room_of_a_pile_is_where_it_is_drawn() {
+        let prop = Prop {
+            kind: PropKind::Books,
+            foot: Vec3::new(3.0, -2.0, 5.0),
+            height: 6.0,
+            turn: 30.0,
+            half: PropKind::Books.half(),
+            seed: 1,
+        };
+        let room = prop.room();
+        assert_eq!((room.at, room.half), (Vec2::new(3.0, 5.0), prop.half));
+        assert_eq!(room.heights, [-2.0, 4.0]);
+        // Its front turns from the south towards the east.
+        assert!(room.ahead.distance(Vec2::new(0.5, 0.75_f32.sqrt())) < 1e-4);
+    }
+
+    #[test]
+    fn a_pile_stands_in_no_road_and_in_nothing_else() {
+        let house = include_str!("../../../tracks/house.toml").to_owned();
+        let coaster = include_str!("../../../tracks/coaster.toml");
+        // It passes over itself.
+        let coaster = coaster.replacen("[lap]\n", "[lap]\nheld_by = [\"cartons\"]\n", 1);
+        for source in [house, coaster] {
+            let track = Track::parse(&source).unwrap();
+            assert!(track.props().len() > 30);
+            let roads = || [track.samples()].into_iter().chain(track.forks()).flatten();
+            for (i, prop) in track.props().iter().enumerate() {
+                let room = prop.room();
+                let is_through = |s: &crate::Sample| {
+                    let surface = Room {
+                        heights: [s.position.y, s.position.y + 0.1],
+                        ..around(s)
+                    };
+                    s.position.y < room.heights[1] - 1.0 && room.meets(&surface)
+                };
+                assert!(!roads().any(is_through), "{prop:?}");
+                let others = track.props()[..i].iter().map(Prop::room);
+                let objects = track.objects().iter().map(crate::Object::room);
+                assert!(
+                    !others.chain(objects).any(|other| other.meets(&room)),
+                    "{prop:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_bridge_has_no_pile_in_the_road_below() {
+        let straights = |rise: &str| vec![format!("{{ shape = \"straight\"{rise} }}"); 4];
+        let bend = || vec!["{ shape = { turn = { to = \"right\", size = 2 } } }".to_owned(); 2];
+        // Once around, 8 m higher, then over its own start.
+        let climb = straights(", rise = 1");
+        let pieces = [straights(""), bend(), climb, bend(), straights("")].concat();
+        let track = Track::parse(&format!(
+            "theme = \"test\"\n[lap]\nfrom = {{ cell = [0, 0], facing = \"north\" }}\n\
+             held_by = [\"cubes\"]\npieces = [{}]",
+            pieces.join(", ")
+        ));
+        let track = track.unwrap();
+        let is_there =
+            |prop: &&Prop| prop.foot.x.abs() < 5.0 && (-65.0..5.0).contains(&prop.foot.z);
+        let heights: Vec<_> = (track.props().iter().filter(is_there))
+            .map(|prop| prop.height)
+            .collect();
+        assert!(
+            heights.len() > 2 && heights.iter().all(|height| *height < 7.0),
+            "{:?}",
+            track.props()
+        );
+        // Those of the climb are still there.
+        assert!(track.props().iter().any(|prop| prop.height > 9.0));
+    }
+
+    #[test]
+    fn a_road_that_nearly_lies_on_a_table_needs_no_pile_there() {
+        let pieces = ["{ shape = \"straight\" }"; 9].join(", ");
+        // The bottom of the road is 10.4 m above the floor.
+        let on_the_table = |size: f32| {
+            let track = Track::parse(&format!(
+                "theme = \"test\"\n[lap]\nfrom = {{ cell = [0, 0], level = 2, facing = \"north\" }}\n\
+                 held_by = [\"cubes\"]\npieces = [{pieces}]\n\
+                 [[objects]]\nkind = \"table\"\npaint = \"red\"\nat = [[0, -60, 0, {size}]]"
+            ));
+            let track = track.unwrap();
+            let is_there = |prop: &&Prop| (prop.foot.z + 60.0).abs() < 25.0;
+            let there = track.props().iter().filter(is_there);
+            there.map(|prop| prop.height).collect::<Vec<_>>()
+        };
+        assert_eq!(on_the_table(10.2), []);
+        let high = on_the_table(9.0);
+        assert!(high.len() > 1 && high.iter().all(|height| (height - 1.4).abs() < 1e-3));
     }
 }

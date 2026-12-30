@@ -39,6 +39,10 @@ exclude_re = [
   "replace [-+*/^>|&]+ with .* in Lots::",
   # A box is the same turned half way round, and what is near only saves time.
   "replace \\+ with - in Room::corners|replace \\+ with \\* in Room::is_near",
+  # Around a place is the same on its other side.
+  "replace \\+ with - in Track::brushed",
+  # Any other draw would do for the piles of a fork.
+  'props\.rs:\d+:34: replace \+ with .* in Track::prop',
   # They depend on the computer. The browser tests connect through them.
   "in local_addresses|replace local_addresses",
   # Needs an NVIDIA card.
