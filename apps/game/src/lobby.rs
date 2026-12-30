@@ -6,6 +6,7 @@ mod band;
 mod code;
 mod curtain;
 pub(crate) mod demo;
+mod draw;
 mod front;
 pub(crate) mod garage;
 pub(crate) mod growth;
@@ -51,6 +52,7 @@ use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
 use crate::versions::{self, DOWNLOAD, Versions};
+use draw::Draw;
 use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room};
 pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Tile};
 pub(crate) use front::{Goal, Pick};
@@ -79,11 +81,12 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Album>()
         .init_resource::<Projector>()
         .init_resource::<Dressing>()
+        .init_resource::<Draw>()
         .add_message::<Touched>()
         .add_message::<CursorMoved>()
         .add_message::<WindowCloseRequested>()
         .add_systems(OnEnter(Screen::Lobby), (open, album::open))
-        .add_systems(OnExit(Screen::Lobby), album::close)
+        .add_systems(OnExit(Screen::Lobby), (album::close, draw::forget))
         .add_systems(
             Update,
             (
@@ -93,7 +96,7 @@ pub fn plugin(app: &mut App) {
                     .before(Follow),
                 (
                     measure,
-                    (follow, write, furnish)
+                    (draw::follow, follow, write, furnish)
                         .chain()
                         .run_if(in_state(Screen::Lobby)),
                 )
@@ -103,7 +106,13 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
-                    (band::tell, band::pin, results::post),
+                    (
+                        band::tell,
+                        band::pin,
+                        results::post,
+                        draw::light,
+                        draw::tell,
+                    ),
                     (code::tell, leave::tell, releases::tell, album::tell),
                     people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
@@ -207,7 +216,7 @@ fn count_aloud(
 fn join(
     devices: Devices,
     front: Res<Front>,
-    settings: Res<Settings>,
+    (settings, table): (Res<Settings>, Res<Table>),
     time: Res<Time<Real>>,
     mut players: ResMut<LocalPlayers>,
     mut touched: MessageWriter<Touched>,
@@ -228,8 +237,12 @@ fn join(
     for device in devices.joining().into_iter().filter(is_free) {
         match players.holding(device) {
             Some(player) => {
-                players.change_mind(player);
                 held.push((device, now));
+                if table.is_drawn() {
+                    touched.write(Touched(Touch::Refused));
+                    continue;
+                }
+                players.change_mind(player);
             }
             None => players.join(device, settings.mine),
         }
@@ -298,6 +311,10 @@ impl Station<'_, '_> {
             now,
         };
         let reply = shown.act(act, around);
+        if self.table.is_drawn() && reply.order.is_some_and(Order::changes_the_race) {
+            self.touched.write(Touched(Touch::Refused));
+            return;
+        }
         if let Some(touch) = reply.touch {
             self.touched.write(Touched(touch));
         }
@@ -654,9 +671,14 @@ fn open(mut commands: Commands) {
 }
 
 /// Aims at the next race once it is known, and again if it changes. Players then look elsewhere if they
-/// like, until it is drawn.
-fn follow(table: Res<Table>, mut offer: ResMut<Offer>, mut last: Local<Option<(CupId, bool)>>) {
-    let known = table.is_settled();
+/// like, until it is drawn. The light tells first what it stops on.
+fn follow(
+    table: Res<Table>,
+    draw: Res<Draw>,
+    mut offer: ResMut<Offer>,
+    mut last: Local<Option<(CupId, bool)>>,
+) {
+    let known = table.is_settled() && !draw.is_jumping();
     let known = known.then(|| (table.cup().clone(), table.is_drawn()));
     if *last != known {
         if let Some((cup, _)) = &known {

@@ -93,6 +93,10 @@ pub struct LobbyTexts {
     pub start: &'static str,
     /// On this tile for a guest, and beside each player who said it.
     pub vote: &'static str,
+    /// Before the number of the player whose vote was drawn.
+    pub vote_of: &'static str,
+    /// A track that nobody voted for.
+    pub at_random: &'static str,
     pub ready: &'static str,
     /// The cell of whoever is ready without a vote.
     pub abstain: &'static str,
@@ -304,6 +308,8 @@ static ENGLISH: Texts = Texts {
         play: "Play here",
         start: "Start the race",
         vote: "Vote for it",
+        vote_of: "vote of",
+        at_random: "at random",
         ready: "Ready",
         abstain: "Ready, no vote",
         countdown: |seconds| format!("Starts in {seconds}"),
@@ -607,6 +613,8 @@ static FRENCH: Texts = Texts {
         play: "Jouer ici",
         start: "Lancer la course",
         vote: "Voter",
+        vote_of: "vote de",
+        at_random: "au hasard",
         ready: "Prêt",
         abstain: "Prêt, sans voter",
         countdown: |seconds| format!("Départ dans {seconds}"),

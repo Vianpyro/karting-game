@@ -10,7 +10,7 @@ use super::front::{Goal, Room};
 use super::hands::Target;
 use super::preview::{Pane, Shows, Sight};
 use super::results::Beside;
-use super::{Copied, Entrance, Format, Place, Tile, band, code, results, shown};
+use super::{Copied, Entrance, Format, Place, Tile, band, code, draw, results, shown};
 use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
@@ -247,6 +247,7 @@ fn play(
             races(kit, hole, corner, texts);
             band::turns(kit, hole, offer);
             results::spawn(hole, format);
+            draw::spawn(hole);
             karts(kit, hole, format);
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));

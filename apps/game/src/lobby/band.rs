@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use sim::Stance;
 
+use super::draw::Chance;
 use super::front::{BAND, Goal, Way, opened};
 use super::hands::Target;
 use super::people::{People, badge};
@@ -195,7 +196,11 @@ fn cell(
         ));
         kit.hole(place, share(), map, (), |hole| {
             match cell {
-                Cell::Cup(at) => frame(kit, hole, at),
+                Cell::Cup(at) => {
+                    let [aimed, lit] = [kit.palette().paper, kit.palette().mark];
+                    hole.spawn((frame(aimed), Part::Frame(at), Visibility::Hidden));
+                    hole.spawn((frame(lit), Chance::Cup(at), Visibility::Hidden));
+                }
                 Cell::Ready => kit.mark(hole, &[READY], Marked::Hole),
             }
             hole.spawn((voters, badges));
@@ -203,7 +208,7 @@ fn cell(
     });
 }
 
-fn frame(kit: &Kit, hole: &mut ChildSpawnerCommands, at: usize) {
+fn frame(color: Color) -> impl Bundle {
     let node = Node {
         left: vmin(-0.6),
         right: vmin(-0.6),
@@ -213,8 +218,7 @@ fn frame(kit: &Kit, hole: &mut ChildSpawnerCommands, at: usize) {
         border_radius: BorderRadius::all(vmin(1.3)),
         ..cardboard::whole()
     };
-    let color = BorderColor::all(kit.palette().paper);
-    hole.spawn((Part::Frame(at), node, color, Visibility::Hidden));
+    (node, BorderColor::all(color))
 }
 
 /// On both sides of the preview, when there are more cups than the band holds.
@@ -294,7 +298,7 @@ pub(super) fn pin(
             .despawn_children()
             .with_children(|badges| {
                 for place in &now {
-                    badge(&kit, badges, Some(*place), size);
+                    badge(&kit, badges, Some(*place), size).insert(Chance::Vote(*place));
                 }
             });
         voters.shown = now;

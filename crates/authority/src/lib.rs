@@ -10,7 +10,7 @@ use session::{NextPlayers, Presence, Racing, Refusal, Session, Stage};
 use sim::TICKS_PER_SECOND;
 
 use line::Line;
-pub use session::{Course, Courses, Lots, StationId, Terms, over_since};
+pub use session::{Course, Courses, DRAW, Lots, StationId, Terms, over_since};
 
 #[derive(Debug)]
 pub struct Room {

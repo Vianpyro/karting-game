@@ -305,6 +305,16 @@ pub(crate) enum Order {
     Quit,
 }
 
+impl Order {
+    /// Refused once the next race is drawn.
+    pub(crate) fn changes_the_race(self) -> bool {
+        matches!(
+            self,
+            Self::Start(_) | Self::Aim(_) | Self::Ready | Self::Abstain | Self::Karts(_)
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Reply {
     pub(crate) order: Option<Order>,

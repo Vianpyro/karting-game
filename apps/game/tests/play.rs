@@ -327,6 +327,29 @@ fn a_race_starts_by_itself_once_everyone_is_ready() {
 }
 
 #[test]
+fn nothing_said_after_the_draw_counts() {
+    let mut station = Station::new();
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.tap(KeyCode::Space).tap(KeyCode::ShiftRight);
+    station.wait(0.5);
+    let said = |station: &Station| {
+        let players = station.0.world().resource::<LocalPlayers>().players();
+        let stances = players.into_iter().map(|player| player.stance);
+        (stances.collect::<Vec<_>>(), karts(station))
+    };
+    let before = said(&station);
+    assert_eq!(before.0, [Stance::Ready, Stance::Ready]);
+    station
+        .tap(KeyCode::Space)
+        .tap(KeyCode::Enter)
+        .karts("-")
+        .wait(0.5);
+    assert_eq!(said(&station), before);
+    station.wait(2.5);
+    assert_eq!(station.screen(), Screen::Race);
+}
+
+#[test]
 fn the_host_may_decide_for_everyone() {
     let mut station = Station::new();
     let host_decides = |station: &mut Station| {

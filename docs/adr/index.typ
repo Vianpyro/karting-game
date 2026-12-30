@@ -61,6 +61,7 @@
   [#adr("0051", body: "0051")], [The tracks of a cup are a band in the Play tile], [Accepted, to validate],
   [#adr("0052", body: "0052")], [A lost station stays in the room, away], [Accepted, to validate],
   [#adr("0053", body: "0053")], [A race ends in the menu, which shows its results], [Accepted, to validate],
+  [#adr("0054", body: "0054")], [The draw is a light that jumps over the votes], [Accepted, to validate],
 )
 
 #include "0001-rust-bevy-host.typ"
@@ -115,3 +116,4 @@
 #include "0051-band-of-tracks.typ"
 #include "0052-away-stations.typ"
 #include "0053-results-in-the-menu.typ"
+#include "0054-draw-on-the-band.typ"

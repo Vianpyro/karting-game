@@ -216,7 +216,8 @@ impl Builder<'_, '_> {
     }
 }
 
-/// The track file that someone looks at in the menu. Its set takes the place of the next race's.
+/// The track file that someone looks at in the menu. Its set takes the place of the next race's, until
+/// that race is drawn.
 #[derive(Default, Resource)]
 pub(crate) struct Aimed(pub(crate) Option<Arc<str>>);
 
@@ -229,7 +230,7 @@ pub(crate) fn prepare(
 ) {
     let tape = projector.as_ref().and_then(|one| one.0.as_ref());
     let seen = tape.map(|tape| tape.source()).or(aimed.0.as_deref());
-    let seen = seen.filter(|_| table.race().is_none());
+    let seen = seen.filter(|_| table.race().is_none() && !table.is_drawn());
     builder.ask(seen.unwrap_or(table.track()));
     if builder.can_advance() {
         builder.advance();

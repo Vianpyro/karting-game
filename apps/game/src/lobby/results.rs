@@ -90,7 +90,8 @@ fn keep(
 #[require(Visibility::Hidden)]
 pub(super) struct Board(Option<Results>);
 
-/// What is on the first tile besides them. The results hide it where they are over it.
+/// What is on the first tile besides them. Hidden where they are over it, and nothing changes the race
+/// that is drawn.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 #[require(Visibility)]
 pub(super) enum Beside {
@@ -188,9 +189,13 @@ pub(super) fn post(
 ) {
     let results = results.as_deref();
     let is_seen = are_seen(results, &front, *format, &table);
-    let covers = Look::of(*format).covers;
+    let hidden = match is_seen {
+        true => Look::of(*format).covers,
+        false if table.is_drawn() => &[Beside::Karts, Beside::Races],
+        false => &[],
+    };
     for (other, mut visibility) in &mut others {
-        visibility.set_if_neq(shown(!(is_seen && covers.contains(other))));
+        visibility.set_if_neq(shown(!hidden.contains(other)));
     }
     for (id, mut board, mut visibility) in &mut boards {
         visibility.set_if_neq(shown(is_seen));

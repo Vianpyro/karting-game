@@ -17,6 +17,7 @@ use sim::{Driver, Vehicle};
 use track::GRID_PLACES;
 
 use super::curtain::Leaf;
+use super::draw::Draw;
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::{Panel, People};
@@ -177,6 +178,10 @@ fn check_texts(size: UVec2) {
             );
         }
         app.world_mut().remove_resource::<Results>();
+        for votes in [GRID_PLACES, 0] {
+            let on = format!("{votes} votes at {size}, {language:?}");
+            check_draw(&mut game(size, language, Theme::Light), votes, &on);
+        }
         for latest in ["0.0.1", "10.10.10"] {
             app.insert_resource(Versions::told(protocol::versions::Versions {
                 server: "10.10.10".parse().ok(),
@@ -187,6 +192,34 @@ fn check_texts(size: UVec2) {
             check(&mut app, &format!("{latest} at {size}, {language:?}"));
         }
     }
+}
+
+/// The light jumps first, then its winner is told and aimed at.
+fn check_draw(app: &mut App, votes: usize, on: &str) {
+    crowd(app, votes);
+    let mut players = app.world_mut().resource_mut::<LocalPlayers>();
+    (votes..GRID_PLACES).for_each(|player| players.abstain(player));
+    show(app, Front::default(), Hand::Keyboard);
+    (0..20).for_each(|_| app.update());
+    let pass = |app: &mut App, millis: u64| {
+        let step = Duration::from_millis(50);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        (0..millis / 50).for_each(|_| app.update());
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.update();
+    };
+    let aimed = |app: &App| app.world().resource::<Offer>().chosen();
+    let last = app.world().resource::<Offer>().cups().count() - 1;
+    app.world_mut().resource_mut::<Offer>().choose(last);
+    pass(app, 1000);
+    assert!(app.world().resource::<Draw>().is_jumping(), "{on}");
+    assert_eq!(aimed(app), last, "{on}");
+    pass(app, 1500);
+    let world = app.world();
+    assert!(matches!(world.resource(), Draw::Stopped(_)), "{on}");
+    let cup = &world.resource::<Offer>().cup().id;
+    assert_eq!(cup, world.resource::<Table>().cup(), "{on}");
+    check(app, on);
 }
 
 type Held<'w, 's> = Query<
