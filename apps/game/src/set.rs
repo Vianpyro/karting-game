@@ -162,8 +162,7 @@ impl Builder<'_, '_> {
                 Ok(plan) => {
                     let (set, shapes, sample) = plan.raise(&mut self.commands, &mut self.stock);
                     let camera = self.commands.spawn((ChildOf(set), rehearsal())).id();
-                    let in_sight = Transform::from_xyz(0.0, 0.0, -10.0);
-                    self.commands.spawn((ChildOf(camera), sample, in_sight));
+                    sample.show(&mut self.commands, camera);
                     Stage::Delivering {
                         key,
                         set,
@@ -296,7 +295,8 @@ pub(crate) mod tests {
     use crate::lobby::preview::Stills;
     use crate::matter::Grains;
     use crate::players::LocalPlayers;
-    use crate::scenery::{Flame, Model, Spark, seat_karts};
+    use crate::scenery::effects::Wisp;
+    use crate::scenery::{Flame, Model, seat_karts};
     use crate::seen_sounds::Sheet;
     use crate::settings::{Detail, Previews, SeenSounds, Theme};
     use crate::sunlight::Toy;
@@ -739,7 +739,7 @@ pub(crate) mod tests {
                 app.update();
                 frames += 1;
                 seen[0] |= is_seen::<Flame>(&mut app);
-                seen[1] |= is_seen::<Spark>(&mut app);
+                seen[1] |= is_seen::<Wisp>(&mut app);
                 seen[2] |= is_seen::<Sheet>(&mut app);
             }
             assert_eq!(pipelines(&app)[ready..], [""; 0], "with {views} views");

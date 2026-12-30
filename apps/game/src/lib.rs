@@ -25,6 +25,7 @@ pub mod menu;
 mod on_screen;
 pub mod pace;
 mod paint;
+mod particles;
 pub mod phones;
 pub mod players;
 pub mod presence;

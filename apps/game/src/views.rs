@@ -26,7 +26,7 @@ use crate::settings::Settings;
 use crate::spectate::Picture;
 use crate::sunlight::{self, Shadows};
 use crate::table::Table;
-use crate::{engine, scenery};
+use crate::{engine, particles, scenery};
 
 const AHEAD: f32 = 4.0;
 /// How quickly the camera comes behind the kart, per second.
@@ -43,6 +43,7 @@ pub fn plugin(app: &mut App) {
         sunlight::plugin,
         direct::plugin,
         matter::plugin,
+        particles::plugin,
         scenery::showroom::plugin,
         scenery::turntable::plugin,
     ))

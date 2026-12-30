@@ -22,6 +22,7 @@ use bevy::render::texture::GpuImage;
 use bevy::render::{Render, RenderApp, RenderSystems};
 
 use crate::engine;
+pub(crate) use noise::billow;
 use noise::{cells, fbm};
 
 /// In pixels.
