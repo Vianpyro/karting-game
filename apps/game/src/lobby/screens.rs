@@ -113,7 +113,7 @@ fn crowd(app: &mut App, votes: usize) {
         .chain(pads.into_iter().map(Device::Gamepad))
     {
         players.join(device, sim::Wish::default());
-        players.change_acceleration(device);
+        players.change_driving(device);
     }
     (0..votes).for_each(|player| players.vote(player, &longest));
     let panel = world.query_filtered::<Entity, With<Panel>>().single(world);

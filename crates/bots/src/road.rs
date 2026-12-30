@@ -1,5 +1,5 @@
 use glam::Vec3;
-use input::Acceleration;
+use input::DrivingMode;
 use sim::{KART_RADIUS, Kart, KartId, Motion, Race};
 use track::{Sample, Spot, Track, Way};
 
@@ -107,11 +107,11 @@ impl<'a> Road<'a> {
             }
             from = to;
         }
-        let top = match self.style.acceleration {
-            Acceleration::Automatic => tuning.top_speed,
+        let top = match self.style.driving {
+            DrivingMode::Automatic => tuning.top_speed,
             // Going round another kart takes a steady hand.
-            Acceleration::Manual if self.to_avoid().next().is_some() => tuning.top_speed,
-            Acceleration::Manual => {
+            DrivingMode::Manual if self.to_avoid().next().is_some() => tuning.top_speed,
+            DrivingMode::Manual => {
                 let flies = (tuning.gravity / crest).sqrt();
                 tuning.open_speed.min(CREST * flies)
             }

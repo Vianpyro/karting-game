@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
-use input::{Acceleration, Button, DriveInput, Pedal, Steer};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer};
 use sim::{Boost, Kart, Motion, Race, Side, TICKS_PER_SECOND, Tuning};
 use track::Track;
 
@@ -23,7 +23,7 @@ fn flat() -> Arc<Track> {
 const GO: DriveInput = DriveInput {
     steer: Steer::STRAIGHT,
     pedal: Pedal::Accelerate,
-    acceleration: Acceleration::Automatic,
+    driving: DrivingMode::Automatic,
     drift: Button::Up,
     item: None,
 };
@@ -38,7 +38,7 @@ fn turning(steer: f32) -> DriveInput {
 /// Without a drift, however long it lasts.
 fn rolling(steer: f32) -> DriveInput {
     DriveInput {
-        acceleration: Acceleration::Manual,
+        driving: DrivingMode::Manual,
         ..turning(steer)
     }
 }
@@ -296,7 +296,7 @@ fn a_boost_exceeds_the_top_speed_then_fades() {
 }
 
 const OPEN: DriveInput = DriveInput {
-    acceleration: Acceleration::Manual,
+    driving: DrivingMode::Manual,
     ..GO
 };
 
@@ -313,7 +313,7 @@ fn speeds<const N: usize>(track: &Arc<Track>, input: DriveInput, waits: [f32; N]
 }
 
 #[test]
-fn only_manual_acceleration_goes_on_gaining_speed() {
+fn only_manual_driving_goes_on_gaining_speed() {
     let [held] = speeds(&flat(), GO, [6.0]);
     near(held, 25.0, 0.3);
     let [soon, later, last] = speeds(&flat(), OPEN, [2.0, 4.0, 14.0]);
@@ -352,7 +352,7 @@ fn a_boost_takes_a_fast_kart_further_and_the_air_alone_slows_it() {
 }
 
 #[test]
-fn a_slope_gives_speed_to_manual_acceleration_only() {
+fn a_slope_gives_speed_to_manual_driving_only() {
     // Down and up again, once around.
     let height = |i: usize| 60.0 * (i as f32 / 48.0 * std::f32::consts::TAU).cos();
     let hill = || ring(WIDE, 30.0, "", height);
