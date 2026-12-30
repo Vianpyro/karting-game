@@ -64,7 +64,7 @@ jobs:
   rust:
     needs: models
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45 # a slow runner measured the coverage for 29 minutes
     permissions:
       contents: read
     steps:
