@@ -2,7 +2,7 @@
 
 use bevy::asset::{AssetServer, embedded_asset, load_embedded_asset};
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
-use bevy::core_pipeline::prepass::ViewPrepassTextures;
+use bevy::core_pipeline::prepass::{PreviousViewData, PreviousViewUniformOffset, PreviousViewUniforms, ViewPrepassTextures};
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::diagnostic::FrameCount;
 use bevy::ecs::system::SystemParam;
@@ -107,6 +107,7 @@ fn prepare(
                 sampler(SamplerBindingType::Filtering),
                 written(),
                 written(),
+                uniform_buffer::<PreviousViewData>(true),
             ),
         ),
     );
@@ -225,6 +226,7 @@ fn keep(
 struct Loaded<'w> {
     pipelines: Res<'w, PipelineCache>,
     uniforms: Res<'w, ViewUniforms>,
+    past: Res<'w, PreviousViewUniforms>,
     scene: Option<Res<'w, RaytracingSceneBindings>>,
     shadows: Option<Res<'w, Shadows>>,
     buffers: Res<'w, RenderAssets<GpuShaderBuffer>>,
@@ -235,6 +237,7 @@ fn develop(
         &ViewTarget,
         &ViewPrepassTextures,
         &ViewUniformOffset,
+        &PreviousViewUniformOffset,
         &Memory,
     )>,
     darkroom: Option<Res<Darkroom>>,
@@ -242,10 +245,11 @@ fn develop(
     device: Res<RenderDevice>,
     mut context: RenderContext,
 ) {
-    let (target, drawn, offset, memory) = view.into_inner();
+    let (target, drawn, offset, offset_before, memory) = view.into_inner();
     let Loaded {
         pipelines,
         uniforms,
+        past,
         scene,
         shadows,
         buffers,
@@ -265,12 +269,14 @@ fn develop(
             Some(compose),
         ],
         Some(uniform),
+        Some(before),
         Some(surfaces),
         Some(depths),
         Some(motions),
     ) = (
         passes,
         uniforms.uniforms.binding(),
+        past.uniforms.binding(),
         drawn.deferred_view(),
         drawn.depth_only_view(),
         drawn.motion_vectors_view(),
@@ -293,7 +299,7 @@ fn develop(
         pictures,
         work,
     } = memory;
-    // Writing to `spare` changes nothing that is read later.
+    // Only some passes write to `spare`.
     let turn = |light: &TextureView,
                 places: &TextureView,
                 last: &TextureView,
@@ -314,6 +320,7 @@ fn develop(
                 &darkroom.smoothly,
                 out,
                 spare,
+                before.clone(),
             )),
         )
     };
@@ -325,12 +332,12 @@ fn develop(
         (
             "remember",
             remember,
-            turn(old_light, old_places, old_picture, new_light, new_places),
+            turn(old_light, old_places, old_picture, other, new_places),
         ),
         (
             "smooth 1",
             first,
-            turn(new_light, new_places, old_picture, work, new_picture),
+            turn(other, new_places, old_picture, work, new_light),
         ),
         (
             "smooth 2",
@@ -357,7 +364,7 @@ fn develop(
             compose,
             turn(
                 other,
-                new_places,
+                new_light,
                 old_picture,
                 shown.destination,
                 new_picture,
@@ -396,7 +403,7 @@ fn develop(
         }
         let span = recorder.time_span(&mut pass, *name);
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, group, &[offset.offset]);
+        pass.set_bind_group(0, group, &[offset.offset, offset_before.offset]);
         pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
         span.end(&mut pass);
     }

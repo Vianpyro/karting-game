@@ -1,4 +1,5 @@
 import bevy_pbr::deferred::types::unpack_24bit_normal;
+import bevy_pbr::prepass::bindings::PreviousViewUniforms;
 import bevy_pbr::render::rgb9e5::rgb9e5_to_vec3_;
 import bevy_render::utils::octahedral_decode;
 import bevy_render::view::View;
@@ -11,12 +12,14 @@ import bevy_render::view::View;
 @group(0) @binding(4) var raw: texture_2d<f32>;
 /// Light in the first three, and what each pass says in the last.
 @group(0) @binding(5) var light: texture_2d<f32>;
-/// The normal, the distance, and the mean of the squares of the light.
+/// The normal, the distance, and the mean of the squares of the light. For `compose`, the light of
+/// the next picture and for how long it is known.
 @group(0) @binding(6) var places: texture_2d<f32>;
 @group(0) @binding(7) var last: texture_2d<f32>;
 @group(0) @binding(8) var smoothly: sampler;
 @group(0) @binding(9) var out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(10) var out_too: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var<uniform> before: PreviousViewUniforms;
 
 /// Pictures that are remembered at most.
 const LONGEST: f32 = 48.0;
@@ -78,11 +81,15 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let N = normal(at);
-    let new_light = arrived(at);
-    let square = brightness(new_light) * brightness(new_light);
+    var new_light = arrived(at);
 
     let motion = textureLoad(motions, at, 0).rg * vec2<f32>(size());
     let was = vec2<f32>(at) - motion;
+    let uv = (vec2<f32>(at) + 0.5) / vec2<f32>(size());
+    let clip = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, textureLoad(depths, at, 0), 1.0);
+    let world = view.world_from_clip * clip;
+    let z_before = (before.clip_from_world * vec4(world.xyz / world.w, 1.0)).w;
+    let near_enough = 0.1 + 0.02 * z;
     let corner = floor(was);
     let part = was - corner;
     var known = vec4(0.0);
@@ -93,7 +100,9 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         let source = vec2<i32>(corner) + step;
         if any(source < vec2(0)) || any(source >= size()) { continue; }
         let place = textureLoad(places, source, 0);
-        if place.z == 0.0 || abs(place.z - z) > 0.3 + 0.04 * z { continue; }
+        // Either it stands still, or it goes along with the camera.
+        let missed = min(abs(place.z - z_before), abs(place.z - z));
+        if place.z == 0.0 || missed > near_enough { continue; }
         if dot(unpacked(place.xy), N) < 0.85 { continue; }
         let share = mix(1.0 - part, part, vec2<f32>(step));
         let weight = share.x * share.y;
@@ -101,34 +110,56 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         known_square += weight * place.w;
         total += weight;
     }
+    // What is seen around, on the same surface.
+    var mean = vec3(0.0);
+    var squares = vec3(0.0);
+    var count = 0.0;
+    for (var y = -3; y <= 3; y++) {
+        for (var x = -3; x <= 3; x++) {
+            let near = at + vec2(x, y);
+            // Alone, a point that shines by chance would vouch for itself.
+            if x == 0 && y == 0 { continue; }
+            if any(near < vec2(0)) || any(near >= size()) || dot(normal(near), N) < 0.85 { continue; }
+            if abs(away(near) - z) > 0.2 + 0.1 * z { continue; }
+            let seen = arrived(near);
+            mean += seen;
+            squares += seen * seen;
+            count += 1.0;
+        }
+    }
+    if count == 0.0 {
+        mean = new_light;
+        squares = new_light * new_light;
+        count = 1.0;
+    }
+    mean /= count;
+    let spread = sqrt(max(squares / count - mean * mean, vec3(0.0)));
+    let around = brightness(mean) * brightness(mean) + brightness(spread) * brightness(spread);
+
+    new_light = min(new_light, mean + 2.5 * spread + 0.01);
+    let square = brightness(new_light) * brightness(new_light);
+
     var length = 1.0;
     if total > 0.01 {
         known /= total;
+        known_square /= total;
         length = min(known.a + 1.0, LONGEST);
-        // A shadow that moves leaves a trail unless the memory stays near what is seen around.
-        var mean = vec3(0.0);
-        var squares = vec3(0.0);
-        var count = 0.0;
-        for (var y = -3; y <= 3; y++) {
-            for (var x = -3; x <= 3; x++) {
-                let near = at + vec2(x, y);
-                if any(near < vec2(0)) || any(near >= size()) || dot(normal(near), N) < 0.85 { continue; }
-                let seen = arrived(near);
-                mean += seen;
-                squares += seen * seen;
-                count += 1.0;
-            }
-        }
-        mean /= count;
-        let spread = sqrt(max(squares / count - mean * mean, vec3(0.0)));
-        let kept = clamp(known.rgb, mean - spread, mean + spread);
-        let moved = abs(brightness(kept) - brightness(known.rgb)) / max(brightness(known.rgb), 0.01);
-        length = max(1.0, length * (1.0 - saturate(moved)));
-        known = vec4(kept, known.a);
+        // A shadow that moves leaves a trail unless the memory follows it. Chance alone moves a mean
+        // of so many points by less than this.
+        let sure = 3.0 * spread / sqrt(count) + 0.1 * mean + 0.005;
+        let kept = clamp(known.rgb, mean - sure, mean + sure);
+        let moved = abs(brightness(kept) - brightness(known.rgb)) / max(brightness(mean), 0.01);
+        length = max(min(length, 6.0), length * (1.0 - saturate(moved)));
+        known = vec4(mix(known.rgb, kept, 0.5), known.a);
     }
     let fresh = 1.0 / length;
+    var moment = mix(known_square, square, fresh);
+    if length < 8.0 {
+        // Too few pictures say nothing sure, and a dark point would trust itself.
+        moment = max(moment, around);
+    }
     textureStore(out, at, vec4(mix(known.rgb, new_light, fresh), length));
-    textureStore(out_too, at, vec4(packed(N), z, mix(known_square / max(total, 0.01), square, fresh)));
+    textureStore(out_too, at, vec4(packed(N), z, moment));
 }
 
 /// How much the light of a place still changes by chance.
@@ -137,8 +168,7 @@ fn doubt(at: vec2<i32>, first: bool) -> f32 {
     if !first { return here.a; }
     let mean = brightness(here.rgb);
     let spread = max(textureLoad(places, at, 0).w - mean * mean, 0.0);
-    // Too few pictures say nothing sure.
-    return max(spread, 0.5 * mean * mean * step(here.a, 4.0)) / max(here.a, 1.0);
+    return spread / max(here.a, 1.0);
 }
 
 /// Mixes the light of neighbours on the same surface, further apart in each turn.
@@ -149,6 +179,7 @@ fn smooth_out(id: vec2<u32>, reach: i32, first: bool) {
     let place = textureLoad(places, at, 0);
     if place.z == 0.0 {
         textureStore(out, at, vec4(0.0));
+        if first { textureStore(out_too, at, vec4(0.0)); }
         return;
     }
     let N = unpacked(place.xy);
@@ -196,6 +227,10 @@ fn smooth_out(id: vec2<u32>, reach: i32, first: bool) {
         }
     }
     textureStore(out, at, vec4(sum / total, sum_doubt / (total * total)));
+    if first {
+        // The next picture starts from here.
+        textureStore(out_too, at, vec4(sum / total, textureLoad(light, at, 0).a));
+    }
 }
 
 @compute @workgroup_size(8, 8)
@@ -271,7 +306,9 @@ fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
     if all(was == saturate(was)) {
         let known = textureSampleLevel(last, smoothly, was, 0.0);
         if known.a > 0.0 {
-            picture = mix(clamp(known.rgb, mean - spread, mean + spread), here, 0.1);
+            // A place just uncovered has another surface in its past.
+            let fresh = max(0.1, 1.0 / max(textureLoad(places, at, 0).a, 1.0));
+            picture = mix(clamp(known.rgb, mean - spread, mean + spread), here, fresh);
         }
     }
     textureStore(out, at, vec4(picture, 1.0));
