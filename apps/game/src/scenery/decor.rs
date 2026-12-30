@@ -231,8 +231,7 @@ mod tests {
 
     fn stairs(decor: &str) -> Track {
         let stairs = include_str!("../../../../tracks/stairs.toml");
-        let bare = stairs.split("\n[[objects]]").next().unwrap();
-        let bare = bare.split("\n[[strokes]]").next().unwrap();
+        let bare = stairs.split("\n[room]").next().unwrap();
         Track::parse(&format!("{bare}\n{decor}")).unwrap()
     }
 
