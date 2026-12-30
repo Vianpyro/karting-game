@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use common::{advance, crew, cups, grid, hosted, session};
 use session::NextPlayers::Rotate;
-use session::{DRAW, PATIENCE, Refusal, Session, StationId, Wait};
+use session::{DRAW, PATIENCE, Presence, Refusal, Session, StationId, Wait};
 use sim::Stance::{Preparing, Ready, Voted};
 use sim::{Governance, Player, Stance, TICKS_PER_SECOND, Vehicle, Wish};
 
@@ -310,4 +310,26 @@ tracks = [{ id = "a", name = { en = "", fr = "" } }]"#;
     assert_eq!(session.bring(player, vote), Err(Refusal::UnknownCup));
     assert_eq!(stances(&session, player, &(0..1)), [Preparing]);
     assert_eq!(session.move_to(player, &unknown), Err(Refusal::UnknownCup));
+}
+
+#[test]
+fn whoever_is_lost_is_listed_with_what_they_said_and_races_once_drawn() {
+    let mut session = session();
+    let said = [Ready, vote(1)];
+    let [first, second] = stations(&mut session, [&said, &[Preparing, Preparing]]);
+    session.lose(first);
+    assert_eq!(
+        session.listing(),
+        [(first, Presence::Away), (second, Presence::Here)]
+    );
+    let kept = session.kept_players(first).into_iter();
+    assert_eq!(kept.map(|player| player.stance).collect::<Vec<_>>(), said);
+
+    assert!(session.come_back(first));
+    session.bring(second, say(&[Ready, Ready])).unwrap();
+    session.count_down();
+    assert!(drawn(&session).is_some());
+    session.lose(first);
+    let both = [(first, Presence::Here), (second, Presence::Here)];
+    assert_eq!(session.listing(), both, "its karts wait for it");
 }
