@@ -158,6 +158,78 @@ fn tangent([a, b, c]: [Vec3; 3], [u, v, w]: [Vec2; 3]) -> Vec4 {
     across.extend(if area < 0.0 { -1.0 } else { 1.0 })
 }
 
+/// The same paint, more or less in the shade.
+fn is_paint_of(one: Vec3, other: Vec3) -> bool {
+    let tint = |color: Vec3| color / color.max_element().max(1e-5);
+    tint(one).abs_diff_eq(tint(other), 0.03)
+}
+
+/// The colour of each triangle. The toys come with their creases already dark, which rays do better,
+/// so that each of their pieces gets back the colour of its brightest point.
+fn paints(corners: &[[usize; 3]], positions: &[[f32; 3]], colors: &[[f32; 4]]) -> Vec<Vec3> {
+    /// Under this, two pieces have their own paint.
+    const ALIKE: f32 = 0.85;
+    let color = |vertex: usize| Vec4::from(colors[vertex]).truncate();
+    let is_shaded = corners
+        .iter()
+        .any(|[a, b, c]| color(*a) != color(*b) || color(*a) != color(*c));
+    if !is_shaded {
+        return corners.iter().map(|[a, ..]| color(*a)).collect();
+    }
+    fn root(above: &mut [usize], mut at: usize) -> usize {
+        while above[at] != at {
+            above[at] = above[above[at]];
+            at = above[at];
+        }
+        at
+    }
+    let mut above: Vec<usize> = (0..positions.len()).collect();
+    let mut places: HashMap<[u32; 3], Vec<usize>> = HashMap::new();
+    for vertex in corners.as_flattened() {
+        let same = places
+            .entry(positions[*vertex].map(f32::to_bits))
+            .or_default();
+        let twin = same.iter().find(|other| {
+            colors[**other][3] == colors[*vertex][3] && is_paint_of(color(**other), color(*vertex))
+        });
+        if let Some(twin) = twin {
+            let (one, other) = (root(&mut above, *twin), root(&mut above, *vertex));
+            above[one] = other;
+        } else {
+            same.push(*vertex);
+        }
+    }
+    for [a, b, c] in corners {
+        for other in [b, c] {
+            let (one, other) = (root(&mut above, *a), root(&mut above, *other));
+            above[one] = other;
+        }
+    }
+    let mut pieces: HashMap<usize, Vec3> = HashMap::new();
+    for vertex in corners.as_flattened() {
+        let brightest = pieces.entry(root(&mut above, *vertex)).or_default();
+        if color(*vertex).element_sum() > brightest.element_sum() {
+            *brightest = color(*vertex);
+        }
+    }
+    let mut order: Vec<_> = pieces.iter_mut().map(|(_, paint)| paint).collect();
+    order.sort_by(|a, b| b.element_sum().total_cmp(&a.element_sum()));
+    let mut known: Vec<Vec3> = Vec::new();
+    for paint in order {
+        let alike = known
+            .iter()
+            .find(|it| is_paint_of(**it, *paint) && paint.max_element() > ALIKE * it.max_element());
+        match alike {
+            Some(alike) => *paint = *alike,
+            None => known.push(*paint),
+        }
+    }
+    corners
+        .iter()
+        .map(|[a, ..]| pieces[&root(&mut above, *a)])
+        .collect()
+}
+
 /// A mesh for each colour, since rays know the materials but not the colours of the vertices.
 fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
     let floats = |attribute| {
@@ -179,9 +251,10 @@ fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
         None => (0..positions.len()).collect(),
     };
     let mut parts: HashMap<Key, Vec<usize>> = HashMap::new();
-    for corners in order.as_chunks::<3>().0 {
-        let [red, green, blue, matter] = colors[corners[0]];
-        let key = ([red, green, blue].map(f32::to_bits), matter.round() as u32);
+    let triangles = order.as_chunks::<3>().0;
+    for (corners, paint) in triangles.iter().zip(paints(triangles, positions, colors)) {
+        let matter = colors[corners[0]][3];
+        let key = (paint.to_array().map(f32::to_bits), matter.round() as u32);
         parts.entry(key).or_default().extend(corners);
     }
     let part = |corners: Vec<usize>| {
@@ -586,6 +659,35 @@ fn equip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crease_does_not_darken_a_whole_triangle() {
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ];
+        let [light, dark, blue] = [
+            [0.8, 0.4, 0.2, 0.0],
+            [0.4, 0.2, 0.1, 0.0],
+            [0.1, 0.2, 0.9, 0.0],
+        ];
+        let corners = [[0, 1, 2], [1, 3, 2], [4, 5, 6]];
+        let all = [positions.as_slice(), &positions[..3]].concat();
+        let shaded = [dark, light, light, dark, blue, blue, blue];
+        let [wood, sky] = [light, blue].map(|it| Vec4::from(it).truncate());
+        assert_eq!(paints(&corners, &all, &shaded), [wood, wood, sky]);
+
+        // Two bands of one hue that touch keep their own.
+        let bands = [light, light, light, dark, dark, dark];
+        let touching = [0, 1, 2, 1, 3, 2].map(|n| positions[n]);
+        let faded = Vec4::from(dark).truncate();
+        assert_eq!(
+            paints(&[[0, 1, 2], [3, 4, 5]], &touching, &bands),
+            [wood, faded]
+        );
+    }
 
     #[test]
     fn half_floats_keep_the_light() {
