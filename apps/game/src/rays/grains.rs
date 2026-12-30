@@ -24,7 +24,10 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, dress.run_if(resource_exists::<Loom>));
 }
 
-pub(super) fn start(commands: &mut Commands) {
+pub(super) fn start(mut commands: Commands, twins: Res<Twins>, loom: Option<Res<Loom>>) {
+    if loom.is_some() || !twins.grains.is_empty() {
+        return;
+    }
     let work = AsyncComputeTaskPool::get().spawn(async {
         Matter::GRAINED
             .into_iter()

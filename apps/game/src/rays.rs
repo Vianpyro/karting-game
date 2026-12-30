@@ -38,7 +38,7 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 equip.before(light),
-                light.run_if(are_on),
+                (light, grains::start).run_if(are_on),
                 undo.run_if(condition_changed_to(false, are_on)),
                 forget,
             ),
@@ -167,7 +167,7 @@ fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
         None => (0..positions.len()).collect(),
     };
     let mut parts: HashMap<Key, Vec<usize>> = HashMap::new();
-    for corners in order.chunks_exact(3) {
+    for corners in order.as_chunks::<3>().0 {
         let [red, green, blue, matter] = colors[corners[0]];
         let key = ([red, green, blue].map(f32::to_bits), matter.round() as u32);
         parts.entry(key).or_default().extend(corners);
@@ -193,7 +193,9 @@ fn split(mesh: &Mesh) -> Vec<(Key, Mesh)> {
         .with_inserted_attribute(
             Mesh::ATTRIBUTE_TANGENT,
             corners
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|corners| {
                     let [a, b, c] = [0, 1, 2].map(|n| Vec3::from(positions[corners[n]]));
                     let [u, v, w] = [0, 1, 2].map(|n| Vec2::from(uvs[corners[n]]));
@@ -258,18 +260,21 @@ fn twin(
             continue;
         }
         let id = mesh.id();
-        if !twins.meshes.contains_key(&id) {
-            let Some(parts) = meshes.get(id).map(split) else {
-                continue;
-            };
-            let parts = parts
-                .into_iter()
-                .map(|(key, part)| (key, meshes.add(part)))
-                .collect();
-            twins.meshes.insert(id, parts);
-        }
+        let parts = match twins.meshes.get(&id) {
+            Some(parts) => parts.clone(),
+            None => {
+                let Some(parts) = meshes.get(id).map(split) else {
+                    continue;
+                };
+                let parts: Vec<_> = parts
+                    .into_iter()
+                    .map(|(key, part)| (key, meshes.add(part)))
+                    .collect();
+                twins.meshes.insert(id, parts.clone());
+                parts
+            }
+        };
         commands.entity(entity).insert(Twinned(id));
-        let parts = twins.meshes[&id].clone();
         for (paint_key, part) in &parts {
             let paint = match twins.materials.get(paint_key) {
                 Some(paint) => paint.clone(),
@@ -295,23 +300,23 @@ fn twin(
     }
 }
 
+type Painted = (
+    Entity,
+    &'static Mesh3d,
+    &'static MeshMaterial3d<StandardMaterial>,
+    Has<Traced>,
+);
+type New = (
+    Without<Twin>,
+    Or<(Changed<MeshMaterial3d<StandardMaterial>>, Without<Traced>)>,
+);
+
 /// Flames and sparks already have a material of Bevy, and give light too.
 fn flare(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    painted: Query<
-        (
-            Entity,
-            &Mesh3d,
-            &MeshMaterial3d<StandardMaterial>,
-            Has<Traced>,
-        ),
-        (
-            Without<Twin>,
-            Or<(Changed<MeshMaterial3d<StandardMaterial>>, Without<Traced>)>,
-        ),
-    >,
+    painted: Query<Painted, New>,
 ) {
     /// How much more they light than their colour tells.
     const POWER: f32 = 6.0;
@@ -407,11 +412,14 @@ fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
 fn undo(
     mut commands: Commands,
     mut twins: ResMut<Twins>,
-    added: Query<Entity, Or<(With<Twin>, With<Sun>)>>,
+    suns: Query<Entity, With<Sun>>,
+    added: Query<Entity, With<Twin>>,
     twinned: Query<Entity, With<Twinned>>,
     flares: Query<Entity, (With<Traced>, Without<Twin>)>,
 ) {
-    added.iter().for_each(|it| commands.entity(it).despawn());
+    for entity in suns.iter().chain(&added) {
+        commands.entity(entity).despawn();
+    }
     for entity in &twinned {
         commands.entity(entity).remove::<Twinned>();
     }
@@ -423,14 +431,10 @@ fn undo(
     twins.meshes.clear();
 }
 
+type Shown = Or<(Added<Traced>, Changed<InheritedVisibility>)>;
+
 /// Rays meet what is hidden too, unless it leaves their world.
-fn show(
-    mut commands: Commands,
-    changed: Query<
-        (Entity, &Traced, &InheritedVisibility),
-        Or<(Added<Traced>, Changed<InheritedVisibility>)>,
-    >,
-) {
+fn show(mut commands: Commands, changed: Query<(Entity, &Traced, &InheritedVisibility), Shown>) {
     for (entity, traced, visible) in &changed {
         let mut entity = commands.entity(entity);
         if visible.get() {
@@ -527,8 +531,6 @@ fn equip(
     device: Option<Res<RenderDevice>>,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
-    twins: Res<Twins>,
-    loom: Option<Res<grains::Loom>>,
     views: Query<(Entity, &View)>,
     new: Query<(), Added<View>>,
 ) {
@@ -542,9 +544,6 @@ fn equip(
     if device.is_none_or(|it| !it.features().contains(needed)) {
         warn!("this graphics card traces no rays");
         return;
-    }
-    if twins.grains.is_empty() && loom.is_none() {
-        grains::start(&mut commands);
     }
     let sky = images.add(sky(&settings));
     commands.entity(camera).remove::<Direct>().insert((
