@@ -355,6 +355,17 @@ fn a_kart_caught_on_the_edge_is_put_back() {
     assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
 }
 
+/// Each small hop used to start its second again, for more than ten seconds.
+#[test]
+fn a_kart_that_hops_on_its_side_is_put_back() {
+    let axis = Vec3::new(0.980_510_7, 0.0, -0.872_650_7).normalize();
+    let velocity = Vec3::new(-14.350_405, 17.328_4, 27.164_894);
+    let spin = Vec3::new(-5.698_680_4, -0.731_188_7, 2.252_452_9);
+    let turned = Quat::from_axis_angle(axis, 3.063_229_8);
+    let after = drives_after(velocity, spin, turned, 2.253_490_7);
+    assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
+}
+
 #[test]
 fn only_a_rough_contact_leaves_the_wheels_free_to_tip_a_kart() {
     let after = |speed: f32| {

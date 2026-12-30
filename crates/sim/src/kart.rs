@@ -20,6 +20,12 @@ const SETTLED: f32 = 1.0;
 /// A kart that rubs the ground and goes slower than this despite its engine is caught on something,
 /// in metres per second.
 const HANGING: f32 = 1.0;
+/// A stranded kart that leans further than this is still down, as the cosine of the angle from the
+/// road.
+const LYING: f32 = 0.5;
+/// A faster one may still land on its wheels, in metres per second. A driven wheel that brushes the
+/// road throws one that is down at up to 6.
+const TUMBLING: f32 = 8.0;
 const MOST_LAPS: u32 = 10_000;
 /// How quickly a kart that was hit slows down, for each second.
 const SPUN: f32 = 1.8;
@@ -520,7 +526,9 @@ impl Kart {
         let place = track.place(self.body.position, from.spot());
         self.progress.move_to(place.spot(), track);
 
-        if flies {
+        if self.lies_on(&footing.road) {
+            self.strand(moment, report);
+        } else if flies {
             self.fly(from.spot(), place.height, moment, report);
         } else {
             if matches!(self.motion, Motion::Airborne { .. }) {
@@ -560,6 +568,13 @@ impl Kart {
             self.motion = Motion::Airborne { left: from };
             report(KartEvent::LeftGround);
         }
+    }
+
+    /// Whether a stranded kart is still down, even if it hops or if a wheel brushes the road.
+    fn lies_on(&self, road: &Sample) -> bool {
+        matches!(self.motion, Motion::Stranded { .. })
+            && (self.body.orientation * Vec3::Y).dot(road.up()) < LYING
+            && self.body.velocity.length() < TUMBLING
     }
 
     fn strand(&mut self, moment: Moment, report: &mut impl FnMut(KartEvent)) {
