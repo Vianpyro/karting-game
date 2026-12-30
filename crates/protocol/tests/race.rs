@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use input::{Button, DriveInput, DrivingMode, Pedal, Steer, Throw};
 use proptest::prelude::*;
@@ -11,9 +11,15 @@ use sim::{GridSize, Race, SnapshotError, Tick, Tuning};
 use track::Track;
 
 fn race(karts: usize) -> Race {
-    let house = include_str!("../../../tracks/house.toml");
-    let track = Arc::new(Track::parse(house).unwrap());
-    Race::new(track, GridSize::new(karts).unwrap(), Tuning::default())
+    static HOUSE: LazyLock<Arc<Track>> = LazyLock::new(|| {
+        let house = include_str!("../../../tracks/house.toml");
+        Arc::new(Track::parse(house).unwrap())
+    });
+    Race::new(
+        HOUSE.clone(),
+        GridSize::new(karts).unwrap(),
+        Tuning::default(),
+    )
 }
 
 fn input() -> impl Strategy<Value = DriveInput> {
