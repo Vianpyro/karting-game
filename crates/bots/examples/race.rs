@@ -50,7 +50,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             let is_beside = place.offset.abs() > road.half_width;
             tally.verge += u32::from(is_beside && kart.finished().is_none());
             tally.air += u32::from(matches!(kart.motion(), Motion::Airborne { .. }));
-            tally.forks += u32::from(before.progress().way == Way::Lap && kart.progress().way != Way::Lap);
+            tally.forks +=
+                u32::from(before.progress().way == Way::Lap && kart.progress().way != Way::Lap);
             let holds = |kart: &Kart| matches!(kart.bag.slot, Slot::Holding(_));
             tally.found += u32::from(!holds(&before) && holds(kart));
             let spins = |kart: &Kart| matches!(kart.motion(), Motion::SpunOut { .. });

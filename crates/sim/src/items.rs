@@ -14,7 +14,7 @@ use crate::time::Tick;
 /// Between the middle of a kart and what it reaches, in metres.
 const REACH: f32 = 1.5;
 /// Seconds before a box that was taken is there again, soon enough for whoever comes last.
-pub(crate) const REFILL: f32 = 1.0;
+const REFILL: f32 = 1.0;
 /// Seconds between a box and what comes out of it.
 pub const DRAWING: f32 = 1.2;
 /// Seconds of the boost of a wind-up key.
@@ -33,6 +33,9 @@ const THROW: f32 = 45.0;
 const ARC: f32 = 2.6;
 /// How far behind its kart a brick is dropped.
 const BEHIND: f32 = 2.4;
+/// No time of a state is further than this, in seconds. The ones above may get shorter without making
+/// older tapes impossible.
+pub(crate) const LONGEST: f32 = 60.0;
 /// Half of the height of a brick.
 pub const BRICK: f32 = 0.3;
 /// Seconds during which a brick that lies there spares whoever threw it.
@@ -125,12 +128,12 @@ impl Bag {
             bubble_until,
             brick,
         } = *self;
-        let within = |tick: Tick, seconds| tick <= now.after(seconds);
+        let is_near = |tick: Tick| tick <= now.after(LONGEST);
         let slot = match slot {
             Slot::Empty | Slot::Holding(_) => true,
-            Slot::Drawing { until } => within(until, DRAWING),
+            Slot::Drawing { until } => is_near(until),
         };
-        slot && within(bubble_until, BUBBLE)
+        slot && is_near(bubble_until)
             && brick.is_none_or(
                 |Brick {
                      spot,
@@ -140,7 +143,7 @@ impl Bag {
                     spot.distance.is_finite()
                         && track.has(spot.way)
                         && offset.is_finite()
-                        && within(lands, FLIGHT)
+                        && is_near(lands)
                 },
             )
     }
@@ -506,9 +509,9 @@ mod tests {
         let lap = track::Way::Lap;
         for bag in [
             Bag::default(),
-            brick(5.0, 0.0, lap, FLIGHT),
-            drawing(DRAWING),
-            bubble(BUBBLE),
+            brick(5.0, 0.0, lap, LONGEST),
+            drawing(LONGEST),
+            bubble(LONGEST),
         ] {
             assert!(bag.is_possible(now, track), "{bag:?}");
         }
@@ -516,9 +519,9 @@ mod tests {
             brick(f32::NAN, 0.0, lap, 0.0),
             brick(5.0, f32::INFINITY, lap, 0.0),
             brick(5.0, 0.0, track::Way::Fork(200), 0.0),
-            brick(5.0, 0.0, lap, FLIGHT + 1.0),
-            drawing(DRAWING + 1.0),
-            bubble(BUBBLE + 1.0),
+            brick(5.0, 0.0, lap, LONGEST + 1.0),
+            drawing(LONGEST + 1.0),
+            bubble(LONGEST + 1.0),
         ] {
             assert!(!bag.is_possible(now, track), "{bag:?}");
         }

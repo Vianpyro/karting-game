@@ -485,21 +485,20 @@ mod tests {
         heard(&mut race, &mut follower, 480, AWAY);
         let mut with = |change: &dyn Fn(&mut Racer, Tick)| {
             let mut snapshot = race.snapshot();
+            let mut listen = |snapshot: &mut sim::Snapshot| {
+                snapshot.tick = Tick::new(snapshot.tick.count() + 1);
+                race.restore(snapshot).unwrap();
+                effects(follower.follow(&race, std::iter::empty()))
+            };
             for kart in &mut snapshot.karts {
                 kart.bag = Bag::default();
                 kart.motion = Motion::Rolling;
             }
-            race.restore(&snapshot).unwrap();
-            follower.follow(&race, std::iter::empty());
-            // Longer than what a noise waits before it comes again.
-            snapshot.tick = later(snapshot.tick, 5);
-            race.restore(&snapshot).unwrap();
-            follower.follow(&race, std::iter::empty());
-            change(&mut snapshot.karts[0], race.tick());
-            race.restore(&snapshot).unwrap();
-            let told = effects(follower.follow(&race, std::iter::empty()));
-            let again = effects(follower.follow(&race, std::iter::empty()));
-            assert_eq!(again, []);
+            listen(&mut snapshot);
+            let now = snapshot.tick;
+            change(&mut snapshot.karts[0], now);
+            let told = listen(&mut snapshot);
+            assert_eq!(listen(&mut snapshot), []);
             told
         };
         let opened = with(&|kart, now| {
