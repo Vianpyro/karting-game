@@ -18,8 +18,6 @@ const TURNS: usize = 4;
 const CREST: f32 = 0.7;
 /// How far aside a bot aims at most on its way to a jump, in metres.
 const GENTLE: f32 = 0.7;
-/// A kart in the air leans like the road when the sine between them is below this.
-const LEVEL: f32 = 0.08;
 /// Room kept between the centre of the kart and the side of the road.
 const MARGIN: f32 = 1.3;
 /// Another kart is avoided from this far.
@@ -129,14 +127,6 @@ impl<'a> Road<'a> {
     fn is_jumping(&self) -> bool {
         let spot = self.kart.progress().spot();
         self.race.track().is_run_up(spot)
-    }
-
-    /// Whether a kart in the air turns away from the slope that it will land on, or already follows it.
-    pub(crate) fn is_balanced_by_braking(&self) -> bool {
-        let body = self.kart.body();
-        let up = body.orientation * Vec3::Y;
-        let lean = up.cross(self.ahead(self.speed * AIM).up());
-        lean.length() < LEVEL || body.spin.dot(lean) < 0.0
     }
 
     fn ahead(&self, metres: f32) -> Sample {

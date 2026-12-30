@@ -640,13 +640,17 @@ mod tests {
         heard(&mut race, &mut follower, 500, AWAY);
         // Only the state says it, as for a player of another station.
         let mut elsewhere = race.clone();
+        let track = race.track();
+        let pad = track.boost_pads()[1].position;
+        let mut metres = (0..track.length() as u32).map(|metre| metre as f32);
+        let before = metres.find(|metre| track.at(*metre).position.distance(pad) < 10.0);
+        elsewhere.place(first(), before.unwrap());
         let boosted = |race: &mut Race| {
             let mut ticks = 0;
             while race.kart(first()).unwrap().boost_left(race.tick()) < 0.5 {
-                let input = bots::complete(race, &[None]);
-                race.step(|_| input[0]);
+                race.step(|_| AWAY);
                 ticks += 1;
-                assert!(ticks < 8000, "no boost was earned");
+                assert!(ticks < 600, "the pad gave no boost");
             }
             *race.kart(first()).unwrap()
         };

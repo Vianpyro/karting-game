@@ -168,6 +168,10 @@ values! {
     roll_bar: Share = 2.0, 0.0..=4.0;
     /// A kart whose wheels leave the road by less than this is not flying.
     hop: Metres = 0.25, 0.01..=2.0;
+    /// How quickly the air stops a kart that turns.
+    air_drag: PerSecond = 3.0, 0.0..=60.0;
+    /// How quickly the wheels stop the rolling and diving of a kart that lands.
+    landing_drag: PerSecond = 20.0, 0.0..=60.0;
     /// How quickly the brake stops a kart that turns in the air.
     air_brake: PerSecond = 10.0, 0.0..=60.0;
     /// How much the body rubs on the ground, as a share of its weight.

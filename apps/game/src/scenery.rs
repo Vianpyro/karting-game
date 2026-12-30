@@ -28,6 +28,7 @@ use crate::tiles::tiles;
 use crate::views::Chase;
 use effects::Thrown;
 use flames::Flame;
+use pads::Pads;
 use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
@@ -39,6 +40,7 @@ pub(crate) mod effects;
 pub(crate) mod flames;
 mod interior;
 pub(crate) mod items;
+pub(crate) mod pads;
 pub(crate) mod showroom;
 pub(crate) mod speed;
 mod toys;
@@ -206,18 +208,6 @@ pub(crate) struct Stock<'w> {
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
 }
 
-/// Of a boost pad, which goes deep enough into a road that bends under it.
-const PAD: Cuboid = Cuboid {
-    half_size: Vec3::new(1.2, 0.12, 1.4),
-};
-/// How much of it is above the road.
-const PAD_TOP: f32 = 0.045;
-
-fn lie(pad: &track::Sample) -> Transform {
-    let middle = pad.position + pad.up() * (PAD_TOP - PAD.half_size.y);
-    Transform::from_translation(middle).looking_to(pad.forward, pad.up())
-}
-
 /// What the set hides until a race, for its rehearsal.
 pub(crate) struct Sample {
     /// Seen through.
@@ -301,8 +291,7 @@ pub(crate) struct Plan {
     casts: Casts,
     ground: Vec<Mesh>,
     bulbs: Option<Mesh>,
-    pad: Mesh,
-    pads: Vec<Transform>,
+    pads: Pads,
     lanterns: Vec<(Vec3, Lantern)>,
     daylight: Vec<(Transform, Daylight)>,
     karts: Vec<(Model, Built)>,
@@ -347,7 +336,6 @@ impl Plan {
             around.soak(&mut casters).await;
             around.soak(&mut ground).await;
         }
-        let pads = track.boost_pads().iter().map(lie);
         let chart = Chart::of(track);
         Self {
             chart,
@@ -356,8 +344,7 @@ impl Plan {
             casts: Casts::new(look, dress.light, casters, silhouettes(look)),
             ground: tiles(&ground),
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
-            pad: coated(PAD.into(), dress.boost),
-            pads: pads.collect(),
+            pads: Pads::new(track, &dress),
             lanterns: Lantern::all(track, &ceiling),
             daylight: daylight(track),
             karts: Model::all()
@@ -422,9 +409,13 @@ impl Plan {
         for mesh in self.ground.into_iter().chain(self.bulbs) {
             commands.spawn((within.clone(), Mesh3d(keep(mesh)), toy.clone()));
         }
-        let pad = Mesh3d(keep(self.pad));
-        for at in self.pads {
-            commands.spawn((within.clone(), pad.clone(), toy.clone(), at));
+        let (arrows, mats, rolling) = self.pads.lay(&mut keep);
+        commands.insert_resource(arrows);
+        for mat in mats {
+            commands.spawn((within.clone(), mat, toy.clone()));
+        }
+        for arrow in rolling {
+            commands.spawn((within.clone(), arrow, toy.clone()));
         }
 
         for (at, sky) in self.daylight {
@@ -1174,30 +1165,6 @@ pub(crate) mod tests {
             let faces = (b - a).cross(c - a) + (c - a).cross(d - a);
             let normal = Vec3::from_array(normals[0]);
             assert!(faces.dot(normal) >= -1e-3, "{a} {normal}");
-        }
-    }
-
-    #[test]
-    fn each_pad_is_seen_whole_on_its_road() {
-        let track = Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
-        let ways = || iter::once(track::Way::Lap).chain(track.openings().map(|(way, _)| way));
-        for pad in track.boost_pads() {
-            let spots = ways().flat_map(|way| {
-                (0..track.length() as u32).map(move |distance| track::Spot {
-                    distance: distance as f32,
-                    way,
-                })
-            });
-            let gap = |spot: &track::Spot| track.at(*spot).position.distance(pad.position);
-            let near = spots.min_by(|a, b| gap(a).total_cmp(&gap(b))).unwrap();
-            for (x, z) in [-1.0, 0.0, 1.0]
-                .into_iter()
-                .flat_map(|x| [-1.0, 0.0, 1.0].map(|z| (x, z)))
-            {
-                let top = lie(pad).transform_point(PAD.half_size * Vec3::new(x, 1.0, z));
-                let height = track.place(top, near).height;
-                assert!((0.005..0.1).contains(&height), "{near:?} {x} {z}: {height}");
-            }
         }
     }
 

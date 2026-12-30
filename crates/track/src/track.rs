@@ -44,8 +44,6 @@ const BEYOND: f32 = 80.0;
 const SHORTEST_STAGE: f32 = 140.0;
 /// What a kart needs to be fast enough for a jump.
 const RUN_UP: f32 = 80.0;
-/// A kart comes down from a jump, bounces included, within this distance after it.
-const LANDING: f32 = 80.0;
 /// Closer than this after a jump, a kart does not stand wholly on the road.
 const LIP: f32 = 2.0;
 /// Between the end of a stage and a kart that is put back, or between a jump and the end of its fork.
@@ -479,19 +477,6 @@ impl Track {
             Route::Circuit => distance.rem_euclid(self.length),
             Route::Stage => distance.clamp(0.0, self.length.next_down()),
         }
-    }
-
-    /// Whether a kart in the air here comes from a jump.
-    // shortcut: forgets the jump of a fork once the kart is back on the lap, until a track jumps there.
-    pub fn is_landing(&self, Spot { distance, way }: Spot) -> bool {
-        let mut gaps = self.gaps.iter().filter(|gap| gap.way == way);
-        gaps.any(|gap| {
-            let after = match (self.route, way) {
-                (Route::Circuit, Way::Lap) => self.within(distance - gap.to),
-                _ => distance - gap.to,
-            };
-            (0.0..LANDING).contains(&after)
-        })
     }
 
     /// Whether what a kart does here decides if it clears a jump.
