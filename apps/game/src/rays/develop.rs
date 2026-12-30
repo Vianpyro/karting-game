@@ -1,7 +1,11 @@
 //! Takes the grain out of a picture lit by rays, then gives it the colours of the game.
 
 use bevy::asset::{AssetServer, embedded_asset, load_embedded_asset};
-use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
+use bevy::camera::MainPassResolutionOverride;
+use bevy::core_pipeline::FullscreenShader;
+use bevy::core_pipeline::core_3d::{
+    CORE_3D_DEPTH_FORMAT, main_opaque_pass_3d, main_transparent_pass_3d,
+};
 use bevy::core_pipeline::prepass::{
     PreviousViewData, PreviousViewUniformOffset, PreviousViewUniforms, ViewPrepassTextures,
 };
@@ -22,7 +26,9 @@ use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::storage::GpuShaderBuffer;
 use bevy::render::texture::{CachedTexture, TextureCache};
-use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::view::{
+    ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms,
+};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource};
 use bevy::solari::scene::RaytracingSceneBindings;
 
@@ -114,14 +120,15 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Render,
             (
-                shift.in_set(RenderSystems::PrepareViews),
+                (shift, shrink).in_set(RenderSystems::PrepareViews),
                 (keep, send).in_set(RenderSystems::PrepareResources),
             ),
         )
         .add_systems(
             Core3d,
             // What is seen through comes after, as it has no surface that the filter knows.
-            develop
+            (develop, grow)
+                .chain()
                 .after(main_opaque_pass_3d)
                 .before(main_transparent_pass_3d)
                 .in_set(Core3dSystems::MainPass),
@@ -134,7 +141,9 @@ struct Darkroom {
     smoothly: Sampler,
     passes: [CachedComputePipelineId; PASSES.len()],
     beams: CachedComputePipelineId,
+    deepen: CachedRenderPipelineId,
     beams_layout: BindGroupLayoutDescriptor,
+    deepen_layout: BindGroupLayoutDescriptor,
 }
 
 fn prepare(
@@ -143,13 +152,14 @@ fn prepare(
     assets: Res<AssetServer>,
     pipelines: Res<PipelineCache>,
     scene: Res<RaytracingSceneBindings>,
+    fullscreen: Res<FullscreenShader>,
 ) {
     let picture = || texture_2d(TextureSampleType::Float { filterable: true });
     let written = || texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly);
     let layout = BindGroupLayoutDescriptor::new(
         "develop",
         &BindGroupLayoutEntries::sequential(
-            ShaderStages::COMPUTE,
+            ShaderStages::COMPUTE | ShaderStages::FRAGMENT,
             (
                 uniform_buffer::<ViewUniform>(true),
                 texture_2d(TextureSampleType::Uint),
@@ -163,6 +173,7 @@ fn prepare(
                 written(),
                 written(),
                 uniform_buffer::<PreviousViewData>(true),
+                uniform_buffer_sized(false, None),
             ),
         ),
     );
@@ -176,6 +187,16 @@ fn prepare(
             ..default()
         })
     });
+    let deepen_layout = BindGroupLayoutDescriptor::new(
+        "deepen",
+        &BindGroupLayoutEntries::with_indices(
+            ShaderStages::FRAGMENT,
+            (
+                (0, uniform_buffer::<ViewUniform>(true)),
+                (2, texture_depth_2d()),
+            ),
+        ),
+    );
     let beams_layout = BindGroupLayoutDescriptor::new(
         "beams",
         &BindGroupLayoutEntries::sequential(
@@ -198,7 +219,27 @@ fn prepare(
         entry_point: Some("beams".into()),
         ..default()
     });
+    let deepen = pipelines.queue_render_pipeline(RenderPipelineDescriptor {
+        label: Some("deepen".into()),
+        layout: vec![deepen_layout.clone()],
+        vertex: fullscreen.to_vertex_state(),
+        fragment: Some(FragmentState {
+            shader,
+            entry_point: Some("deepen".into()),
+            ..default()
+        }),
+        depth_stencil: Some(DepthStencilState {
+            format: CORE_3D_DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(CompareFunction::Always),
+            stencil: StencilState::default(),
+            bias: DepthBiasState::default(),
+        }),
+        ..default()
+    });
     commands.insert_resource(Darkroom {
+        deepen,
+        deepen_layout,
         beams,
         beams_layout,
         layout,
@@ -214,7 +255,7 @@ fn prepare(
 /// Each picture is drawn from a place a fraction of a pixel away, so that their mean has smooth edges.
 fn shift(frame: Res<FrameCount>, mut cameras: Query<&mut TemporalJitter, With<Developed>>) {
     let part = |base: u32| {
-        let (mut left, mut share, mut sum) = (frame.0 % 16 + 1, 1.0, 0.0);
+        let (mut left, mut share, mut sum) = (frame.0 % 32 + 1, 1.0, 0.0);
         while left > 0 {
             share /= base as f32;
             sum += share * (left % base) as f32;
@@ -224,6 +265,35 @@ fn shift(frame: Res<FrameCount>, mut cameras: Query<&mut TemporalJitter, With<De
     };
     for mut jitter in &mut cameras {
         jitter.offset = Vec2::new(part(2), part(3));
+    }
+}
+
+/// The side of what is lit, on that of the screen. The rest comes from the pictures before.
+const SHARE: f32 = 0.6;
+
+fn lit_size(screen: UVec2) -> UVec2 {
+    (screen.as_vec2() * SHARE).ceil().as_uvec2().max(UVec2::ONE)
+}
+
+fn shrink(mut commands: Commands, cameras: Query<(Entity, &ExtractedCamera), With<Developed>>) {
+    for (entity, camera) in &cameras {
+        if let Some(screen) = camera.physical_target_size {
+            commands
+                .entity(entity)
+                .insert(MainPassResolutionOverride(lit_size(screen)));
+        }
+    }
+}
+
+/// What is seen through is drawn on the whole screen. Exclusive, as nothing else is applied before
+/// the end of this schedule.
+fn grow(world: &mut World) {
+    let mut cameras = world.query_filtered::<Entity, With<Developed>>();
+    let cameras: Vec<_> = cameras.iter(world).collect();
+    for camera in cameras {
+        world
+            .entity_mut(camera)
+            .remove::<MainPassResolutionOverride>();
     }
 }
 
@@ -247,7 +317,7 @@ fn keep(
         let Some(size) = camera.physical_target_size else {
             continue;
         };
-        let mut pair = |labels: [&'static str; 2]| {
+        let mut pair = |labels: [&'static str; 2], size: UVec2| {
             let mut both = labels.map(|label| {
                 cache.get(
                     &device,
@@ -269,10 +339,10 @@ fn keep(
             both
         };
         commands.entity(entity).insert(Memory {
-            light: pair(["light a", "light b"]),
-            places: pair(["places a", "places b"]),
-            pictures: pair(["pictures a", "pictures b"]),
-            work: pair(["work a", "work b"]),
+            light: pair(["light a", "light b"], lit_size(size)),
+            places: pair(["places a", "places b"], lit_size(size)),
+            pictures: pair(["pictures a", "pictures b"], size),
+            work: pair(["work a", "work b"], lit_size(size)),
         });
     }
 }
@@ -293,6 +363,8 @@ fn develop(
     view: ViewQuery<(
         &ViewTarget,
         &ViewPrepassTextures,
+        &ViewDepthStencilTexture,
+        &MainPassResolutionOverride,
         &ViewUniformOffset,
         &PreviousViewUniformOffset,
         &Memory,
@@ -302,7 +374,7 @@ fn develop(
     device: Res<RenderDevice>,
     mut context: RenderContext,
 ) {
-    let (target, drawn, offset, offset_before, memory) = view.into_inner();
+    let (target, drawn, depth, small, offset, offset_before, memory) = view.into_inner();
     let Loaded {
         pipelines,
         uniforms,
@@ -342,8 +414,9 @@ fn develop(
     else {
         return;
     };
-    let (Some(beams), Some(scene), Some(sun), Some(glows)) = (
+    let (Some(beams), Some(deepen), Some(scene), Some(sun), Some(glows)) = (
         pipelines.get_compute_pipeline(darkroom.beams),
+        pipelines.get_render_pipeline(darkroom.deepen),
         scene.as_ref().and_then(|it| it.bind_group.as_ref()),
         shadows.and_then(|it| buffers.get(it.sun())),
         lit.0.binding(),
@@ -380,6 +453,7 @@ fn develop(
                 out,
                 spare,
                 before.clone(),
+                sun.buffer.as_entire_binding(),
             )),
         )
     };
@@ -443,7 +517,13 @@ fn develop(
             glows,
         )),
     );
-    let size = target.main_texture().size();
+    let deepen_group = device.create_bind_group(
+        "deepen",
+        &pipelines.get_bind_group_layout(&darkroom.deepen_layout),
+        &BindGroupEntries::with_indices(((0, uniform.clone()), (2, depths))),
+    );
+    let screen = target.main_texture().size();
+    let screen = UVec2::new(screen.width, screen.height);
     let recorder = context.diagnostic_recorder();
     let recorder = recorder.as_deref();
     let mut pass = context
@@ -458,15 +538,27 @@ fn develop(
             pass.set_pipeline(beams);
             pass.set_bind_group(0, scene, &[]);
             pass.set_bind_group(1, &beams_group, &[offset.offset]);
-            pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            pass.dispatch_workgroups(small.x.div_ceil(8), small.y.div_ceil(8), 1);
             span.end(&mut pass);
         }
+        let size = if *name == "compose" { screen } else { small.0 };
         let span = recorder.time_span(&mut pass, *name);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[offset.offset, offset_before.offset]);
-        pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+        pass.dispatch_workgroups(size.x.div_ceil(8), size.y.div_ceil(8), 1);
         span.end(&mut pass);
     }
+    drop(pass);
+    let mut pass = context
+        .command_encoder()
+        .begin_render_pass(&RenderPassDescriptor {
+            label: Some("deepen"),
+            depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+            ..default()
+        });
+    pass.set_pipeline(deepen);
+    pass.set_bind_group(0, &deepen_group, &[offset.offset]);
+    pass.draw(0..3, 0..1);
 }
 
 #[cfg(test)]
