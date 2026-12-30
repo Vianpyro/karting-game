@@ -164,7 +164,9 @@ fn the_brake_stops_a_kart_that_turns_in_the_air() {
     };
     let (alone, held) = (spin(GO), spin(BRAKE));
     assert!((1.0..2.0).contains(&alone), "{alone}");
-    assert!(held < 0.1, "{held}");
+    // 36 ticks, each one leaving 11 twelfths of it.
+    let left = held / alone;
+    assert!((left - (11.0_f32 / 12.0).powi(36)).abs() < 1e-3, "{left}");
 }
 
 #[test]
@@ -397,6 +399,46 @@ fn a_kart_that_hops_on_its_side_is_put_back() {
     let turned = Quat::from_axis_angle(axis, 3.063_229_8);
     let after = drives_after(velocity, spin, turned, 2.253_490_7);
     assert!(after.is_some_and(|seconds| seconds < 7.0), "{after:?}");
+}
+
+#[test]
+fn a_kart_on_its_side_stays_down_while_it_hops_slowly() {
+    let after = |speed: f32| {
+        let mut race = plain(1);
+        let since = race.tick();
+        change(&mut race, 0, |kart| {
+            kart.motion = Motion::Stranded { since };
+            kart.body.position.y += 2.0;
+            kart.body.orientation *= Quat::from_rotation_z(1.6);
+            kart.body.velocity = Vec3::Y * speed;
+        });
+        race.step(|_| GO);
+        race.karts[0].motion()
+    };
+    assert!(matches!(after(3.0), Motion::Stranded { .. }));
+    assert!(matches!(after(12.0), Motion::Airborne { .. }));
+}
+
+#[test]
+fn a_kart_lands_until_it_rests_on_its_wheels() {
+    let mut race = fast(20.0);
+    change(&mut race, 0, |kart| {
+        kart.body.position.y += 1.5;
+        kart.body.orientation *= Quat::from_rotation_z(0.3);
+    });
+    let kart = race.grid().kart(0).unwrap();
+    let mut ticks = 0;
+    while race.karts[0].motion() != Motion::Landing {
+        race.step(|_| GO);
+        assert!(race.clock() < 10.0);
+    }
+    while race.karts[0].motion() == Motion::Landing {
+        assert!(race.forces(kart, GO).is_some());
+        race.step(|_| GO);
+        ticks += 1;
+    }
+    assert!((2..TICKS_PER_SECOND / 2).contains(&ticks), "{ticks}");
+    assert_eq!(race.karts[0].motion(), Motion::Rolling);
 }
 
 #[test]

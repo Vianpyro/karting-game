@@ -20,8 +20,6 @@ const SETTLED: f32 = 1.0;
 /// A kart that rubs the ground and goes slower than this despite its engine is caught on something,
 /// in metres per second.
 const HANGING: f32 = 1.0;
-/// The cosine of the most a kart may lean from the road to be set on its wheels as it lands.
-const LANDABLE: f32 = 0.7;
 /// Radians per second under which a kart that landed no longer bounces.
 const RESTING: f32 = 0.25;
 /// A stranded kart that leans further than this is still down, as the cosine of the angle from the
@@ -517,24 +515,13 @@ impl Kart {
         if flies && input.pedal == Pedal::Brake {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
-        let is_down = forces.wheels.iter().all(Option::is_some);
         match self.motion {
-            // Whatever turns it at the edge of the road would throw it over once it lands.
+            // The wheels in front leave the road first, which makes the kart dive.
             Motion::Airborne { .. } => self.body.spin *= 1.0 - tuning.air_drag * STEP,
-            Motion::Landing => {
-                self.body.steady(tuning.landing_drag);
-                if !is_down && self.body.up().dot(footing.road.up()) > LANDABLE {
-                    self.body.level_with(&footing.road);
-                }
-            }
+            Motion::Landing => self.body.steady(tuning.landing_drag),
             _ => {}
         }
         let (from, before) = (self.progress, self.body);
-        let is_jumping = !track.has_ground(from.spot()) || flies && track.is_landing(from.spot());
-        // The wheels in front leave the road first, which makes the kart dive.
-        if is_jumping && input.driving == DrivingMode::Automatic {
-            self.body.level_with(&footing.road);
-        }
         // Wheels that push towards a wall, or that catch the kart when it bounces off, would tip it.
         let is_near = |barrier: &Barrier| barrier.is_near(before.position);
         if self.motion == Motion::Settling && track.barriers().iter().any(is_near) {
@@ -554,7 +541,7 @@ impl Kart {
                 self.motion = Motion::Landing;
                 report(KartEvent::Landed);
             } else if self.motion == Motion::Landing
-                && is_down
+                && forces.wheels.iter().all(Option::is_some)
                 && self.body.sway().length() < RESTING
             {
                 self.motion = Motion::Rolling;
