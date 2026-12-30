@@ -86,6 +86,8 @@ impl Setup {
 
 /// A change made by hand, which no driver could ask for.
 #[derive(Clone, Copy, Debug, PartialEq)]
+// They are made by hand, so a recording holds few of them.
+#[expect(clippy::large_enum_variant)]
 pub enum Intervention {
     Tune(Tuning),
     /// At rest on the middle of the road, this far from the start line.

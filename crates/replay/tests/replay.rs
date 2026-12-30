@@ -253,7 +253,7 @@ fn a_damaged_file_is_refused() {
         refused(&changed)
     };
     assert_eq!(with(0, b"C"), DecodeError::NotARecording);
-    assert_eq!(with(4, &[13, 0]), DecodeError::Format(13));
+    assert_eq!(with(4, &[14, 0]), DecodeError::Format(14));
     assert_eq!(with(6, &[255; 4]), DecodeError::Invalid("track length"));
     assert_eq!(with(10, &[255]), DecodeError::Invalid("track text"));
     assert!(matches!(with(10, b"?"), DecodeError::Track(_)));

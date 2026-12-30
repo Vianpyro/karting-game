@@ -267,7 +267,7 @@ impl Kart {
     fn is_driven(&self) -> bool {
         matches!(
             self.motion,
-            Motion::Rolling | Motion::Drifting { .. } | Motion::Settling
+            Motion::Rolling | Motion::Drifting { .. } | Motion::Settling | Motion::Landing
         )
     }
 

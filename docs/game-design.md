@@ -90,7 +90,7 @@ With automatic driving, which everyone has at first, a kart also drifts alone on
 
 On each side of the road, two metres of ground slow the karts, unless they are boosted. With two wheels there, a kart is pulled to that side. Beyond them is the drop, where a kart falls once the wheels of one side pass the edge. Falling off returns it to the road after a short wait, at the point where it left.
 
-A kart can roll over, after a jump, a fall from the edge, a hard contact or full steering during a boost. If it lands on its wheels it drives on. Otherwise it goes back to the middle of the road after one second. While it waits there, it is seen through and the others pass through it. For the next two seconds it glows softly twice per second, and contacts push it without rolling it over. Braking in the air stops the kart from turning.
+A kart can roll over, after a jump, a fall from the edge, a hard contact or full steering during a boost. If it lands on its wheels it drives on. Otherwise it goes back to the middle of the road after one second. While it waits there, it is seen through and the others pass through it. For the next two seconds it glows softly twice per second, and contacts push it without rolling it over. A kart that takes off straight lands on its wheels, and is set level while it bounces. One that comes down leaning a lot or upside down rolls over (ADR-0043). Braking in the air stops the kart from turning, which can still save it.
 
 Automatic driving holds a speed that leaves time for the turns. Manual driving goes on gaining speed, less and less, and slopes and boosts take it further, so its player has to let go or brake before a sharp turn. Every other bot drives that way (ADR-0044).
 

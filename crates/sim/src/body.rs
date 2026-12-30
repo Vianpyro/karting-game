@@ -316,13 +316,23 @@ impl Body {
         })
     }
 
+    pub(crate) fn up(&self) -> Vec3 {
+        self.orientation * Vec3::Y
+    }
+
+    /// How it rolls and dives, without its turning to the sides.
+    pub(crate) fn sway(&self) -> Vec3 {
+        self.spin - self.up() * self.spin.dot(self.up())
+    }
+
+    pub(crate) fn steady(&mut self, rate: f32) {
+        self.spin -= self.sway() * rate * STEP;
+    }
+
     /// Leans towards the slope of the road.
     pub(crate) fn level_with(&mut self, road: &Sample) {
-        let up = self.orientation * Vec3::Y;
-        let lean = up.cross(road.up());
-        let turning = up * self.spin.dot(up);
-        let wanted = turning + lean * LEVEL_LEAN;
-        self.spin += (wanted - self.spin) * LEVEL_HOLD * STEP;
+        let lean = self.up().cross(road.up());
+        self.spin += (lean * LEVEL_LEAN - self.sway()) * LEVEL_HOLD * STEP;
     }
 
     /// Turns a kart that faces a wall towards the way it is already closest to, so that it can

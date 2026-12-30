@@ -18,6 +18,7 @@ pub fn motion(id: KartId, kart: &Kart, race: &Race) -> String {
         ),
         Motion::Rolling => "roule".into(),
         Motion::Settling => "sort d'un dérapage".into(),
+        Motion::Landing => "atterrit".into(),
         Motion::Drifting { side, charge, by } => format!(
             "dérape{} à {} depuis {:.2} s, {}",
             match by {

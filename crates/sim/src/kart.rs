@@ -20,6 +20,10 @@ const SETTLED: f32 = 1.0;
 /// A kart that rubs the ground and goes slower than this despite its engine is caught on something,
 /// in metres per second.
 const HANGING: f32 = 1.0;
+/// The cosine of the most a kart may lean from the road to be set on its wheels as it lands.
+const LANDABLE: f32 = 0.7;
+/// Radians per second under which a kart that landed no longer bounces.
+const RESTING: f32 = 0.25;
 /// A stranded kart that leans further than this is still down, as the cosine of the angle from the
 /// road.
 const LYING: f32 = 0.5;
@@ -128,6 +132,8 @@ pub enum Motion {
     Airborne {
         left: Spot,
     },
+    /// Back from the air, until it rests on all its wheels.
+    Landing,
     /// Unable to drive, its body on the ground and no wheel that the engine turns.
     Stranded {
         since: Tick,
@@ -250,6 +256,7 @@ impl Kart {
                 self.change_drift(input, moment, &mut |_| {});
                 Some(self.weigh(input, moment, self.footing(moment)))
             }
+            Motion::Landing => Some(self.weigh(input, moment, self.footing(moment))),
             Motion::SpunOut { .. } => {
                 Some(self.weigh(DriveInput::default(), moment, self.footing(moment)))
             }
@@ -309,7 +316,7 @@ impl Kart {
                 self.motion = Motion::Rolling;
                 report(KartEvent::Returned);
             }
-            Motion::Airborne { .. } | Motion::Stranded { .. } => {
+            Motion::Airborne { .. } | Motion::Landing | Motion::Stranded { .. } => {
                 self.steered = None;
                 self.advance(input, moment, report);
             }
@@ -510,6 +517,18 @@ impl Kart {
         if flies && input.pedal == Pedal::Brake {
             self.body.spin *= 1.0 - tuning.air_brake * STEP;
         }
+        let is_down = forces.wheels.iter().all(Option::is_some);
+        match self.motion {
+            // Whatever turns it at the edge of the road would throw it over once it lands.
+            Motion::Airborne { .. } => self.body.spin *= 1.0 - tuning.air_drag * STEP,
+            Motion::Landing => {
+                self.body.steady(tuning.landing_drag);
+                if !is_down && self.body.up().dot(footing.road.up()) > LANDABLE {
+                    self.body.level_with(&footing.road);
+                }
+            }
+            _ => {}
+        }
         let (from, before) = (self.progress, self.body);
         let is_jumping = !track.has_ground(from.spot()) || flies && track.is_landing(from.spot());
         // The wheels in front leave the road first, which makes the kart dive.
@@ -532,8 +551,13 @@ impl Kart {
             self.fly(from.spot(), place.height, moment, report);
         } else {
             if matches!(self.motion, Motion::Airborne { .. }) {
-                self.motion = Motion::Rolling;
+                self.motion = Motion::Landing;
                 report(KartEvent::Landed);
+            } else if self.motion == Motion::Landing
+                && is_down
+                && self.body.sway().length() < RESTING
+            {
+                self.motion = Motion::Rolling;
             }
             // One that hangs on the edge of a road may still have a driven wheel on it.
             let hangs = input.pedal == Pedal::Accelerate && self.body.velocity.length() < HANGING;
@@ -573,7 +597,7 @@ impl Kart {
     /// Whether a stranded kart is still down, even if it hops or if a wheel brushes the road.
     fn lies_on(&self, road: &Sample) -> bool {
         matches!(self.motion, Motion::Stranded { .. })
-            && (self.body.orientation * Vec3::Y).dot(road.up()) < LYING
+            && self.body.up().dot(road.up()) < LYING
             && self.body.velocity.length() < TUMBLING
     }
 
@@ -646,7 +670,7 @@ impl Kart {
         let is_on = |spot: Spot| spot.distance.is_finite() && track.has(spot.way);
         let motion = match motion {
             Motion::OnGrid { pressed } => pressed.is_none_or(past),
-            Motion::Rolling | Motion::Settling => true,
+            Motion::Rolling | Motion::Settling | Motion::Landing => true,
             Motion::Drifting { charge, .. } => past(Tick(charge.0)),
             Motion::Airborne { left } => is_on(left),
             Motion::Stranded { since } => past(since),
@@ -723,6 +747,7 @@ impl Kart {
                 digest.word(since.0);
             }
             Motion::Settling => digest.word(7),
+            Motion::Landing => digest.word(10),
             Motion::SpunOut { until } => {
                 digest.word(9);
                 digest.word(until.0);
