@@ -9,7 +9,7 @@ use std::mem;
 use std::ops::Range;
 
 use sim::{
-    Entrant, Event, Governance, Grid, GridSize, KartEvent, KartId, Player, Race, Readiness, Stance,
+    Entrant, Event, Governance, Grid, GridSize, KartId, Player, Race, Readiness, Stance,
     TICKS_PER_SECOND, Tick, Tuning,
 };
 use thiserror::Error;
@@ -26,8 +26,8 @@ use rotation::Rotation;
 /// Of friends. One station can hold every player, so no room needs more.
 pub const MAX_STATIONS: usize = GRID_PLACES;
 
-/// The race is over this long after its first finish.
-const LAST_CHANCE: i64 = 45 * TICKS_PER_SECOND as i64;
+/// In ticks. The race is over this long after its first finish.
+const LAST_CHANCE: u32 = 45 * TICKS_PER_SECOND;
 
 /// In ticks, from the draw to the start.
 pub const DRAW: u32 = 3 * TICKS_PER_SECOND;
@@ -149,7 +149,6 @@ pub struct Racing {
     course: Course,
     race: Race,
     seats: Vec<Seats>,
-    first_finish: Option<Tick>,
 }
 
 impl Racing {
@@ -169,23 +168,26 @@ impl Racing {
 
     /// Advances the race by one tick, even once it is over.
     pub fn step(&mut self, input: impl FnMut(KartId) -> input::DriveInput) -> Vec<Event> {
-        let events = self.race.step(input);
-        let finish = |e: &Event| matches!(e, Event::Kart(_, KartEvent::Finished));
-        if self.first_finish.is_none() && events.iter().any(finish) {
-            self.first_finish = Some(self.race.tick());
-        }
-        events
+        self.race.step(input)
     }
 
     /// Nobody waits for the bots, nor for the karts of a station that left.
     pub fn is_over(&self) -> bool {
         let has_player = |kart: &KartId| self.seats.iter().any(|s| s.karts.contains(&kart.index()));
-        let mut karts = self.race.karts().filter(|(kart, _)| has_player(kart));
-        karts.all(|(_, kart)| kart.finished().is_some())
-            || self
-                .first_finish
-                .is_some_and(|at| self.race.tick().since(at) >= LAST_CHANCE)
+        over_since(&self.race, self.race.grid().karts().filter(has_player)).is_some()
     }
+}
+
+/// When the race of these players ended, if it did. Nobody waits for the others.
+pub fn over_since(race: &Race, players: impl IntoIterator<Item = KartId>) -> Option<Tick> {
+    let finish = |kart| race.kart(kart)?.finished();
+    let all = players
+        .into_iter()
+        .try_fold(Tick::default(), |last, kart| Some(last.max(finish(kart)?)));
+    let first = race.karts().filter_map(|(_, kart)| kart.finished()).min();
+    let late = first.map(|first| Tick::new(first.count().saturating_add(LAST_CHANCE)));
+    let end = all.into_iter().chain(late).min()?;
+    (end <= race.tick()).then_some(end)
 }
 
 impl Session {
@@ -539,7 +541,6 @@ impl Session {
             seats: seats
                 .map(|(station, karts)| Seats { station, karts })
                 .collect(),
-            first_finish: None,
         }));
         self.wait = Wait::Gathering;
         for player in self.members.iter_mut().flat_map(|m| &mut m.players) {

@@ -20,7 +20,7 @@ use game::race::{Driving, Inputs};
 use game::settings::{self, Settings};
 use game::table::{Chance, Server, Standing, Table};
 use game::texts::Language;
-use game::{Screen, lobby, race};
+use game::{Screen, lobby, race, spectate};
 use input::{Button, Pedal};
 use net::testing::{FakePhone, open_far_station, open_station, serve_on, start_server};
 use protocol::invitation::{EntryRefusal, RoomCode};
@@ -57,6 +57,7 @@ impl Station {
             settings::plugin,
             phones::plugin,
             race::plugin,
+            spectate::plugin,
             lobby::plugin,
         ));
         app.update();
@@ -642,19 +643,38 @@ fn a_long_frame_slows_the_race_instead_of_skipping_it() {
 }
 
 #[test]
-fn start_opens_a_new_race_only_when_everyone_has_finished() {
+fn a_race_that_is_over_goes_back_to_the_menu_with_its_results() {
     let mut station = Station::new();
     station.tap(KeyCode::Space).tap(KeyCode::Enter).wait(4.0);
     station.tap(KeyCode::Enter);
     assert!(station.driving().race().clock() > 0.9, "not over");
 
-    while station.finish_time().is_none() {
+    let time = loop {
         station.steer_along();
+        if let Some(time) = station.finish_time() {
+            break time;
+        }
         assert!(station.driving().race().clock() < 200.0);
-    }
+    };
+    station.tap(KeyCode::Enter).wait(2.5);
+    assert_eq!(station.screen(), Screen::Race, "the result is read first");
+    station.wait(1.0);
+    assert_eq!(station.screen(), Screen::Lobby);
+    let hundredths = (time * 100.0) as u32;
+    let time = format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    );
+    assert!(station.shows(&time), "{time}");
+    station.tap(KeyCode::Escape);
+    assert!(!station.shows(&time), "they are put away");
+    assert_eq!(*station.front(), Front::Tiles(Tile::Play));
+
     station.tap(KeyCode::Enter);
-    assert!(station.driving().race().clock() < -2.8);
     assert_eq!(station.screen(), Screen::Race);
+    assert!(station.driving().race().clock() < -2.8);
 }
 
 const ANNE: PhoneKey = PhoneKey::new([1; 16]);

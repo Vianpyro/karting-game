@@ -105,7 +105,12 @@ fn hints(front: &Front, hand: Hand, place: &Place) -> Vec<(Cap, Hint)> {
             if has_code && hand == Hand::Mouse {
                 hints.push((Cap::Click, Hint::CopyCode));
             }
-            hints.push((back, Hint::Quit));
+            let is_over_them = tile.is_on_the_race() && place.shows_results(front);
+            hints.push(if is_over_them {
+                (back, Hint::PutResultsAway)
+            } else {
+                (back, Hint::Quit)
+            });
             hints
         }
         Front::Settings(_) => vec![

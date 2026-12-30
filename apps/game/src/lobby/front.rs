@@ -207,6 +207,8 @@ pub(crate) struct Around {
     pub(crate) columns: Columns,
     /// Whether players can get a newer release.
     pub(crate) has_update: bool,
+    /// Whether those of the last race are still on the first tile.
+    pub(crate) has_results: bool,
     pub(crate) now: Duration,
 }
 
@@ -218,6 +220,8 @@ const IN_ROOM: Tile = Tile::Online(Entrance::Create);
 pub(crate) enum Goal {
     Tile(Tile),
     Karts(isize),
+    /// Those of the last race.
+    Results,
     /// The cell of a cup on the first tile, by its place.
     Cup(usize),
     Card(Card),
@@ -277,6 +281,8 @@ pub(crate) enum Order {
     Ready,
     /// Whoever asks is ready without a vote, or takes it back.
     Abstain,
+    /// The results of the last race.
+    PutAway,
     Karts(isize),
     Turn(Row, i8),
     /// Whoever has no player yet gets one, who chooses there.
@@ -333,6 +339,11 @@ impl Default for Front {
 }
 
 impl Tile {
+    /// Whether it is on the first tile, or is it.
+    pub(crate) fn is_on_the_race(self) -> bool {
+        matches!(self, Self::Play | Self::Ready | Self::Races)
+    }
+
     fn beside(self, way: Way, around: Around) -> Option<Self> {
         use Entrance::{Create, Join};
         use Way::{Down, Left, Right, Up};
@@ -578,7 +589,7 @@ impl Front {
     }
 
     fn on_tiles(&mut self, tile: Tile, act: Act, around: Around) -> Reply {
-        let is_on_the_race = matches!(tile, Tile::Play | Tile::Ready | Tile::Races);
+        let is_on_the_race = tile.is_on_the_race();
         let offered = around.offered;
         match act {
             Act::Move(way) if tile == Tile::Play && offered.beside(way).is_some() => Reply {
@@ -628,6 +639,13 @@ impl Front {
             Act::Create | Act::Join => Reply::heard(Touch::Refused),
             Act::Settings => self.go(Self::Settings(Page::Game.first()), Touch::Press),
             Act::Garage => self.press(Tile::Garage, around),
+            Act::Point(Goal::Results) if !is_on_the_race => {
+                self.go(Self::Tiles(Tile::Play), Touch::Move)
+            }
+            Act::Click(Goal::Results) => Reply::ask(Order::PutAway, Touch::Back),
+            Act::Back | Act::Click(Goal::Back) if is_on_the_race && around.has_results => {
+                Reply::ask(Order::PutAway, Touch::Back)
+            }
             Act::Back | Act::Click(Goal::Back) => {
                 let answer = Answer::Stay;
                 self.go(Self::Leaving { from: tile, answer }, Touch::Back)
@@ -889,6 +907,7 @@ mod tests {
             votes: false,
             columns: Columns::Two,
             has_update: false,
+            has_results: false,
             now: Duration::from_secs(5),
         }
     }
@@ -944,6 +963,32 @@ mod tests {
             let front = Front::Settings(page.rows()[0]);
             assert!(front.is_on(Goal::Page(page)));
             assert!(!front.is_on(Goal::Page(page.other())));
+        }
+    }
+
+    #[test]
+    fn the_results_are_put_away_before_the_game_is_left() {
+        let around = Around {
+            has_results: true,
+            ..around(Room::Home)
+        };
+        for way_out in [Act::Back, Act::Click(Goal::Back), Act::Click(Goal::Results)] {
+            for tile in [Tile::Play, Tile::Ready, Tile::Races] {
+                let mut front = Front::Tiles(tile);
+                assert_eq!(front.act(way_out, around).order, Some(Order::PutAway));
+                assert_eq!(front, Front::Tiles(tile));
+            }
+        }
+        let mut front = SETTINGS;
+        assert_eq!(front.act(Act::Point(Goal::Results), around).order, None);
+        assert_eq!(front, PLAY, "whoever aims at them can press the key");
+        for (mut front, has_results) in [(SETTINGS, true), (PLAY, false)] {
+            let around = Around {
+                has_results,
+                ..around
+            };
+            assert_eq!(front.act(Act::Back, around).order, None);
+            assert!(matches!(front, Front::Leaving { .. }));
         }
     }
 

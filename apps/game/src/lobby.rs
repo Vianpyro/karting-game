@@ -16,6 +16,7 @@ mod people;
 mod portraits;
 pub(crate) mod preview;
 mod releases;
+pub(crate) mod results;
 #[cfg(test)]
 mod screens;
 mod steps;
@@ -55,6 +56,7 @@ pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Tile};
 pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
+use results::Results;
 
 pub fn plugin(app: &mut App) {
     // It writes on each camera, and would find those of the menu removed.
@@ -65,7 +67,7 @@ pub fn plugin(app: &mut App) {
     );
     choice::read_catalogue(app.world_mut());
     app.add_plugins((cardboard::plugin, preview::plugin, garage::plugin))
-        .add_plugins((growth::plugin, versions::plugin))
+        .add_plugins((growth::plugin, results::plugin, versions::plugin))
         .init_resource::<LocalPlayers>()
         .init_resource::<GameFont>()
         .init_resource::<Front>()
@@ -101,7 +103,7 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
-                    (band::tell, band::pin),
+                    (band::tell, band::pin, results::post),
                     (code::tell, leave::tell, releases::tell, album::tell),
                     people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
@@ -260,6 +262,8 @@ struct Station<'w, 's> {
     races: Option<Res<'w, Races>>,
     album: ResMut<'w, Album>,
     projector: ResMut<'w, Projector>,
+    results: Option<Res<'w, Results>>,
+    commands: Commands<'w, 's>,
 }
 
 impl Station<'_, '_> {
@@ -285,6 +289,12 @@ impl Station<'_, '_> {
             votes: votes(&self.table, &self.players),
             columns: self.format.columns(),
             has_update: self.versions.update().is_some(),
+            has_results: results::are_seen(
+                self.results.as_deref(),
+                shown,
+                *self.format,
+                &self.table,
+            ),
             now,
         };
         let reply = shown.act(act, around);
@@ -386,6 +396,7 @@ impl Station<'_, '_> {
                     self.players.abstain(player);
                 }
             }
+            Order::PutAway => self.commands.remove_resource::<Results>(),
             Order::Karts(more) => {
                 self.table.resize(more);
                 self.table.refresh();
@@ -453,9 +464,15 @@ struct Place<'w> {
     server: Option<Res<'w, Server>>,
     offer: Res<'w, Offer>,
     album: Res<'w, Album>,
+    results: Option<Res<'w, Results>>,
+    format: Res<'w, Format>,
 }
 
 impl Place<'_> {
+    fn shows_results(&self, front: &Front) -> bool {
+        results::are_seen(self.results.as_deref(), front, *self.format, &self.table)
+    }
+
     fn votes(&self) -> bool {
         votes(&self.table, &self.players)
     }

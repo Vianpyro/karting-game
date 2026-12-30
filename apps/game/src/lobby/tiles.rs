@@ -9,7 +9,8 @@ use sim::Governance;
 use super::front::{Goal, Room};
 use super::hands::Target;
 use super::preview::{Pane, Shows, Sight};
-use super::{Copied, Entrance, Format, Place, Tile, band, code, shown};
+use super::results::Beside;
+use super::{Copied, Entrance, Format, Place, Tile, band, code, results, shown};
 use crate::cardboard::{self, Drawing, Kit, Lift, Marked, Sticker};
 use crate::choice::Offer;
 use crate::set::Stage;
@@ -100,7 +101,7 @@ pub(super) fn spawn(
             ..default()
         };
         match parts {
-            Some(part) => kit.sticker(card, title, size, (node, part)),
+            Some(part) => kit.sticker(card, title, size, (node, part, Beside::Title)),
             None => kit.sticker(card, title, size, node),
         }
     };
@@ -245,6 +246,7 @@ fn play(
             }
             races(kit, hole, corner, texts);
             band::turns(kit, hole, offer);
+            results::spawn(hole, format);
             karts(kit, hole, format);
             hole.spawn((below, Part::Warming, Visibility::Hidden))
                 .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
@@ -267,17 +269,18 @@ fn karts(kit: &Kit, hole: &mut ChildSpawnerCommands, format: Format) {
         Format::Wide => 3.0,
     };
     let paper = BackgroundColor(kit.palette().paper);
-    hole.spawn((corner, paper)).with_children(|plate| {
-        kit.button(plate, "−", Goal::Karts(-1), Part::Resize);
-        let words = kit.ink("", size, crate::paint::INK);
-        plate.spawn((Part::Grid, words, TextLayout::no_wrap()));
-        kit.button(plate, "+", Goal::Karts(1), Part::Resize);
-    });
+    hole.spawn((corner, paper, Beside::Karts))
+        .with_children(|plate| {
+            kit.button(plate, "−", Goal::Karts(-1), Part::Resize);
+            let words = kit.ink("", size, crate::paint::INK);
+            plate.spawn((Part::Grid, words, TextLayout::no_wrap()));
+            kit.button(plate, "+", Goal::Karts(1), Part::Resize);
+        });
 }
 
 /// The button of the races that are over.
 fn races(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
-    parent.spawn(node).with_children(|place| {
+    parent.spawn((node, Beside::Races)).with_children(|place| {
         kit.button(place, texts.races, RACES, ());
         kit.mark(place, &[RACES], Marked::Hole);
     });

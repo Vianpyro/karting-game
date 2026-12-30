@@ -20,6 +20,8 @@ use super::curtain::Leaf;
 use super::front::{Goal, Pick, Way};
 use super::hands::{Hand, Hands, Pointer, Target};
 use super::people::{Panel, People};
+use super::results::Results;
+use super::results::tests::longest;
 use super::{Answer, Card, Draft, Entrance, Front, Rack, Tile, plugin};
 use crate::cardboard::{EDGE, Sheet, Tiled};
 use crate::choice::tests::{offer_named, offer_of};
@@ -166,6 +168,15 @@ fn check_texts(size: UVec2) {
             show(&mut app, front.clone(), hand);
             check(&mut app, &format!("{front:?} at {size}, {language:?}"));
         }
+        app.insert_resource(longest());
+        for tile in [Tile::Play, Tile::Races] {
+            show(&mut app, Front::Tiles(tile), Hand::Keyboard);
+            check(
+                &mut app,
+                &format!("results, {tile:?} at {size}, {language:?}"),
+            );
+        }
+        app.world_mut().remove_resource::<Results>();
         for latest in ["0.0.1", "10.10.10"] {
             app.insert_resource(Versions::told(protocol::versions::Versions {
                 server: "10.10.10".parse().ok(),
@@ -527,6 +538,15 @@ fn the_mouse_reaches_whatever_can_be_pressed() {
             reached.push(goal);
         }
     }
+    app.insert_resource(longest());
+    show(&mut app, Front::default(), Hand::Mouse);
+    let shown = |app: &mut App| {
+        let aimed = app.world_mut().run_system_once(aimed).unwrap();
+        aimed.iter().any(|(goal, _)| *goal == Goal::Results)
+    };
+    assert!(shown(&mut app));
+    click(&mut app, Goal::Results);
+    assert!(!shown(&mut app));
     let rows = Page::ALL.into_iter().flat_map(|page| page.rows()).copied();
     let letters = (0..32).map(Goal::Letter);
     let wanted = [
