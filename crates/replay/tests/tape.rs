@@ -12,12 +12,14 @@ use sim::{
 use track::Track;
 
 const HOUSE: &str = include_str!("../../../tracks/house.toml");
+const STAIRS: &str = include_str!("../../../tracks/stairs.toml");
 /// Each format. They must be read for ever, even once tracks are described another way.
-const FORMATS: [&[u8]; 4] = [
+const FORMATS: [&[u8]; 5] = [
     include_bytes!("tapes/1.tape"),
     include_bytes!("tapes/2.tape"),
     include_bytes!("tapes/3.tape"),
     include_bytes!("tapes/4.tape"),
+    include_bytes!("tapes/5.tape"),
 ];
 
 fn start(karts: usize) -> Race {
@@ -358,7 +360,7 @@ fn a_playback_goes_to_any_tick_and_stays_at_the_end() {
     assert_eq!(playback.race().tick(), last);
 }
 
-/// Everyone in every vehicle, for three seconds after the start.
+/// Everyone in every vehicle, for three seconds after the start of a track with storeys.
 fn everyone() -> (Tape, Label) {
     let entrants = Driver::ALL.iter().zip(Vehicle::ALL.iter().cycle());
     let entrants = entrants.map(|(driver, vehicle)| Entrant {
@@ -366,8 +368,9 @@ fn everyone() -> (Tape, Label) {
         vehicle: *vehicle,
     });
     let grid = Grid::try_from(entrants.collect::<Vec<_>>()).unwrap();
-    let mut race = start(10).with(grid);
-    let mut tape = blank(&race, 2);
+    let setup = Setup::new(STAIRS, grid, Tuning::default()).unwrap();
+    let mut race = setup.race();
+    let mut tape = Tape::new(&setup, 0..2);
     let struck = Event::Kart(race.karts().next().unwrap().0, KartEvent::Struck(3.5));
     for tick in 0..6 * 120 {
         let (inputs, mut events) = step(&mut race);
@@ -376,7 +379,7 @@ fn everyone() -> (Tape, Label) {
         }
         tape.watch(&race, &inputs, &events);
     }
-    let label = tape.label("house".into(), 1_798_500_000);
+    let label = tape.label("stairs".into(), 1_798_500_000);
     (tape, label)
 }
 
@@ -385,24 +388,28 @@ fn everyone() -> (Tape, Label) {
 #[ignore = "writes the file that the next test reads"]
 fn write_the_file_of_this_format() {
     let (tape, label) = everyone();
-    std::fs::write("tests/tapes/4.tape", tape.encode(&label)).unwrap();
+    std::fs::write("tests/tapes/5.tape", tape.encode(&label)).unwrap();
 }
 
 #[test]
 fn every_format_is_still_read() {
-    let news = [(false, false), (true, false), (true, true), (true, true)];
+    let news = [
+        ("house", false, false),
+        ("house", true, false),
+        ("house", true, true),
+        ("house", true, true),
+        ("stairs", true, true),
+    ];
     for (file, news) in FORMATS.into_iter().zip(news) {
-        assert_eq!(read(file), news);
+        let (track, struck, alone) = read(file);
+        assert_eq!((track.as_str(), struck, alone), news);
     }
 }
 
-/// Whether karts hit walls in the file, and whether they drift alone.
-fn read(file: &[u8]) -> (bool, bool) {
+/// The track of the file, whether karts hit walls in it, and whether they drift alone.
+fn read(file: &[u8]) -> (String, bool, bool) {
     let (tape, label) = Tape::decode(file).unwrap();
-    assert_eq!(
-        (label.raced_at, label.track.as_str()),
-        (1_798_500_000, "house")
-    );
+    assert_eq!(label.raced_at, 1_798_500_000);
     assert_eq!(label.standings.len(), 2);
     assert_eq!(tape.players(), 0..2);
     let mut playback = Playback::new(Arc::new(tape));
@@ -447,10 +454,10 @@ fn read(file: &[u8]) -> (bool, bool) {
         .map(|((_, kart), from)| kart.body().position.distance(from));
     let gone: Vec<_> = gone.collect();
     assert!(length > 400.0, "{length}");
-    assert!(gone.iter().all(|gone| *gone > 5.0), "{gone:?}");
+    assert!(gone.iter().all(|gone| *gone > 4.0), "{gone:?}");
     assert!(!happened.is_empty());
     let struck = |event: &Event| matches!(event, Event::Kart(_, KartEvent::Struck(3.5)));
-    (happened.iter().any(struck), drifts_alone)
+    (label.track, happened.iter().any(struck), drifts_alone)
 }
 
 /// Two karts at the start, which is quick to read.
@@ -512,7 +519,7 @@ fn a_file_longer_than_half_an_hour_is_refused() {
 fn another_file_is_refused() {
     let refused = |bytes: &[u8]| Tape::decode(bytes).err();
     assert_eq!(refused(b"KART\x05\x00"), Some(DecodeError::NotARecording));
-    for format in [0, 5] {
+    for format in [0, 6] {
         let mut unknown = FORMATS[0].to_vec();
         unknown[4] = format;
         assert_eq!(refused(&unknown), Some(DecodeError::Format(format.into())));

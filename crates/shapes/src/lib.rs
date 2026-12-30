@@ -2,13 +2,16 @@
 
 use glam::{Mat3, Quat, Vec3, Vec3Swizzles};
 use sound::Solid;
-use track::{HEADROOM, Masonry, Sample, TUNNEL_SIDE, Track, VERGE};
+use track::{Casing, HEADROOM, Masonry, Sample, TUNNEL_SIDE, Track, VERGE};
 
 mod fittings;
+mod funfair;
 mod objects;
+mod storeys;
 
-pub use fittings::{cartons, fittings};
+pub use fittings::{casings, fittings};
 pub use objects::{Form, Part, Stuff, Turned, facing, parts, pile};
+pub use storeys::storeys;
 pub use track::{FLOOR, SLAB};
 
 /// Samples of a road that one solid covers. They are half a metre apart.
@@ -22,7 +25,7 @@ const STEP: f32 = 0.05;
 /// What a solid stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    Tunnel,
+    Tunnel(Casing),
     Wall(Masonry),
 }
 
@@ -59,9 +62,9 @@ fn tunnels(track: &Track) -> impl Iterator<Item = Block> {
             let top = |s: &Sample| middle(s).y + HEADROOM + SLAB - STEP;
             solids.extend(upright(&road, TUNNEL_SIDE, middle, top, |_, _| FLOOR));
         }
-        solids.into_iter().map(|solid| Block {
+        solids.into_iter().map(move |solid| Block {
             solid,
-            kind: Kind::Tunnel,
+            kind: Kind::Tunnel(tunnel.casing),
         })
     })
 }
@@ -139,7 +142,8 @@ pub fn solids(track: &Track) -> Vec<Solid> {
     let blocks = blocks(track).map(|block| block.solid);
     let props = track.props().iter().flat_map(pile);
     let objects = track.objects().iter().flat_map(parts);
-    let objects = objects.chain(props).chain(cartons(track));
+    let built = casings(track).into_iter().chain(storeys(track));
+    let objects = objects.chain(props).chain(built);
     let room = track.interior().map(fittings::shell);
     let objects: Vec<_> = objects
         .flat_map(|part| part.solids().collect::<Vec<_>>())
