@@ -1,5 +1,5 @@
-//! Smoke, sparks, lightning and bubbles. Each one is a square turned to the camera, whose shader follows a ray through
-//! a puff of smoke, or draws a spark as long as it is fast, or the skin of a bubble. They all share one material, so that the
+//! Smoke, sparks, lightning, bubbles and flames. Each one is a square turned to the camera, whose shader follows a ray through
+//! a puff of smoke or a flame, or draws a spark as long as it is fast, or the skin of a bubble. They all share one material, so that the
 //! graphics card draws them together.
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
@@ -57,6 +57,8 @@ pub(crate) enum Paint {
     Bolt(Heat),
     /// A light with rays, where the wheel burns.
     Glow(Heat),
+    /// Along the second axis of the square, from its middle. Its age goes round.
+    Flame,
 }
 
 /// All that the shader knows of a particle beside its place.
@@ -78,6 +80,7 @@ impl From<Traits> for MeshTag {
             Paint::Spark(heat) => (2, heat as u32),
             Paint::Bolt(heat) => (3, heat as u32),
             Paint::Glow(heat) => (4, heat as u32),
+            Paint::Flame => (5, 0),
         };
         let age = (traits.age.clamp(0.0, 1.0) * 255.0).round() as u32;
         Self::new(more << 19 | paint << 16 | u32::from(traits.seed) << 8 | age)

@@ -18,11 +18,16 @@ const BUBBLE: u32 = 1;
 const SPARK: u32 = 2;
 const BOLT: u32 = 3;
 const GLOW: u32 = 4;
+const FLAME: u32 = 5;
 const BLUE: u32 = 1;
 const ORANGE: u32 = 2;
 
 /// Of the ray through a puff.
 const STEPS: u32 = 8;
+/// The same through a flame.
+const FLAME_STEPS: u32 = 12;
+/// How much light a flame stops, for each metre.
+const FIERCE: f32 = 16.0;
 /// How much light a puff stops from one side to the other.
 const THICK: f32 = 4.0;
 const PALE: vec3<f32> = vec3(0.82, 0.8, 0.78);
@@ -50,6 +55,9 @@ struct Particle {
     @location(6) @interpolate(flat) life: vec2<f32>,
     @location(7) @interpolate(flat) paint: u32,
     @location(8) @interpolate(flat) heat: u32,
+    /// From the mouth of a flame to its end, then a way across it.
+    @location(9) @interpolate(flat) along: vec3<f32>,
+    @location(10) @interpolate(flat) aside: vec3<f32>,
 }
 
 /// The light of the headlights that a puff catches.
@@ -107,6 +115,20 @@ fn vertex(in: Vertex) -> Particle {
         out.above = sun.sky.rgb * open + lamps;
         out.below = sun.ground.rgb * open + lamps * 0.7;
         out.sunlight = sun.color.rgb * is_sunny;
+    } else if out.paint == FLAME {
+        out.along = model[1].xyz;
+        out.aside = model[0].xyz / radius;
+        let half = out.along * 0.5;
+        let whole = length(half) + radius;
+        let from_half = to_eye - half;
+        let far = length(from_half);
+        let way = from_half / far;
+        let right = normalize(cross(vec3(0.0, 1.0, 0.0), way));
+        let up = cross(way, right);
+        // Little in front, so that the kart hides what is behind it.
+        let front = min(radius * 1.5, far * 0.4);
+        out.world = middle + half + way * front
+            + (right * corner.x + up * corner.y) * whole * (far - front) / far * 1.1;
     } else {
         let side = normalize(cross(model[0].xyz, facing));
         let wide = max(length(model[1].xyz), away * THIN);
@@ -250,6 +272,87 @@ fn glow(in: Particle) -> vec4<f32> {
     return shining(in, (0.5 * soft + 0.8 * rays) * left, 0.8 * core * left);
 }
 
+/// How deep a place is in a flame, below 0 outside, then how far from its mouth, from 0 to 1. Its
+/// noise goes away from the kart and tears its end.
+fn inside_flame(in: Particle, from_mouth: vec3<f32>) -> vec2<f32> {
+    let long = length(in.along);
+    let way = in.along / long;
+    let out = dot(from_mouth, way);
+    let far = out / long;
+    if far <= 0.0 || far >= 1.0 { return vec2(-1.0, 0.0); }
+    let across = vec2(dot(from_mouth, in.aside), dot(from_mouth, cross(way, in.aside)));
+    let apart = vec3(in.life.y * 3.0, in.life.y * 5.0, 0.0);
+    // The small tongues go twice as fast as the large ones.
+    let large = textureSampleLevel(billows, repeated, vec3(across * 1.4, out * 0.7 - in.life.x) + apart, 0.0).r;
+    let small = textureSampleLevel(billows, repeated, vec3(across * 3.4, out * 1.5 - in.life.x * 2.0) + apart, 0.0).r;
+    let torn = 1.0 - (0.6 * large + 0.4 * small);
+    let wide = mix(0.55, 1.0, smoothstep(0.0, 0.25, far)) * pow(1.0 - far, 0.4);
+    return vec2(wide - length(across) / in.middle.w - torn * mix(0.2, 1.5, far), far);
+}
+
+/// Where the ray enters what surrounds a flame, and how long it stays there.
+fn through_flame(in: Particle, start: vec3<f32>, ray: vec3<f32>) -> vec2<f32> {
+    let long = length(in.along);
+    let way = in.along / long;
+    let wide = in.middle.w;
+    // A tube around it, then a ball for a ray that follows the tube.
+    let turn = ray - way * dot(ray, way);
+    let away = start - way * dot(start, way);
+    let a = max(dot(turn, turn), 0.0001);
+    let b = dot(away, turn);
+    let tube = b * b - a * (dot(away, away) - wide * wide);
+    let from_half = start - in.along * 0.5;
+    let half = long * 0.5 + wide;
+    let along = dot(from_half, ray);
+    let ball = along * along - dot(from_half, from_half) + half * half;
+    if tube <= 0.0 || ball <= 0.0 { return vec2(0.0); }
+    let near = max(max((-b - sqrt(tube)) / a, -along - sqrt(ball)), 0.0);
+    return vec2(near, min((-b + sqrt(tube)) / a, -along + sqrt(ball)) - near);
+}
+
+/// The light in the air around a flame, from 0 to 1.
+fn around_flame(in: Particle, start: vec3<f32>, ray: vec3<f32>) -> f32 {
+    let half = in.along * 0.5;
+    let from_half = start - half;
+    // The closest place of the ray to the line of the flame.
+    let across = half - ray * dot(half, ray);
+    let away = from_half - ray * dot(from_half, ray);
+    let place = clamp(dot(away, across) / max(dot(across, across), 0.0001), -1.0, 1.0);
+    let far = length(away - across * place) / (length(half) + in.middle.w);
+    return pow(saturate(1.0 - far), 3.0);
+}
+
+/// From the red of the edge to the pale yellow of the heart, blue where the gas comes out.
+fn fire(deep: f32, far: f32) -> vec3<f32> {
+    let hot = saturate(deep * 1.5 + 0.2 * (1.0 - far));
+    let edge = mix(vec3(0.9, 0.05, 0.0), vec3(1.0, 0.3, 0.0), smoothstep(0.05, 0.4, hot));
+    let heart = mix(edge, vec3(1.0, 0.85, 0.3), smoothstep(0.4, 0.8, hot));
+    return mix(heart, vec3(0.15, 0.4, 1.0), 0.75 * smoothstep(0.2, 0.0, far));
+}
+
+fn flame(in: Particle) -> vec4<f32> {
+    let eye = view.world_position;
+    let ray = normalize(in.world - eye);
+    let start = eye - in.middle.xyz;
+    let halo = 0.2 * around_flame(in, start, ray);
+    let crossed = through_flame(in, start, ray);
+    let step = crossed.y / f32(FLAME_STEPS);
+    let grain = fract(52.9829189 * fract(dot(in.position.xy, vec2(0.06711056, 0.00583715))));
+    var deepest = vec2(0.0);
+    var through = 1.0;
+    for (var n = 0u; n < FLAME_STEPS; n++) {
+        let here = inside_flame(in, start + ray * (crossed.x + step * (f32(n) + grain)));
+        if here.x <= 0.0 { continue; }
+        let taken = 1.0 - exp(-smoothstep(0.0, 0.25, here.x) * FIERCE * step);
+        if here.x > deepest.x { deepest = here; }
+        through *= 1.0 - taken;
+    }
+    let cover = 1.0 - through;
+    if cover + halo < 0.004 { discard; }
+    // Lets through some of what is behind, since it shines more than it hides.
+    return vec4(fire(deepest.x, deepest.y) * cover + vec3(1.0, 0.25, 0.01) * halo * through, cover * 0.8);
+}
+
 @if(!FLAT)
 @fragment
 fn fragment(in: Particle) -> @location(0) vec4<f32> {
@@ -257,6 +360,7 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
     if in.paint == BUBBLE { return bubble(in); }
     if in.paint == BOLT { return bolt(in); }
     if in.paint == GLOW { return glow(in); }
+    if in.paint == FLAME { return flame(in); }
     return spark(in);
 }
 
@@ -281,6 +385,19 @@ fn fragment(in: Particle) -> @location(0) vec4<f32> {
         let away = length(in.place) / (reach(in) * (1.0 - 0.5 * in.life.x));
         if away > 0.8 { discard; }
         return vec4(mix(vec3(1.0), hue(in.heat), smoothstep(0.3, 0.35, away)), 1.0);
+    }
+    if in.paint == FLAME {
+        let eye = view.world_position;
+        let ray = normalize(in.world - eye);
+        let start = eye - in.middle.xyz;
+        let crossed = through_flame(in, start, ray);
+        var deep = 0.0;
+        for (var n = 0u; n < STEPS; n++) {
+            let at = crossed.x + crossed.y * (f32(n) + 0.5) / f32(STEPS);
+            deep = max(deep, inside_flame(in, start + ray * at).x);
+        }
+        if deep <= 0.0 { discard; }
+        return vec4(select(vec3(1.0, 0.36, 0.01), vec3(1.0, 0.85, 0.3), deep > 0.35), 1.0);
     }
     if abs(in.place.x) + abs(in.place.y) > 1.0 - in.life.x { discard; }
     return vec4(hue(in.heat), 1.0);

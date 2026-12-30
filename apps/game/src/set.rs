@@ -297,7 +297,8 @@ pub(crate) mod tests {
     use crate::particles::Particles;
     use crate::players::LocalPlayers;
     use crate::scenery::effects::Wisp;
-    use crate::scenery::{Flame, Model, seat_karts};
+    use crate::scenery::flames::Flame;
+    use crate::scenery::{Model, seat_karts};
     use crate::seen_sounds::Sheet;
     use crate::settings::{Detail, Previews, SeenSounds, Theme};
     use crate::sunlight::Toy;
