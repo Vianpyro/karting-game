@@ -1,6 +1,6 @@
 #import "../template.typ": adr, validation
 
-== ADR-0050: The tracks of a cup are a band in the Play tile <adr-0050>
+== ADR-0051: The tracks of a cup are a band in the Play tile <adr-0051>
 
 *Status:* accepted on 2026-12-29, to validate. Replaces the cards of the cups for players of #adr("0045") and #adr("0046").
 
@@ -33,6 +33,6 @@ The arrows aim along the band, and a click or a touch on a track starts it, or v
 - The screens tests check the texts for overlaps in each format, and the play tests walk the arrows to the room tile past the Ready cell.
 - The "Change" button and the steps leave the players' menu, so the old keys for steps work only in debug builds.
 
-#validation("V-0050")[
+#validation("V-0051")[
   A new player finds a track and starts it, or votes for it, in one press, with the others' votes visible on the same band. A window of each format shows every name in full.
 ]

@@ -1,6 +1,6 @@
 #import "../template.typ": adr, validation
 
-== ADR-0051: A lost station stays in the room, away <adr-0051>
+== ADR-0052: A lost station stays in the room, away <adr-0052>
 
 *Status:* accepted on 2026-12-29, to validate. Changes the room messages of #adr("0038") and the wire version.
 
@@ -27,11 +27,11 @@ The portrait of an away station is an empty frame with a cross, and its name rea
 
 === Consequences
 
-- The room view has a reach for each station, and a station with no player is no longer a station of the view. The wire version goes from 14 to 15, so the server and the game have to be updated together.
+- The room view has a reach for each station, and a station with no player is no longer a station of the view. The wire version goes from 15 to 16, so the server and the game have to be updated together.
 - The lobby shows every station in the room, whether or not it is ready, and the tick still tells ready from present.
 - The server keeps a lost lobby station until the next race, so it counts against the ten stations of a room until then. A station that leaves on purpose is forgotten at once: it closes its connection with the reason "left", which the server reads as a leave and not as a loss.
 - No word is shown in the middle of the race for a connection, which is the rule for all the game.
 
-#validation("V-0051")[
+#validation("V-0052")[
   A friend who drops in the lobby is shown with a cross, and comes back to the same place. During a race, the cross appears in the middle while the server is silent, and not otherwise.
 ]
