@@ -403,6 +403,7 @@ mod tests {
         race.play_items(&[None]);
         assert_eq!(race.karts[0].bag, Bag::default());
         assert_eq!(race.boxes().count(), 0);
+        assert_eq!(race.items(), Items::PutAway);
     }
 
     #[test]
@@ -426,6 +427,85 @@ mod tests {
         lay(&mut race, 0, 1);
         drive(&mut race, 1);
         assert!(!is_spun_out(&race, 1), "it was hit a moment ago");
+    }
+
+    #[test]
+    fn a_kart_that_was_hit_slows_down_until_it_drives_again() {
+        let mut race = race(2);
+        lay(&mut race, 0, 1);
+        drive(&mut race, 1);
+        let before = race.karts[1].body.velocity.length();
+        assert!(before > 5.0);
+        assert!(race.forces(KartId(1), DriveInput::default()).is_some());
+        drive(&mut race, STEPS / 2);
+        assert!(is_spun_out(&race, 1));
+        let left = race.karts[1].body.velocity.length() / before;
+        assert!((0.2..0.5).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn a_kart_that_does_not_drive_meets_no_brick_and_throws_nothing() {
+        let mut race = race(2);
+        let motions = [
+            (Motion::OnGrid { pressed: None }, false),
+            (Motion::Airborne { left: 5.0.into() }, true),
+            (Motion::Rolling, true),
+        ];
+        for (motion, plays) in motions {
+            race.karts[1].motion = motion;
+            lay(&mut race, 0, 1);
+            race.meet_bricks();
+            assert_eq!(is_spun_out(&race, 1), motion == Motion::Rolling);
+            race.karts[1].motion = motion;
+            give(&mut race, 1, Item::Key);
+            race.play_items(&[None, Some(Throw::Forward)]);
+            let is_played = race.karts[1].bag.slot == Slot::Empty;
+            assert_eq!(is_played, plays, "{motion:?}");
+        }
+    }
+
+    #[test]
+    fn a_brick_falls_where_there_is_no_road_once_it_lands() {
+        let stairs = Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        let spots = (0..stairs.length() as u32).map(|metres| Spot::from(metres as f32));
+        let hole = spots.clone().find(|spot| !stairs.has_ground(*spot));
+        let road = spots.skip(20).find(|spot| stairs.has_ground(*spot));
+        let grid = GridSize::new(1).unwrap();
+        let mut race = Race::new(Arc::new(stairs), grid, Tuning::default(), Items::Out);
+        for (spot, seconds, stays) in [(hole, 0.5, true), (hole, 0.0, false), (road, 0.0, true)] {
+            race.karts[0].bag.brick = Some(Brick {
+                spot: spot.unwrap(),
+                offset: 0.0,
+                lands: race.tick.after(seconds),
+            });
+            race.meet_bricks();
+            assert_eq!(race.karts[0].bag.brick.is_some(), stays, "{spot:?}");
+        }
+    }
+
+    #[test]
+    fn a_brick_thrown_from_the_verge_lands_on_the_road() {
+        let mut race = race(1);
+        let road = race.track.at(race.karts[0].progress.spot());
+        race.karts[0].body.position = road.across(road.half_width + 1.0);
+        let track = race.track.clone();
+        race.karts[0].play(Item::Brick, Throw::Backward, &track, race.tick);
+        let brick = race.karts[0].bag.brick.unwrap();
+        let room = track.at(brick.spot).half_width - brick.offset;
+        assert!((room - BRICK).abs() < 1e-4, "{room}");
+    }
+
+    #[test]
+    fn a_state_has_the_boxes_of_its_track() {
+        let race = race(1);
+        let (grid, count) = (GridSize::new(1).unwrap(), race.boxes().count());
+        let mut state = race.snapshot();
+        let check = |state: &crate::Snapshot, count| state.check(grid, count, &race.track).is_ok();
+        assert!(check(&state, count) && !check(&state, count + 1));
+        state.boxes[0] = race.tick.after(LONGEST);
+        assert!(check(&state, count));
+        state.boxes[0] = race.tick.after(LONGEST + 1.0);
+        assert!(!check(&state, count));
     }
 
     #[test]
