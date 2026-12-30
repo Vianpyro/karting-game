@@ -35,6 +35,10 @@ impl Course {
     pub fn source(&self) -> &str {
         &self.source
     }
+
+    pub fn track(&self) -> &Arc<Track> {
+        &self.track
+    }
 }
 
 impl Courses {
@@ -52,6 +56,11 @@ impl Courses {
 
     pub fn find(&self, cup: &CupId) -> Option<&Course> {
         self.all().find(|course| course.cup == *cup)
+    }
+
+    /// The one that was read from this track file.
+    pub fn read_from(&self, source: &str) -> Option<&Course> {
+        self.all().find(|course| *course.source == *source)
     }
 
     pub(crate) fn all(&self) -> impl Iterator<Item = &Course> {

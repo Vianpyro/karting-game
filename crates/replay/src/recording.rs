@@ -22,12 +22,18 @@ pub struct Setup {
 
 impl Setup {
     pub fn new(source: &str, grid: impl Into<Grid>, tuning: Tuning) -> Result<Self, TrackError> {
-        Ok(Self {
+        let track = Arc::new(Track::parse(source)?);
+        Ok(Self::on(track, source, grid, tuning))
+    }
+
+    /// On a track that was already read from `source`.
+    pub fn on(track: Arc<Track>, source: &str, grid: impl Into<Grid>, tuning: Tuning) -> Self {
+        Self {
             source: source.into(),
-            track: Arc::new(Track::parse(source)?),
+            track,
             grid: grid.into(),
             tuning,
-        })
+        }
     }
 
     pub fn source(&self) -> &str {

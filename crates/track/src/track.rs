@@ -730,11 +730,13 @@ impl Track {
     }
 
     fn check_buildings(&self) -> Result<(), TrackError> {
+        let roads = self.samples.iter().chain(self.forks().flatten());
+        let grounds: Vec<_> = roads.map(Ground::under).collect();
         for tunnel in &self.tunnels {
             let beside = |road: &Sample| road.half_width + VERGE;
             let stands = [-1.0, 1.0].iter().all(|side| {
                 [0.0, TUNNEL_SIDE].iter().all(|out| {
-                    self.is_free(tunnel.way, tunnel.from, tunnel.to, |road| {
+                    self.is_free(&grounds, tunnel.way, tunnel.from, tunnel.to, |road| {
                         road.across(side * (beside(road) + out))
                     })
                 })
@@ -749,7 +751,7 @@ impl Track {
                 && OFFSETS.contains(&wall.offset);
             let half = wall.thickness / 2.0;
             let stands = [-half, 0.0, half].iter().all(|out| {
-                self.is_free(wall.way, wall.from, wall.to, |road| {
+                self.is_free(&grounds, wall.way, wall.from, wall.to, |road| {
                     let position = wall.beside(road);
                     Sample { position, ..*road }.across(*out)
                 })
@@ -761,8 +763,15 @@ impl Track {
         Ok(())
     }
 
-    /// Whether a line beside a road touches none, whatever their heights.
-    fn is_free(&self, way: Way, from: f32, to: f32, line: impl Fn(&Sample) -> Vec3) -> bool {
+    /// Whether a line beside a road touches none of the `grounds`, whatever their heights.
+    fn is_free(
+        &self,
+        grounds: &[Ground],
+        way: Way,
+        from: f32,
+        to: f32,
+        line: impl Fn(&Sample) -> Vec3,
+    ) -> bool {
         let lap = 0.0..=self.length;
         let is_long_enough = from + SHORTEST <= to;
         if !(lap.contains(&from) && lap.contains(&to) && is_long_enough) {
@@ -770,13 +779,7 @@ impl Track {
         }
         self.stretch(way, from, to).all(|road| {
             let at = line(road).xz();
-            let mut roads = self.samples.iter().chain(self.forks().flatten());
-            roads.all(|s| {
-                let from = at - s.position.xz();
-                let (across, level) = s.right.xz().normalize_and_length();
-                let ground = (s.half_width + VERGE) * level;
-                from.perp_dot(across).abs() > SPACING || from.dot(across).abs() > ground - TOLERANCE
-            })
+            grounds.iter().all(|ground| ground.is_beside(at))
         })
     }
 
@@ -795,6 +798,30 @@ impl Track {
             }
         }
         Ok(())
+    }
+}
+
+/// What a sample of a road covers with its verges, seen from above.
+struct Ground {
+    middle: Vec2,
+    across: Vec2,
+    half_width: f32,
+}
+
+impl Ground {
+    fn under(road: &Sample) -> Self {
+        let (across, level) = road.right.xz().normalize_and_length();
+        Self {
+            middle: road.position.xz(),
+            across,
+            half_width: (road.half_width + VERGE) * level - TOLERANCE,
+        }
+    }
+
+    /// Whether a point is out of it.
+    fn is_beside(&self, at: Vec2) -> bool {
+        let from = at - self.middle;
+        from.perp_dot(self.across).abs() > SPACING || from.dot(self.across).abs() > self.half_width
     }
 }
 
