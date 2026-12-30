@@ -73,7 +73,7 @@ fn is_seen(position: vec3<f32>, normal: vec3<f32>, lamp: vec3<f32>, wide: f32) -
 @compute @workgroup_size(8, 8)
 fn beams(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = vec2<i32>(id.xy);
-    let size = vec2<i32>(textureDimensions(surfaces));
+    let size = vec2<i32>(view.main_pass_viewport.zw);
     if any(at >= size) { return; }
     var lit = textureLoad(light, at, 0);
     let depth = textureLoad(depths, at, 0);

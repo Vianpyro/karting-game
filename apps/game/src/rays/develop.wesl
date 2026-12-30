@@ -1,3 +1,4 @@
+import package::sun::{GRID_PLACES, Sun};
 import bevy_pbr::deferred::types::unpack_24bit_normal;
 import bevy_pbr::prepass::bindings::PreviousViewUniforms;
 import bevy_pbr::render::rgb9e5::rgb9e5_to_vec3_;
@@ -20,6 +21,7 @@ import bevy_render::view::View;
 @group(0) @binding(9) var out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(10) var out_too: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var<uniform> before: PreviousViewUniforms;
+@group(0) @binding(12) var<uniform> sun: Sun;
 
 /// Pictures that are remembered at most.
 const LONGEST: f32 = 48.0;
@@ -29,7 +31,8 @@ const DAZZLING: f32 = 40.0;
 const GLARE: f32 = 3.0;
 const WEIGHTS = array<f32, 3>(0.375, 0.25, 0.0625);
 
-fn size() -> vec2<i32> { return vec2<i32>(textureDimensions(surfaces)); }
+/// Of what is lit, a part of the screen. `compose` makes the whole of it.
+fn size() -> vec2<i32> { return vec2<i32>(view.main_pass_viewport.zw); }
 
 fn brightness(color: vec3<f32>) -> f32 { return dot(color, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -66,6 +69,16 @@ fn unpacked(flat: vec2<f32>) -> vec3<f32> {
 fn arrived(at: vec2<i32>) -> vec3<f32> {
     let got = max(textureLoad(raw, at, 0).rgb, vec3(0.0)) / paint(at);
     return got * min(1.0, DAZZLING / max(brightness(got), 1e-4));
+}
+
+/// From 0 next to a kart, whose shadow moves with it, to 1 where the light hardly changes.
+fn calm(world: vec3<f32>) -> f32 {
+    let at = (sun.from_world * vec4(world, 1.0)).xyz;
+    var away = 1e6;
+    for (var kart = 0u; kart < GRID_PLACES; kart++) {
+        away = min(away, distance(at, sun.karts[kart][3].xyz));
+    }
+    return smoothstep(2.0, 5.0, away);
 }
 
 /// Adds the new light to what is remembered of the same place.
@@ -145,9 +158,10 @@ fn remember(@builtin(global_invocation_id) id: vec3<u32>) {
         known /= total;
         known_square /= total;
         length = min(known.a + 1.0, LONGEST);
-        // A shadow that moves leaves a trail unless the memory follows it. Chance alone moves a mean
-        // of so many points by less than this.
-        let sure = 3.0 * spread / sqrt(count) + 0.1 * mean + 0.005;
+        // A shadow that moves leaves a trail unless the memory follows it. Elsewhere, only what
+        // chance alone cannot explain changes the memory.
+        let slack = mix(vec2(0.4, 0.03), vec2(3.0, 0.1), calm(world.xyz / world.w));
+        let sure = slack.x * spread / sqrt(count) + slack.y * mean + 0.005;
         let kept = clamp(known.rgb, mean - sure, mean + sure);
         let moved = abs(brightness(kept) - brightness(known.rgb)) / max(brightness(mean), 0.01);
         length = max(min(length, 6.0), length * (1.0 - saturate(moved)));
@@ -278,20 +292,56 @@ fn color(at: vec2<i32>) -> vec3<f32> {
     return shown(textureLoad(light, at, 0).rgb * paint(at));
 }
 
-/// Puts the colours back, then mixes the last pictures, each drawn from a slightly different place.
+/// What was there, between its pixels, as sharp as it was.
+/// After https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
+fn recalled(uv: vec2<f32>) -> vec4<f32> {
+    let all = vec2<f32>(textureDimensions(last));
+    let at = uv * all;
+    let middle = floor(at - 0.5) + 0.5;
+    let f = at - middle;
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let a = (middle - 1.0) / all;
+    let b = (middle + w2 / w12) / all;
+    let c = (middle + 2.0) / all;
+    let sum = textureSampleLevel(last, smoothly, vec2(b.x, a.y), 0.0) * w12.x * w0.y
+        + textureSampleLevel(last, smoothly, vec2(a.x, b.y), 0.0) * w0.x * w12.y
+        + textureSampleLevel(last, smoothly, b, 0.0) * w12.x * w12.y
+        + textureSampleLevel(last, smoothly, vec2(c.x, b.y), 0.0) * w3.x * w12.y
+        + textureSampleLevel(last, smoothly, vec2(b.x, c.y), 0.0) * w12.x * w3.y;
+    let whole = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(sum / whole, vec4(0.0));
+}
+
+/// Puts the colours back, then builds the whole screen from the last pictures, each drawn from a
+/// slightly different place.
 @compute @workgroup_size(8, 8)
 fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
+    let screen = vec2<i32>(textureDimensions(out));
     let at = vec2<i32>(id.xy);
-    if any(at >= size()) { return; }
-    let here = color(at);
+    if any(at >= screen) { return; }
+    let uv = (vec2<f32>(at) + 0.5) / vec2<f32>(screen);
+    let small = vec2<f32>(size());
+    let shift = view.clip_from_view[2].xy * small * vec2(0.5, -0.5);
+    let place = uv * small - shift;
+    let middle = vec2<i32>(floor(place));
+    var here = vec3(0.0);
+    var total = 0.0;
     var mean = vec3(0.0);
     var squares = vec3(0.0);
-    var closest = at;
-    var nearest = 0.0;
+    var closest = middle;
+    var nearest = -1.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let near = clamp(at + vec2(x, y), vec2(0), size() - 1);
+            let near = clamp(middle + vec2(x, y), vec2(0), size() - 1);
             let seen = color(near);
+            let away = vec2<f32>(middle + vec2(x, y)) + 0.5 - place;
+            let weight = exp(-2.5 * dot(away, away));
+            here += weight * seen;
+            total += weight;
             mean += seen / 9.0;
             squares += seen * seen / 9.0;
             let depth = textureLoad(depths, near, 0);
@@ -301,17 +351,28 @@ fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
+    here /= total;
     let spread = 1.25 * sqrt(max(squares - mean * mean, vec3(0.0)));
-    let was = (vec2<f32>(at) + 0.5) / vec2<f32>(size()) - textureLoad(motions, closest, 0).rg;
+    let was = uv - textureLoad(motions, closest, 0).rg;
     var picture = here;
     if all(was == saturate(was)) {
-        let known = textureSampleLevel(last, smoothly, was, 0.0);
+        let known = recalled(was);
         if known.a > 0.0 {
+            // This picture says little of a pixel that lies between its own.
+            let away = (fract(place) - 0.5) * vec2<f32>(screen) / small;
+            let sure = mix(0.25, 1.0, exp(-2.0 * dot(away, away)));
             // A place just uncovered has another surface in its past.
-            let fresh = max(0.1, 1.0 / max(textureLoad(places, at, 0).a, 1.0));
+            let length = textureLoad(places, clamp(middle, vec2(0), size() - 1), 0).a;
+            let fresh = max(0.12 * sure, 1.0 / max(length, 1.0));
             picture = mix(clamp(known.rgb, mean - spread, mean + spread), here, fresh);
         }
     }
     textureStore(out, at, vec4(picture, 1.0));
     textureStore(out_too, at, vec4(picture, 1.0));
+}
+
+/// The depth of the whole screen, for what is drawn over it.
+@fragment
+fn deepen(@location(0) uv: vec2<f32>) -> @builtin(frag_depth) f32 {
+    return textureLoad(depths, vec2<i32>(uv * vec2<f32>(size())), 0);
 }
