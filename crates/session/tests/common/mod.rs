@@ -31,6 +31,14 @@ pub(crate) fn cups() -> Vec<CupId> {
     catalog.cups().map(|cup| cup.id.clone()).collect()
 }
 
+/// The cup whose track is raced.
+#[allow(dead_code)]
+pub(crate) fn raced(racing: &Racing) -> Option<CupId> {
+    let source = |cup: &CupId| COURSES.find(cup).unwrap().road().source();
+    let mut cups = cups().into_iter();
+    cups.find(|cup| source(cup) == racing.road().source())
+}
+
 pub(crate) fn crew(players: usize) -> Vec<Player> {
     vec![Player::default(); players]
 }

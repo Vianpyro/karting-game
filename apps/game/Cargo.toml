@@ -39,6 +39,7 @@ shapes.workspace = true
 sim.workspace = true
 sound.workspace = true
 sys-locale.workspace = true
+thiserror.workspace = true
 toml = { workspace = true, features = ["display"] }
 track.workspace = true
 

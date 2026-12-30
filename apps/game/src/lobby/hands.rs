@@ -307,6 +307,18 @@ impl Event {
 }
 
 fn key_act(key: &KeyboardInput, front: &Front) -> Option<Act> {
+    if let Front::Mine(mine) = front
+        && mine.is_typing()
+    {
+        return match &key.logical_key {
+            Key::Escape => Some(Act::Back),
+            Key::Enter => Some(Act::Press),
+            Key::Backspace => Some(Act::Erase),
+            Key::Space => Some(Act::Write(' ')),
+            Key::Character(text) => text.chars().next().map(Act::Write),
+            _ => None,
+        };
+    }
     if let Front::Code(_) = front {
         return match &key.logical_key {
             Key::Escape => Some(Act::Back),
@@ -394,6 +406,7 @@ mod tests {
                 cup: 0,
             },
             races: 0,
+            mine: super::super::mine::Counts::default(),
             votes: false,
             columns: Columns::Two,
             has_update: false,

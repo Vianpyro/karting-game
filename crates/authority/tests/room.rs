@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use authority::{Courses, Lots, Room};
+use authority::{Courses, Lots, Road, Room};
 use input::{DriveInput, Pedal, Throw};
 use protocol::pairing::StationKey;
 use protocol::race::{Inputs, RaceId};
@@ -197,6 +197,16 @@ fn only_the_host_decides() {
     start(&mut room, ids[0]).unwrap();
     assert_eq!(race(&room, ids[1]).id, RaceId(2));
     assert_eq!(room.race(), RaceId(2));
+}
+
+#[test]
+fn the_host_starts_a_race_on_a_track_without_a_cup() {
+    let (mut room, ids) = room(&[1, 1]);
+    let road = Road::read(HOUSE).unwrap();
+    assert_eq!(room.start_on(ids[1], road.clone()), Err(Refusal::NotHost));
+    room.start_on(ids[0], road).unwrap();
+    assert_eq!(race(&room, ids[1]).id, RaceId(1));
+    assert_eq!(applied(&mut room, ids[0]).len(), 2);
 }
 
 #[test]

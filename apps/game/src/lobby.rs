@@ -11,6 +11,7 @@ pub(crate) mod growth;
 mod hands;
 mod help;
 mod leave;
+mod mine;
 mod people;
 mod portraits;
 pub(crate) mod preview;
@@ -47,12 +48,15 @@ use crate::settings::{Settings, Theme};
 use crate::sound::Cards;
 use crate::table::{Server, Standing, Table};
 use crate::texts::Language;
+use crate::tracks::{self, Shelf, Tracks};
 use crate::versions::{self, DOWNLOAD, Versions};
 use front::{Act, Around, Columns, HOLD, LEAF, Offered, Order, Room, can_change};
 pub use front::{Answer, Card, Draft, Entrance, Front, Rack, Then, Tile};
 pub(crate) use front::{Goal, Pick};
 use hands::{Events, Hand, Hands};
 pub(crate) use hands::{Pointer, Target};
+use mine::Counts;
+pub use mine::{Deed, Doubt, Mine};
 
 pub fn plugin(app: &mut App) {
     // It writes on each camera, and would find those of the menu removed.
@@ -73,6 +77,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Cards>()
         .init_resource::<Copied>()
         .init_resource::<Album>()
+        .init_resource::<Shelf>()
         .init_resource::<Projector>()
         .init_resource::<Dressing>()
         .add_message::<Touched>()
@@ -89,7 +94,7 @@ pub fn plugin(app: &mut App) {
                     .before(Follow),
                 (
                     measure,
-                    (follow, write, furnish)
+                    (tracks::settle, follow, write, furnish, mine::write)
                         .chain()
                         .run_if(in_state(Screen::Lobby)),
                 )
@@ -99,7 +104,13 @@ pub fn plugin(app: &mut App) {
                 (
                     (raise, lift, mark, help::tell).chain(),
                     (tiles::tell, tiles::shape, tiles::tell_room, count_aloud),
-                    (code::tell, leave::tell, releases::tell, album::tell),
+                    (
+                        code::tell,
+                        leave::tell,
+                        releases::tell,
+                        album::tell,
+                        mine::tell,
+                    ),
                     people::list.before(portraits::frame),
                     people::invite.run_if(resource_exists::<Phones>),
                 )
@@ -217,9 +228,8 @@ fn join(
         }
         devices.is_held(*device) && !is_leaving
     });
-    // The keyboard then writes a code.
-    let is_free =
-        |device: &Device| !matches!((device, &*front), (Device::Keyboard(_), Front::Code(_)));
+    // The keyboard then writes a code or a name.
+    let is_free = |device: &Device| !matches!(device, Device::Keyboard(_)) || !front.is_typing();
     for device in devices.joining().into_iter().filter(is_free) {
         match players.holding(device) {
             Some(player) => {
@@ -257,6 +267,8 @@ struct Station<'w, 's> {
     races: Option<Res<'w, Races>>,
     album: ResMut<'w, Album>,
     projector: ResMut<'w, Projector>,
+    tracks: Option<Res<'w, Tracks>>,
+    shelf: ResMut<'w, Shelf>,
 }
 
 impl Station<'_, '_> {
@@ -279,6 +291,7 @@ impl Station<'_, '_> {
             room: self.room(),
             offered: offered(&self.offer),
             races: self.album.0.len(),
+            mine: Counts::of(&self.shelf, &self.offer),
             votes: votes(&self.table, &self.players),
             columns: self.format.columns(),
             has_update: self.versions.update().is_some(),
@@ -289,7 +302,7 @@ impl Station<'_, '_> {
             self.touched.write(Touched(touch));
         }
         if let Some(order) = reply.order {
-            self.obey(order, hands.controller());
+            self.obey(order, shown, hands.controller());
         }
     }
 
@@ -344,7 +357,7 @@ impl Station<'_, '_> {
         }
     }
 
-    fn obey(&mut self, order: Order, by: Controller) {
+    fn obey(&mut self, order: Order, front: &mut Front, by: Controller) {
         match order {
             Order::Start => {
                 if self.room() == Room::Refused {
@@ -368,7 +381,7 @@ impl Station<'_, '_> {
                 self.offer.choose(cup);
                 self.table.choose(&self.offer.cup().id);
                 if then == Then::Race {
-                    self.obey(Order::Start, by);
+                    self.obey(Order::Start, front, by);
                 }
             }
             Order::Karts(more) => {
@@ -404,6 +417,7 @@ impl Station<'_, '_> {
                 let tape = self.with_race(at, |races, race| races.read(race));
                 self.projector.0 = tape.map(Arc::new);
             }
+            Order::Mine(change) => self.arrange(change, front, by),
             Order::Keep(at) => {
                 self.with_race(at, |races, race| races.put(race, race.stay.other()));
             }
@@ -508,7 +522,7 @@ fn act(
         station.answer(act, &mut shown, &hands, now);
     }
     if let Some(order) = shown.wait(now) {
-        station.obey(order, hands.controller());
+        station.obey(order, &mut shown, hands.controller());
         shown = Front::default();
     }
     // The tile that says why, and that goes back home.
@@ -539,6 +553,8 @@ enum View {
     Garage(Rack),
     /// Some of the races that are over.
     Races(usize),
+    /// The tracks of the players, written each time they change.
+    Mine,
 }
 
 impl View {
@@ -553,6 +569,7 @@ impl View {
             Self::Grid,
             Self::Typing,
             Self::Leaving,
+            Self::Mine,
             Self::Garage(Rack::Drivers),
             Self::Garage(Rack::Vehicles),
             Self::Page(Page::Sound),
@@ -573,6 +590,7 @@ impl View {
             },
             (Front::Garage(rack), _) => Self::Garage(*rack),
             (Front::Races(at), _) => Self::Races(at / LEAF),
+            (Front::Mine(_), _) => Self::Mine,
             (Front::Code(_), Hand::Gamepad(_) | Hand::Phone(_)) => Self::Grid,
             (Front::Code(_), Hand::Keyboard | Hand::Mouse) => Self::Typing,
             (Front::Leaving { .. }, _) => Self::Leaving,
@@ -733,6 +751,9 @@ fn furnish(
     };
     commands.entity(entity).with_children(|zone| {
         let mut place = zone.spawn((view, place, Visibility::Hidden));
+        if view == View::Mine {
+            place.insert(mine::Sheet::default());
+        }
         place.with_children(|place| match view {
             View::Tiles => tiles::spawn(&kit, place, *format, &offer, language),
             View::Page(page) => menu::sheet(&kit, place, page, *format, texts),
@@ -742,6 +763,7 @@ fn furnish(
             View::Races(leaf) => {
                 album::spawn(&kit, place, *format, (&album, leaf), &offer, language)
             }
+            View::Mine => {}
             View::Leaving => leave::spawn(&kit, place, *format, texts),
             View::Modes => steps::modes(&kit, place, *format, &texts.lobby),
             View::Cups(leaf) => steps::cups(&kit, place, *format, &offer, leaf, language),

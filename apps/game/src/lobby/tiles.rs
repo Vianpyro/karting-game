@@ -20,6 +20,7 @@ use crate::versions::Versions;
 
 const PLAY: Goal = Goal::Tile(Tile::Play);
 const RACES: Goal = Goal::Tile(Tile::Races);
+const TRACKS: Goal = Goal::Tile(Tile::Tracks);
 const CREATE: Goal = Goal::Tile(Tile::Online(Entrance::Create));
 const JOIN: Goal = Goal::Tile(Tile::Online(Entrance::Join));
 
@@ -110,7 +111,7 @@ pub(super) fn spawn(
         kit.card(
             home,
             padded(play),
-            (Target(PLAY), Leans(vec![PLAY, RACES])),
+            (Target(PLAY), Leans(vec![PLAY, RACES, TRACKS])),
             |card| {
                 self::play(kit, card, format, texts);
                 choice(kit, card, format, offer, language);
@@ -245,22 +246,33 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
         None,
         (Part::Opening, Shows(Pane::Tile(Tile::Play))),
         |hole| {
-            // Above the button in the corner.
             let below = Node {
-                top: auto(),
-                bottom: vmin(8),
-                justify_content: JustifyContent::Center,
-                ..cardboard::whole()
-            };
-            let corner = Node {
                 position_type: PositionType::Absolute,
+                left: vmin(1.2),
                 right: vmin(1.2),
                 bottom: vmin(1.2),
+                flex_direction: FlexDirection::Column,
+                row_gap: vmin(1.4),
                 ..default()
             };
-            races(kit, hole, corner, texts);
-            hole.spawn((below, Part::Warming, Visibility::Hidden))
-                .with_children(|below| kit.sticker(below, texts.warming_up, 3.8, ()));
+            let warming = Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            };
+            // The narrowest tile has them one above the other.
+            let corner = Node {
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::FlexEnd,
+                column_gap: vmin(2),
+                row_gap: vmin(1.2),
+                ..default()
+            };
+            hole.spawn(below).with_children(|below| {
+                below
+                    .spawn((warming, Part::Warming, Visibility::Hidden))
+                    .with_children(|warming| kit.sticker(warming, texts.warming_up, 3.8, ()));
+                corners(kit, below, corner, texts);
+            });
         },
     );
     let foot = Node {
@@ -291,11 +303,15 @@ fn play(kit: &Kit, card: &mut ChildSpawnerCommands, format: Format, texts: &Lobb
     });
 }
 
-/// The button of the races that are over.
-fn races(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
+/// The buttons of what this computer keeps.
+fn corners(kit: &Kit, parent: &mut ChildSpawnerCommands, node: Node, texts: &LobbyTexts) {
     parent.spawn(node).with_children(|place| {
-        kit.button(place, texts.races, RACES, ());
-        kit.mark(place, &[RACES], Marked::Hole);
+        for (goal, title) in [(TRACKS, texts.my_tracks), (RACES, texts.races)] {
+            place.spawn(Node::default()).with_children(|place| {
+                kit.button(place, title, goal, ());
+                kit.mark(place, &[goal], Marked::Hole);
+            });
+        }
     });
 }
 

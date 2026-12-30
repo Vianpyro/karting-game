@@ -2,9 +2,11 @@
 
 mod common;
 
-use common::{COURSES, advance, crew, cups, grid, hosted};
+use common::{COURSES, advance, crew, cups, grid, hosted, session};
 use proptest::prelude::*;
-use session::{DRAW, Lots, MAX_STATIONS, NextPlayers, Refusal, Session, Stage, StationId, Terms};
+use session::{
+    DRAW, Lots, MAX_STATIONS, NextPlayers, Refusal, Road, Session, Stage, StationId, Terms,
+};
 use sim::{Governance, GridSize, Items, Player, Stance, Wish};
 use track::GRID_PLACES;
 
@@ -41,12 +43,32 @@ fn the_host_chooses_where_the_next_race_is() {
     assert_eq!(refused, Err(Refusal::NotHost));
     let raced = |session: &mut Session| {
         session.start(host, NextPlayers::Rotate).unwrap();
-        session.racing_mut().unwrap().course().cup().clone()
+        common::raced(session.racing_mut().unwrap()).unwrap()
     };
     assert_eq!(raced(&mut session), cups[0]);
     session.back_to_lobby(host).unwrap();
     session.move_to(host, &cups[1]).unwrap();
     assert_eq!(raced(&mut session), cups[1]);
+}
+
+#[test]
+fn the_host_races_on_a_track_without_a_cup() {
+    let mut session = session();
+    let [host, other] = [2, 1].map(|players| {
+        let station = session.join().unwrap();
+        session.bring(station, crew(players)).unwrap();
+        station
+    });
+    let source = include_str!("../../../tracks/house.toml").replace("theme = \"", "theme = \"own ");
+    let road = Road::read(&source).unwrap();
+    let refused = session.start_on(other, road.clone());
+    assert_eq!(refused, Err(Refusal::NotHost));
+    session.start_on(host, road.clone()).unwrap();
+    let racing = session.racing_mut().unwrap();
+    assert_eq!(racing.road().source(), source);
+    assert_eq!(racing.race().track().theme(), "own house");
+    assert_eq!(session.course().cup(), &cups()[0], "the next race stays");
+    assert_eq!(session.start_on(host, road), Err(Refusal::Racing));
 }
 
 #[test]
@@ -424,8 +446,8 @@ fn each_race_draws_who_starts_where() {
 fn a_track_is_found_by_the_file_that_it_was_read_from() {
     for cup in cups() {
         let course = COURSES.find(&cup).unwrap();
-        let found = COURSES.read_from(course.source()).unwrap();
-        assert!(std::sync::Arc::ptr_eq(found.track(), course.track()));
+        let found = COURSES.read_from(course.road().source()).unwrap();
+        assert!(std::sync::Arc::ptr_eq(found.track(), course.road().track()));
     }
     assert!(COURSES.read_from("another file").is_none());
 }

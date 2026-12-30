@@ -10,7 +10,7 @@ use session::{NextPlayers, Racing, Refusal, Session, Stage};
 use sim::TICKS_PER_SECOND;
 
 use line::Line;
-pub use session::{Course, Courses, Lots, StationId, Terms};
+pub use session::{Course, Courses, Lots, Road, StationId, Terms};
 
 #[derive(Debug)]
 pub struct Room {
@@ -142,6 +142,13 @@ impl Room {
         Ok(())
     }
 
+    /// Starts a race on a track of the host.
+    pub fn start_on(&mut self, from: StationId, road: Road) -> Result<(), Refusal> {
+        self.session.start_on(from, road)?;
+        self.open_race();
+        Ok(())
+    }
+
     fn open_race(&mut self) {
         self.race.0 = self.race.0.wrapping_add(1);
         self.applied.clear();
@@ -254,7 +261,7 @@ impl Room {
         let karts = racing.karts_of(station);
         RaceView {
             id: self.race,
-            track: racing.course().source().into(),
+            track: racing.road().source().into(),
             grid: racing.race().entrants().clone(),
             items: racing.race().items(),
             first: karts.start as u8,

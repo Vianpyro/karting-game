@@ -8,6 +8,7 @@ use sound::Layer;
 use track::Name;
 
 use crate::devices::{Device, DrivingMode, Half};
+use crate::lobby::Deed;
 use crate::menu::Page;
 use crate::presence::{Course, Doing};
 use crate::settings::{
@@ -133,6 +134,20 @@ pub struct LobbyTexts {
     /// The button of the races that are over, and their screen.
     pub races: &'static str,
     pub no_races: &'static str,
+    /// The button of the tracks of the players, and their screen.
+    pub my_tracks: &'static str,
+    /// The name of one, until it is changed.
+    pub my_track: &'static str,
+    /// On the card that makes one.
+    pub new_track: &'static str,
+    pub start_from: &'static str,
+    pub small_loop: &'static str,
+    pub deed: fn(Deed) -> &'static str,
+    /// Over a track that cannot be raced.
+    pub unready: &'static str,
+    pub track_name: &'static str,
+    pub type_name: &'static str,
+    pub delete_track: &'static str,
     /// On the button that keeps a race for good, before and after.
     pub keep: &'static str,
     pub kept: &'static str,
@@ -204,6 +219,8 @@ pub enum Hint {
     Karts,
     Drivers,
     Races,
+    Tracks,
+    OnlyHere,
     Watch,
     KeepRace,
     Create,
@@ -350,6 +367,21 @@ static ENGLISH: Texts = Texts {
         drivers: "Drivers",
         races: "My races",
         no_races: "The last 20 races finished here will wait for you on this page.",
+        my_tracks: "My tracks",
+        my_track: "My track",
+        new_track: "New track",
+        start_from: "Start from",
+        small_loop: "A small loop",
+        deed: |deed| match deed {
+            Deed::Race => "Race",
+            Deed::Rename => "Rename",
+            Deed::Copy => "Copy",
+            Deed::Delete => "Delete",
+        },
+        unready: "This track cannot be raced yet",
+        track_name: "Name of the track",
+        type_name: "Type it on the keyboard, then press Enter",
+        delete_track: "Delete this track?",
         keep: "Keep",
         kept: "Kept",
         ago: |seconds| match seconds {
@@ -447,6 +479,8 @@ static ENGLISH: Texts = Texts {
             Hint::Karts => "Karts",
             Hint::Drivers => "Drivers",
             Hint::Races => "My races",
+            Hint::Tracks => "Makes tracks, and races on them",
+            Hint::OnlyHere => "Leave the room to race on it",
             Hint::Watch => "Watch",
             Hint::KeepRace => "Keep or not",
             Hint::Create => "Opens a room for your friends, each at home",
@@ -663,6 +697,21 @@ static FRENCH: Texts = Texts {
         drivers: "Pilotes",
         races: "Mes courses",
         no_races: "Les 20 dernières courses finies ici t’attendront sur cette page.",
+        my_tracks: "Mes pistes",
+        my_track: "Ma piste",
+        new_track: "Nouvelle piste",
+        start_from: "Partir de",
+        small_loop: "Une petite boucle",
+        deed: |deed| match deed {
+            Deed::Race => "Rouler",
+            Deed::Rename => "Renommer",
+            Deed::Copy => "Copier",
+            Deed::Delete => "Supprimer",
+        },
+        unready: "Cette piste n’est pas encore prête",
+        track_name: "Nom de la piste",
+        type_name: "Écris-le au clavier, puis appuie sur Entrée",
+        delete_track: "Supprimer cette piste ?",
         keep: "Garder",
         kept: "Gardée",
         ago: |seconds| match seconds {
@@ -760,6 +809,8 @@ static FRENCH: Texts = Texts {
             Hint::Karts => "Karts",
             Hint::Drivers => "Pilotes",
             Hint::Races => "Mes courses",
+            Hint::Tracks => "Crée des pistes et roule dessus",
+            Hint::OnlyHere => "Quitte le salon pour y rouler",
             Hint::Watch => "Regarder",
             Hint::KeepRace => "Garder ou non",
             Hint::Create => "Ouvre un salon pour vos amis, chacun chez soi",

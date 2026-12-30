@@ -64,6 +64,8 @@ Each player can hold a button to see the standings in their view, Tab or right C
 
 Three seconds after their finish, a player watches those who still race through automatic cameras, players before bots. Once everyone on a screen has finished, one picture fills it, with the standings at the end. The drift button then tells that a player is ready for the next race, which starts when all of them are (ADR-0042).
 
+Players keep their own tracks on their computer. A track starts from a small loop or from a copy of another one, and its page races on it, renames it, copies it or deletes it. These races are only at home for now (ADR-0058).
+
 The menu keeps the last twenty races that a player of the computer finished, and those that they chose to keep for good. A race that is seen again goes five seconds back or forward with the steering, and the drift button changes its camera, from the automatic ones to the view behind each player (ADR-0047).
 
 The speed of each kart is on a wooden flip clock behind its driver, in kilometres per hour, so that everyone reads their own and those of the karts ahead. F10 shows in each view what its driver presses, for a stream or to learn from another player.

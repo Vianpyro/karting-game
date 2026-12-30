@@ -4,7 +4,7 @@ mod common;
 
 use std::ops::Range;
 
-use common::{advance, crew, cups, grid, hosted, session};
+use common::{advance, crew, cups, grid, hosted, raced, session};
 use session::NextPlayers::Rotate;
 use session::{DRAW, PATIENCE, Refusal, Session, StationId, Wait};
 use sim::Stance::{Preparing, Ready, Voted};
@@ -69,7 +69,7 @@ fn a_race_is_drawn_once_everyone_is_ready_and_starts_a_while_later() {
     assert!(!wait(&mut session, DRAW - 1));
     assert!(wait(&mut session, 1));
     let racing = session.racing_mut().unwrap();
-    assert_eq!(*racing.course().cup(), cups()[1]);
+    assert_eq!(raced(racing).unwrap(), cups()[1]);
     assert_eq!(racing.karts_of(second), 2..3);
     assert!(matches!(session.wait(), Wait::Gathering));
     assert_eq!(stances(&session, first, &(0..2)), [Preparing, Preparing]);
@@ -141,7 +141,7 @@ fn nothing_changes_a_race_that_is_drawn() {
     let racing = session.racing_mut().unwrap();
     assert_eq!(racing.karts_of(other), 1..2);
     assert_eq!(racing.karts_of(late), 2..2);
-    assert_eq!(*racing.course().cup(), cups()[1]);
+    assert_eq!(raced(racing).unwrap(), cups()[1]);
     assert!(session.come_back(other));
 }
 
@@ -219,7 +219,7 @@ fn a_host_who_decides_waits_for_nobody_and_hears_what_the_others_want() {
     assert_eq!(session.resize(other, grid(3)), Err(Refusal::NotHost));
     assert_eq!(session.start(other, Rotate), Err(Refusal::NotHost));
     session.start(host, Rotate).unwrap();
-    assert_eq!(*session.racing_mut().unwrap().course().cup(), cups()[0]);
+    assert_eq!(raced(session.racing_mut().unwrap()).unwrap(), cups()[0]);
     session.back_to_lobby(host).unwrap();
 
     let together = Governance::Together;
@@ -282,7 +282,7 @@ fn a_race_that_is_on_ends_before_the_next_draw() {
         advance(racing, 1);
     }
     assert!(wait(&mut session, DRAW + 1));
-    assert_eq!(*session.racing_mut().unwrap().course().cup(), cups()[1]);
+    assert_eq!(raced(session.racing_mut().unwrap()).unwrap(), cups()[1]);
 }
 
 #[test]

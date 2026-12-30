@@ -29,6 +29,7 @@ use crate::scenery::showroom::Visitor;
 use crate::scenery::turntable::Turntable;
 use crate::set::{Aimed, Stage};
 use crate::settings::{Focus, Previews, Settings};
+use crate::tracks::Shelf;
 use crate::views::{Arrange, Chase, lens};
 
 /// While the picture of a tile gives way to its race, which already plays.
@@ -117,7 +118,9 @@ pub(crate) enum Subject {
 impl Subject {
     fn of(pane: Pane) -> Self {
         match pane {
-            Pane::Tile(Tile::Play | Tile::Races | Tile::Online(_) | Tile::Update)
+            Pane::Tile(
+                Tile::Play | Tile::Races | Tile::Tracks | Tile::Online(_) | Tile::Update,
+            )
             | Pane::Track { .. } => Self::Race,
             Pane::Tile(Tile::Garage) => Self::Party,
             Pane::Tile(Tile::Settings) => Self::Engine,
@@ -311,7 +314,7 @@ fn play(preview: Res<Preview>, mut demo: ResMut<Demo>, mut seeds: ResMut<Seeds>)
 fn posing(running: &Running, tile: Tile) -> Option<Eye> {
     let shot = running.shot();
     let ahead = match tile {
-        Tile::Play | Tile::Races | Tile::Update => 0,
+        Tile::Play | Tile::Races | Tile::Tracks | Tile::Update => 0,
         Tile::Online(Entrance::Create) => 3,
         Tile::Online(Entrance::Join) => 6,
         Tile::Settings => return Some(Eye::Engine),
@@ -548,7 +551,7 @@ fn pose(
 fn choose(
     (front, settings, time): (Res<Front>, Res<Settings>, Res<Time<Real>>),
     attention: Attention,
-    (stills, stage, offer): (Res<Stills>, Res<Stage>, Res<Offer>),
+    (stills, stage, offer, shelf): (Res<Stills>, Res<Stage>, Res<Offer>, Res<Shelf>),
     holes: Query<(&Shows, &InheritedVisibility)>,
     mut demo: ResMut<Demo>,
     (mut preview, mut aimed): (ResMut<Preview>, ResMut<Aimed>),
@@ -574,8 +577,10 @@ fn choose(
             }
     };
     let chosen = match (&*front, settings.previews) {
-        // Its button lies on the race.
-        (Front::Tiles(Tile::Races), Previews::Moving) => Some(Pane::Tile(Tile::Play)),
+        // Their buttons lie on the race.
+        (Front::Tiles(Tile::Races | Tile::Tracks), Previews::Moving) => {
+            Some(Pane::Tile(Tile::Play))
+        }
         (Front::Tiles(tile), Previews::Moving) => Some(Pane::Tile(*tile)),
         (
             Front::Choosing {
@@ -612,7 +617,11 @@ fn choose(
         Some(pane @ Pane::Track { .. }) => track(pane),
         _ => chosen.and_then(track),
     };
-    let wanted = wanted.map(|track| track.source.as_str());
+    let mine = match &*front {
+        Front::Mine(mine) => mine.looked_at().and_then(|at| shelf.raceable(at)),
+        _ => None,
+    };
+    let wanted = wanted.map(|track| track.source.as_str()).or(mine);
     if aimed.0.as_deref() != wanted {
         aimed.0 = wanted.map(Into::into);
     }

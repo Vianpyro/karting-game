@@ -45,6 +45,7 @@ pub mod sunlight;
 pub mod table;
 pub mod texts;
 mod tiles;
+pub mod tracks;
 mod versions;
 pub mod views;
 
