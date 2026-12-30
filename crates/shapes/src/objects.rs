@@ -863,6 +863,17 @@ mod tests {
         }
     }
 
+    /// Around a part.
+    fn ball(part: &Part) -> (Vec3, f32) {
+        match part.form {
+            Form::Straight(solid) => (solid.centre, solid.half.length()),
+            Form::Turned(part) => {
+                let [bottom, top] = part.outline;
+                (part.foot, bottom.length().max(top.length()))
+            }
+        }
+    }
+
     fn is_inside(part: &Part, at: Vec3) -> bool {
         match part.form {
             Form::Straight(solid) => {
@@ -882,7 +893,12 @@ mod tests {
     /// Two faces of a thing in the same place would flicker.
     fn check_planes(name: &str, parts: &[Part]) {
         let faces: Vec<_> = parts.iter().map(Face::all).collect();
+        let balls: Vec<_> = parts.iter().map(ball).collect();
         for (one, other) in (0..parts.len()).flat_map(|n| (0..parts.len()).map(move |m| (n, m))) {
+            let [(here, near), (there, far)] = [balls[one], balls[other]];
+            if here.distance(there) > near + far {
+                continue;
+            }
             for (a, b) in faces[one]
                 .iter()
                 .flat_map(|a| faces[other].iter().map(move |b| (a, b)))

@@ -771,6 +771,13 @@ at = [
 
 [[objects]]
 kind = "frame"
+paint = "plum"
+at = [
+  [388.6, -334, 270, 24],
+]
+
+[[objects]]
+kind = "frame"
 paint = "red"
 at = [
   [30, -341, 4, 26],

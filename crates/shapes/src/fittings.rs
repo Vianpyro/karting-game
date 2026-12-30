@@ -219,11 +219,12 @@ fn carton(road: &[Sample]) -> Vec<Part> {
 
 /// A lid, and a monster above each way in.
 fn shoe_box(road: &[Sample]) -> Vec<Part> {
-    const RIM: f32 = 1.1;
+    /// No lower than the roof, which it would show through.
+    const RIM: f32 = SLAB;
     const LID: Stuff = Stuff::Card(Paint::Orange);
     let mut parts = Vec::new();
     for piece in stepped(pieces(road)) {
-        let side = piece.half.x + TUNNEL_SIDE / 2.0 + 0.3;
+        let side = piece.half.x + TUNNEL_SIDE / 2.0 + 0.45;
         let top = HEADROOM + 1.5 * SLAB;
         let mut lay = |middle: Vec3, half: Vec3| {
             let centre = piece.centre + piece.turn * middle;

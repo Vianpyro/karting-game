@@ -34,7 +34,7 @@ exclude_re = [
   # Any large angle between two rays spreads them.
   "replace \\* with \\+ in dome",
   # What the toys look like is judged by eye. Their size is tested.
-  'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|Draw::paint)$',
+  'shapes/src/objects\.rs:.* in (parts|pile|facing|cube|block|carton|opened|packet|frame|plant|sofa|shelf|book|cup|button|game|Draw::paint)$',
   # Any other draw would do.
   "replace [-+*/^>|&]+ with .* in Lots::",
   # They depend on the computer. The browser tests connect through them.
@@ -71,7 +71,7 @@ exclude_globs = [
   "apps/server/**",
   "apps/game/src/{board,cardboard,dress,hud,input_display,lobby,main,paint,scenery,views}.rs",
   "apps/game/src/scenery/{decor,interior}.rs",
-  "crates/shapes/src/fittings.rs",
+  "crates/shapes/src/{fittings,funfair,storeys}.rs",
   "apps/game/src/lobby/{code,help,leave,people,tiles}.rs",
   "apps/game/src/matter/noise.rs",
   "apps/game/src/sound.rs",

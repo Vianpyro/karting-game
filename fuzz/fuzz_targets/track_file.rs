@@ -26,6 +26,9 @@ fuzz_target!(|source: &str| {
         for object in track.objects() {
             assert!(object.radius() > 0.0 && object.base.is_finite());
         }
+        for tread in track.storeys().iter().flat_map(|storey| storey.treads()) {
+            assert!(tread.top.is_finite() && tread.to.cmpgt(tread.from).all());
+        }
         for prop in track.props() {
             assert!(prop.height > 0.0 && prop.foot.is_finite());
         }
