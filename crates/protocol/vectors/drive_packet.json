@@ -1,8 +1,8 @@
 [
-  { "sequence": 0, "steer": 0, "pedal": "coast", "acceleration": "automatic", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "up", "bytes": [2, 0, 0, 0, 0, 0, 0, 0] },
-  { "sequence": 4660, "steer": 1, "pedal": "brake", "acceleration": "automatic", "drift": "up", "itemUses": 9, "throw": "forward", "standings": "up", "bytes": [2, 52, 18, 255, 127, 2, 9, 0] },
-  { "sequence": 1, "steer": -0.5, "pedal": "accelerate", "acceleration": "manual", "drift": "down", "itemUses": 0, "throw": "backward", "standings": "up", "bytes": [2, 1, 0, 0, 192, 21, 0, 1] },
-  { "sequence": 65535, "steer": -1, "pedal": "coast", "acceleration": "automatic", "drift": "down", "itemUses": 255, "throw": "backward", "standings": "up", "bytes": [2, 255, 255, 1, 128, 4, 255, 1] },
-  { "sequence": 2, "steer": 0, "pedal": "accelerate", "acceleration": "automatic", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [2, 2, 0, 0, 0, 9, 0, 0] },
-  { "sequence": 3, "steer": 0, "pedal": "brake", "acceleration": "automatic", "drift": "down", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [2, 3, 0, 0, 0, 14, 0, 0] }
+  { "sequence": 0, "steer": 0, "pedal": "coast", "driving": "automatic", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "up", "bytes": [2, 0, 0, 0, 0, 0, 0, 0] },
+  { "sequence": 4660, "steer": 1, "pedal": "brake", "driving": "automatic", "drift": "up", "itemUses": 9, "throw": "forward", "standings": "up", "bytes": [2, 52, 18, 255, 127, 2, 9, 0] },
+  { "sequence": 1, "steer": -0.5, "pedal": "accelerate", "driving": "manual", "drift": "down", "itemUses": 0, "throw": "backward", "standings": "up", "bytes": [2, 1, 0, 0, 192, 21, 0, 1] },
+  { "sequence": 65535, "steer": -1, "pedal": "coast", "driving": "automatic", "drift": "down", "itemUses": 255, "throw": "backward", "standings": "up", "bytes": [2, 255, 255, 1, 128, 4, 255, 1] },
+  { "sequence": 2, "steer": 0, "pedal": "accelerate", "driving": "automatic", "drift": "up", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [2, 2, 0, 0, 0, 9, 0, 0] },
+  { "sequence": 3, "steer": 0, "pedal": "brake", "driving": "automatic", "drift": "down", "itemUses": 0, "throw": "forward", "standings": "down", "bytes": [2, 3, 0, 0, 0, 14, 0, 0] }
 ]

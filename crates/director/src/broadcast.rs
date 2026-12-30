@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use input::Acceleration;
+use input::DrivingMode;
 use sim::{KartId, Race, Tick};
 
 use crate::demo::Demo;
@@ -39,12 +39,7 @@ impl Broadcast {
 
     /// Follows each tick of the race. The players who still race are filmed first, a little more when
     /// they accelerate by hand, then the bots.
-    pub fn follow(
-        &mut self,
-        race: &Race,
-        players: &[(KartId, Acceleration)],
-        is_clear: impl Clear,
-    ) {
+    pub fn follow(&mut self, race: &Race, players: &[(KartId, DrivingMode)], is_clear: impl Clear) {
         let now = race.tick();
         let age = now.since(self.draft.moments[0].race.tick());
         if !(0..=AHEAD as i64).contains(&age) {
@@ -82,7 +77,7 @@ fn foresee(race: &Race) -> Future {
 }
 
 /// Whoever finishes is still filmed for a moment.
-fn subjects(race: &Race, players: &[(KartId, Acceleration)]) -> Subjects {
+fn subjects(race: &Race, players: &[(KartId, DrivingMode)]) -> Subjects {
     let mut racing = [0.0; ANYONE.len()];
     for (id, kart) in race.karts() {
         let finished = kart.finished();
@@ -90,10 +85,10 @@ fn subjects(race: &Race, players: &[(KartId, Acceleration)]) -> Subjects {
         racing[id.index()] = f32::from(is_racing);
     }
     let mut playing = [0.0; ANYONE.len()];
-    for (kart, acceleration) in players {
-        let favour = match acceleration {
-            Acceleration::Automatic => 1.0,
-            Acceleration::Manual => BY_HAND,
+    for (kart, driving) in players {
+        let favour = match driving {
+            DrivingMode::Automatic => 1.0,
+            DrivingMode::Manual => BY_HAND,
         };
         playing[kart.index()] = favour * racing[kart.index()];
     }
@@ -132,8 +127,8 @@ mod tests {
     fn players_are_filmed_until_they_finish_then_the_bots() {
         let mut race = race(4, 10);
         let players = [
-            (kart(1), Acceleration::Automatic),
-            (kart(2), Acceleration::Manual),
+            (kart(1), DrivingMode::Automatic),
+            (kart(2), DrivingMode::Manual),
         ];
         assert_eq!(subjects(&race, &players)[..4], [0.0, 1.0, BY_HAND, 0.0]);
         assert_eq!(subjects(&race, &[])[..4], [1.0; 4]);
@@ -162,7 +157,7 @@ mod tests {
     fn a_race_is_filmed_after_half_a_second_and_without_a_long_tick() {
         let mut race = race(10, 8);
         let mut broadcast = Broadcast::new(&race);
-        let players = [(kart(3), Acceleration::Automatic)];
+        let players = [(kart(3), DrivingMode::Automatic)];
         let (mut shots, mut ages) = (Vec::new(), Vec::new());
         let (mut spent, mut most) = (Duration::ZERO, 0);
         let mut foreseen = None;

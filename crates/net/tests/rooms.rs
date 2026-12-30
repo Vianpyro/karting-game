@@ -24,7 +24,7 @@ const GO: DriveInput = DriveInput {
     pedal: Pedal::Accelerate,
     drift: input::Button::Up,
     item: None,
-    acceleration: input::Acceleration::Automatic,
+    driving: input::DrivingMode::Automatic,
 };
 
 async fn room(online: &Online, what: &str, wanted: impl Fn(&RoomView) -> bool) -> RoomView {

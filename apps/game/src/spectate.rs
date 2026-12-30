@@ -126,7 +126,7 @@ fn film(driving: Res<Driving>, mut coverage: ResMut<Coverage>) {
         let broadcast = broadcast.get_or_insert_with(|| Broadcast::new(race));
         let accelerating = |kart: &KartId| {
             let asked = driving.asked(*kart).unwrap_or_default();
-            (*kart, asked.acceleration)
+            (*kart, asked.driving)
         };
         let players: Vec<_> = players.iter().map(accelerating).collect();
         broadcast.follow(race, &players, |from, to| space.is_clear(from, to));

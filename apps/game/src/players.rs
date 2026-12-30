@@ -7,7 +7,7 @@ use protocol::pairing::{PhoneKey, Seat};
 use sim::{Entrant, Player, Stance, Wish};
 use track::{CupId, GRID_PLACES};
 
-use crate::devices::{Acceleration, Device, Devices};
+use crate::devices::{Device, Devices, DrivingMode};
 use crate::lobby::Pick;
 use crate::paint::PLAYERS;
 use crate::phones::Phones;
@@ -24,7 +24,7 @@ pub struct LocalPlayer {
 pub enum Control {
     Holding {
         device: Device,
-        acceleration: Acceleration,
+        driving: DrivingMode,
     },
     /// The page of the phone knows how its player accelerates.
     Phone(PhoneKey),
@@ -42,7 +42,7 @@ impl From<Controller> for Control {
         match controller {
             Controller::Device(device) => Self::Holding {
                 device,
-                acceleration: Acceleration::default(),
+                driving: DrivingMode::default(),
             },
             Controller::Phone(key) => Self::Phone(key),
         }
@@ -170,17 +170,14 @@ impl LocalPlayers {
         players.position(|p| p.control == Control::Phone(key))
     }
 
-    pub fn change_acceleration(&mut self, changing: Device) {
+    pub fn change_driving(&mut self, changing: Device) {
         for player in &mut self.0 {
-            if let Control::Holding {
-                device,
-                acceleration,
-            } = &mut player.control
+            if let Control::Holding { device, driving } = &mut player.control
                 && *device == changing
             {
-                *acceleration = match acceleration {
-                    Acceleration::Automatic => Acceleration::Manual,
-                    Acceleration::Manual => Acceleration::Automatic,
+                *driving = match driving {
+                    DrivingMode::Automatic => DrivingMode::Manual,
+                    DrivingMode::Manual => DrivingMode::Automatic,
                 };
             }
         }

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Quat, Vec3};
-use input::{Acceleration, Button, DriveInput, Pedal, Steer};
+use input::{Button, DriveInput, DrivingMode, Pedal, Steer};
 use proptest::prelude::*;
 use track::Track;
 
@@ -15,7 +15,7 @@ use crate::{
 const GO: DriveInput = DriveInput {
     steer: Steer::STRAIGHT,
     pedal: Pedal::Accelerate,
-    acceleration: Acceleration::Automatic,
+    driving: DrivingMode::Automatic,
     drift: Button::Up,
     item: None,
 };
@@ -182,7 +182,7 @@ const TALL: [Vehicle; 2] = [Vehicle::Soapbox, Vehicle::Tractor];
 fn turning_at_top_speed_tips_only_tall_karts_with_a_boost() {
     let right = DriveInput {
         steer: Steer::new(1.0),
-        acceleration: Acceleration::Manual,
+        driving: DrivingMode::Manual,
         ..GO
     };
     for vehicle in Vehicle::ALL {
@@ -202,16 +202,16 @@ fn turning_at_top_speed_tips_only_tall_karts_with_a_boost() {
 #[test]
 fn a_drift_is_only_risky_in_a_tall_kart_with_the_accelerator_in_hand() {
     for vehicle in Vehicle::ALL {
-        let tilt = |acceleration| {
+        let tilt = |driving| {
             let drift = DriveInput {
                 steer: Steer::new(1.0),
                 drift: Button::Down,
-                acceleration,
+                driving,
                 ..GO
             };
             lowest(fast_in(*vehicle, 25.0), drift)
         };
-        let (automatic, manual) = (tilt(Acceleration::Automatic), tilt(Acceleration::Manual));
+        let (automatic, manual) = (tilt(DrivingMode::Automatic), tilt(DrivingMode::Manual));
         assert!(automatic > 0.98, "{vehicle:?} {automatic}");
         assert_eq!(manual < 0.9, TALL.contains(vehicle), "{vehicle:?} {manual}");
     }
@@ -219,7 +219,7 @@ fn a_drift_is_only_risky_in_a_tall_kart_with_the_accelerator_in_hand() {
 
 #[test]
 fn an_automatic_drift_catches_a_slide_that_would_tip_the_kart() {
-    let tilt = |acceleration| {
+    let tilt = |driving| {
         let mut race = fast_in(Vehicle::Tractor, 25.0);
         change(&mut race, 0, |kart| {
             kart.body.velocity += kart.body.orientation * Vec3::X * 25.0;
@@ -228,12 +228,12 @@ fn an_automatic_drift_catches_a_slide_that_would_tip_the_kart() {
         let drift = DriveInput {
             steer: Steer::new(1.0),
             drift: Button::Down,
-            acceleration,
+            driving,
             ..GO
         };
         lowest(race, drift)
     };
-    let (automatic, manual) = (tilt(Acceleration::Automatic), tilt(Acceleration::Manual));
+    let (automatic, manual) = (tilt(DrivingMode::Automatic), tilt(DrivingMode::Manual));
     assert!(automatic > 0.98 && manual < 0.0, "{automatic} {manual}");
 }
 
