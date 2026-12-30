@@ -30,6 +30,7 @@ use game::table::Table;
 use game::{
     Screen, board, debug, engine, hud, input_display, lobby, race, seen_sounds, spectate, views,
 };
+use sim::Governance;
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Features, MapMode, PollType,
     QuerySet, QuerySetDescriptor, QueryType, SubmissionIndex,
@@ -89,6 +90,8 @@ fn main() {
     let mut passes = None;
     let mut held = None;
     let mut settings = Settings::default();
+    // Several players would have to vote first, and nobody does.
+    settings.governance = Governance::Host;
     for option in options {
         match option.as_str() {
             "no-msaa" => cuts.push(Cut::Msaa),
@@ -155,7 +158,9 @@ fn main() {
     .add_systems(
         Update,
         (aim, cut, record).run_if(resource_exists::<Driving>),
-    );
+    )
+    // The room only hears who decides once the first frame has asked for the race.
+    .add_systems(Update, start.run_if(not(resource_exists::<Driving>)));
 
     if let Some(profile) = profile {
         app.world_mut()
@@ -334,6 +339,10 @@ fn wait(
             drawing,
         });
     }
+}
+
+fn start(mut next: ResMut<NextState<Screen>>) {
+    next.set(Screen::Race);
 }
 
 /// Leaves every kart to the bots.
