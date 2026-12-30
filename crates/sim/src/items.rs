@@ -13,8 +13,8 @@ use crate::time::Tick;
 
 /// Between the middle of a kart and what it reaches, in metres.
 const REACH: f32 = 1.5;
-/// Seconds before a box that was taken is there again.
-pub(crate) const REFILL: f32 = 4.0;
+/// Seconds before a box that was taken is there again, soon enough for whoever comes last.
+pub(crate) const REFILL: f32 = 1.0;
 /// Seconds between a box and what comes out of it.
 pub const DRAWING: f32 = 1.2;
 /// Seconds of the boost of a wind-up key.
@@ -312,6 +312,232 @@ impl Kart {
                     lands,
                 });
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use input::DriveInput;
+
+    use super::*;
+    use crate::race::GridSize;
+    use crate::tuning::Tuning;
+
+    const STEPS: u32 = crate::TICKS_PER_SECOND;
+
+    /// On a straight of the house, and moving.
+    fn race(karts: usize) -> Race {
+        let house = include_str!("../../../tracks/house.toml");
+        let track = Arc::new(Track::parse(house).unwrap());
+        let grid = GridSize::new(karts).unwrap();
+        let mut race = Race::new(track, grid, Tuning::default(), Items::Out);
+        while race.clock() < 2.0 {
+            drive(&mut race, 1);
+        }
+        race
+    }
+
+    fn drive(race: &mut Race, ticks: u32) {
+        ask(race, ticks, |_| None);
+    }
+
+    fn ask(race: &mut Race, ticks: u32, item: impl Fn(usize) -> Option<Throw>) {
+        for _ in 0..ticks {
+            race.step(|id| DriveInput {
+                pedal: input::Pedal::Accelerate,
+                item: item(id.index()),
+                ..DriveInput::default()
+            });
+        }
+    }
+
+    fn give(race: &mut Race, kart: usize, item: Item) {
+        race.karts[kart].bag.slot = Slot::Holding(item);
+    }
+
+    fn is_spun_out(race: &Race, kart: usize) -> bool {
+        matches!(race.karts[kart].motion, Motion::SpunOut { .. })
+    }
+
+    /// A brick that lies under a kart, thrown by another.
+    fn lay(race: &mut Race, thrower: usize, under: usize) {
+        let spot = race.karts[under].progress.spot();
+        let here = race.track.place(race.karts[under].body.position, spot);
+        race.karts[thrower].bag.brick = Some(Brick {
+            spot: here.spot(),
+            offset: here.offset,
+            lands: race.tick,
+        });
+    }
+
+    #[test]
+    fn a_box_gives_one_thing_and_comes_back() {
+        let mut race = race(1);
+        race.karts[0].body.position = race.track.item_boxes()[0];
+        race.play_items(&[None]);
+        let Slot::Drawing { until } = race.karts[0].bag.slot else {
+            panic!("nothing is drawn");
+        };
+        assert_eq!(until, race.tick.after(DRAWING));
+        assert_eq!(race.boxes().filter(|there| !there).count(), 1);
+        drive(&mut race, (DRAWING * STEPS as f32) as u32 + 1);
+        assert!(matches!(race.karts[0].bag.slot, Slot::Holding(_)));
+        drive(&mut race, (REFILL * STEPS as f32) as u32);
+        assert!(race.boxes().all(|there| there));
+    }
+
+    #[test]
+    fn boxes_that_are_put_away_give_nothing() {
+        let race = race(1);
+        let grid = race.entrants().clone();
+        let mut race = Race::new(race.track.clone(), grid, Tuning::default(), Items::PutAway);
+        race.karts[0].motion = Motion::Rolling;
+        race.karts[0].body.position = race.track.item_boxes()[0];
+        race.play_items(&[None]);
+        assert_eq!(race.karts[0].bag, Bag::default());
+        assert_eq!(race.boxes().count(), 0);
+    }
+
+    #[test]
+    fn a_key_boosts_its_kart() {
+        let mut race = race(1);
+        give(&mut race, 0, Item::Key);
+        ask(&mut race, 1, |_| Some(Throw::Forward));
+        assert_eq!(race.karts[0].bag.slot, Slot::Empty);
+        assert!(race.karts[0].is_boosted(race.tick));
+    }
+
+    #[test]
+    fn a_brick_spins_out_whoever_meets_it_once() {
+        let mut race = race(2);
+        lay(&mut race, 0, 1);
+        drive(&mut race, 1);
+        assert!(is_spun_out(&race, 1));
+        assert_eq!(race.karts[0].bag.brick, None);
+        drive(&mut race, (SPIN * STEPS as f32) as u32 + 2);
+        assert!(!is_spun_out(&race, 1));
+        lay(&mut race, 0, 1);
+        drive(&mut race, 1);
+        assert!(!is_spun_out(&race, 1), "it was hit a moment ago");
+    }
+
+    #[test]
+    fn a_bubble_takes_the_hit() {
+        let mut race = race(2);
+        give(&mut race, 1, Item::Bubble);
+        ask(&mut race, 1, |kart| (kart == 1).then_some(Throw::Forward));
+        assert!(race.karts[1].has_bubble(race.tick));
+        lay(&mut race, 0, 1);
+        drive(&mut race, 1);
+        assert!(!is_spun_out(&race, 1) && !race.karts[1].has_bubble(race.tick));
+        assert_eq!(race.karts[0].bag.brick, None);
+    }
+
+    #[test]
+    fn a_brick_spares_its_thrower_for_a_moment() {
+        let mut race = race(1);
+        lay(&mut race, 0, 0);
+        race.meet_bricks();
+        assert!(!is_spun_out(&race, 0));
+        let brick = race.karts[0].bag.brick.as_mut().unwrap();
+        brick.lands = Tick(race.tick.0 - (SPARED * STEPS as f32) as u32);
+        race.meet_bricks();
+        assert!(is_spun_out(&race, 0));
+    }
+
+    #[test]
+    fn a_brick_goes_ahead_or_stays_behind() {
+        for (throw, gone, left) in [
+            (Throw::Forward, THROW, FLIGHT),
+            (Throw::Backward, -BEHIND, 0.0),
+        ] {
+            let mut race = race(1);
+            give(&mut race, 0, Item::Brick);
+            ask(&mut race, 1, |_| Some(throw));
+            let brick = race.karts[0].bag.brick.unwrap();
+            let from = race.karts[0].progress.distance;
+            assert!((brick.spot.distance - from - gone).abs() < 0.5, "{throw:?}");
+            assert!((brick.lands.seconds_since(race.tick) - left).abs() < 0.02);
+            let start = brick.position(&race.track, left);
+            let kart = race.karts[0].body.position;
+            assert!(start.distance(kart) < BEHIND + 1.0, "{throw:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_karts_draw_more_keys() {
+        let keys = |rank: f32| {
+            let drawn = (0..100).map(|n| Item::drawn(rank, n as f32 / 100.0));
+            drawn.filter(|item| *item == Item::Key).count()
+        };
+        assert!(keys(1.0) > 2 * keys(0.0));
+        for item in Item::ALL {
+            assert!((0..100).any(|n| Item::drawn(0.0, n as f32 / 100.0) == item));
+        }
+        assert_eq!(Item::drawn(0.5, 1.0), Item::Bubble);
+    }
+
+    #[test]
+    fn only_a_bag_that_can_exist_is_possible() {
+        let race = race(1);
+        let (now, track) = (race.tick, &race.track);
+        let brick = |distance, offset, way, seconds| Bag {
+            brick: Some(Brick {
+                spot: Spot { distance, way },
+                offset,
+                lands: now.after(seconds),
+            }),
+            ..Bag::default()
+        };
+        let drawing = |seconds| Bag {
+            slot: Slot::Drawing {
+                until: now.after(seconds),
+            },
+            ..Bag::default()
+        };
+        let bubble = |seconds| Bag {
+            bubble_until: now.after(seconds),
+            ..Bag::default()
+        };
+        let lap = track::Way::Lap;
+        for bag in [
+            Bag::default(),
+            brick(5.0, 0.0, lap, FLIGHT),
+            drawing(DRAWING),
+            bubble(BUBBLE),
+        ] {
+            assert!(bag.is_possible(now, track), "{bag:?}");
+        }
+        for bag in [
+            brick(f32::NAN, 0.0, lap, 0.0),
+            brick(5.0, f32::INFINITY, lap, 0.0),
+            brick(5.0, 0.0, track::Way::Fork(200), 0.0),
+            brick(5.0, 0.0, lap, FLIGHT + 1.0),
+            drawing(DRAWING + 1.0),
+            bubble(BUBBLE + 1.0),
+        ] {
+            assert!(!bag.is_possible(now, track), "{bag:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_kart_holds_changes_the_fingerprint() {
+        let mut race = race(1);
+        let mut seen = vec![race.fingerprint()];
+        for item in Item::ALL {
+            give(&mut race, 0, item);
+            seen.push(race.fingerprint());
+        }
+        race.karts[0].bag.bubble_until = race.tick.after(1.0);
+        seen.push(race.fingerprint());
+        lay(&mut race, 0, 0);
+        seen.push(race.fingerprint());
+        for (n, one) in seen.iter().enumerate() {
+            assert!(!seen[..n].contains(one), "{n}");
         }
     }
 }

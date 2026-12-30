@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use protocol::race::{
     Inputs, MAX_DATAGRAM, MAX_LEAD, RaceId, State, WireInput, WireInputError, decode, encode,
 };
-use sim::{GridSize, Race, SnapshotError, Tick, Tuning};
+use sim::{Bag, Brick, GridSize, Race, Slot, SnapshotError, Tick, Tuning};
 use track::Track;
 
 fn race(karts: usize) -> Race {
@@ -19,7 +19,7 @@ fn race(karts: usize) -> Race {
         HOUSE.clone(),
         GridSize::new(karts).unwrap(),
         Tuning::default(),
-        sim::Items::PutAway,
+        sim::Items::Out,
     )
 }
 
@@ -105,6 +105,31 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn a_race_where_everything_is_thrown_fits_in_one_datagram() {
+    let mut race = race(10);
+    let mut snapshot = race.snapshot();
+    let far = Tick::new(3_000_000);
+    snapshot.tick = far;
+    for back in &mut snapshot.boxes {
+        *back = far;
+    }
+    for kart in &mut snapshot.karts {
+        kart.bag = Bag {
+            slot: Slot::Drawing { until: far },
+            bubble_until: far,
+            brick: Some(Brick {
+                spot: kart.progress.spot(),
+                offset: 1.0,
+                lands: far,
+            }),
+        };
+    }
+    race.restore(&snapshot).unwrap();
+    let bytes = encode(&state(&race));
+    assert!(bytes.len() <= MAX_DATAGRAM, "{} bytes", bytes.len());
 }
 
 #[test]

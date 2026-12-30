@@ -371,6 +371,7 @@ impl Voice {
                 let squeal = self.tone(690.0 - 260.0 * t + 40.0 * turns);
                 let rubber = self.air(900.0 - 350.0 * t, 0.3, 1.0).1;
                 let clack = 1.6 * blow(t, 0.0, 0.02) * self.dice.noise();
+                let turns = turns * (t / 0.01).min(1.0);
                 (0.16 * squeal + 1.1 * rubber) * turns * (1.0 - t).powi(2) + 0.4 * clack
             }
         }

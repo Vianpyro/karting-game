@@ -294,6 +294,7 @@ pub(crate) mod tests {
     use crate::direct::tests::{Shot, compare, develop, studio};
     use crate::lobby::preview::Stills;
     use crate::matter::Grains;
+    use crate::particles::Particles;
     use crate::players::LocalPlayers;
     use crate::scenery::effects::Wisp;
     use crate::scenery::{Flame, Model, seat_karts};
@@ -311,6 +312,7 @@ pub(crate) mod tests {
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<Assets<Toy>>();
+        world.init_resource::<Assets<Particles>>();
         world.init_resource::<Assets<Image>>();
         world.init_resource::<Assets<ShaderBuffer>>();
         world.init_resource::<Settings>();

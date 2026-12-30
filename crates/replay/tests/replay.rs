@@ -10,7 +10,7 @@ const SECOND: usize = TICKS_PER_SECOND as usize;
 
 fn setup(karts: usize) -> Setup {
     let grid = GridSize::new(karts).unwrap();
-    Setup::new(HOUSE, grid, Tuning::default(), sim::Items::PutAway).unwrap()
+    Setup::new(HOUSE, grid, Tuning::default(), sim::Items::Out).unwrap()
 }
 
 fn kart(timeline: &Timeline, index: usize) -> KartId {
@@ -209,7 +209,7 @@ fn a_file_gives_the_same_race() {
 /// Where the inputs start in a file.
 fn head(karts: usize) -> usize {
     let tuning = sim::KNOBS.len() * 4;
-    4 + 2 + 4 + HOUSE.len() + 1 + 3 * karts + tuning + 4 + 4
+    4 + 2 + 4 + HOUSE.len() + 1 + 3 * karts + 1 + tuning + 4 + 4
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn a_damaged_file_is_refused() {
         refused(&changed)
     };
     assert_eq!(with(0, b"C"), DecodeError::NotARecording);
-    assert_eq!(with(4, &[11, 0]), DecodeError::Format(11));
+    assert_eq!(with(4, &[12, 0]), DecodeError::Format(12));
     assert_eq!(with(6, &[255; 4]), DecodeError::Invalid("track length"));
     assert_eq!(with(10, &[255]), DecodeError::Invalid("track text"));
     assert!(matches!(with(10, b"?"), DecodeError::Track(_)));
@@ -251,8 +251,12 @@ fn a_damaged_file_is_refused() {
     assert_eq!(with(grid + 1, &[99]), DecodeError::Invalid("vehicle"));
     assert_eq!(with(grid + 2, &[99]), DecodeError::Invalid("driver"));
     assert_eq!(with(grid + 3, &[1]), DecodeError::Invalid("grid"));
+    assert_eq!(
+        with(grid + 4, &[7]),
+        DecodeError::Invalid("choice of items")
+    );
     let nan = f32::NAN.to_le_bytes();
-    assert!(matches!(with(grid + 4, &nan), DecodeError::Tuning(_)));
+    assert!(matches!(with(grid + 5, &nan), DecodeError::Tuning(_)));
     assert_eq!(
         with(head(1) - 8, &[255; 4]),
         DecodeError::Invalid("duration")

@@ -115,6 +115,19 @@ fn a_station_that_is_away_keeps_its_karts_until_the_race_ends() {
 }
 
 #[test]
+fn only_the_host_puts_the_items_away() {
+    let mut session = hosted();
+    let host = session.join().unwrap();
+    let guest = session.join().unwrap();
+    assert_eq!(session.host(), Some(host));
+    assert_eq!(session.items(), Items::Out);
+    assert!(session.deal(guest, Items::PutAway).is_err());
+    assert_eq!(session.items(), Items::Out);
+    session.deal(host, Items::PutAway).unwrap();
+    assert_eq!(session.terms().items, Items::PutAway);
+}
+
+#[test]
 fn a_moved_room_waits_for_its_stations_and_keeps_its_host() {
     let terms = Terms {
         cup: cups()[1].clone(),

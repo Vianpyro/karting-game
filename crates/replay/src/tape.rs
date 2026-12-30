@@ -94,18 +94,15 @@ impl Tape {
         let known = self.events.partition_point(|(at, _)| *at < now);
         self.events.truncate(known);
         self.events.extend(events.iter().map(|event| (now, *event)));
-        let state = race.snapshot();
-        // Shocks and returns to the road are sudden, and so is what comes out of a box.
-        let last = before.as_ref().or(self.states.last());
-        let is_sudden = !events.is_empty() || last.is_none_or(|still| plays(&still.state, &state));
-        if is_sudden {
+        // Shocks and returns to the road are sudden.
+        if !events.is_empty() {
             self.states.extend(before);
         }
         let still = Still {
-            state,
+            state: race.snapshot(),
             asked: asked.to_vec(),
         };
-        if is_sudden || now.since(self.last()) >= STRIDE {
+        if !events.is_empty() || now.since(self.last()) >= STRIDE {
             self.states.push(still);
         } else {
             self.passing = Some(still);
@@ -179,12 +176,6 @@ impl Tape {
             boxes: from.boxes.clone(),
         }
     }
-}
-
-/// Whether an item was drawn, thrown or met between two states.
-fn plays(from: &Snapshot, to: &Snapshot) -> bool {
-    let mut karts = from.karts.iter().zip(&to.karts);
-    from.boxes != to.boxes || karts.any(|(from, to)| from.bag != to.bag)
 }
 
 /// `past` ticks after the first state.
