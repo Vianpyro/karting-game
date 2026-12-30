@@ -16,7 +16,7 @@ use thiserror::Error;
 use track::{CupId, GRID_PLACES};
 
 pub use audience::MAX_VIEWERS;
-pub use course::{Course, Courses};
+pub use course::{Course, Courses, Road};
 pub use lots::Lots;
 pub use rotation::NextPlayers;
 
@@ -148,7 +148,7 @@ pub enum Stage {
 
 #[derive(Debug)]
 pub struct Racing {
-    course: Course,
+    road: Road,
     race: Race,
     seats: Vec<Seats>,
     first_finish: Option<Tick>,
@@ -159,8 +159,8 @@ impl Racing {
         &self.race
     }
 
-    pub fn course(&self) -> &Course {
-        &self.course
+    pub fn road(&self) -> &Road {
+        &self.road
     }
 
     /// Empty for a station that came after the start, or left the race.
@@ -425,7 +425,15 @@ impl Session {
     /// Starts a race with everyone who is there, or another one once it is over, without a vote.
     pub fn start(&mut self, by: StationId, next: NextPlayers) -> Result<(), Refusal> {
         self.check_alone(by)?;
-        self.depart(next)
+        self.depart(self.course.road().clone(), next)
+    }
+
+    /// Starts a race on a track that no cup has. The host asks for it, so nobody votes, and the cup
+    /// of the next race stays the same.
+    pub fn start_on(&mut self, by: StationId, road: Road) -> Result<(), Refusal> {
+        self.check_undrawn()?;
+        self.check_host(by)?;
+        self.depart(road, NextPlayers::Rotate)
     }
 
     /// Advances by one tick what comes before a race, and says whether one starts.
@@ -440,7 +448,8 @@ impl Session {
                     return false;
                 }
                 self.wait = Wait::Drawing(drawing);
-                let departed = self.depart(NextPlayers::Rotate);
+                let road = self.course.road().clone();
+                let departed = self.depart(road, NextPlayers::Rotate);
                 self.wait = Wait::Gathering;
                 return departed.is_ok();
             }
@@ -518,7 +527,7 @@ impl Session {
         matches!(&self.stage, Stage::Race(racing) if !racing.is_over())
     }
 
-    fn depart(&mut self, next: NextPlayers) -> Result<(), Refusal> {
+    fn depart(&mut self, road: Road, next: NextPlayers) -> Result<(), Refusal> {
         if self.is_racing_now() {
             return Err(Refusal::Racing);
         }
@@ -536,13 +545,8 @@ impl Session {
         }
         let seats = line_up.into_iter();
         self.stage = Stage::Race(Box::new(Racing {
-            course: self.course.clone(),
-            race: Race::new(
-                self.course.track.clone(),
-                grid,
-                Tuning::default(),
-                self.items,
-            ),
+            race: Race::new(road.track().clone(), grid, Tuning::default(), self.items),
+            road,
             seats: seats
                 .map(|(station, karts)| Seats { station, karts })
                 .collect(),

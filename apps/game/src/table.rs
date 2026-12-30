@@ -4,7 +4,7 @@ use std::error::Error;
 use std::hash::{BuildHasher, RandomState};
 use std::ops::Range;
 
-use authority::{Courses, Lots, Room, StationId};
+use authority::{Courses, Lots, Road, Room, StationId};
 use bevy::prelude::*;
 use input::DriveInput;
 use net::station::StationError;
@@ -46,6 +46,8 @@ pub struct Table {
     /// A race this station went out of, which the server may still announce.
     left: Option<RaceId>,
     courses: Courses,
+    /// The last one of the players that was raced.
+    own: Option<Road>,
 }
 
 struct Home {
@@ -72,6 +74,7 @@ impl Table {
             away: None,
             left: None,
             courses,
+            own: None,
         })
     }
 
@@ -198,21 +201,19 @@ impl Table {
             return &race.track;
         }
         let next = self.courses.find(self.cup());
-        next.unwrap_or(self.home.room.next()).source()
+        next.unwrap_or(self.home.room.next()).road().source()
     }
 
     /// What a race of the room starts from. Its track is only read again when this game does not have
     /// it, as reading one can take as long as a frame.
     pub(crate) fn setup(&self, race: &RaceView) -> Result<Setup, TrackError> {
         let (source, grid, tuning) = (&race.track, race.grid.clone(), Tuning::default());
-        match self.courses.read_from(source) {
-            Some(course) => Ok(Setup::on(
-                course.track().clone(),
-                source,
-                grid,
-                tuning,
-                race.items,
-            )),
+        let own = self.own.as_ref().filter(|road| road.source() == source);
+        match self.courses.read_from(source).or(own) {
+            Some(road) => {
+                let track = road.track().clone();
+                Ok(Setup::on(track, source, grid, tuning, race.items))
+            }
             None => Setup::new(source, grid, tuning, race.items),
         }
     }
@@ -267,6 +268,20 @@ impl Table {
         match &self.away {
             Some(online) => online.start(cup),
             None => self.home.tell(StationMessage::Start(cup)),
+        }
+    }
+
+    /// Races on a track of the players of this screen, who are all in front of it: nobody votes.
+    /// Without effect away from home, or while a race is under way.
+    #[allow(dead_code)]
+    pub(crate) fn start_own(&mut self, road: Road) {
+        if self.away.is_some() {
+            return;
+        }
+        let home = &mut self.home;
+        match home.room.start_on(home.station, road.clone()) {
+            Ok(()) => self.own = Some(road),
+            Err(refusal) => debug!("the room refuses: {refusal}"),
         }
     }
 
@@ -414,6 +429,22 @@ mod tests {
     }
 
     #[test]
+    fn the_players_race_on_their_own_track() {
+        let offer = offer_of(2, Steps::OnlyChoices);
+        let mut table = Table::new(&offer, Chance(1)).unwrap();
+        table.bring(vec![Player::default(); 2]);
+        let source = format!("# Mine\n{}", offer.cup().first().source);
+        table.start_own(Road::read(&source).unwrap());
+        table.refresh();
+        let race = table.race().unwrap();
+        assert_eq!((race.track.as_str(), race.karts), (source.as_str(), 2));
+        let own = table.own.as_ref().unwrap().track();
+        assert!(std::ptr::eq(&**own, table.setup(race).unwrap().track()));
+        table.leave_race();
+        assert_eq!(table.track(), offer.cup().first().source);
+    }
+
+    #[test]
     fn a_race_starts_from_the_track_that_the_game_has_read() {
         let offer = offer_of(3, Steps::OnlyChoices);
         let mut table = Table::new(&offer, Chance(1)).unwrap();
@@ -427,7 +458,7 @@ mod tests {
             assert_eq!(setup.source(), race.track);
             assert_eq!(setup.entrants(), &race.grid);
             let mut courses = offer.cups().filter_map(|cup| table.courses.find(&cup.id));
-            courses.any(|course| std::ptr::eq(&**course.track(), setup.track()))
+            courses.any(|course| std::ptr::eq(&**course.road().track(), setup.track()))
         };
         assert!(known(&table, &race));
 

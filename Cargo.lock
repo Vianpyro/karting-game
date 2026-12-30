@@ -3625,6 +3625,7 @@ dependencies = [
  "sim",
  "sound",
  "sys-locale",
+ "thiserror 2.0.24",
  "tokio",
  "toml",
  "track",
