@@ -6,6 +6,8 @@ use glam::{Quat, Vec2, Vec3};
 use sound::Solid;
 use track::{Masonry, Object, ObjectKind, Paint, Pose, Prop, PropKind, Tint};
 
+use crate::funfair;
+
 /// What a part is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stuff {
@@ -245,11 +247,23 @@ pub fn parts(object: &Object) -> Vec<Part> {
         }
         ObjectKind::Sofa => sofa(&mut bench, paint),
         ObjectKind::Shelf => shelf(&mut bench, paint),
+        ObjectKind::Desk => funfair::desk(&mut bench, paint),
+        ObjectKind::Chair => funfair::chair(&mut bench, paint),
+        ObjectKind::Bed => funfair::bed(&mut bench, paint),
+        ObjectKind::Wardrobe => funfair::wardrobe(&mut bench, paint),
+        ObjectKind::Pillow => funfair::pillow(&mut bench, paint),
+        ObjectKind::Chest => funfair::chest(&mut bench, paint),
+        ObjectKind::Stall => funfair::stall(&mut bench, paint),
+        ObjectKind::Wheel => funfair::wheel(&mut bench, paint),
+        ObjectKind::Carousel => funfair::carousel(&mut bench, paint),
+        ObjectKind::Boot => funfair::boot(&mut bench, paint),
+        ObjectKind::Umbrella => funfair::umbrella(&mut bench, paint),
+        ObjectKind::Plank => funfair::plank(&mut bench, paint),
     }
     bench.parts
 }
 
-const CORNERS: [(f32, f32); 4] = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
+pub(crate) const CORNERS: [(f32, f32); 4] = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
 
 /// Numbers that look drawn at random, always the same for the same seed.
 struct Draw(u64);
@@ -293,6 +307,7 @@ pub fn pile(prop: &Prop) -> Vec<Part> {
         PropKind::Books => 1.3,
         PropKind::Cubes => 3.6,
         PropKind::Cartons => 9.0,
+        PropKind::Games => 1.9,
     };
     let mut bottom = 0.0;
     for thick in draw.cut(prop.height, about) {
@@ -315,6 +330,10 @@ pub fn pile(prop: &Prop) -> Vec<Part> {
             PropKind::Cartons => {
                 let half = Vec2::new(draw.between(4.0, 5.0), draw.between(2.6, 3.1));
                 carton(&mut bench, paint, bottom, thick, half, turn);
+            }
+            PropKind::Games => {
+                let half = Vec2::new(draw.between(4.2, 4.7), draw.between(2.6, 2.95));
+                game(&mut bench, paint, (bottom, thick), half, turn);
             }
         }
         bottom += thick;
@@ -395,6 +414,25 @@ fn block(bench: &mut Workbench, paint: Paint, middle: Vec3, half: Vec3, turn: f3
         let face = half * (0.74 + out * 0.26);
         bench.cut(Stuff::Wood, middle, face, turn);
     }
+}
+
+/// A lid over a box, with a picture on each side.
+fn game(bench: &mut Workbench, paint: Paint, (bottom, thick): (f32, f32), half: Vec2, turn: f32) {
+    let around = Vec3::new(half.x, thick / 2.0, half.y);
+    let middle = Vec3::Y * (bottom + thick / 2.0);
+    bench.cut(
+        Stuff::Paper,
+        middle,
+        around * Vec3::new(0.97, 1.0, 0.97),
+        turn,
+    );
+    let lid = Vec3::Y * (bottom + thick * 0.58);
+    let tall = Vec3::new(half.x, thick * 0.4, half.y);
+    bench.cut(Stuff::Card(paint), lid, tall, turn);
+    let picture = Vec3::new(half.x * 0.6, thick * 0.2, half.y + 0.03);
+    bench.cut(Stuff::Card(paint.next(3)), lid, picture, turn);
+    let picture = Vec3::new(half.x + 0.03, thick * 0.2, half.y * 0.5);
+    bench.cut(Stuff::Card(Paint::Cream), lid, picture, turn);
 }
 
 /// Closed with tape, and with a label on a side.
@@ -722,7 +760,7 @@ mod tests {
 
     #[test]
     fn a_pile_reaches_the_road_and_stays_in_its_place() {
-        for kind in [PropKind::Books, PropKind::Cubes, PropKind::Cartons] {
+        for kind in PropKind::ALL {
             for (seed, height) in [(1, 0.5), (2, 7.0), (3, 30.0)] {
                 let prop = Prop {
                     kind,
@@ -825,6 +863,17 @@ mod tests {
         }
     }
 
+    /// Around a part.
+    fn ball(part: &Part) -> (Vec3, f32) {
+        match part.form {
+            Form::Straight(solid) => (solid.centre, solid.half.length()),
+            Form::Turned(part) => {
+                let [bottom, top] = part.outline;
+                (part.foot, bottom.length().max(top.length()))
+            }
+        }
+    }
+
     fn is_inside(part: &Part, at: Vec3) -> bool {
         match part.form {
             Form::Straight(solid) => {
@@ -844,7 +893,12 @@ mod tests {
     /// Two faces of a thing in the same place would flicker.
     fn check_planes(name: &str, parts: &[Part]) {
         let faces: Vec<_> = parts.iter().map(Face::all).collect();
+        let balls: Vec<_> = parts.iter().map(ball).collect();
         for (one, other) in (0..parts.len()).flat_map(|n| (0..parts.len()).map(move |m| (n, m))) {
+            let [(here, near), (there, far)] = [balls[one], balls[other]];
+            if here.distance(there) > near + far {
+                continue;
+            }
             for (a, b) in faces[one]
                 .iter()
                 .flat_map(|a| faces[other].iter().map(move |b| (a, b)))
@@ -876,7 +930,7 @@ mod tests {
                 }),
             );
         }
-        for kind in [PropKind::Books, PropKind::Cubes, PropKind::Cartons] {
+        for kind in PropKind::ALL {
             let prop = Prop {
                 kind,
                 foot: Vec3::ZERO,
@@ -897,6 +951,8 @@ mod tests {
         }
         let house = track::Track::parse(include_str!("../../../tracks/house.toml")).unwrap();
         check_planes("room", &crate::fittings(&house));
+        let stairs = track::Track::parse(include_str!("../../../tracks/stairs.toml")).unwrap();
+        check_planes("storeys", &crate::storeys(&stairs));
     }
 
     #[test]
