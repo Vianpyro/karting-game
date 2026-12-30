@@ -26,8 +26,10 @@ use crate::views::View;
 const LAYER: usize = 40;
 const SKY: usize = 8;
 
+mod develop;
+
 pub fn plugin(app: &mut App) {
-    app.add_plugins(SolariPlugins)
+    app.add_plugins((SolariPlugins, develop::plugin))
         .init_resource::<Twins>()
         .add_systems(Update, (light, equip))
         .add_systems(
@@ -285,6 +287,7 @@ fn equip(
             Msaa::Off,
             CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
             SolariLighting::default(),
+            develop::Developed,
             RenderLayers::layer(LAYER),
             // Light goes through as it is.
             Exposure {
