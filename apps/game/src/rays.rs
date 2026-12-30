@@ -9,7 +9,6 @@ use bevy::camera::{CameraMainTextureUsages, Exposure, Hdr};
 use bevy::light::EnvironmentMapLight;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
     TextureViewDimension,
@@ -38,7 +37,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (light, equip).run_if(are_on),
+                equip.before(light),
+                light.run_if(are_on),
                 undo.run_if(condition_changed_to(false, are_on)),
                 forget,
             ),
@@ -56,19 +56,8 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Whether the player asks for rays, on a graphics card that traces them. Bevy only lights a view
-/// that has the screen for itself.
-fn are_on(
-    settings: Res<Settings>,
-    device: Option<Res<RenderDevice>>,
-    views: Query<(), With<View>>,
-) -> bool {
-    settings.detail == Detail::Traced
-        && views.iter().count() == 1
-        && device.is_some_and(|it| {
-            it.features()
-                .contains(SolariPlugins::required_wgpu_features())
-        })
+fn are_on(lit: Query<(), With<SolariLighting>>) -> bool {
+    !lit.is_empty()
 }
 
 /// A colour and a material.
@@ -391,28 +380,14 @@ fn forget(mut gone: MessageReader<AssetEvent<Mesh>>, mut twins: ResMut<Twins>) {
     }
 }
 
-/// Back to the light of everyone, in the middle of a race too.
+/// Nothing stays for the rays once the race is over.
 fn undo(
     mut commands: Commands,
     mut twins: ResMut<Twins>,
-    lit: Query<(Entity, &View), With<SolariLighting>>,
     added: Query<Entity, Or<(With<Twin>, With<Sun>)>>,
     twinned: Query<Entity, With<Twinned>>,
     flares: Query<Entity, (With<Traced>, Without<Twin>)>,
 ) {
-    for (camera, view) in &lit {
-        commands
-            .entity(camera)
-            .remove_with_requires::<SolariLighting>()
-            .remove::<(develop::Developed, TemporalJitter, EnvironmentMapLight)>()
-            .insert((
-                Direct,
-                Msaa::Sample4,
-                CameraMainTextureUsages::default(),
-                Exposure::default(),
-                RenderLayers::from_layers(&[0, layer_of(view.rank)]),
-            ));
-    }
     added.iter().for_each(|it| commands.entity(it).despawn());
     for entity in &twinned {
         commands.entity(entity).remove::<Twinned>();
@@ -447,7 +422,7 @@ fn show(
 struct Sun;
 
 fn light(mut commands: Commands, settings: Res<Settings>, suns: Query<Entity, With<Sun>>) {
-    if !settings.is_changed() {
+    if !settings.is_changed() && !suns.is_empty() {
         return;
     }
     suns.iter().for_each(|sun| commands.entity(sun).despawn());
@@ -522,42 +497,55 @@ fn half(value: f32) -> u16 {
     ((exponent << 10) | ((bits >> 13) & 0x3ff)) as u16
 }
 
+/// Decides at the start of a race, on a graphics card that traces rays. Bevy only lights a view that
+/// has the screen for itself, and cannot go back to the usual light with the same camera.
 fn equip(
     mut commands: Commands,
+    device: Option<Res<RenderDevice>>,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
     twins: Res<Twins>,
     loom: Option<Res<grains::Loom>>,
-    cameras: Query<(Entity, &View), Without<SolariLighting>>,
+    views: Query<(Entity, &View)>,
+    new: Query<(), Added<View>>,
 ) {
-    if !cameras.is_empty() && twins.grains.is_empty() && loom.is_none() {
+    if new.is_empty() || settings.detail != Detail::Traced {
+        return;
+    }
+    let Ok((camera, view)) = views.single() else {
+        return;
+    };
+    let needed = SolariPlugins::required_wgpu_features();
+    if device.is_none_or(|it| !it.features().contains(needed)) {
+        warn!("this graphics card traces no rays");
+        return;
+    }
+    if twins.grains.is_empty() && loom.is_none() {
         grains::start(&mut commands);
     }
-    for (camera, view) in &cameras {
-        let sky = images.add(sky(&settings));
-        commands.entity(camera).remove::<Direct>().insert((
-            Hdr,
-            Msaa::Off,
-            CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
-            SolariLighting {
-                // Finds the few lamps that matter among thousands.
-                restir: true,
-                ..default()
-            },
-            develop::Developed,
-            RenderLayers::from_layers(&[LAYER, layer_of(view.rank)]),
-            // Light goes through as it is.
-            Exposure {
-                ev100: -(1.2_f32.log2()),
-            },
-            EnvironmentMapLight {
-                diffuse_map: sky.clone(),
-                specular_map: sky,
-                intensity: 1.0,
-                ..default()
-            },
-        ));
-    }
+    let sky = images.add(sky(&settings));
+    commands.entity(camera).remove::<Direct>().insert((
+        Hdr,
+        Msaa::Off,
+        CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
+        SolariLighting {
+            // Finds the few lamps that matter among thousands.
+            restir: true,
+            ..default()
+        },
+        develop::Developed,
+        RenderLayers::from_layers(&[LAYER, layer_of(view.rank)]),
+        // Light goes through as it is.
+        Exposure {
+            ev100: -(1.2_f32.log2()),
+        },
+        EnvironmentMapLight {
+            diffuse_map: sky.clone(),
+            specular_map: sky,
+            intensity: 1.0,
+            ..default()
+        },
+    ));
 }
 
 #[cfg(test)]
