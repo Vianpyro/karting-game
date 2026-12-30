@@ -21,7 +21,7 @@ use crate::dress::{BULB, Coat, Dress, dress};
 use crate::headlights::{Dimmer, reach};
 use crate::matter::{Grains, Matter};
 use crate::on_screen::{OnScreen, Seen};
-use crate::settings::{Look, Settings};
+use crate::settings::{Look, Rays, Settings};
 use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::tiles::tiles;
 use crate::views::Chase;
@@ -229,6 +229,65 @@ fn lie(pad: &track::Sample) -> Transform {
 /// A kart that is seen through, for a rehearsal without any.
 type Sample = (Mesh3d, MeshMaterial3d<sunlight::Toy>);
 
+/// A lamp of the house, too high to be seen.
+#[derive(Component)]
+pub(crate) struct Lantern {
+    pub(crate) power: f32,
+    pub(crate) radius: f32,
+}
+
+impl Lantern {
+    /// Each around its globe, if the room has one there.
+    fn all(track: &Track, lamps: &[Lamp]) -> Vec<(Vec3, Self)> {
+        /// Of those that hang above any other track.
+        const RADIUS: f32 = 0.6;
+        let globes = track.interior().map_or(&[][..], |room| &room.lights);
+        lamps
+            .iter()
+            .enumerate()
+            .map(|(n, lamp)| {
+                let radius = globes.get(n).map_or(RADIUS, |globe| globe.radius + 0.1);
+                let power = lamp.power;
+                (lamp.at, Self { power, radius })
+            })
+            .collect()
+    }
+}
+
+/// The sky behind a window, so low that the sun passes above.
+#[derive(Component)]
+pub(crate) struct Daylight {
+    /// Across, then up.
+    pub(crate) half: Vec2,
+}
+
+/// Outside each window of the room, turned to it.
+fn daylight(track: &Track) -> Vec<(Transform, Daylight)> {
+    /// From the wall, in metres.
+    const AWAY: f32 = 40.0;
+    let Some(room) = track.interior() else {
+        return Vec::new();
+    };
+    room.openings
+        .iter()
+        .filter(|it| it.kind == track::OpeningKind::Window)
+        .map(|window| {
+            let inwards = window.wall.inwards();
+            let across = room.place(window.wall);
+            let at = match window.wall {
+                track::RoomSide::North | track::RoomSide::South => Vec2::new(window.at, across),
+                track::RoomSide::East | track::RoomSide::West => Vec2::new(across, window.at),
+            };
+            let at = at - inwards * AWAY;
+            let half = Vec2::new(window.width / 2.0 + AWAY, (window.from + AWAY) / 2.0);
+            let middle = Vec3::new(at.x, shapes::FLOOR + half.y, at.y);
+            let to_room = Vec3::new(inwards.x, 0.0, inwards.y);
+            let turned = Transform::from_translation(middle).looking_to(-to_room, Vec3::Y);
+            (turned, Daylight { half })
+        })
+        .collect()
+}
+
 /// Everything a race is drawn from that can be worked out beside the game.
 pub(crate) struct Plan {
     distance: Color,
@@ -237,6 +296,8 @@ pub(crate) struct Plan {
     bulbs: Option<Mesh>,
     pad: Mesh,
     pads: Vec<Transform>,
+    lanterns: Vec<(Vec3, Lantern)>,
+    daylight: Vec<(Transform, Daylight)>,
     karts: Vec<(Model, Built)>,
     leaves: Leaves<Mesh>,
     riders: Vec<(Rider, Mesh)>,
@@ -259,7 +320,8 @@ impl Plan {
             at: *at,
             power: BULB_POWER,
         });
-        let around = Surroundings::new(Space::new(solids(track)), lamps.chain(ceiling));
+        let lamps = lamps.chain(ceiling.iter().copied());
+        let around = Surroundings::new(Space::new(solids(track)), lamps);
         let around = Arc::new(around);
 
         // The blocks come first because they hide the road.
@@ -286,6 +348,8 @@ impl Plan {
             bulbs: (!bulbs.is_empty()).then(|| string(&bulbs)),
             pad: coated(PAD.into(), dress.boost),
             pads: pads.collect(),
+            lanterns: Lantern::all(track, &ceiling),
+            daylight: daylight(track),
             karts: Model::all()
                 .map(|model| (model, Built::new(model.toy(look))))
                 .collect(),
@@ -346,6 +410,14 @@ impl Plan {
         let pad = Mesh3d(keep(self.pad));
         for at in self.pads {
             commands.spawn((within.clone(), pad.clone(), toy.clone(), at));
+        }
+
+        for (at, sky) in self.daylight {
+            commands.spawn((within.clone(), sky, at, Visibility::default()));
+        }
+        for (at, lantern) in self.lanterns {
+            let at = Transform::from_translation(at);
+            commands.spawn((within.clone(), lantern, at, Visibility::default()));
         }
 
         let mut glow = |color| {
@@ -446,16 +518,21 @@ pub(crate) struct Shapes(VecDeque<(Handle<Mesh>, Mesh)>);
 
 impl Shapes {
     /// Bevy sends together all those of a frame, which would make it a long one.
-    pub(crate) fn deliver_some(&mut self, meshes: &mut Assets<Mesh>) {
+    pub(crate) fn deliver_some(&mut self, meshes: &mut Assets<Mesh>, rays: Rays) {
         /// In vertices. A larger shape goes alone.
         const SHARE: usize = 50_000;
+        let kept = match rays {
+            // The twins that rays meet are made from the shape.
+            Rays::Ready => RenderAssetUsages::default(),
+            // Moved there, not copied.
+            Rays::Unable | Rays::FromNextStart => RenderAssetUsages::RENDER_WORLD,
+        };
         let mut sent = 0;
         while sent < SHARE
             && let Some((handle, mut mesh)) = self.0.pop_front()
         {
             sent += mesh.count_vertices();
-            // Moved there, not copied.
-            mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            mesh.asset_usage = kept;
             if let Err(e) = meshes.insert(&handle, mesh) {
                 error!("a shape is missing: {e}");
             }

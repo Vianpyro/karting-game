@@ -59,6 +59,7 @@
   [#adr("0048", body: "0048")], [A card shows its tracks in 3D while it is chosen], [Accepted, to validate],
   [#adr("0049", body: "0049")], [Karts drift alone with automatic driving], [Accepted, to validate],
   [#adr("0050", body: "0050")], [Objects and paint dress a track], [Accepted, to validate],
+  [#adr("0055", body: "0055")], [Light traced with rays, as an experiment], [Accepted, to validate],
   [#adr("0056", body: "0056")], [Tracks have storeys, and tunnels are things of the house], [Accepted, to validate],
 )
 
@@ -112,4 +113,5 @@
 #include "0048-track-previews.typ"
 #include "0049-auto-drift.typ"
 #include "0050-decoration.typ"
+#include "0055-traced-light.typ"
 #include "0056-storeys.typ"

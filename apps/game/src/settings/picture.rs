@@ -9,14 +9,27 @@ use super::Theme;
 pub enum Detail {
     #[default]
     Full,
+    /// The same, lit by rays where the graphics card traces them.
+    Traced,
     Plain,
 }
 
+/// What this computer does with rays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Rays {
+    #[default]
+    Unable,
+    /// They were not chosen yet when the game opened, so that nothing of theirs is loaded.
+    FromNextStart,
+    Ready,
+}
+
 impl Detail {
-    pub(super) fn other(self) -> Self {
-        match self {
-            Self::Full => Self::Plain,
-            Self::Plain => Self::Full,
+    /// Those to choose from.
+    pub(super) fn offered(rays: Rays) -> &'static [Self] {
+        match rays {
+            Rays::Unable => &[Self::Full, Self::Plain],
+            Rays::FromNextStart | Rays::Ready => &[Self::Full, Self::Traced, Self::Plain],
         }
     }
 }
@@ -36,8 +49,8 @@ impl Look {
     pub(super) fn of(theme: Theme, detail: Detail) -> Self {
         match (detail, theme) {
             (Detail::Plain, _) => Self::Flat,
-            (Detail::Full, Theme::Light) => Self::Workshop,
-            (Detail::Full, Theme::Dark) => Self::Night,
+            (Detail::Full | Detail::Traced, Theme::Light) => Self::Workshop,
+            (Detail::Full | Detail::Traced, Theme::Dark) => Self::Night,
         }
     }
 }
@@ -65,11 +78,12 @@ mod tests {
 
     #[test]
     fn plain_colours_go_with_either_theme() {
-        assert_eq!(Look::of(Theme::Light, Detail::Full), Look::Workshop);
-        assert_eq!(Look::of(Theme::Dark, Detail::Full), Look::Night);
+        for detail in [Detail::Full, Detail::Traced] {
+            assert_eq!(Look::of(Theme::Light, detail), Look::Workshop);
+            assert_eq!(Look::of(Theme::Dark, detail), Look::Night);
+        }
         for theme in [Theme::Light, Theme::Dark] {
             assert_eq!(Look::of(theme, Detail::Plain), Look::Flat);
         }
-        assert_eq!(Detail::Plain.other().other(), Detail::Plain);
     }
 }

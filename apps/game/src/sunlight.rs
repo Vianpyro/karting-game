@@ -137,6 +137,12 @@ pub struct Toy {
     grains: Handle<Image>,
 }
 
+impl Toy {
+    pub(crate) fn is_only_depth(&self) -> bool {
+        self.writes == Writes::Depth
+    }
+}
+
 /// Written by hand because the derive only knows a [`ShaderBuffer`] as storage, much slower to read
 /// for each pixel than a uniform on NVIDIA cards.
 impl AsBindGroup for Toy {
@@ -374,6 +380,10 @@ impl Shadows {
             shapes: karts.into_iter().map(keep).collect(),
             seated: Vec::new(),
         }
+    }
+
+    pub(crate) fn sun(&self) -> &Handle<ShaderBuffer> {
+        &self.toy.sun
     }
 
     pub(crate) fn seated(&self) -> &[usize] {
