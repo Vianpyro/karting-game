@@ -1,5 +1,5 @@
-//! Smoke, sparks and bubbles. Each one is a square turned to the camera, whose shader follows a ray through
-//! a puff of smoke, or draws a spark as long as it is fast, or the skin of a bubble. They all share one material, so that the
+//! Smoke, sparks, lightning, bubbles and flames. Each one is a square turned to the camera, whose shader follows a ray through
+//! a puff of smoke or a flame, or draws a spark as long as it is fast, or the skin of a bubble. They all share one material, so that the
 //! graphics card draws them together.
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
@@ -36,17 +36,29 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Particles>::default());
 }
 
+/// How hot what burns is, from the charge of a drift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Heat {
+    White,
+    Blue,
+    Orange,
+}
+
 /// What a particle is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Paint {
     /// Gets the light of its kart.
     Smoke(KartId),
-    /// Sparks, in the colour of the charge of a drift.
-    White,
-    Blue,
-    Orange,
     /// Around its kart.
     Bubble(KartId),
+    /// A thin streak.
+    Spark(Heat),
+    /// Lightning, from one end of the square to the other.
+    Bolt(Heat),
+    /// A light with rays, where the wheel burns.
+    Glow(Heat),
+    /// Along the second axis of the square, from its middle. Its age goes round.
+    Flame,
 }
 
 /// All that the shader knows of a particle beside its place.
@@ -62,15 +74,16 @@ pub(crate) struct Traits {
 impl From<Traits> for MeshTag {
     /// As particles.wesl reads it.
     fn from(traits: Traits) -> Self {
-        let (paint, kart) = match traits.paint {
+        let (paint, more) = match traits.paint {
             Paint::Smoke(kart) => (0, kart.index() as u32),
-            Paint::White => (1, 0),
-            Paint::Blue => (2, 0),
-            Paint::Orange => (3, 0),
-            Paint::Bubble(kart) => (4, kart.index() as u32),
+            Paint::Bubble(kart) => (1, kart.index() as u32),
+            Paint::Spark(heat) => (2, heat as u32),
+            Paint::Bolt(heat) => (3, heat as u32),
+            Paint::Glow(heat) => (4, heat as u32),
+            Paint::Flame => (5, 0),
         };
         let age = (traits.age.clamp(0.0, 1.0) * 255.0).round() as u32;
-        Self::new(kart << 19 | paint << 16 | u32::from(traits.seed) << 8 | age)
+        Self::new(more << 19 | paint << 16 | u32::from(traits.seed) << 8 | age)
     }
 }
 
@@ -251,10 +264,9 @@ mod tests {
         let grid = sim::GridSize::new(10).unwrap();
         let last = grid.karts().last().unwrap();
         assert_eq!(tag(Paint::Smoke(last)), 9 << 19 | 0x5a << 8 | 255);
-        assert_eq!(tag(Paint::Orange), 3 << 16 | 0x5a << 8 | 255);
         assert_eq!(
-            tag(Paint::Bubble(last)),
-            9 << 19 | 4 << 16 | 0x5a << 8 | 255
+            tag(Paint::Glow(Heat::Orange)),
+            2 << 19 | 4 << 16 | 0x5a << 8 | 255
         );
     }
 }

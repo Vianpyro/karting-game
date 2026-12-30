@@ -25,6 +25,7 @@ use crate::matter::Matter;
 use sim::Boost;
 
 use crate::scenery::effects::Effects;
+use crate::scenery::flames::Flame;
 use crate::scenery::{Daylight, Lantern};
 use crate::settings::{Detail, Rays, Settings};
 use crate::sunlight::Toy;
@@ -423,7 +424,8 @@ fn twin(
     }
 }
 
-/// A flame. No ray meets it, since what moves so fast leaves a trail in the filter.
+/// What shines with a material of Bevy. No ray meets it, since what moves fast leaves a trail in
+/// the filter.
 #[derive(Component)]
 struct Flare;
 
@@ -436,7 +438,7 @@ type New = (
 /// How much more flames and embers light than their colour tells.
 const POWER: f32 = 6.0;
 
-/// Flames already have a material of Bevy, and give light too.
+/// It gives light too.
 fn flare(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -474,6 +476,7 @@ fn gather(
         ),
         With<Flare>,
     >,
+    flames: Query<(&GlobalTransform, &InheritedVisibility), With<Flame>>,
 ) {
     let Ok(eye) = eyes.single() else { return };
     let mut seen: Vec<_> = flares
@@ -486,6 +489,16 @@ fn gather(
                 color: materials.get(material)?.emissive.to_vec3(),
             })
         })
+        .chain(
+            flames
+                .iter()
+                .filter(|(_, visible)| visible.get())
+                .map(|(at, _)| Glow {
+                    position: at.transform_point(0.4 * Vec3::Y),
+                    radius: 0.2,
+                    color: Color::srgb(1.0, 0.6, 0.1).to_linear().to_vec3() * POWER,
+                }),
+        )
         .chain(effects.embers().flat_map(|ember| {
             let color = match ember.heat {
                 None => Color::srgb(0.95, 0.95, 0.95),

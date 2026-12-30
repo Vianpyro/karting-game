@@ -6,19 +6,23 @@ use std::f32::consts::TAU;
 
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
-use sim::{Boost, Event, Kart, KartEvent, KartId, Motion, Race, Slot, TICKS_PER_SECOND};
+use sim::{Body, Boost, Event, Kart, KartEvent, KartId, Motion, Race, Slot, TICKS_PER_SECOND};
 
 use super::{Coat, Dress, coated, join, shown_if};
 use crate::dress::BRASS;
 use crate::matter::Matter;
 use crate::on_screen::OnScreen;
-use crate::particles::{self, Paint, Particles, Traits};
+use crate::particles::{self, Heat, Paint, Particles, Traits};
 use crate::race::Happened;
 
 /// Ticks that a slow frame may catch up. Beyond, the race was moved by hand.
 const LEAP: u32 = 60;
 /// Ticks between two puffs of smoke behind a kart that drifts.
 const SMOKE_EVERY: u32 = 2;
+/// The same once the drift burns, which would hide the light otherwise.
+const THIN_SMOKE_EVERY: u32 = 5;
+/// Ticks between two lights at each wheel that burns. Each one is there for twice as long.
+const GLOW_EVERY: u32 = 4;
 /// The same for the felt of the verge.
 const FELT_EVERY: u32 = 4;
 /// Slower wheels tear nothing off, in metres per second.
@@ -32,9 +36,9 @@ const HOLD: u32 = 40;
 /// Share of the speed of its kart that what bursts keeps.
 const CARRIED: f32 = 0.9;
 /// Seconds of its flight that a spark is as long as.
-const STREAK: f32 = 0.035;
+const STREAK: f32 = 0.03;
 /// How many puffs and sparks there are at once.
-const FUMES: usize = 1024;
+const FUMES: usize = 1536;
 /// Where the wheels behind touch the ground, from the middle of a kart.
 const WHEEL: Vec3 = Vec3::new(0.72, 0.12, 1.12);
 
@@ -146,41 +150,42 @@ fn star(coat: Coat) -> Mesh {
 enum Fume {
     /// In the light of its kart.
     Smoke(KartId),
-    /// As hot as the boost that the drift would give now.
-    Spark {
-        heat: Option<Boost>,
-        /// The velocity of its kart, which it is seen from.
-        beside: Vec3,
-    },
+    /// `beside` is the velocity of its kart, which it is seen from.
+    Spark { heat: Heat, beside: Vec3 },
+    /// Goes this way from the wheel, and this far.
+    Bolt { heat: Heat, reach: Vec3 },
+    /// This large, in metres.
+    Glow { heat: Heat, radius: f32 },
 }
 
 impl Flies for Fume {
     fn lasts(self) -> f32 {
         match self {
             Self::Smoke(_) => 0.9,
-            Self::Spark { heat: None, .. } => 0.28,
-            Self::Spark {
-                heat: Some(Boost::Small),
-                ..
-            } => 0.36,
-            Self::Spark {
-                heat: Some(Boost::Large),
-                ..
-            } => 0.45,
+            Self::Spark { heat, .. } => match heat {
+                Heat::White => 0.2,
+                Heat::Blue => 0.24,
+                Heat::Orange => 0.3,
+            },
+            Self::Bolt { .. } => 0.07,
+            Self::Glow { .. } => 2.0 * GLOW_EVERY as f32 / TICKS_PER_SECOND as f32,
         }
     }
 
     fn drag(self) -> f32 {
         match self {
             Self::Smoke(_) => 3.0,
-            Self::Spark { .. } => 1.6,
+            Self::Spark { .. } => 2.5,
+            // They stay with their kart.
+            Self::Bolt { .. } | Self::Glow { .. } => 0.01,
         }
     }
 
     fn falls(self) -> f32 {
         match self {
             Self::Smoke(_) => -0.7,
-            Self::Spark { .. } => 6.0,
+            Self::Spark { .. } => 4.0,
+            Self::Bolt { .. } | Self::Glow { .. } => 0.0,
         }
     }
 }
@@ -189,25 +194,48 @@ impl Fume {
     fn paint(self) -> Paint {
         match self {
             Self::Smoke(kart) => Paint::Smoke(kart),
-            Self::Spark { heat: None, .. } => Paint::White,
-            Self::Spark {
-                heat: Some(Boost::Small),
-                ..
-            } => Paint::Blue,
-            Self::Spark {
-                heat: Some(Boost::Large),
-                ..
-            } => Paint::Orange,
+            Self::Spark { heat, .. } => Paint::Spark(heat),
+            Self::Bolt { heat, .. } => Paint::Bolt(heat),
+            Self::Glow { heat, .. } => Paint::Glow(heat),
         }
     }
 }
 
-/// How many sparks a drift makes, and in how many ticks: a few, then many, then a shower.
-fn shower(heat: Option<Boost>) -> (u32, u32) {
-    match heat {
-        None => (1, 4),
-        Some(Boost::Small) => (2, 3),
-        Some(Boost::Large) => (3, 1),
+/// What a drift makes, more and more of it. Each is how many, then in how many ticks.
+struct Fire {
+    heat: Heat,
+    sparks: (u32, u32),
+    bolts: Option<(u32, u32)>,
+    /// How large the light at each wheel is, in metres.
+    glow: Option<f32>,
+    smoke: (u32, u32),
+}
+
+impl Fire {
+    fn of(charge: Option<Boost>) -> Self {
+        match charge {
+            None => Self {
+                heat: Heat::White,
+                sparks: (1, 5),
+                bolts: None,
+                glow: None,
+                smoke: (1, SMOKE_EVERY),
+            },
+            Some(Boost::Small) => Self {
+                heat: Heat::Blue,
+                sparks: (3, 2),
+                bolts: Some((1, 3)),
+                glow: Some(0.6),
+                smoke: (1, THIN_SMOKE_EVERY),
+            },
+            Some(Boost::Large) => Self {
+                heat: Heat::Orange,
+                sparks: (3, 1),
+                bolts: Some((1, 2)),
+                glow: Some(0.85),
+                smoke: (1, THIN_SMOKE_EVERY),
+            },
+        }
     }
 }
 
@@ -281,14 +309,27 @@ impl Flight<Fume> {
             }
             Fume::Spark { beside, .. } => {
                 let seen = self.velocity(now) - beside;
-                let long = (seen.length() * STREAK / 2.0).clamp(0.03, 0.3);
-                let along = seen.normalize_or(Vec3::Y);
-                at.with_rotation(Quat::from_rotation_arc(Vec3::X, along))
-                    .with_scale(Vec3::new(long, 0.035, 0.035))
+                let long = (seen.length() * STREAK).clamp(0.025, 0.5);
+                along(at, seen.normalize_or(Vec3::Y), long, 0.022)
+            }
+            Fume::Bolt { reach, .. } => {
+                let half = reach / 2.0;
+                let at = Transform::from_translation(at.translation + half);
+                along(at, half.normalize_or(Vec3::Y), half.length(), 0.2)
+            }
+            Fume::Glow { radius, .. } => {
+                let [more, ..] = scatter(self.seed);
+                at.with_scale(Vec3::splat(radius * (1.0 + 0.3 * more)))
             }
         };
         Some((at, age))
     }
+}
+
+/// Lies along its first axis, and is this wide.
+fn along(at: Transform, way: Vec3, long: f32, wide: f32) -> Transform {
+    at.with_rotation(Quat::from_rotation_arc(Vec3::X, way))
+        .with_scale(Vec3::new(long, wide, wide))
 }
 
 /// Three numbers from -1 to 1.
@@ -417,33 +458,72 @@ impl Effects {
         self.karts.iter().filter_map(|kart| kart.ember)
     }
 
-    /// Sparks and smoke come off the wheels behind, a side after the other.
+    /// Sparks and smoke come off the wheels behind, a side after the other, and lightning around
+    /// both.
     fn burn(&mut self, race: &Race, id: KartId, ember: Ember) {
         let Some(kart) = race.kart(id) else { return };
-        let (now, body) = (race.tick().count(), kart.body());
-        let passes = |every| now / every - self.tick / every;
-        let (count, every) = shower(ember.heat);
-        let (sparks, puffs) = (count * passes(every), passes(SMOKE_EVERY));
-        let elapsed = (now - self.tick) as f32 / TICKS_PER_SECOND as f32;
+        let (now, body) = (race.tick().count(), *kart.body());
+        let (clock, then) = (race.clock(), self.tick);
+        let passes = |(count, every): (u32, u32)| count * (now / every - then / every);
+        let fire = Fire::of(ember.heat);
+        let puffs = passes(fire.smoke);
         for n in 0..puffs {
             let [aside, up, along] = scatter(self.thrown.wrapping_mul(17));
-            let from = ember.at[(now / SMOKE_EVERY + n) as usize % 2];
+            let from = ember.at[(now / fire.smoke.1 + n) as usize % 2];
             let velocity = body.velocity * (0.35 + 0.1 * along)
                 + body.orientation * Vec3::new(0.9 * aside, 0.7 + 0.5 * up, 0.0);
-            self.blow(Fume::Smoke(id), race.clock(), from, velocity);
+            self.blow(Fume::Smoke(id), clock, from, velocity);
         }
+        let sparks = passes(fire.sparks);
+        let elapsed = (now - then) as f32 / TICKS_PER_SECOND as f32;
         for n in 0..sparks {
-            let [aside, up, back] = scatter(self.thrown.wrapping_mul(31));
-            // Between two ticks, so that they do not leave in rows.
-            let ago = elapsed * (n as f32 + 0.5 + 0.5 * aside) / sparks as f32;
-            let away = Vec3::new(2.6 * aside, 2.6 + 1.6 * up, 2.0 + 2.0 * back);
-            let velocity = body.velocity * 0.75 + body.orientation * away;
-            let from = ember.at[n as usize % 2] - body.velocity * ago;
-            let spark = Fume::Spark {
-                heat: ember.heat,
-                beside: body.velocity,
+            let ago = elapsed * n as f32 / sparks as f32;
+            let from = ember.at[(now + n) as usize % 2] - body.velocity * ago;
+            self.spit(&body, fire.heat, clock - ago, from);
+        }
+        for n in 0..fire.bolts.map_or(0, passes) {
+            let [aside, up, back] = scatter(self.thrown.wrapping_mul(23));
+            let reach = Vec3::new(1.2 * aside, 0.3 + 0.3 * up, 0.4 + 0.6 * back);
+            let bolt = Fume::Bolt {
+                heat: fire.heat,
+                reach: body.orientation * reach,
             };
-            self.blow(spark, race.clock() - ago, from, velocity);
+            let from = ember.at[(now / 2 + n) as usize % 2];
+            self.blow(bolt, clock, from, body.velocity);
+        }
+        if let Some(radius) = fire.glow
+            && passes((1, GLOW_EVERY)) > 0
+        {
+            for from in ember.at {
+                let heat = fire.heat;
+                self.blow(Fume::Glow { heat, radius }, clock, from, body.velocity);
+            }
+        }
+    }
+
+    /// One spark in every direction above the road, more behind. Few go far, and the others stay
+    /// around the wheel.
+    fn spit(&mut self, body: &Body, heat: Heat, since: f32, from: Vec3) {
+        let [aside, up, back] = scatter(self.thrown.wrapping_mul(31));
+        let [luck, ..] = scatter(self.thrown.wrapping_mul(47));
+        let force = 2.5 + 9.0 * (0.5 + 0.5 * luck).powi(3);
+        let away = Vec3::new(aside, 0.45 + 0.4 * up, 0.35 + 0.7 * back) * force;
+        let velocity = body.velocity * 0.85 + body.orientation * away;
+        let beside = body.velocity;
+        self.blow(Fume::Spark { heat, beside }, since, from, velocity);
+    }
+
+    /// When the drift gets worth more.
+    fn flash(&mut self, race: &Race, id: KartId, ember: Ember) {
+        let Some(kart) = race.kart(id) else { return };
+        let (body, clock) = (*kart.body(), race.clock());
+        let heat = Fire::of(ember.heat).heat;
+        for from in ember.at {
+            for _ in 0..12 {
+                self.spit(&body, heat, clock, from);
+            }
+            let radius = 1.5;
+            self.blow(Fume::Glow { heat, radius }, clock, from, body.velocity);
         }
     }
 
@@ -479,6 +559,10 @@ impl Effects {
             let after = before(race, id, kart, earlier.airborne_since);
             if let Some(ember) = after.ember {
                 self.burn(race, id, ember);
+                let had = earlier.ember.and_then(|ember| ember.heat);
+                if ember.heat.is_some() && ember.heat != had {
+                    self.flash(race, id, ember);
+                }
             }
             let flew = earlier.airborne_since.map_or(0, |since| now - since);
             let is_down = !matches!(
@@ -515,7 +599,7 @@ impl Effects {
     fn pop(&mut self, since: f32, middle: Vec3, along: Vec3) {
         for velocity in self.ring(18, 1.5, 4.0) {
             let drop = Fume::Spark {
-                heat: None,
+                heat: Heat::White,
                 beside: along,
             };
             let from = middle + velocity.normalize_or(Vec3::Y);
@@ -763,10 +847,11 @@ mod tests {
                 effects.burn(&race, id, Ember { at, heat });
                 effects.tick = race.tick().count();
             }
-            assert_eq!(smoke(&effects), 60 / SMOKE_EVERY as usize);
+            assert!(smoke(&effects) >= 60 / THIN_SMOKE_EVERY as usize);
             effects.fumes.flights.iter().flatten().count() - smoke(&effects)
         });
-        assert_eq!(counts, [15, 40, 180]);
+        // Then with lightning, and a light at both wheels.
+        assert_eq!(counts, [12, 90 + 20 + 30, 180 + 30 + 30]);
     }
 
     #[test]

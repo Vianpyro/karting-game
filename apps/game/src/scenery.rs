@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use sim::{Driver, Entrant, Motion, Race, SPIN, TICKS_PER_SECOND, Tick, Vehicle};
@@ -27,6 +27,7 @@ use crate::sunlight::{self, Casts, KART_MIDDLE, Placed, Shadows, WHOLE};
 use crate::tiles::tiles;
 use crate::views::Chase;
 use effects::Thrown;
+use flames::Flame;
 use shapes::{FLOOR, SLAB, solids};
 use showroom::Showpiece;
 use speed::{Clock, Faces, Leaves};
@@ -35,6 +36,7 @@ use wheels::{Built, Rolls};
 
 mod decor;
 pub(crate) mod effects;
+pub(crate) mod flames;
 mod interior;
 pub(crate) mod items;
 pub(crate) mod showroom;
@@ -183,10 +185,6 @@ impl Model {
         Self::of(race).any(|model| model == self)
     }
 }
-
-/// Shown while the kart is boosted.
-#[derive(Component)]
-pub(crate) struct Flame(usize);
 
 /// What karts are drawn with.
 #[derive(Resource)]
@@ -437,17 +435,7 @@ impl Plan {
             commands.spawn((within.clone(), lantern, at, Visibility::default()));
         }
 
-        let flame_paint = materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.6, 0.1),
-            unlit: true,
-            ..default()
-        });
-        let flame = keep(
-            Cone::new(0.17, 0.9)
-                .mesh()
-                .build()
-                .translated_by(0.4 * Vec3::Y),
-        );
+        let square = keep(particles::square());
         // Until a race is on screen, the usual ones are enough to make every pipeline.
         let mut sample = Mesh3d::default();
         let faces = Faces::new(self.leaves, &mut keep);
@@ -481,11 +469,11 @@ impl Plan {
                             }
                         });
                     for at in flames {
-                        kart.spawn((
-                            Flame(model.place),
-                            Mesh3d(flame.clone()),
-                            MeshMaterial3d(flame_paint.clone()),
+                        kart.spawn(Flame::at_pipe(
+                            model.place,
                             *at,
+                            square.clone(),
+                            smoke.clone(),
                         ));
                     }
                 });
@@ -499,7 +487,6 @@ impl Plan {
         for brick in self.items.bricks(&mut keep) {
             commands.spawn((within.clone(), brick, toy.clone()));
         }
-        let square = keep(particles::square());
         for bubble in items::bubbles(&square, &smoke) {
             commands.spawn((within.clone(), bubble));
         }
@@ -592,18 +579,12 @@ pub(crate) fn seat_karts(
 
 type Fire = (Without<Model>, Without<Rider>);
 
-/// How long a flame is, for a kart in this place on the grid.
-fn flicker(clock: f32, place: usize) -> f32 {
-    let at = clock * 41.0 + place as f32 * 1.7;
-    1.0 + 0.22 * at.sin() + 0.12 * (at * 2.3).sin()
-}
-
 pub(crate) fn move_karts(
     on_screen: OnScreen,
     fixed: Res<Time<Fixed>>,
     mut models: Query<(&Model, &mut Transform, &mut Rolls)>,
     mut riders: Query<(&Rider, &mut Transform), Without<Model>>,
-    mut flames: Query<(&Flame, &mut Visibility, &mut Transform), Fire>,
+    mut flames: Query<(&mut Flame, &mut Transform, &mut MeshTag, &mut Visibility), Fire>,
 ) {
     let Some(seen) = on_screen.seen() else { return };
     let race = seen.race();
@@ -623,12 +604,12 @@ pub(crate) fn move_karts(
                 *at = placed * Transform::from_translation(kart_of(vehicle).seat);
             }
         }
-        for (_, mut flame, mut at) in flames
+        let left = kart.boost_left(race.tick());
+        for (mut flame, mut at, mut tag, mut shown) in flames
             .iter_mut()
-            .filter(|(flame, ..)| flame.0 == id.index())
+            .filter(|(flame, ..)| flame.place == id.index())
         {
-            flame.set_if_neq(shown_if(kart.is_boosted(race.tick())));
-            at.scale.y = flicker(race.clock(), id.index());
+            flame.burn(race.clock(), left, (&mut at, &mut tag, &mut shown));
         }
     }
 }
