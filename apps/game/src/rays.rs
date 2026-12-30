@@ -56,9 +56,15 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Whether the player asks for rays, on a graphics card that traces them.
-fn are_on(settings: Res<Settings>, device: Option<Res<RenderDevice>>) -> bool {
+/// Whether the player asks for rays, on a graphics card that traces them. Bevy only lights a view
+/// that has the screen for itself.
+fn are_on(
+    settings: Res<Settings>,
+    device: Option<Res<RenderDevice>>,
+    views: Query<(), With<View>>,
+) -> bool {
     settings.detail == Detail::Traced
+        && views.iter().count() == 1
         && device.is_some_and(|it| {
             it.features()
                 .contains(SolariPlugins::required_wgpu_features())
@@ -551,5 +557,56 @@ fn equip(
                 ..default()
             },
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_floats_keep_the_light() {
+        for (value, bits) in [
+            (0.0, 0),
+            (1.0, 0x3c00),
+            (0.5, 0x3800),
+            (0.75, 0x3a00),
+            (2.0, 0x4000),
+        ] {
+            assert_eq!(half(value), bits, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_tangent_follows_the_texture_even_in_a_mirror() {
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::Y];
+        let across = tangent(corners, [Vec2::ZERO, Vec2::X, Vec2::Y]);
+        assert_eq!(across, Vec4::new(1.0, 0.0, 0.0, 1.0));
+        let mirrored = tangent(corners, [Vec2::ZERO, Vec2::NEG_X, Vec2::Y]);
+        assert_eq!(mirrored, Vec4::new(-1.0, 0.0, 0.0, -1.0));
+    }
+
+    #[test]
+    fn a_shape_is_cut_by_colour_and_nothing_is_lost() {
+        let colors = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 8.0]];
+        let mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 1.0, 2.0]; 9])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 9])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; 9])
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            (0..9)
+                .map(|n| colors[usize::from(n >= 6)])
+                .collect::<Vec<_>>(),
+        );
+        let mut parts: Vec<_> = split(&mesh)
+            .into_iter()
+            .map(|((_, matter), part)| (matter, part.count_vertices()))
+            .collect();
+        parts.sort_unstable();
+        assert_eq!(parts, [(Matter::Wood as u32, 6), (Matter::Metal as u32, 3)]);
     }
 }
