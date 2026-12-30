@@ -75,6 +75,14 @@ impl Item {
     }
 }
 
+/// From 0.0 for the first kart to 1.0 for the last one, and halfway for a kart alone.
+fn rank(ahead: usize, karts: usize) -> f32 {
+    match karts {
+        ..=1 => 0.5,
+        _ => ahead as f32 / (karts - 1) as f32,
+    }
+}
+
 /// A kart has one thing at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Slot {
@@ -161,7 +169,10 @@ impl Bag {
                 digest.word(1);
                 digest.word(until.0);
             }
-            Slot::Holding(item) => digest.word(2 + item as u32),
+            Slot::Holding(item) => {
+                digest.word(2);
+                digest.word(item as u32);
+            }
         }
         if bubble_until > Tick::default() {
             digest.word(bubble_until.0);
@@ -204,12 +215,12 @@ impl Race {
     }
 
     fn draw(&self, id: KartId) -> Item {
-        let place = self.ranking().iter().position(|kart| *kart == id);
-        let last = (self.karts.len() - 1) as f32;
-        let rank = match place {
-            Some(place) if last > 0.0 => place as f32 / last,
-            _ => 0.5,
-        };
+        let ahead = self
+            .ranking()
+            .iter()
+            .take_while(|kart| **kart != id)
+            .count();
+        let rank = rank(ahead, self.karts.len());
         let mut digest = Digest::new();
         digest.word(self.tick.0);
         digest.word(id.0 as u32);
@@ -387,6 +398,8 @@ mod tests {
         };
         assert_eq!(until, race.tick.after(DRAWING));
         assert_eq!(race.boxes().filter(|there| !there).count(), 1);
+        drive(&mut race, 1);
+        assert_eq!(race.karts[0].bag.slot, Slot::Drawing { until });
         drive(&mut race, (DRAWING * STEPS as f32) as u32 + 1);
         assert!(matches!(race.karts[0].bag.slot, Slot::Holding(_)));
         drive(&mut race, (REFILL * STEPS as f32) as u32);
@@ -404,6 +417,40 @@ mod tests {
         assert_eq!(race.karts[0].bag, Bag::default());
         assert_eq!(race.boxes().count(), 0);
         assert_eq!(race.items(), Items::PutAway);
+    }
+
+    #[test]
+    fn a_kart_that_waits_or_has_finished_opens_no_box() {
+        let motion = Motion::Respawning { until: Tick(9_999) };
+        for (motion, finished) in [(motion, None), (Motion::Rolling, Some(Tick(1)))] {
+            let mut race = race(1);
+            race.karts[0].body.position = race.track.item_boxes()[0];
+            race.karts[0].motion = motion;
+            race.karts[0].finished = finished;
+            race.play_items(&[None]);
+            assert_eq!(race.karts[0].bag.slot, Slot::Empty, "{motion:?}");
+        }
+    }
+
+    #[test]
+    fn a_rank_goes_from_the_first_kart_to_the_last() {
+        assert_eq!([0, 1, 2].map(|ahead| rank(ahead, 3)), [0.0, 0.5, 1.0]);
+        assert_eq!(rank(1, 2), 1.0);
+        assert_eq!(rank(0, 1), 0.5);
+    }
+
+    #[test]
+    fn the_kart_behind_draws_more_keys_in_a_race() {
+        let mut race = race(2);
+        let ranking = race.ranking();
+        let mut keys = [0; 2];
+        for tick in 0..600 {
+            race.tick = Tick(tick);
+            for (count, kart) in keys.iter_mut().zip(&ranking) {
+                *count += u32::from(race.draw(*kart) == Item::Key);
+            }
+        }
+        assert!(keys[1] > 2 * keys[0], "{keys:?}");
     }
 
     #[test]
@@ -642,8 +689,10 @@ mod tests {
             give(&mut race, 0, item);
             seen.push(race.fingerprint());
         }
-        race.karts[0].bag.bubble_until = race.tick.after(1.0);
-        seen.push(race.fingerprint());
+        for seconds in [1.0, 2.0] {
+            race.karts[0].bag.bubble_until = race.tick.after(seconds);
+            seen.push(race.fingerprint());
+        }
         lay(&mut race, 0, 0);
         seen.push(race.fingerprint());
         for (n, one) in seen.iter().enumerate() {
