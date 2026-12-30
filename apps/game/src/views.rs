@@ -79,6 +79,7 @@ pub fn plugin(app: &mut App) {
                     scenery::speed::tell,
                     scenery::effects::throw,
                     scenery::items::play,
+                    scenery::pads::roll,
                     scenery::paint_karts,
                     scenery::wheels::roll,
                     scenery::move_shadows,
